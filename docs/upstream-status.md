@@ -30,6 +30,7 @@ Outside the patches:
 | `CONCAT()` in `Calls`: `CONCAT('ab', 1 + 1)` gave 1 | [#686](https://github.com/WordPress/sqlite-database-integration/pull/686), open |
 | `SchemaChanges`: `ALTER TABLE … RENAME COLUMN` fails | Not reported yet |
 | `<=>` and `!` | [#673](https://github.com/WordPress/sqlite-database-integration/pull/673), open |
+| `Expressions`: a date column compared with a number, as in `day = 20240105` | [#687](https://github.com/WordPress/sqlite-database-integration/issues/687), reported by us |
 | `PassthroughPolicy`: speed | [#652](https://github.com/WordPress/sqlite-database-integration/issues/652), open |
 
 [This chart](ast-cache.svg) compares the direct path with a cache of syntax trees
