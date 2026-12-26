@@ -114,6 +114,7 @@ final class Engine
     public function query(string $sql): Result
     {
         $this->ids->start();
+        $sql = self::withoutVersion($sql);
         $scan = SqlScanner::scan($sql);
         if (trim($scan->skeleton, " \t\r\n;") === '') {
             return self::nothing($sql);
@@ -159,10 +160,17 @@ final class Engine
                 throw $e;
             }
             // MySQL rounds what does not fit an integer column. Few statements need it, so they pay for it.
+            $this->ids->start();
             $rounded = Rewriter::rewrite($original, $originalScan, $this->schema, true);
 
             return $this->translate($rounded, SqlScanner::scan($rounded));
         }
+    }
+
+    /** A statement that is only for some versions of MySQL, as mysqldump writes them: /*!40101 SET … *\/. */
+    private static function withoutVersion(string $sql): string
+    {
+        return preg_match('~^\s*/\*!(\d{5,6})?((?:[^*]++|\*(?!/))*+)\*/[\s;]*$~D', $sql, $match) === 1 && (int) $match[1] <= 80400 ? $match[2] : $sql;
     }
 
     public function pdo(): \PDO
@@ -269,7 +277,8 @@ final class Engine
                 $this->readModes($translator);
                 $this->readForeignKeyChecks($translator, $skeleton);
                 $this->readAutocommit($translator, $skeleton);
-            } elseif ($verb === 'USE') {
+            }
+            if (preg_match('~\bUSE\b~i', $skeleton) === 1) {
                 $this->informationSchema = strcasecmp((string) $translator->query('SELECT DATABASE()')->fetchColumn(), 'information_schema') === 0;
             }
             $this->applyForeignKeyChecks($translator);

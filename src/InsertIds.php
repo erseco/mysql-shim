@@ -17,6 +17,9 @@ final class InsertIds
     private const UPSERT = '~(?:\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'|"(?:[^"\\\\]++|\\\\.|"")*+"|`[^`]*+`|/\*.*?\*/|(?:\#|--\s)[^\n]*+)(*SKIP)(*FAIL)'
         . '|\bON(?&gap)DUPLICATE(?&gap)KEY(?&gap)UPDATE\b(?(DEFINE)(?<gap>(?:\s|/\*.*?\*/)++))~is';
 
+    /** The state before a statement. "before" is the last id of the connection, when an upsert cannot report its rows. */
+    private const NOTHING = ['given' => null, 'updated' => 0, 'row' => 0, 'before' => null];
+
     /** What the function LAST_INSERT_ID() gives. It is shared with SQLite, so it holds nothing else. */
     private readonly \ArrayObject $last;
 
@@ -27,7 +30,7 @@ final class InsertIds
     {
         $this->last = $last = new \ArrayObject(['id' => 0]);
         Functions::define($pdo, 'mysql_last_insert_id', static fn (): string => (string) $last['id'], 0, false);
-        $this->current = $current = new \ArrayObject(['given' => null, 'updated' => 0, 'row' => 0]);
+        $this->current = $current = new \ArrayObject(self::NOTHING);
         Functions::define($pdo, 'mysql_give_insert_id', static function (mixed $id) use ($last, $current): mixed {
             $last['id'] = $current['given'] = (int) $id;
 
@@ -44,28 +47,37 @@ final class InsertIds
     /** Forget the previous statement. */
     public function start(): void
     {
-        $this->current->exchangeArray(['given' => null, 'updated' => 0, 'row' => 0]);
+        $this->current->exchangeArray(self::NOTHING);
     }
 
     /**
      * SQLite does not tell which rows an upsert updated, so have the statement report them.
-     * It goes first: when the statement assigns the column too, the last value counts.
      */
     public function track(string $sql, string $skeleton): string
     {
         if (stripos($skeleton, 'DUPLICATE') === false || preg_match(self::TARGET, $skeleton, $match) !== 1) {
             return $sql;
         }
+        $this->current['before'] = (int) $this->pdo->lastInsertId();
         $generated = self::generated($this->schema->columns($match[1]));
         if ($generated === null) {
             return $sql;
         }
-
-        return preg_replace_callback(
+        $tracked = preg_replace_callback(
             self::UPSERT,
             static fn (array $upsert): string => $upsert[0] . ' `' . $generated . '` = mysql_updated_id(`' . $generated . '`),',
             $sql,
-        ) ?? $sql;
+            -1,
+            $count,
+        );
+        $update = (string) preg_replace('~^.*\bDUPLICATE\b~is', '', $skeleton);
+        if ($tracked === null || $count !== 1 || preg_match('~[\s,.`]' . preg_quote($generated, '~') . '`?\s*=~i', $update) === 1) {
+            // SQLite only evaluates the last value that a column is given, so ours would be left out.
+            return $sql;
+        }
+        $this->current['before'] = null;
+
+        return $tracked;
     }
 
     /** @param array<string, array{extra: string}> $columns */
@@ -89,25 +101,26 @@ final class InsertIds
      */
     public function after(string $skeleton, int $rows): int
     {
-        if ($this->current['given'] !== null) {
-            return $this->current['given'];
-        }
         if ($rows < 1 || preg_match(self::TARGET, $skeleton, $match) !== 1) {
-            return 0;
+            return $this->given();
         }
         $id = (int) $this->pdo->lastInsertId();
         $columns = $this->schema->columns($match[1]);
         $generated = self::generated($columns);
         if ($columns !== [] && $generated === null) {
-            return 0;
+            return $this->given();
         }
         if ($this->current['updated'] >= $rows) {
             // The upsert added no row: it is the id of the last one it updated, and it does not count as generated.
-            return $this->current['row'];
+            return $this->current['given'] ?? $this->current['row'];
+        }
+        if ($this->current['before'] === $id) {
+            // The upsert added no row, and which one it updated is not known.
+            return $this->given();
         }
         if ($generated !== null && $this->isGiven($generated, array_keys($columns), $match[2] ?? '', substr($skeleton, strlen($match[0])))) {
             // The id was in the statement: MySQL reports it, but it does not count as generated.
-            return $id;
+            return $this->current['given'] ?? $id;
         }
 
         $added = $rows - $this->current['updated'];

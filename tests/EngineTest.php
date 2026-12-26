@@ -1034,6 +1034,8 @@ final class EngineTest extends TestCase
         yield 'several new rows' => ["INSERT INTO b (k, n) VALUES ('c', 1), ('d', 1), ('e', 1) ON DUPLICATE KEY UPDATE n = VALUES(n)", 3, 3];
         yield 'comments between the words' => ["INSERT INTO b (k, n) VALUES ('x', 5) ON /* c */ DUPLICATE/**/KEY UPDATE n = VALUES(n)", 1, 1];
         yield 'an id that is given' => ["INSERT INTO b (id, k, n) VALUES (50, 'w', 5) ON DUPLICATE KEY UPDATE k = VALUES(k)", 50, 1];
+        yield 'the key is assigned' => ["INSERT INTO b (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE n = 9, id = LAST_INSERT_ID(id)", 1, 1];
+        yield 'a value of its own and a generated id' => ["INSERT INTO b (k, n) VALUES ('z', LAST_INSERT_ID(77))", 3, 3];
         yield 'a select without the id' => ["INSERT INTO b (id, k, n) SELECT NULL, CONCAT(k, '2'), n FROM b", 3, 3];
         yield 'a select in parentheses' => ["INSERT INTO b (SELECT NULL, CONCAT(k, '2'), n FROM b WHERE n > 0)", 3, 3];
     }
@@ -1047,6 +1049,49 @@ final class EngineTest extends TestCase
             $engine->query("INSERT INTO b (k, n) VALUES ('x', 1), ('y', 2)");
             self::assertSame($id, $engine->query($sql)->insertId);
             self::assertSame($function, (int) $engine->query('SELECT LAST_INSERT_ID()')->rows[0][0]);
+        }
+    }
+
+    /** MySQL reports the id of the row in the first two. Here it is not known, but it is never the one of another row. */
+    public function testAnUpsertThatCannotReportItsRow(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE b (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(99) UNIQUE, n INT)');
+        $engine->query('CREATE TEMPORARY TABLE c (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(99) UNIQUE, n INT)');
+        foreach (['b', 'c'] as $table) {
+            $engine->query("INSERT INTO $table (k, n) VALUES ('x', 1), ('y', 2)");
+        }
+        self::assertSame(0, $engine->query("INSERT INTO b (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE id = id + 100, n = 9")->insertId);
+        self::assertSame(0, $engine->query("INSERT INTO c (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE n = 9")->insertId);
+        self::assertSame([[2, 'y', 2], [101, 'x', 9]], $engine->query('SELECT * FROM b ORDER BY id')->rows);
+    }
+
+    /** The first attempt fails, because SQLite does not round. */
+    public function testTheIdOfAnUpsertThatIsRounded(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE b (id INT AUTO_INCREMENT PRIMARY KEY, k INT UNIQUE, n INT)');
+        $engine->query('INSERT INTO b (k, n) VALUES (1, 1), (2, 2)');
+        $id = $engine->query('INSERT INTO b (k, n) VALUES (1, 5), (60, 1) ON DUPLICATE KEY UPDATE n = n / 3')->insertId;
+        self::assertSame([[60]], $engine->query("SELECT k FROM b WHERE id = $id")->rows);
+    }
+
+    /** As mysqldump writes them. */
+    public function testStatementsForSomeVersions(): void
+    {
+        $engine = self::withUsers();
+        $engine->query('CREATE TABLE child (id INT PRIMARY KEY, parent INT, FOREIGN KEY (parent) REFERENCES mdl_user (id))');
+        $engine->query('/*!40014 SET FOREIGN_KEY_CHECKS=0 */;');
+        self::assertSame(1, $engine->query('INSERT INTO child VALUES (1, 99)')->affectedRows);
+        foreach (['/*!USE information_schema*/', '/*!50000 USE information_schema */', '/*!80400 USE information_schema */'] as $use) {
+            $engine->query($use);
+            try {
+                $engine->query('DELETE FROM child');
+                self::fail($use);
+            } catch (QueryException) {
+            }
+            $engine->query('USE moodle');
+            self::assertSame([[1]], $engine->query('SELECT COUNT(*) FROM child')->rows);
         }
     }
 

@@ -110,9 +110,9 @@ rewriter calls).
 - Affected rows count what the statement matched: an `UPDATE` that changes
   nothing gives 1 and not 0, and `REPLACE` or `ON DUPLICATE KEY UPDATE` give 1
   and not 2.
-- `ON DUPLICATE KEY UPDATE` that writes another value to the `AUTO_INCREMENT`
-  column leaves an `insert_id` that is not of that row, and `VALUES (…) AS new`
-  is an error.
+- `ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0 when it
+  assigns the `AUTO_INCREMENT` column or writes to a temporary table.
+  `VALUES (…) AS new` is an error.
 - `UPDATE t SET a = 1, b = a` stores the old `a` in `b`, as standard SQL says.
   MySQL stores 1.
 - `ADD COLUMN … AFTER` and `FIRST` put the column at the end, which shows in
