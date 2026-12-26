@@ -75,7 +75,7 @@ final class RewriterTest extends TestCase
             "SELECT LOCATE(('ood') , ('Moodle')) AS `POSITION(('ood') IN ('Moodle'))`",
         ];
         yield 'position with a subquery list before it' => [
-            "SELECT position (a in b) FROM t WHERE c IN (1, 2)",
+            'SELECT position (a in b) FROM t WHERE c IN (1, 2)',
             'SELECT LOCATE(a , b) AS `position (a in b)` FROM t WHERE c IN (1, 2)',
         ];
         yield 'position with a nested in' => [

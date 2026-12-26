@@ -785,7 +785,6 @@ final class Expressions
         $gap = '';
         $operands = 0;
         $last = null;
-        $boolean = true;
         $isValue = false;
 
         while (($i = $this->next()) < $this->count) {
@@ -829,7 +828,7 @@ final class Expressions
             return ['text' => $text, 'kind' => $last['kind'], 'operand' => $last];
         }
 
-        return ['text' => $text, 'kind' => $operands > 1 && $boolean ? self::NUMERIC : self::UNKNOWN, 'operand' => null];
+        return ['text' => $text, 'kind' => $operands > 1 ? self::NUMERIC : self::UNKNOWN, 'operand' => null];
     }
 
     /** A value, compared or not with others. */
@@ -1466,7 +1465,7 @@ final class Expressions
         return 'mysql_compare(quote(' . $value['text'] . '), ' . $literal['text'] . ') ' . ($mirrored ? self::MIRROR[$operator] : $operator) . ' 0';
     }
 
-    private function in(array $left, string $gap, string $not): ?string
+    private function in(array $left, string $gap, string $not): string
     {
         $in = $this->tokens[$this->at++] . $this->space();
         $start = $this->at;

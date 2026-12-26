@@ -535,7 +535,7 @@ final class Functions
             if ($m['h'] < 1 || $m['h'] > 12) {
                 return null;
             }
-            $hour = $m['h'] % 12 + (strtoupper($m['p'] ?? '') === 'PM' ? 12 : 0);
+            $hour = (int) $m['h'] % 12 + (strtoupper($m['p'] ?? '') === 'PM' ? 12 : 0);
         }
         $time = sprintf('%02d:%02d:%02d', $hour, $m['i'] ?? 0, $m['s'] ?? 0) . (isset($m['f']) ? '.' . str_pad($m['f'], 6, '0') : '');
         if ($hour > 23 || ($m['i'] ?? 0) > 59 || ($m['s'] ?? 0) > 59) {
@@ -545,7 +545,7 @@ final class Functions
         if (array_intersect_key($m, ['Y' => 1, 'y' => 1, 'm' => 1, 'M' => 1, 'd' => 1]) === []) {
             return $hasTime ? $time : null;
         }
-        $year = (int) ($m['Y'] ?? (isset($m['y']) ? $m['y'] + ($m['y'] < 70 ? 2000 : 1900) : 0));
+        $year = (int) ($m['Y'] ?? (isset($m['y']) ? (int) $m['y'] + ($m['y'] < 70 ? 2000 : 1900) : 0));
         $month = (int) ($m['m'] ?? 0);
         foreach (isset($m['M']) ? self::MONTHS : [] as $i => $name) {
             if (strncasecmp($name, $m['M'], 3) === 0) {

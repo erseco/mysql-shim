@@ -197,7 +197,7 @@ final class Calls
     }
 
     /** @param list<string> $arguments */
-    private static function substring(array $arguments): ?string
+    private static function substring(array $arguments): string
     {
         // SQLite gives the same for a position from 1 on, and that is what most statements have.
         $isPlain = preg_match('~^[1-9]\d*$~D', $arguments[1]) === 1 && preg_match('~^\d+$~D', $arguments[2] ?? '0') === 1;
@@ -208,7 +208,7 @@ final class Calls
     /** HEX() of a number is its hexadecimal form, and of anything else, the one of its bytes. */
     private static function hex(string $value): string
     {
-        return 'CASE TYPEOF(' . $value . ") WHEN 'null' THEN NULL WHEN 'integer' THEN PRINTF('%X', " . $value . ")"
+        return 'CASE TYPEOF(' . $value . ") WHEN 'null' THEN NULL WHEN 'integer' THEN PRINTF('%X', " . $value . ')'
             . " WHEN 'real' THEN PRINTF('%X', CAST(ROUND(" . $value . ') AS INTEGER)) ELSE HEX(' . $value . ') END';
     }
 

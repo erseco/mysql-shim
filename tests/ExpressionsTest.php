@@ -609,7 +609,7 @@ final class ExpressionsTest extends TestCase
             "SELECT MIN(CONCAT(bin, '')) k, MAX(CONCAT(t, '') COLLATE NOCASE) l, COUNT(DISTINCT CONCAT(bin, '')) m, COUNT(DISTINCT CONCAT(t, '') COLLATE NOCASE) n FROM c",
         ];
         yield 'columns that hold dates' => [
-            "SELECT 1 FROM c WHERE day < made AND made > day AND day < stamp AND made < stamp AND day <= day AND made < num",
+            'SELECT 1 FROM c WHERE day < made AND made > day AND day < stamp AND made < stamp AND day <= day AND made < num',
             "SELECT 1 FROM c WHERE CONCAT(day, ' 00:00:00') < made AND made > CONCAT(day, ' 00:00:00') AND CONCAT(day, ' 00:00:00') < stamp AND made < stamp AND day <= day AND made < num",
         ];
         yield 'dates that are computed' => [
@@ -625,7 +625,7 @@ final class ExpressionsTest extends TestCase
             "SELECT 1 FROM c WHERE made > CONCAT('2024-01-05', ' 00:00:00') AND '2024-01-05 00:00:00' = CONCAT(t, '') AND TIME(made) > '10:00'",
         ];
         yield 'dates as numbers' => [
-            "SELECT day + 0 k, made * 1 l, CAST(day AS SIGNED) m, made - day n, -day o FROM c WHERE day + 1 > 20240105",
+            'SELECT day + 0 k, made * 1 l, CAST(day AS SIGNED) m, made - day n, -day o FROM c WHERE day + 1 > 20240105',
             "SELECT (DATE_FORMAT(day, '%Y%m%d') + 0) + 0 k, (DATE_FORMAT(made, '%Y%m%d%H%i%s') + 0) * 1 l, CAST((DATE_FORMAT(day, '%Y%m%d') + 0) AS SIGNED) m, (DATE_FORMAT(made, '%Y%m%d%H%i%s') + 0) - (DATE_FORMAT(day, '%Y%m%d') + 0) n, -(DATE_FORMAT(day, '%Y%m%d') + 0) o FROM c WHERE (DATE_FORMAT(day, '%Y%m%d') + 0) + 1 > 20240105",
         ];
         yield 'casts of dates' => [
@@ -637,7 +637,7 @@ final class ExpressionsTest extends TestCase
             "SELECT CAST(num AS SIGNED) k, CAST(ROUND(num * 1.5) AS SIGNED) l, CAST(t AS UNSIGNED) m, CAST('5' AS SIGNED) n, CAST(ROUND(1.5) AS SIGNED) o, CAST(7 AS SIGNED) p, CAST(ROUND(1e3) AS SIGNED) q, ROUND(t, 2) r, ROUND(num, 0) s, CAST(t AS DOUBLE) u, CAST(ROUND((num > 1 AND t)) AS SIGNED) v FROM c",
         ];
         yield 'more bits' => [
-            "SELECT 1 | 2 & 3 k, 1 << 2 + 1 l, num ^ 2 * 3 m, (1 | 2) + 3 n, 5 - (3 | num) o, 1 & (2 | 4) p, ~num | 1 q, num | (num >> 1) & 7 r",
+            'SELECT 1 | 2 & 3 k, 1 << 2 + 1 l, num ^ 2 * 3 m, (1 | 2) + 3 n, 5 - (3 | num) o, 1 & (2 | 4) p, ~num | 1 q, num | (num >> 1) & 7 r',
             'SELECT 1 | (2 & 3) k, 1 << 2 + 1 l, CAST(bitxor(CAST(num AS CHAR), CAST(2 AS CHAR)) AS SIGNED) * 3 m, (1 | 2) + 3 n, 5 - (3 | num) o, 1 & (2 | 4) p, ~num | 1 q, num | ((num >> 1) & 7) r',
         ];
         yield 'more signs' => [

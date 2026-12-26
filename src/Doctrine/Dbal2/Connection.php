@@ -21,9 +21,7 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
     private int $lastInsertId = 0;
     private ?QueryException $lastError = null;
 
-    public function __construct(private readonly Engine $engine)
-    {
-    }
+    public function __construct(private readonly Engine $engine) {}
 
     public function engine(): Engine
     {
@@ -111,6 +109,8 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
 
     /**
      * {@inheritdoc}
+     *
+     * @return int
      */
     public function exec($sql)
     {
@@ -119,6 +119,8 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
 
     /**
      * {@inheritdoc}
+     *
+     * @return string
      */
     public function lastInsertId($name = null)
     {

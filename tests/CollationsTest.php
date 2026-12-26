@@ -30,7 +30,7 @@ final class CollationsTest extends TestCase
     public function testBinaryCollationsCompareBytes(string $name): void
     {
         $row = self::pdo()->query(
-            "SELECT 'a' = 'A' COLLATE $name, 'a' = 'a' COLLATE $name, 'a' < 'b' COLLATE $name, 'B' < 'a' COLLATE $name"
+            "SELECT 'a' = 'A' COLLATE $name, 'a' = 'a' COLLATE $name, 'a' < 'b' COLLATE $name, 'B' < 'a' COLLATE $name",
         )->fetch(\PDO::FETCH_NUM);
 
         self::assertSame([0, 1, 1, 1], $row);
@@ -49,7 +49,7 @@ final class CollationsTest extends TestCase
     {
         $row = self::pdo()->query(
             "SELECT 'a' = 'A' COLLATE $name, 'ñ' = 'Ñ' COLLATE $name, 'a' = 'b' COLLATE $name,"
-            . " 'B' < 'a' COLLATE $name, 'a' < 'B' COLLATE $name, 'a' = 'á' COLLATE $name"
+            . " 'B' < 'a' COLLATE $name, 'a' < 'B' COLLATE $name, 'a' = 'á' COLLATE $name",
         )->fetch(\PDO::FETCH_NUM);
 
         self::assertSame([1, 1, 0, 0, 1, 0], $row);

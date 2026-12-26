@@ -25,9 +25,7 @@ final class Schema
      * @param \Closure(string): list<array{0: mixed, 1: mixed, 2: mixed, 3: mixed}> $describe
      *        Gives the name, MySQL type, scale and extra attributes of each column of a table.
      */
-    public function __construct(private readonly \PDO $pdo, private readonly \Closure $describe)
-    {
-    }
+    public function __construct(private readonly \PDO $pdo, private readonly \Closure $describe) {}
 
     /** How SQLite stores a column: TEXT, INTEGER, REAL or BLOB. Null when there is no such column. */
     public function storage(string $table, string $column): ?string
@@ -49,7 +47,7 @@ final class Schema
         if (!isset($this->binary[$table])) {
             $definition = $this->pdo->query(
                 'SELECT sql FROM (SELECT sql, name, type, 0 AS n FROM sqlite_temp_master UNION ALL SELECT sql, name, type, 1 FROM sqlite_master)'
-                . " WHERE type = 'table' AND name = " . $this->pdo->quote($table) . ' COLLATE NOCASE ORDER BY n LIMIT 1'
+                . " WHERE type = 'table' AND name = " . $this->pdo->quote($table) . ' COLLATE NOCASE ORDER BY n LIMIT 1',
             )->fetchColumn();
             preg_match_all('~^\s*[`"]([^`"]+)[`"]\s+TEXT\b[^\n]*?\sCOLLATE\s+BINARY\b~mi', (string) $definition, $columns);
             $this->binary[$table] = array_change_key_case(array_fill_keys($columns[1], true));

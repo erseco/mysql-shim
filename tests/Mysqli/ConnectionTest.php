@@ -154,7 +154,7 @@ final class ConnectionTest extends TestCase
         $connection = self::connection();
 
         self::assertTrue($connection->multi_query(
-            "INSERT INTO t (name) VALUES ('a;b');\n;\nINSERT INTO t (name) VALUES ('c') ; SELECT name FROM t ORDER BY id"
+            "INSERT INTO t (name) VALUES ('a;b');\n;\nINSERT INTO t (name) VALUES ('c') ; SELECT name FROM t ORDER BY id",
         ));
         self::assertSame(1, $connection->insert_id);
         self::assertFalse($connection->store_result());
@@ -180,7 +180,7 @@ final class ConnectionTest extends TestCase
         $connection = self::connection();
 
         self::assertTrue($connection->multi_query(
-            "INSERT INTO t (name) VALUES ('a'); INSERT INTO t (name) VALUES ('a'); INSERT INTO t (name) VALUES ('z')"
+            "INSERT INTO t (name) VALUES ('a'); INSERT INTO t (name) VALUES ('a'); INSERT INTO t (name) VALUES ('z')",
         ));
         self::assertTrue($connection->more_results());
         self::assertFalse($connection->next_result());

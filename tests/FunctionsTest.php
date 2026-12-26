@@ -41,7 +41,7 @@ final class FunctionsTest extends TestCase
     public function testMysqlComparison(): void
     {
         $compare = static fn (string $left, string $right): mixed => self::value(
-            "mysql_compare(quote($left), $right)"
+            "mysql_compare(quote($left), $right)",
         );
 
         // A number against a string that holds a number: by value.
@@ -74,7 +74,7 @@ final class FunctionsTest extends TestCase
     public function testMysqlComparisonWithARange(): void
     {
         $between = static fn (string $left, string $low, string $high): mixed => self::value(
-            "mysql_compare(quote($left), $low, $high)"
+            "mysql_compare(quote($left), $low, $high)",
         );
 
         self::assertSame(-1, $between('4', "'5'", "'10'"));

@@ -16,7 +16,7 @@ use MysqlShim\QueryException;
  * A statement whose parameters are written into the SQL when it runs, as the
  * MySQL drivers do when they emulate prepared statements.
  *
- * @implements \IteratorAggregate<int, mixed>
+ * @implements \IteratorAggregate<mixed, mixed>
  */
 final class Statement implements \IteratorAggregate, DriverStatement, DriverResult
 {
@@ -32,9 +32,7 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
     private int $affectedRows = 0;
     private int $fetchMode = FetchMode::MIXED;
 
-    public function __construct(private readonly Connection $connection, private readonly string $sql)
-    {
-    }
+    public function __construct(private readonly Connection $connection, private readonly string $sql) {}
 
     /**
      * {@inheritdoc}
@@ -92,6 +90,8 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
 
     /**
      * {@inheritdoc}
+     *
+     * @return int
      */
     public function rowCount()
     {
@@ -221,6 +221,8 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
 
     /**
      * {@inheritdoc}
+     *
+     * @return string|null
      */
     public function errorCode()
     {

@@ -1,0 +1,15 @@
+parameters:
+    level: 5
+    paths:
+        - src
+        - bin
+        - autoload.php
+    scanDirectories:
+        - vendor/wordpress/sqlite-database-integration/wp-includes/database
+    phpVersion:
+        min: 80100
+        max: 80599
+    # Options come from applications, so their documented types are checked at run time.
+    treatPhpDocTypesAsCertain: false
+    # Expressions moves through its tokens, so the same call gives different answers.
+    rememberPossiblyImpureFunctionValues: false

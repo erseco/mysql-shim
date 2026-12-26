@@ -29,7 +29,7 @@ final class Engine
     private ?\WP_MySQL_On_SQLite $translator = null;
     private bool $strict = true;
     private bool $lexical = true;
-    private readonly Schema $schema;
+    private Schema $schema;
     private readonly SchemaChanges $changes;
     private readonly InsertIds $ids;
     /** With SET autocommit = 0, every statement is in a transaction. */
@@ -53,7 +53,7 @@ final class Engine
         $this->canned = new CannedAnswers($options['variables'] ?? []);
         $this->schema = new Schema($pdo, fn (string $table): array => $this->translator()->query(
             'SELECT COLUMN_NAME, DATA_TYPE, NUMERIC_SCALE, EXTRA FROM information_schema.columns'
-            . ' WHERE table_schema = DATABASE() AND table_name = ' . $this->pdo->quote($table) . ' ORDER BY ORDINAL_POSITION'
+            . ' WHERE table_schema = DATABASE() AND table_name = ' . $this->pdo->quote($table) . ' ORDER BY ORDINAL_POSITION',
         )->fetchAll(\PDO::FETCH_NUM));
         $this->changes = new SchemaChanges(
             $pdo,

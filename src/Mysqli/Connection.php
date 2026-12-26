@@ -34,9 +34,7 @@ final class Connection
     private ?Result $stored = null;
     private string $charset = 'utf8mb4';
 
-    public function __construct(private readonly Engine $engine, public string $server_info)
-    {
-    }
+    public function __construct(private readonly Engine $engine, public string $server_info) {}
 
     public function engine(): Engine
     {

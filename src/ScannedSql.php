@@ -23,6 +23,5 @@ final class ScannedSql
         public readonly array $literals,
         public readonly bool $hasBackslash,
         public readonly bool $terminated = true,
-    ) {
-    }
+    ) {}
 }

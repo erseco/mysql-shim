@@ -134,8 +134,11 @@ final class DriverTest extends TestCase
     {
         $dbal = self::dbal();
 
-        self::assertSame(1, $dbal->insert('item', ['title' => 'First', 'body' => "it's", 'score' => 1.5, 'is_public' => true],
-            ['is_public' => ParameterType::BOOLEAN]));
+        self::assertSame(1, $dbal->insert(
+            'item',
+            ['title' => 'First', 'body' => "it's", 'score' => 1.5, 'is_public' => true],
+            ['is_public' => ParameterType::BOOLEAN],
+        ));
         self::assertSame('1', $dbal->lastInsertId());
         $dbal->insert('item', ['title' => 'Second', 'body' => null]);
         self::assertSame('2', $dbal->lastInsertId());

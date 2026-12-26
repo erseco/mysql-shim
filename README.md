@@ -1,5 +1,7 @@
 # mysql-shim
 
+[![CI](https://github.com/erseco/mysql-shim/actions/workflows/ci.yml/badge.svg)](https://github.com/erseco/mysql-shim/actions/workflows/ci.yml)
+
 The MySQL dialect on a SQLite file, for PHP applications that run in PHP-WASM
 playgrounds where there is no MySQL server and no `mysqli` or `pdo_mysql`
 extension.
@@ -15,8 +17,18 @@ where the connection to the server would be:
 
 It is meant for one user and one connection. It is not a MySQL server.
 
-Background and measurements:
-[ADR-0056](../../docs/architecture/adr/ADR-0056-mysql-dialect-on-sqlite.md).
+It is a transitional library: generic fixes go to the translator first, and
+leave this repository when they are released there. See
+[why it exists](docs/adr/0001-keep-a-small-transitional-library.md) and
+[what is waiting upstream](docs/upstream-status.md).
+
+Used by [moodle-playground](https://github.com/ateeducacion/moodle-playground),
+[omeka-s-playground](https://github.com/ateeducacion/omeka-s-playground) and
+[facturascripts-playground](https://github.com/erseco/facturascripts-playground).
+
+## Requirements
+
+PHP 8.1 or later, with `pdo_sqlite` and `mbstring`.
 
 ## Entry points
 
@@ -134,6 +146,8 @@ error.
 ```sh
 composer install          # also patches the translator in vendor/
 composer test             # PHPUnit
+composer lint             # coding standard; composer fix applies it
+composer analyse          # PHPStan
 composer mutation         # Infection; needs pcov or Xdebug
 ```
 
@@ -153,5 +167,6 @@ php tests/reference/record.php 'mysql:host=127.0.0.1;port=33999;dbname=shim' roo
 
 ## Licence
 
-GPL-3.0-or-later. The translator it installs is GPL-2.0-or-later and stays
-under its own licence.
+[GPL-3.0-or-later](LICENSE). The translator is a separate work by the WordPress
+contributors under GPL-2.0-or-later. `bin/build-dist.sh` downloads and patches
+it, so a built copy holds both, and its README.txt keeps the translator's notice.

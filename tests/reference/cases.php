@@ -83,7 +83,7 @@ return [
         // Lists and ranges.
         "SELECT id FROM t WHERE COALESCE(n, 0) IN ('5', '6')",
         "SELECT id FROM t WHERE COALESCE(n, 0) NOT IN ('5', '6') ORDER BY id",
-        "SELECT id FROM t WHERE COALESCE(x, 0) IN (5, 20) ORDER BY id",
+        'SELECT id FROM t WHERE COALESCE(x, 0) IN (5, 20) ORDER BY id',
         "SELECT id FROM t WHERE n + 1 IN ('6', 8) ORDER BY id",
         "SELECT id FROM t WHERE CASE WHEN n = 0 THEN 1 ELSE n END BETWEEN '6' AND '8'",
         "SELECT id FROM t WHERE COALESCE(n, 0) NOT BETWEEN '6' AND '8' ORDER BY id",
@@ -96,7 +96,7 @@ return [
         'SELECT id FROM t WHERE ABS(id) > 0 AND x < 10',
         'SELECT u.id FROM t JOIN u ON u.t_id = t.id WHERE u.title > 4 AND t.x < 30 ORDER BY u.id',
         'SELECT x > 18 FROM t ORDER BY id',
-        "SELECT id FROM t WHERE SUBSTRING(x, 1, 1) = 2",
+        'SELECT id FROM t WHERE SUBSTRING(x, 1, 1) = 2',
         "SELECT id FROM t WHERE CONCAT(x, '0') > 100 ORDER BY id",
         'SELECT MAX(x) > 18, MIN(x) = 100 FROM t',
         // Division and the operators SQLite lacks.
@@ -119,7 +119,7 @@ return [
         'SELECT * FROM ((SELECT 1 AS a) UNION (SELECT 2 AS a)) q ORDER BY a',
         'SELECT 7 AS a UNION (SELECT id FROM t WHERE id > 3) ORDER BY 1',
         '(SELECT id FROM t WHERE id = 1) UNION SELECT id FROM t WHERE id = 2 ORDER BY id',
-        "SELECT id FROM t WHERE id IN ((SELECT id FROM t WHERE id = 1) UNION (SELECT t_id FROM u)) ORDER BY id",
+        'SELECT id FROM t WHERE id IN ((SELECT id FROM t WHERE id = 1) UNION (SELECT t_id FROM u)) ORDER BY id',
         '(SELECT id FROM t WHERE id < 3) ORDER BY id DESC',
         '((SELECT 1 AS a) UNION (SELECT 2)) UNION ALL (SELECT 3) ORDER BY a',
         // HAVING without GROUP BY.
@@ -227,7 +227,7 @@ return [
         ["INSERT INTO t (id, d) VALUES (24, '2.000005'), (25, 2.0000049), (26, NULL)", 'SELECT d FROM t WHERE id BETWEEN 24 AND 26 ORDER BY id'],
         ['INSERT INTO t (id, d) SELECT 27, SUM(d) / 7 FROM t WHERE id < 4', 'SELECT d FROM t WHERE id = 27'],
         ["INSERT INTO u VALUES (11, 1, 'whole', NULL, NULL, '1.005', '2.5')", 'SELECT score, hits FROM u WHERE id = 11'],
-        ["INSERT INTO u (id, score) VALUES (11, 0) ON DUPLICATE KEY UPDATE score = score + 0.125, hits = VALUES(id)", 'SELECT score, hits FROM u WHERE id = 11'],
+        ['INSERT INTO u (id, score) VALUES (11, 0) ON DUPLICATE KEY UPDATE score = score + 0.125, hits = VALUES(id)', 'SELECT score, hits FROM u WHERE id = 11'],
         ["DELETE FROM u WHERE hits + 0 = '11'", 'SELECT COUNT(*) FROM u WHERE id = 11'],
         // Joins in an UPDATE.
         ["UPDATE t LEFT JOIN u ON u.t_id = t.id SET t.x = 'none' WHERE u.id IS NULL", 'SELECT id, x FROM t ORDER BY id'],

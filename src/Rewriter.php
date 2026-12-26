@@ -56,14 +56,6 @@ final class Rewriter
     /** What can stand on either side of an operator: a group, a call, a name, a number or a literal. */
     private const OPERAND = '(?:(?:[A-Za-z_][A-Za-z0-9_$]*\s*)?(\((?:[^()]++|(?-1))*+\))|[A-Za-z0-9_$.`]+|\x00\d+\x00)';
 
-    /** Words that can come right before an expression and are not part of it. */
-    private const KEYWORDS = [
-        'SELECT' => true, 'DISTINCT' => true, 'ALL' => true, 'WHERE' => true, 'AND' => true, 'OR' => true, 'NOT' => true,
-        'ON' => true, 'WHEN' => true, 'THEN' => true, 'ELSE' => true, 'CASE' => true, 'HAVING' => true, 'BY' => true,
-        'SET' => true, 'VALUES' => true, 'IN' => true, 'AS' => true, 'FROM' => true, 'LIKE' => true, 'BETWEEN' => true,
-        'IS' => true, 'LIMIT' => true, 'OFFSET' => true, 'RETURN' => true, 'UNION' => true, 'EXISTS' => true, 'JOIN' => true,
-    ];
-
     /**
      * @param Schema|null $schema        Tells the type of a column. Without it, only what the statement says is known.
      * @param bool        $roundIntegers See Expressions::rewrite().

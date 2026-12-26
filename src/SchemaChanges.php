@@ -160,7 +160,7 @@ final class SchemaChanges
     {
         $table = preg_match('~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')~i', $skeleton, $match) === 1 ? self::name($match[1]) : '';
         $orphans = fn (): int => (int) $this->pdo->query(
-            'SELECT COUNT(*) FROM pragma_foreign_key_check(' . $this->pdo->quote($table) . ')'
+            'SELECT COUNT(*) FROM pragma_foreign_key_check(' . $this->pdo->quote($table) . ')',
         )->fetchColumn();
 
         $before = $orphans();
@@ -361,7 +361,7 @@ final class SchemaChanges
         }
         $found = $translator->query(
             'SELECT COLUMN_TYPE, COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()'
-            . ' AND TABLE_NAME = ' . $this->pdo->quote($table) . ' AND COLUMN_NAME = ' . $this->pdo->quote($column)
+            . ' AND TABLE_NAME = ' . $this->pdo->quote($table) . ' AND COLUMN_NAME = ' . $this->pdo->quote($column),
         )->fetch(\PDO::FETCH_NUM);
         if ($found === false) {
             return null;
@@ -392,7 +392,7 @@ final class SchemaChanges
     {
         return $this->pdo->query(
             'SELECT 1 FROM ' . ($temporary ? 'sqlite_temp_master' : 'sqlite_master')
-            . " WHERE type = 'table' AND name = " . $this->pdo->quote($table) . ' COLLATE NOCASE'
+            . " WHERE type = 'table' AND name = " . $this->pdo->quote($table) . ' COLLATE NOCASE',
         )->fetchColumn() !== false;
     }
 
@@ -438,7 +438,7 @@ final class SchemaChanges
     {
         return $translator->query(
             'SELECT CONSTRAINT_NAME, TABLE_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS'
-            . ' WHERE CONSTRAINT_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = ' . $this->pdo->quote($table)
+            . ' WHERE CONSTRAINT_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = ' . $this->pdo->quote($table),
         )->fetchAll(\PDO::FETCH_NUM);
     }
 

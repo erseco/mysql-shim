@@ -261,7 +261,7 @@ final class EngineTest extends TestCase
 
         $first = $engine->query("INSERT INTO mdl_user (name) VALUES ('ana')");
         $second = $engine->query("INSERT INTO mdl_user (name) VALUES ('luis'), ('eva')");
-        $update = $engine->query("UPDATE mdl_user SET age = 5 WHERE id > 1");
+        $update = $engine->query('UPDATE mdl_user SET age = 5 WHERE id > 1');
         $delete = $engine->query('DELETE FROM mdl_user WHERE id = 1');
 
         self::assertFalse($first->hasRows);
@@ -706,7 +706,7 @@ final class EngineTest extends TestCase
         $statements = [
             "INSERT INTO mdl_user (name, note, score, age) VALUES ('ana', 'First', 1.5, 30)",
             "INSERT INTO mdl_user (name, note, score, age) VALUES ('Luis', NULL, '2.25', '41'), ('eva', 'x', 3, NULL)",
-            "INSERT INTO mdl_user (name, age) VALUES (123, 7.9)",
+            'INSERT INTO mdl_user (name, age) VALUES (123, 7.9)',
             "INSERT INTO mdl_user (name) VALUES ('ana')",
             "UPDATE mdl_user SET age = age + 1, note = 'changed' WHERE name = 'ANA'",
             "UPDATE mdl_user SET score = '9.5' WHERE id IN (2, 3)",
@@ -717,7 +717,7 @@ final class EngineTest extends TestCase
             "SELECT id FROM mdl_user WHERE name LIKE 'L%' ORDER BY id",
             "SELECT id FROM mdl_user WHERE note LIKE '%\\\\_%' ESCAPE '\\\\'",
             "SELECT id FROM mdl_user WHERE age = '31'",
-            "SELECT id FROM mdl_user WHERE name = 123",
+            'SELECT id FROM mdl_user WHERE name = 123',
             'SELECT COUNT(*), SUM(age), MAX(score), MIN(name), AVG(age) FROM mdl_user',
             "SELECT COUNT('x') FROM mdl_user WHERE age IS NOT NULL",
             'SELECT age, COUNT(*) c FROM mdl_user GROUP BY age HAVING COUNT(*) >= 1 ORDER BY age',
@@ -872,7 +872,7 @@ final class EngineTest extends TestCase
         yield 'case insensitive regexp' => ["SELECT name FROM mdl_user WHERE name REGEXP '^t'", [['Two']]];
         yield 'case sensitive not regexp' => ["SELECT name FROM mdl_user WHERE name COLLATE utf8mb4_bin NOT REGEXP 'e$' ORDER BY id", [['ÖNE'], ['Two']]];
         yield 'unicode lower' => ["SELECT name FROM mdl_user WHERE LOWER(name) COLLATE utf8mb4_bin = LOWER('ÖNE') ORDER BY id", [['öne'], ['ÖNE']]];
-        yield 'unicode upper' => ["SELECT UPPER(name) FROM mdl_user WHERE id = 2", [['ÖNE']]];
+        yield 'unicode upper' => ['SELECT UPPER(name) FROM mdl_user WHERE id = 2', [['ÖNE']]];
     }
 
     /** @param list<list<mixed>> $expected */

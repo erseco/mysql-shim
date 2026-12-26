@@ -30,7 +30,7 @@ final class PassthroughPolicyTest extends TestCase
         yield 'string functions' => ["SELECT SUBSTR(a, 1, 2), SUBSTRING(a, 2), REPLACE(a, 'x', 'y'), TRIM(a), LTRIM(a), RTRIM(a) FROM t", 'SELECT'];
         yield 'subquery and in list' => ['SELECT * FROM t WHERE id IN (1, 2) AND EXISTS (SELECT 1 FROM u WHERE u.t = t.id) AND NOT (a = 1 OR (b = 2))', 'SELECT'];
         yield 'derived table and join' => ['SELECT x.id FROM (SELECT id FROM t) x JOIN u ON (u.id = x.id) LEFT JOIN v USING (id)', 'SELECT'];
-        yield 'case expression' => ["SELECT CASE WHEN (a = 1) THEN (2) ELSE (3) END FROM t ORDER BY (a), b DESC", 'SELECT'];
+        yield 'case expression' => ['SELECT CASE WHEN (a = 1) THEN (2) ELSE (3) END FROM t ORDER BY (a), b DESC', 'SELECT'];
         yield 'distinct and limit' => ['SELECT DISTINCT (a) FROM t ORDER BY a LIMIT 5, 10', 'SELECT'];
         yield 'backtick identifiers' => ['SELECT `t`.`id` FROM `t` WHERE `t`.`a` = 1', 'SELECT'];
         yield 'collation' => ["SELECT * FROM t WHERE a = 'x' COLLATE utf8mb4_bin", 'SELECT'];
@@ -45,7 +45,7 @@ final class PassthroughPolicyTest extends TestCase
         yield 'short date-like text' => ["SELECT * FROM t WHERE d = '1-2-3'", 'SELECT'];
         yield 'insert' => ["INSERT INTO mdl_user (a, b) VALUES ('x', 5)", 'INSERT'];
         yield 'insert with backticks' => ["INSERT INTO `mdl_user` (`a`,`b`) VALUES('x',5)", 'INSERT'];
-        yield 'multi-row insert' => ["insert into t (a) values (1), (2)", 'INSERT'];
+        yield 'multi-row insert' => ['insert into t (a) values (1), (2)', 'INSERT'];
         yield 'update' => ["UPDATE mdl_user SET a = 'x', b = b + 1 WHERE id = 5", 'UPDATE'];
         yield 'delete' => ['DELETE FROM mdl_user WHERE id = 5', 'DELETE'];
         yield 'delete everything' => ['DELETE FROM mdl_user', 'DELETE'];
@@ -65,7 +65,7 @@ final class PassthroughPolicyTest extends TestCase
         yield 'empty' => [''];
         yield 'ddl' => ['CREATE TABLE t (id INT)'];
         yield 'show' => ['SHOW TABLES'];
-        yield 'set' => ["SET NAMES utf8mb4"];
+        yield 'set' => ['SET NAMES utf8mb4'];
         yield 'transaction' => ['START TRANSACTION'];
         yield 'begin' => ['BEGIN'];
         yield 'replace' => ['REPLACE INTO t (a) VALUES (1)'];
@@ -198,7 +198,7 @@ final class PassthroughPolicyTest extends TestCase
     {
         self::assertSame(
             ['table' => 'mdl_user', 'columns' => ['a']],
-            PassthroughPolicy::writeTarget('INSERT', 'INSERT INTO mdl_user (a) VALUES ((SELECT a FROM t ORDER BY a LIMIT 1))')
+            PassthroughPolicy::writeTarget('INSERT', 'INSERT INTO mdl_user (a) VALUES ((SELECT a FROM t ORDER BY a LIMIT 1))'),
         );
     }
 

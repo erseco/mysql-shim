@@ -20,8 +20,7 @@ final class Result
         public readonly int $affectedRows,
         public readonly int $insertId,
         public readonly array $computed = [],
-    ) {
-    }
+    ) {}
 
     /**
      * @param list<string>      $columns

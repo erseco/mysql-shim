@@ -65,13 +65,14 @@ rm -rf "$TARGET/src" "$TARGET/translator"
 mkdir -p "$TARGET"
 cp -R "$LIBRARY_DIR/src" "$TARGET/src"
 cp "$LIBRARY_DIR/autoload.php" "$TARGET/autoload.php"
+cp "$LIBRARY_DIR/LICENSE" "$TARGET/LICENSE"
 mv "$WORK/plugin-sqlite-database-integration/wp-includes/database" "$TARGET/translator"
 "$PHP_BIN" "$LIBRARY_DIR/bin/patch-translator.php" "$TARGET/translator" >&2
 
 cat > "$TARGET/README.txt" <<NOTE
 MySQL dialect on SQLite.
 
-src/         ateeducacion/moodle-playground, php/mysql-shim (GPL-3.0-or-later)
+src/         erseco/mysql-shim (GPL-3.0-or-later)
 translator/  WordPress/sqlite-database-integration ${TRANSLATOR_VERSION} (GPL-2.0-or-later),
              with the fixes listed in bin/patch-translator.php of the library.
 

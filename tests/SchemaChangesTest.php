@@ -254,7 +254,7 @@ final class SchemaChangesTest extends TestCase
         self::assertStringNotContainsString('FOREIGN KEY', $definition);
         self::assertStringNotContainsString('AUTO_INCREMENT=', $definition);
         self::assertSame([], self::rows($engine, 'SELECT * FROM p2'));
-        self::assertSame(1, $engine->query("INSERT INTO p2 (up) VALUES (99)")->insertId);
+        self::assertSame(1, $engine->query('INSERT INTO p2 (up) VALUES (99)')->insertId);
         self::assertSame([[1, 'x', 99]], self::rows($engine, 'SELECT * FROM p2'));
         self::assertSame([], self::rows($engine, 'SELECT n FROM lone'));
 
