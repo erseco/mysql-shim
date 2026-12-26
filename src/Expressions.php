@@ -125,6 +125,8 @@ final class Expressions
     private const LAST_BITWISE = 3;
 
     private const DATE_TYPES = ['date' => true, 'datetime' => true, 'timestamp' => true, 'time' => true, 'year' => true];
+    /** What a date has between its digits. Without it, it is the number that MySQL reads. */
+    private const SEPARATORS = ['date' => ['-'], 'datetime' => ['-', ':', ' '], 'time' => [':']];
     private const INTEGER_TYPES = [
         'tinyint' => true, 'smallint' => true, 'mediumint' => true, 'int' => true, 'integer' => true, 'bigint' => true,
     ];
@@ -164,6 +166,10 @@ final class Expressions
     private array $with = [];
     /** @var array<int|string, true> The names and the subqueries being looked up. WITH RECURSIVE reads from itself. */
     private array $following = [];
+    /** @var array<int|string, true> The ones that were found again meanwhile: what depends on them is not complete. */
+    private array $repeated = [];
+    /** @var array<int|string, list<array>> What was found for each one. */
+    private array $found = [];
     /** The table an INSERT writes to, and its columns. */
     private string $target = '';
     /** @var list<string>|null */
@@ -174,6 +180,8 @@ final class Expressions
     private array $selected = [];
     /** @var array<string, array> The expressions it gives a name to, by that name. */
     private array $named = [];
+    /** @var array<int, true> The places of the values that it selects, up to now. */
+    private array $items = [];
     /** Whether a name was used before the FROM that explains it. */
     private bool $early = false;
     private int $wrapped = 0;
@@ -304,7 +312,7 @@ final class Expressions
      */
     private function level(bool $top = false, bool $union = false, bool $writes = false, bool $window = false): array
     {
-        $outer = [$this->clause, $this->target, $this->targetColumns, $this->unique, $this->selected, $this->named, $this->scope, $this->with];
+        $outer = [$this->clause, $this->target, $this->targetColumns, $this->unique, $this->selected, $this->named, $this->items, $this->scope, $this->with];
         $query = false;
         $tail = false;
         $binary = false;
@@ -358,15 +366,15 @@ final class Expressions
                     if ($selects !== [] && $selects !== [$this->scope]) {
                         // What a UNION gives, and not the tables of its last query.
                         $this->scope = $this->at;
-                        $this->queries[$this->at] = ['selects' => $selects, 'names' => []];
-                        $this->scopes[$this->at] = ['outer' => $outer[6], 'items' => [], 'from' => ['' => ['query' => $this->at]]];
+                        $this->keep($this->queries[$this->at], ['selects' => $selects, 'names' => []]);
+                        $this->scopes[$this->at] ??= ['outer' => $outer[7], 'items' => [], 'from' => ['' => ['query' => $this->at]]];
                     }
                 }
                 $text .= $this->clause($word);
                 if ($word === 'SELECT') {
-                    [$this->unique, $this->named] = [$union, []];
+                    [$this->unique, $this->named, $this->items] = [$union, [], []];
                     $selects[] = $this->scope = $this->at;
-                    $this->scopes[$this->scope] = ['outer' => $outer[6], 'items' => [], 'from' => $this->scopes[$this->scope]['from'] ?? []];
+                    $this->scopes[$this->scope] ??= ['outer' => $outer[7], 'items' => [], 'from' => []];
                     $text .= $this->modifiers();
                 }
                 if ($operand && in_array($this->word($this->next()), ['ALL', 'DISTINCT'], true)) {
@@ -405,7 +413,11 @@ final class Expressions
             }
             $text .= $piece . $this->space();
         }
-        [$this->clause, $this->target, $this->targetColumns, $this->unique, $this->selected, $this->named, $this->scope, $this->with] = $outer;
+        [$this->clause, $this->target, $this->targetColumns, $this->unique, $this->selected, $this->named, $this->items, $this->scope, $this->with] = $outer;
+        if (!$query && count($items) === 1) {
+            // A query in more parentheses.
+            $selects = $items[0]['selects'] ?? [];
+        }
 
         return [
             'text' => $text, 'kinds' => array_values($kinds), 'items' => array_values($items), 'selects' => $selects,
@@ -511,9 +523,9 @@ final class Expressions
                 $this->selected[$index] ??= $this->needsCollation($value['operand']);
                 $text = $this->unique ? $this->collate($value) : $value['text'];
                 if ($this->target !== '') {
-                    return [$this->store(['text' => $text] + $value, $this->target, $this->targetColumn($index)) . $this->alias($value, $index), $value];
+                    return [$this->store(['text' => $text] + $value, $this->target, $this->targetColumn($index)) . $this->alias($value, $index, $written), $value];
                 }
-                $alias = $this->alias($value, $index);
+                $alias = $this->alias($value, $index, $written);
 
                 // MySQL calls it what the statement says, and not what it has become.
                 return [$text . ($alias === '' && $text !== $written ? $this->nameAs($written) : $alias), $value];
@@ -552,7 +564,7 @@ final class Expressions
             $group = $this->group();
             $text = $group['text'];
             $from = ['query' => $start];
-            $this->queries[$start] = ['selects' => $group['selects'], 'names' => []];
+            $this->keep($this->queries[$start], ['selects' => $group['selects'], 'names' => []]);
         } elseif ($this->types[$start] === 'word' && !isset(self::CONNECTORS[strtoupper($token)])) {
             if ($this->token($this->next(1)) === '(') {
                 return $this->expression()['text'];
@@ -587,7 +599,7 @@ final class Expressions
                 $text .= $this->tokens[$this->at++];
             }
         }
-        $this->scopes[$this->scope]['from'][strtolower($alias ?? '')] = $from;
+        $this->keep($this->scopes[$this->scope]['from'][strtolower($alias ?? '')], $from);
 
         return $text;
     }
@@ -645,7 +657,7 @@ final class Expressions
             return '';
         }
         $this->target = self::lastPart($this->tokens[$this->at]);
-        $this->scopes[$this->scope]['from'][strtolower($this->target)] = ['table' => $this->target];
+        $this->keep($this->scopes[$this->scope]['from'][strtolower($this->target)], ['table' => $this->target]);
 
         return $this->tokens[$this->at++];
     }
@@ -677,7 +689,7 @@ final class Expressions
             return $text;
         }
         $query = $this->group();
-        $this->queries[$key] = ['selects' => $query['selects'], 'names' => $columns];
+        $this->keep($this->queries[$key], ['selects' => $query['selects'], 'names' => $columns]);
 
         return $text . $query['text'];
     }
@@ -730,8 +742,12 @@ final class Expressions
         return $text . $this->tokens[$this->at++];
     }
 
-    /** The name given to an item of a SELECT. Remembers what it stands for. */
-    private function alias(array $value, int $index): string
+    /**
+     * The name given to an item of a SELECT. Remembers what it stands for.
+     *
+     * @param string $written What the statement says, which is its name when it has no other.
+     */
+    private function alias(array $value, int $index, string $written): string
     {
         $i = $this->next();
         if ($this->word($i) === 'AS') {
@@ -740,7 +756,7 @@ final class Expressions
         $type = $this->types[$i] ?? '';
         $word = $this->word($i);
         if (($type !== 'word' && $type !== 'literal') || ($type === 'word' && $i === $this->next() && (isset(self::CLAUSES[$word]) || isset(self::CONNECTORS[$word])))) {
-            $this->select($index, trim($value['text']) === '*' ? '*' : $value['operand']['name'] ?? '', $value);
+            $this->select($index, isset($value['operand']['name']) && !str_ends_with($written, '*') ? self::lastPart($written) : $written, $value);
 
             return '';
         }
@@ -749,7 +765,7 @@ final class Expressions
             $text .= $this->tokens[$this->at++];
         }
         $name = $type === 'word' ? $this->tokens[$i] : $this->literals[self::index($this->tokens[$i])];
-        $this->select($index, $name, $value);
+        $this->select($index, self::lastPart($name), $value);
         if (!isset($value['operand']['name'])) {
             $this->named[strtolower(self::lastPart($name))] = $value;
         }
@@ -760,10 +776,19 @@ final class Expressions
     /** Remembers one of the values that a query selects. */
     private function select(int $index, string $name, array $value): void
     {
-        $items = &$this->scopes[$this->scope]['items'];
-        // Two pieces of a value that this class does not know.
-        $value = isset($items[$index]) ? ['kind' => self::UNKNOWN] : array_diff_key($value['operand'] ?? ['kind' => $value['kind']], ['text' => true, 'plain' => true, 'literal' => true]);
-        $items[$index] = [strtolower(str_ends_with($name, '*') ? str_replace('`', '', $name) : self::lastPart($name)), $value];
+        // Two pieces in one place are a value that this class does not know.
+        $value = isset($this->items[$index]) ? ['kind' => self::UNKNOWN] : $value['operand'] ?? ['kind' => $value['kind']];
+        $this->items[$index] = true;
+        $this->keep($this->scopes[$this->scope]['items'][$index], [strtolower($name), array_diff_key($value, ['text' => true, 'plain' => true, 'literal' => true])]);
+    }
+
+    /** Keeps something that names depend on. If it is new, what they stand for has to be worked out again. */
+    private function keep(mixed &$place, mixed $value): void
+    {
+        if ($place !== $value) {
+            $place = $value;
+            $this->found = [];
+        }
     }
 
     /** Whether the parenthesis here is a query of a UNION, or a whole statement. */
@@ -1418,7 +1443,7 @@ final class Expressions
             $values = count($columns) === 1 ? $columns[0][1] : [];
             $date = $this->commonDate($values);
 
-            return self::value($group['text'], self::common([$kind])) + ($date !== null
+            return self::value($group['text'], self::common([$kind])) + ['selects' => $group['selects']] + ($date !== null
                 ? ['date' => $date, 'collated' => true]
                 : ['collated' => count($group['kinds']) !== 1, 'binary' => array_filter($values, $this->isBinary(...)) !== []]);
         }
@@ -1673,20 +1698,8 @@ final class Expressions
         if (!self::isNumber($this->kind($other)) && !$this->isInteger($other)) {
             return [$date, $other];
         }
-        if ($type === 'time') {
-            return [$this->asNumber($date), $other];
-        }
-        if (!isset($date['name'])) {
-            // DATE_FORMAT() gives NULL for a date with zeros, and the row would be lost.
-            return [self::value('COALESCE(' . $this->asNumber($date)['text'] . ', ' . $date['text'] . ' * 0)', self::NUMERIC), $other];
-        }
-        // Only its digits, which also works for a date with zeros.
-        $digits = 'REPLACE(' . $date['text'] . ', ' . $this->add('-') . ', ' . $this->add('') . ')';
-        foreach ($type === 'date' ? [] : [':', ' '] as $separator) {
-            $digits = 'REPLACE(' . $digits . ', ' . $this->add($separator) . ', ' . $this->add('') . ')';
-        }
 
-        return [self::value('(' . $digits . ' + 0)', self::NUMERIC), $other];
+        return [$this->asNumber($date), $other];
     }
 
     /**
@@ -1722,7 +1735,9 @@ final class Expressions
         if (isset($value['table'])) {
             $type = $this->schema?->storage($value['table'], $value['column']) === 'TEXT' ? $this->schema->type($value['table'], $value['column']) : null;
 
-            return Dates::asNumber($type ?? '') === null ? null : ($type === 'timestamp' ? 'datetime' : $type);
+            $type = $type === 'timestamp' ? 'datetime' : $type ?? '';
+
+            return isset(self::SEPARATORS[$type]) ? $type : null;
         }
 
         return isset($value['name']) && $this->schema !== null ? $this->commonDate($this->sources($value)) : null;
@@ -1732,9 +1747,12 @@ final class Expressions
     private function asNumber(array $value): array
     {
         $value = $this->plain($value);
-        $format = Dates::asNumber($this->dateType($value) ?? '');
+        $digits = $value['text'];
+        foreach (self::SEPARATORS[$this->dateType($value) ?? ''] ?? [] as $separator) {
+            $digits = 'REPLACE(' . $digits . ', ' . $this->add($separator) . ', ' . $this->add('') . ')';
+        }
 
-        return $format === null ? $value : self::value('(DATE_FORMAT(' . $value['text'] . ', ' . $this->add($format) . ') + 0)', self::NUMERIC);
+        return $digits === $value['text'] ? $value : self::value('(' . $digits . ' + 0)', self::NUMERIC);
     }
 
     /**
@@ -1864,16 +1882,39 @@ final class Expressions
             return [$value];
         }
         $name = strtolower($value['name']);
-        $key = $value['scope'] . ($value['late'] ? ' late ' : ' ') . $name;
+
+        return $this->follow($value['scope'] . ($value['late'] ? ' late ' : ' ') . $name, function () use ($value, $name): array {
+            $dot = strrpos($name, '.');
+
+            return $this->lookUp($value, $dot === false ? null : self::lastPart(substr($name, 0, $dot)), self::lastPart($name));
+        });
+    }
+
+    /**
+     * What a name or a subquery stands for, worked out once. Nothing when that needs the same again.
+     *
+     * @param \Closure(): list<array> $find
+     *
+     * @return list<array>
+     */
+    private function follow(int|string $key, \Closure $find): array
+    {
+        if (isset($this->found[$key])) {
+            return $this->found[$key];
+        }
         if (isset($this->following[$key])) {
+            $this->repeated[$key] = true;
+
             return [];
         }
         $this->following[$key] = true;
-        $dot = strrpos($name, '.');
-        $sources = $this->lookUp($value, $dot === false ? null : self::lastPart(substr($name, 0, $dot)), self::lastPart($name));
-        unset($this->following[$key]);
+        $found = $find();
+        unset($this->following[$key], $this->repeated[$key]);
+        if ($this->repeated === []) {
+            $this->found[$key] = $found;
+        }
 
-        return $sources;
+        return $found;
     }
 
     /** @return list<array> See sources(). */
@@ -1897,36 +1938,33 @@ final class Expressions
                     }
                     continue;
                 }
-                foreach ($this->columnsOf($from['query']) as [$selected, $values]) {
+                $columns = $this->columnsOf($from['query']);
+                foreach ($columns as [$selected, $values]) {
                     if ($selected === $column) {
                         $found = [...$found, ...array_merge(...array_map($this->sources(...), $values))];
-                    } elseif ($selected === '*' && $found === []) {
-                        // It may be any column.
-                        return $alias === null ? self::NOBODY_KNOWS : [['kind' => self::UNKNOWN]];
                     }
                 }
+                if ($found === [] && ($alias !== null || in_array('*', array_column($columns, 0), true))) {
+                    // A column that it has, but nobody knows which one.
+                    return $alias === null ? self::NOBODY_KNOWS : [['kind' => self::UNKNOWN]];
+                }
             }
-            if ($alias !== null && isset($scope['from'][$alias])) {
+            if (isset($scope['from'][$alias ?? ''])) {
                 break;
             }
         }
 
-        return $found === [] ? self::NOBODY_KNOWS : $found;
+        // The queries of a UNION may read the same.
+        return $found === [] ? self::NOBODY_KNOWS : array_values(array_column(array_map(static fn (array $source): array => [serialize($source), $source], $found), 1, 0));
     }
 
     /** @return list<array{string, list<array>}> The columns of a subquery: see columns(). */
     private function columnsOf(int $query): array
     {
-        if (isset($this->following[$query])) {
-            return [];
-        }
         // It is being read when WITH RECURSIVE reads from itself.
         $this->early = $this->early || $this->queries[$query]['selects'] === [];
-        $this->following[$query] = true;
-        $columns = $this->columns($this->queries[$query]);
-        unset($this->following[$query]);
 
-        return $columns;
+        return $this->follow($query, fn (): array => $this->columns($this->queries[$query]));
     }
 
     /**
@@ -1958,8 +1996,9 @@ final class Expressions
                 $items[] = [$name, $value];
                 continue;
             }
+            $table = $name === '*' ? null : self::lastPart(substr($name, 0, -2));
             foreach ($this->scopes[$select]['from'] as $alias => $from) {
-                if ($name !== '*' && $name !== $alias . '.*') {
+                if ($table !== null && $table !== (string) $alias) {
                     continue;
                 }
                 $columns = isset($from['table']) ? $this->schema?->stored($from['table']) ?? [] : array_column($this->columnsOf($from['query']), 1, 0);

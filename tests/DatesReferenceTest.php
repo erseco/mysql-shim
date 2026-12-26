@@ -29,7 +29,7 @@ final class DatesReferenceTest extends TestCase
         $expected = json_decode((string) file_get_contents(__DIR__ . '/reference/dates.json'), true, 512, JSON_THROW_ON_ERROR)[$name];
         self::assertCount(count($group['statements']), $expected, 'Run tests/reference/record-dates.php.');
 
-        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR, 'passthrough' => $passthrough]);
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR, 'database' => 'shim_dates', 'passthrough' => $passthrough]);
         $answers = (require __DIR__ . '/reference/answers.php')(static fn (string $sql): array => $engine->query($sql)->rows, $group);
 
         $wrong = [];

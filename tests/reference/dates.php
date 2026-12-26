@@ -102,6 +102,12 @@ return (static function (): array {
         static fn (string $u, string $m): string => "SELECT b.id FROM b LEFT JOIN (SELECT $columns FROM u UNION SELECT $columns FROM u WHERE {$as($u, '')}) q ON q.id = b.uid AND {$as($u, 'q')} JOIN m ON m.id = b.id AND {$as($m, 'm')}",
         static fn (string $u, string $m): string => "SELECT q.id FROM (SELECT id, MAX(day) AS day, MIN(made) AS made, MAX(ts) AS ts, MAX(n) AS n, MIN(name) AS name FROM u GROUP BY id) q WHERE {$as($u, 'q')} AND q.id IN (SELECT id FROM m WHERE {$as($m, '')})",
         static fn (string $u, string $m): string => "SELECT id FROM (SELECT id, DATE(day) AS day, IF(id > 0, made, NULL) AS made, COALESCE(ts, ts) AS ts, n + 0 AS n, CONCAT(name, '') AS name FROM u) q WHERE {$as($u, '')}",
+        static fn (string $u, string $m): string => "SELECT q.id FROM ((SELECT $columns FROM u)) q WHERE {$as($u, 'q')} AND q.id IN (((SELECT id FROM m WHERE {$as($m, '')})))",
+        static fn (string $u, string $m): string => "SELECT id FROM (SELECT shim_dates.u.* FROM u JOIN b ON b.uid = u.id) q WHERE {$as($u, '')}",
+        static fn (string $u, string $m): string => "SELECT q.id FROM (SELECT x.id, m.price, x.day, x.made, x.ts, x.n, x.name FROM shim_dates.u x JOIN shim_dates.m ON m.id = x.id) q WHERE {$as($u, 'q')}",
+        // Without a name: MySQL gives it the text of the expression.
+        static fn (string $u, string $m): string => 'SELECT q.id FROM (SELECT id, MAX(day), MAX(made), MAX(ts), MAX(n), MAX(name) FROM u GROUP BY id) q WHERE ' . preg_replace('~%(\w+)~', 'q.`MAX($1)`', $u),
+        static fn (string $u, string $m): string => 'SELECT id FROM (SELECT id, MIN(day), MIN(made), MIN(ts), MIN(n), MIN(name), MIN(price) FROM m GROUP BY id) q WHERE ' . preg_replace('~%(\w+)~', '`MIN($1)`', $m),
         // With the name of the other table.
         static fn (string $u, string $m): string => "WITH m AS (SELECT * FROM u) SELECT id FROM m WHERE {$as($u, '')}",
         static fn (string $u, string $m): string => "SELECT m.id FROM (SELECT * FROM u) m WHERE {$as($u, 'm')} AND m.id IN (SELECT u.id FROM m u WHERE {$as($m, 'u')})",
@@ -153,7 +159,20 @@ return (static function (): array {
             "SELECT MAX(day) > $number AS c, MIN(made) < $number AS e FROM u",
         );
     }
-    $withZeros = array_merge(array_slice($tables, 1), ["SET sql_mode = ''", "INSERT INTO u (id, day, made, n) VALUES (6, '0000-00-00', '0000-00-00 00:00:00', 1)"]);
+    $withZeros = array_merge(array_slice($tables, 1), ["SET sql_mode = ''", "INSERT INTO u (id, day, made, n) VALUES (6, '0000-00-00', '0000-00-00 00:00:00', 1), (7, '2024-00-00', '2024-01-00 00:00:00', 2)"]);
+
+    // Times.
+    $times = [];
+    foreach (['0', '3', '100', '3000', '102030', '102031', '235959', "'10:20:30'", '20240105', '-5', '3000.5'] as $number) {
+        foreach (['%s < #', '%s >= #', '# > %s', '%s + 0 > #', '%s NOT BETWEEN 5 AND #', 'MAX(%s) > #', '(SELECT MAX(at) FROM w x WHERE x.id = w.id) <= #'] as $form) {
+            if (($number === "'10:20:30'" && $form === '%s + 0 > #') || ($number === '20240105' && str_contains($form, 'BETWEEN'))) {
+                // A text that is not a number, and a number that is not a time: see the README.
+                continue;
+            }
+            $times[] = 'SELECT id FROM w GROUP BY id, at HAVING ' . str_replace(['%s', '#'], ['at', $number], $form);
+            $times[] = 'SELECT id FROM (SELECT id, at FROM w) q WHERE ' . str_replace(['MAX(%s)', '%s', '#', 'w.id'], ['TIME(at)', 'at', $number, 'q.id'], $form);
+        }
+    }
 
     // BETWEEN, with bounds of every type.
     $between = [];
@@ -279,6 +298,7 @@ return (static function (): array {
         'values, strict' => ['setup' => $tables, 'statements' => $compared],
         'values, strict without NO_ZERO_IN_DATE' => ['setup' => array_merge($tables, ["SET sql_mode = 'STRICT_ALL_TABLES'"]), 'statements' => $compared],
         'values, not strict' => ['setup' => $withZeros, 'statements' => $compared],
+        'times' => ['setup' => ['CREATE TABLE w (id INT PRIMARY KEY, at TIME)', "INSERT INTO w VALUES (1, '10:20:30'), (2, '00:00:03'), (3, '23:59:59'), (4, NULL), (5, '00:00:00')"], 'statements' => $times],
         'between' => ['setup' => $tables, 'statements' => $between],
         'places' => ['setup' => $tables, 'statements' => $combine($places)],
         'writes' => ['setup' => $tables, 'statements' => $combine($writes)],

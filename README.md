@@ -135,10 +135,13 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
   midnight. A function that chooses between the two, such as `COALESCE()`, gives
   the `DATE` without a time.
 - A date is compared as text with a text that is not a constant, such as a
-  `VARCHAR` column. MySQL reads a date in that text.
+  `VARCHAR` column, or whose year has two digits, as in `'240101'`. MySQL reads a
+  date in that text.
 - `=` between a date and a number of less than six digits is never true, and MySQL
-  reads `0` as `0000-00-00` and `101` as `2000-01-01`. The other comparisons do.
-  `day BETWEEN 20240101 AND 99999999` gives the later days, and MySQL gives none.
+  reads `0` as `0000-00-00` and `101` as `2000-01-01`. The other comparisons do. It
+  is not true either between a `TIME` and a number.
+- `day BETWEEN 20240101 AND 99999999` gives the later days. MySQL gives none, as
+  for any limit that is not a date, or a time for a `TIME`.
 - A comparison never fails: MySQL in strict mode refuses an `UPDATE` or a `DELETE`
   with `day < 3000`, because 3000 is not a date.
 - `VARCHAR` lengths are not enforced.

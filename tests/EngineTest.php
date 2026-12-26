@@ -419,6 +419,23 @@ final class EngineTest extends TestCase
         self::assertSame(['direct' => 2, 'translated' => 1, 'canned' => 0], $engine->stats());
     }
 
+    public function testATemporaryTableIsForgottenWithItsTransaction(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE t (id INT, price DECIMAL(8,1), day DATE)');
+        foreach (['ROLLBACK', 'ROLLBACK TO SAVEPOINT s'] as $i => $rollback) {
+            $engine->query('START TRANSACTION');
+            $engine->query('SAVEPOINT s');
+            $engine->query('CREATE TEMPORARY TABLE t (id INT, price DECIMAL(8,3), day VARCHAR(9))');
+            $engine->query("INSERT INTO t VALUES ($i, 1.2645, 20240105)");
+            self::assertEquals([[$i, 1.265, '20240105']], $engine->query('SELECT * FROM t WHERE day > 5')->rows);
+            $engine->query($rollback);
+
+            $engine->query("INSERT INTO t (id, price, day) VALUES ($i, 1.2645, 20240105)");
+            self::assertEquals([[$i, 1.3, '2024-01-05']], $engine->query("SELECT * FROM t WHERE id = $i AND day = 20240105")->rows);
+        }
+    }
+
     public function testSchemaChangesAreNoticed(): void
     {
         $engine = self::withUsers();

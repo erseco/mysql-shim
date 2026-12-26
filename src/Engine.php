@@ -273,7 +273,8 @@ final class Engine
         } catch (\PDOException $e) {
             throw QueryException::from($e, $verb);
         } finally {
-            if (SchemaChanges::handles($verb)) {
+            if (SchemaChanges::handles($verb) || $verb === 'ROLLBACK') {
+                // SQLite undoes a temporary table too.
                 $this->schema->forget();
             } elseif ($verb === 'SET') {
                 $this->readModes($translator);

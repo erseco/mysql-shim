@@ -114,13 +114,4 @@ final class DatesTest extends TestCase
         self::assertNull(Dates::toCompare('date', '2024-02-30'));
         self::assertNull(Dates::toCompare('date', 'nonsense'));
     }
-
-    public function testTheNumberOfADate(): void
-    {
-        self::assertSame('%Y%m%d', Dates::asNumber('date'));
-        self::assertSame('%Y%m%d%H%i%s', Dates::asNumber('datetime'));
-        self::assertSame('%Y%m%d%H%i%s', Dates::asNumber('timestamp'));
-        self::assertSame('%H%i%s', Dates::asNumber('time'));
-        self::assertNull(Dates::asNumber('varchar'));
-    }
 }

@@ -115,10 +115,4 @@ final class Dates
 
         return ['date' => "$year-$month-$day", 'time' => "$hour:$minute:$second"];
     }
-
-    /** The DATE_FORMAT() that writes a column as the number MySQL reads in it. */
-    public static function asNumber(string $type): ?string
-    {
-        return ['date' => '%Y%m%d', 'datetime' => '%Y%m%d%H%i%s', 'timestamp' => '%Y%m%d%H%i%s', 'time' => '%H%i%s'][$type] ?? null;
-    }
 }

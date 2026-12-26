@@ -275,6 +275,18 @@ final class ExpressionsTest extends TestCase
             "SELECT 1 FROM (SELECT y.*, 'a' AS lit FROM (SELECT a.*, n + 1 AS k FROM a) y) q WHERE q.k > '18' AND n > '5' AND q.x > 5 AND q.lit > 5 AND lt > 5",
             "SELECT 1 FROM (SELECT y.*, 'a' AS lit FROM (SELECT a.*, n + 1 AS k FROM a) y) q WHERE q.k > 18 AND n > '5' AND q.x + 0 > 5 AND q.lit + 0 > 5 AND lt + 0 > 5",
         ];
+        yield 'column without an alias' => [
+            "SELECT 1 FROM (SELECT COUNT(*), n + 1, CONCAT(x, 'a'), MAX(day) FROM a) q WHERE q.`COUNT(*)` > '3' AND `n + 1` = '3' AND q.`CONCAT(x, 'a')` > 3 AND q.`MAX(day)` = '2024-1-5'",
+            "SELECT 1 FROM (SELECT COUNT(*), n + 1, CONCAT(x, 'a'), MAX(day) FROM a) q WHERE q.`COUNT(*)` > 3 AND `n + 1` = 3 AND q.`CONCAT(x, 'a')` + 0 > 3 AND q.`MAX(day)` = '2024-01-05'",
+        ];
+        yield 'query in more parentheses' => [
+            "WITH p AS (((SELECT COUNT(*) AS c FROM a))) SELECT 1 FROM ((SELECT day, n + 1 AS k FROM a)) q, p WHERE q.day = 20240105 AND k > '5' AND p.c > '3'",
+            "WITH p AS (((SELECT COUNT(*) AS c FROM a))) SELECT 1 FROM ((SELECT day, n + 1 AS k FROM a)) q, p WHERE q.day = '2024-01-05' AND k > 5 AND p.c > 3",
+        ];
+        yield 'star with the name of the database' => [
+            "SELECT 1 FROM (SELECT Moodle.`A`.*, b.* FROM a, b) q WHERE q.lt > 5 AND q.name > 5 AND q.d > '5'",
+            "SELECT 1 FROM (SELECT Moodle.`A`.*, b.* FROM a, b) q WHERE q.lt + 0 > 5 AND q.name + 0 > 5 AND q.d > '5'",
+        ];
         yield 'a column with two types in a union' => [
             "SELECT 1 FROM (SELECT x FROM a UNION ALL SELECT num FROM c) q WHERE x > 5 AND x > '5'",
             "SELECT 1 FROM (SELECT x FROM a UNION ALL SELECT num FROM c) q WHERE x + 0 > 5 AND x > '5'",
@@ -654,7 +666,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'dates as numbers' => [
             'SELECT day + 0 k, made * 1 l, CAST(day AS SIGNED) m, made - day n, -day o FROM c WHERE day + 1 > 20240105',
-            "SELECT (DATE_FORMAT(day, '%Y%m%d') + 0) + 0 k, (DATE_FORMAT(made, '%Y%m%d%H%i%s') + 0) * 1 l, CAST((DATE_FORMAT(day, '%Y%m%d') + 0) AS SIGNED) m, (DATE_FORMAT(made, '%Y%m%d%H%i%s') + 0) - (DATE_FORMAT(day, '%Y%m%d') + 0) n, -(DATE_FORMAT(day, '%Y%m%d') + 0) o FROM c WHERE (DATE_FORMAT(day, '%Y%m%d') + 0) + 1 > 20240105",
+            "SELECT (REPLACE(day, '-', '') + 0) + 0 k, (REPLACE(REPLACE(REPLACE(made, '-', ''), ':', ''), ' ', '') + 0) * 1 l, CAST((REPLACE(day, '-', '') + 0) AS SIGNED) m, (REPLACE(REPLACE(REPLACE(made, '-', ''), ':', ''), ' ', '') + 0) - (REPLACE(day, '-', '') + 0) n, -(REPLACE(day, '-', '') + 0) o FROM c WHERE (REPLACE(day, '-', '') + 0) + 1 > 20240105",
         ];
         yield 'casts of dates' => [
             "SELECT CAST('2024-1-5' AS DATE) k, CAST(20240105 AS DATETIME) l, CAST('x' AS DATE) m, CAST(made AS TIME) n, CAST(day AS DATE) o, CAST(t AS DATETIME) p, CONVERT(made, DATE) q FROM c",
@@ -688,6 +700,16 @@ final class ExpressionsTest extends TestCase
             "SELECT 1 FROM c WHERE CONCAT(day, '') = '2024-1-5' AND '2024-1-5' <> LOWER(t) AND CONCAT(day, '') IN ('2024-1-5', 'a') AND CONCAT(day, '') BETWEEN '2024-1-5' AND '2024-1-6' AND own(day) = '2024-1-5'",
             "SELECT 1 FROM c WHERE CONCAT(day, '') COLLATE NOCASE = CONCAT('2024', '-1-5') AND CONCAT('2024', '-1-5') COLLATE NOCASE <> LOWER(t) AND CONCAT(day, '') COLLATE NOCASE IN (CONCAT('2024', '-1-5'), 'a') AND CONCAT(day, '') COLLATE NOCASE BETWEEN CONCAT('2024', '-1-5') AND CONCAT('2024', '-1-6') AND own(day) COLLATE NOCASE = '2024-1-5'",
         ];
+    }
+
+    /** Each one reads the previous one twice, so this only ends if every name is looked up once. */
+    public function testManyQueriesThatReadTheSame(): void
+    {
+        $sql = 'WITH c0 AS (SELECT CONCAT(x) AS k FROM a)';
+        for ($i = 1; $i <= 40; ++$i) {
+            $sql .= ", c$i AS (SELECT k FROM c" . ($i - 1) . ' UNION ALL SELECT * FROM c' . ($i - 1) . ')';
+        }
+        self::assertSame("$sql SELECT 1 FROM c40 WHERE k + 0 > 5", self::rewrite("$sql SELECT 1 FROM c40 WHERE k > 5"));
     }
 
     #[DataProvider('typedProvider')]
