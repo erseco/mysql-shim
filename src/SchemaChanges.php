@@ -22,7 +22,7 @@ final class SchemaChanges
         'OPTIMIZE' => true, 'REPAIR' => true,
     ];
 
-    private const NAME = '(?:(?:`[^`]+`|[A-Za-z0-9_$]+)\s*\.\s*)?(?:`[^`]+`|[A-Za-z0-9_$]+)';
+    private const NAME = '(?:(?:`(?:[^`]|``)+`|[A-Za-z0-9_$]+)\s*\.\s*)?(?:`(?:[^`]|``)+`|[A-Za-z0-9_$]+)';
 
     /** The two ways MySQL renames a table. The translator rejects the first and ignores the second. */
     private const RENAME = '~^\s*RENAME\s+TABLES?\s+(' . self::NAME . '\s+TO\s+' . self::NAME
@@ -30,7 +30,7 @@ final class SchemaChanges
     private const ALTER_RENAME = '~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')\s+RENAME\s+(?:(?:TO|AS)\s+)?(' . self::NAME . ')\s*;?\s*$~i';
 
     /** The translator fails at this one. */
-    private const RENAME_COLUMN = '~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')\s+RENAME\s+COLUMN\s+(`[^`]+`|[A-Za-z0-9_$]+)\s+TO\s+(`[^`]+`|[A-Za-z0-9_$]+)\s*;?\s*$~i';
+    private const RENAME_COLUMN = '~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')\s+RENAME\s+COLUMN\s+(`(?:[^`]|``)+`|[A-Za-z0-9_$]+)\s+TO\s+(`(?:[^`]|``)+`|[A-Za-z0-9_$]+)\s*;?\s*$~i';
 
     /** A foreign key in the output of SHOW CREATE TABLE, with the comma that precedes its line. */
     private const FOREIGN_KEY = '~,\s*\n\s*(CONSTRAINT `((?:[^`]|``)+)` FOREIGN KEY [^\n]*?)(?=,?\n)~';
@@ -268,11 +268,12 @@ final class SchemaChanges
         if (strcasecmp($database, 'information_schema') === 0) {
             throw new QueryException("Access denied to database 'information_schema'", '42000', 1044);
         }
-        if (preg_match('~^(`[^`]+`|[^`.\s]+)\s*\.~', $qualified, $match) === 1 && strcasecmp(self::name($match[1]), $database) !== 0) {
+        if (preg_match('~^(`(?:[^`]|``)+`|[^`.\s]+)\s*\.~', $qualified, $match) === 1 && strcasecmp(self::name($match[1]), $database) !== 0) {
             throw new QueryException("Unknown database '" . self::name($match[1]) . "'", '42000', 1049);
         }
         $temporary = $this->exists($table, true);
-        if (!$temporary && !$this->exists($table, false)) {
+        // The translator keeps its records in tables with this prefix.
+        if (stripos($table, '_wp_sqlite_') === 0 || (!$temporary && !$this->exists($table, false))) {
             throw new QueryException("Table '" . $database . '.' . $table . "' doesn't exist", '42S02', 1146);
         }
         $schema = $temporary ? 'temp' : 'main';
@@ -292,9 +293,9 @@ final class SchemaChanges
         $records = $schema . '._wp_sqlite_mysql_information_schema_' . ($temporary ? 'tmp_' : '');
         [$t, $old, $new] = array_map($this->pdo->quote(...), [$table, $from, $to]);
         $checks = $this->pdo->query("SELECT c.constraint_name, c.check_clause FROM {$records}check_constraints c"
-            . " JOIN {$records}table_constraints t USING (constraint_schema, constraint_name) WHERE t.table_name = $t")->fetchAll(\PDO::FETCH_KEY_PAIR);
+            . " JOIN {$records}table_constraints t USING (constraint_schema, constraint_name) WHERE t.table_name = $t AND t.constraint_type = 'CHECK'")->fetchAll(\PDO::FETCH_KEY_PAIR);
         foreach ($checks as $name => $clause) {
-            if (preg_match('~(?<![\w$])' . preg_quote($from, '~') . '(?![\w$])~i', $clause) === 1) {
+            if (strcasecmp($from, $to) !== 0 && in_array(strtolower($from), self::columnsIn($clause), true)) {
                 throw new QueryException("Check constraint '$name' uses column '$from', hence column cannot be dropped or renamed.", 'HY000', 3959);
             }
         }
@@ -314,6 +315,14 @@ final class SchemaChanges
         }
 
         return Result::done();
+    }
+
+    /** @return list<string> The names in an expression, in lower case. Not the strings, nor the functions. */
+    private static function columnsIn(string $expression): array
+    {
+        preg_match_all('~\'(?:[^\'\\\\]|\\\\.)*+\'|"(?:[^"\\\\]|\\\\.)*+"|(`(?:[^`]|``)++`|(?<![\w$\x80-\xff])[\w$\x80-\xff]++(?!\s*\())~s', $expression, $names);
+
+        return array_map(static fn (string $name): string => strtolower(self::name($name)), array_values(array_filter($names[1], static fn (string $name): bool => $name !== '')));
     }
 
     /**

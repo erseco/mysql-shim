@@ -537,10 +537,12 @@ final class SchemaChangesTest extends TestCase
         yield 'it does not exist' => ['ALTER TABLE p RENAME COLUMN nope TO x', 1054];
         yield 'the new name exists' => ['ALTER TABLE p RENAME COLUMN n TO UP', 1060];
         yield 'the table does not exist' => ['ALTER TABLE nope RENAME COLUMN n TO x', 1146];
+        yield 'the table is of the translator' => ['ALTER TABLE _wp_sqlite_mysql_information_schema_columns RENAME COLUMN COLUMN_COMMENT TO x', 1146];
         yield 'the table is in another database' => ['ALTER TABLE `other`.p RENAME COLUMN n TO x', 1049];
         // MySQL takes this name.
         yield 'SQLite reserves the name' => ['ALTER TABLE lone RENAME COLUMN pid TO rowid', 1235];
         yield 'a CHECK uses it' => ['ALTER TABLE checked RENAME COLUMN total TO x', 3959];
+        yield 'a CHECK uses it, in quotes and another case' => ['ALTER TABLE checked RENAME COLUMN `TOTAL` TO x', 3959];
     }
 
     public function testAColumnIsNotRenamedAfterUseInformationSchema(): void
@@ -555,13 +557,28 @@ final class SchemaChangesTest extends TestCase
         }
     }
 
-    public function testAColumnThatACheckDoesNotUseIsRenamed(): void
+    /** @param list<string> $columns */
+    #[DataProvider('columnsThatAreRenamed')]
+    public function testAColumnThatNoCheckUsesIsRenamed(string $create, string $rename, array $columns): void
     {
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
-        $engine->query('CREATE TABLE t (total INT, tot INT, CHECK (total > 0))');
-        $engine->query('ALTER TABLE ' . self::rows($engine, 'SELECT DATABASE()')[0][0] . '.t RENAME COLUMN tot TO x');
-        self::assertSame(['total', 'x'], $engine->query('SELECT * FROM t')->columns);
-        self::assertStringContainsString('`x` int', self::rows($engine, 'SHOW CREATE TABLE t')[0][1]);
+        $engine->query('CREATE TABLE another (a INT, CONSTRAINT k CHECK (a > 0))');
+        $engine->query('CREATE TABLE t ' . $create);
+        $engine->query('ALTER TABLE ' . self::rows($engine, 'SELECT DATABASE()')[0][0] . '.t RENAME COLUMN ' . $rename);
+        self::assertSame($columns, $engine->query('SELECT * FROM t')->columns);
+        self::assertSame($columns, array_column(self::rows($engine, 'SHOW COLUMNS FROM t'), 0));
+    }
+
+    /** @return iterable<string, array{string, string, list<string>}> */
+    public static function columnsThatAreRenamed(): iterable
+    {
+        yield 'part of a word' => ['(tot INT, total INT, CHECK (total > 0))', 'tot TO x', ['x', 'total']];
+        yield 'part of a quoted name' => ['(a INT, `x a` INT, CHECK (`x a` > 0))', 'a TO n', ['n', 'x a']];
+        yield 'in a string' => ["(a INT, b VARCHAR(9), CHECK (b <> 'it\\'s a \"b\"'))", 'a TO n', ['n', 'b']];
+        yield 'a function' => ['(length INT, b VARCHAR(9), CHECK (LENGTH(b) > 1))', 'length TO n', ['n', 'b']];
+        yield 'the CHECK of another table has the name of its key' => ['(a INT, UNIQUE KEY k (a))', 'a TO n', ['n']];
+        yield 'only the case changes' => ['(a INT, CHECK (a > 0))', 'a TO A', ['A']];
+        yield 'a backquote' => ['(`x``y` INT, b INT)', '`x``y` TO `z``w`', ['z`w', 'b']];
     }
 
     public function testTheVerbsItHandles(): void
