@@ -429,6 +429,55 @@ final class SchemaChangesTest extends TestCase
         $engine->query('ALTER TABLE lone RENAME INDEX nothing TO something');
     }
 
+    public function testAColumnIsRenamed(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query("CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, nom VARCHAR(20) NOT NULL DEFAULT 'a, b' COMMENT 'x', q INT, UNIQUE KEY k (nom), KEY two (q, nom))");
+        $engine->query("INSERT INTO t (nom, q) VALUES ('uno', 1), ('dos', 2)");
+
+        // FacturaScripts sends it like this when a plugin renames a column.
+        $engine->query('ALTER TABLE t RENAME COLUMN nom TO nombre;');
+        $engine->query('alter table `t` rename column `ID` to `the key`');
+        $engine->query('ALTER TABLE t RENAME COLUMN q TO Q');
+        $engine->query('INSERT INTO t (Q) VALUES (3)');
+
+        $result = $engine->query('SELECT * FROM t ORDER BY 1');
+        self::assertSame(['the key', 'nombre', 'Q'], $result->columns);
+        self::assertSame([[1, 'uno', 1], [2, 'dos', 2], [3, 'a, b', 3]], $result->rows);
+        // What MySQL 8.4 shows, except for the spaces in KEY.
+        self::assertStringStartsWith(
+            "CREATE TABLE `t` (\n  `the key` int NOT NULL AUTO_INCREMENT,\n  `nombre` varchar(20) NOT NULL DEFAULT 'a, b' COMMENT 'x',\n"
+            . "  `Q` int DEFAULT NULL,\n  PRIMARY KEY (`the key`),\n  UNIQUE KEY `k` (`nombre`),\n  KEY `two` (`Q`, `nombre`)\n)",
+            self::rows($engine, 'SHOW CREATE TABLE t')[0][1],
+        );
+    }
+
+    #[DataProvider('columnsThatAreNotRenamed')]
+    public function testAColumnIsNotRenamed(string $sql, int $errno): void
+    {
+        $engine = self::family();
+        $before = self::rows($engine, 'SHOW CREATE TABLE p');
+        try {
+            $engine->query($sql);
+            self::fail($sql);
+        } catch (QueryException $e) {
+            self::assertSame($errno, $e->errno);
+        }
+        self::assertSame($before, self::rows($engine, 'SHOW CREATE TABLE p'));
+        self::assertFamilyIsWhole($engine);
+    }
+
+    /** @return iterable<string, array{string, int}> */
+    public static function columnsThatAreNotRenamed(): iterable
+    {
+        yield 'it does not exist' => ['ALTER TABLE p RENAME COLUMN nope TO x', 1054];
+        yield 'the new name exists' => ['ALTER TABLE p RENAME COLUMN n TO UP', 1060];
+        yield 'the table does not exist' => ['ALTER TABLE nope RENAME COLUMN n TO x', 1146];
+        // MySQL renames these two, and we refuse them.
+        yield 'other tables reference it' => ['ALTER TABLE p RENAME COLUMN id TO pk', 1235];
+        yield 'it is in a foreign key' => ['ALTER TABLE c RENAME COLUMN pid TO parent', 1235];
+    }
+
     public function testTheVerbsItHandles(): void
     {
         foreach (['CREATE', 'ALTER', 'DROP', 'TRUNCATE', 'RENAME', 'OPTIMIZE', 'REPAIR'] as $verb) {

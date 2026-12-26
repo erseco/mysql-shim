@@ -29,6 +29,9 @@ final class SchemaChanges
         . '(?:\s*,\s*' . self::NAME . '\s+TO\s+' . self::NAME . ')*)\s*;?\s*$~i';
     private const ALTER_RENAME = '~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')\s+RENAME\s+(?:(?:TO|AS)\s+)?(' . self::NAME . ')\s*;?\s*$~i';
 
+    /** The translator fails at this one. */
+    private const RENAME_COLUMN = '~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')\s+RENAME\s+COLUMN\s+(`[^`]+`|[A-Za-z0-9_$]+)\s+TO\s+(`[^`]+`|[A-Za-z0-9_$]+)\s*;?\s*$~i';
+
     /** A foreign key in the output of SHOW CREATE TABLE, with the comma that precedes its line. */
     private const FOREIGN_KEY = '~,\s*\n\s*(CONSTRAINT `((?:[^`]|``)+)` FOREIGN KEY [^\n]*?)(?=,?\n)~';
 
@@ -91,6 +94,9 @@ final class SchemaChanges
             return $this->exists(self::name($match[1]), true)
                 ? $this->renameTemporaryTable($translator, self::name($match[1]), self::name($match[2]))
                 : $this->renameTables($translator, [$match]);
+        }
+        if (preg_match(self::RENAME_COLUMN, $skeleton, $match) === 1) {
+            return $this->renameColumn($translator, self::name($match[1]), self::name($match[2]), self::name($match[3]));
         }
         if ($verb === 'ALTER' && preg_match('~\bRENAME\s+(?:TO|AS)\s~i', $skeleton) === 1) {
             // The translator would leave the name as it is without a word.
@@ -247,6 +253,31 @@ final class SchemaChanges
         $translator->query('CREATE TEMPORARY TABLE ' . self::quote($to) . self::body(self::definition($translator, $from)));
         $this->pdo->exec('INSERT INTO temp.' . self::quote($to) . ' SELECT * FROM temp.' . self::quote($from));
         $translator->query('DROP TEMPORARY TABLE ' . self::quote($from));
+
+        return Result::done();
+    }
+
+    /** Rename a column with CHANGE COLUMN, which the translator does support, and the definition it already has. */
+    private function renameColumn(\WP_MySQL_On_SQLite $translator, string $table, string $from, string $to): Result
+    {
+        preg_match_all('~^  (`(?:[^`]|``)+`) (.*?),?$~m', self::definition($translator, $table), $lines);
+        $columns = array_combine(array_map(static fn (string $name): string => strtolower(self::name($name)), $lines[1]), $lines[2]);
+        if (!isset($columns[strtolower($from)])) {
+            throw new QueryException("Unknown column '" . $from . "' in '" . $table . "'", '42S22', 1054);
+        }
+        if (strcasecmp($from, $to) !== 0 && isset($columns[strtolower($to)])) {
+            throw new QueryException("Duplicate column name '" . $to . "'", '42S21', 1060);
+        }
+        [$t, $c] = [$this->pdo->quote($table), $this->pdo->quote($from)];
+        $keys = $translator->query('SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE()'
+            . " AND ((TABLE_NAME = $t AND COLUMN_NAME = $c AND REFERENCED_TABLE_NAME IS NOT NULL)"
+            . " OR (REFERENCED_TABLE_NAME = $t AND REFERENCED_COLUMN_NAME = $c))")->fetchColumn();
+        if ((int) $keys > 0) {
+            // The translator would leave the foreign keys with the old name.
+            throw new QueryException("This version of MySQL on SQLite doesn't yet support 'RENAME COLUMN of a foreign key'", '42000', 1235);
+        }
+        $translator->query('ALTER TABLE ' . self::quote($table) . ' CHANGE COLUMN ' . self::quote($from) . ' ' . self::quote($to)
+            . ' ' . $columns[strtolower($from)]);
 
         return Result::done();
     }
