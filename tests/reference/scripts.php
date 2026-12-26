@@ -572,4 +572,12 @@ return [
         "SELECT id FROM t WHERE x = (SELECT CONCAT(x, '') FROM t WHERE id = 2) ORDER BY id",
         "SELECT id FROM t WHERE (SELECT da FROM t WHERE id = 1 UNION SELECT x FROM t WHERE id = 1 LIMIT 1) = '2024-01-05' ORDER BY id",
     ],
+    'expressions inside concat' => [
+        'CREATE TABLE t (id INT PRIMARY KEY, x VARCHAR(20), bn VARCHAR(20) COLLATE utf8mb4_bin, g VARCHAR(5), n INT, d DECIMAL(10,2), dt DATETIME, da DATE)',
+        "INSERT INTO t VALUES (1,'Abc','Abc','a',5,1.5,'2024-01-05 10:20:30','2024-01-05'),(2,'ABC','abc','b',7,2.25,'2024-01-05 12:00:00','2024-01-05'),(3,'10','Zeta','b',9,3,'2023-12-31 00:00:00','2023-12-31'),(4,'9','b','c',12,4.5,NULL,NULL)",
+        "SELECT CONCAT('ab', 1 + 1), CONCAT('a', NULL), CONCAT(5 = 5, 'x', 7 DIV 2, '/', -3)",
+        'SELECT CONCAT(x, n * 2), CONCAT(n - 1, x), CONCAT(x IS NULL, n > 6) FROM t ORDER BY id',
+        "SELECT id FROM t WHERE CONCAT('n', n + 1) = 'N8'",
+        "SELECT GROUP_CONCAT(x, n + 1 ORDER BY id SEPARATOR ';'), CONCAT(SUM(n) * 2, 'x') FROM t",
+    ],
 ];

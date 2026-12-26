@@ -2914,5 +2914,36 @@
                 ["3"]
             ]
         }
+    ],
+    "expressions inside concat": [
+        "done",
+        "done",
+        {
+            "columns": ["CONCAT('ab', 1 + 1)", "CONCAT('a', NULL)", "CONCAT(5 = 5, 'x', 7 DIV 2, '/', -3)"],
+            "rows": [
+                ["ab2", null, "1x3/-3"]
+            ]
+        },
+        {
+            "columns": ["CONCAT(x, n * 2)", "CONCAT(n - 1, x)", "CONCAT(x IS NULL, n > 6)"],
+            "rows": [
+                ["Abc10", "4Abc", "00"],
+                ["ABC14", "6ABC", "01"],
+                ["1018", "810", "01"],
+                ["924", "119", "01"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(x, n + 1 ORDER BY id SEPARATOR ';')", "CONCAT(SUM(n) * 2, 'x')"],
+            "rows": [
+                ["Abc6;ABC8;1010;913", "66x"]
+            ]
+        }
     ]
 }

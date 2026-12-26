@@ -14,6 +14,7 @@ final class CallsTest extends TestCase
     /** @return iterable<string, array{string, list<string|null>, string}> */
     public static function callProvider(): iterable
     {
+        yield 'concat keeps its arguments apart' => ['CONCAT', ['a', '1 + 1'], '((a) || (1 + 1))'];
         yield 'greatest of numbers' => ['GREATEST', ['a', '2'], 'MAX(a, 2)'];
         yield 'greatest with a string' => ['GREATEST', ['a', "'2'"], "MAX(CAST(a AS TEXT), CAST('2' AS TEXT))"];
         yield 'least gives the first of two equal values' => ['LEAST', ['a', '2'], 'MIN(2, a)'];
@@ -53,7 +54,7 @@ final class CallsTest extends TestCase
     /** @return iterable<string, array{string, list<string|null>}> */
     public static function otherProvider(): iterable
     {
-        yield 'a function the translator knows' => ['CONCAT', ['a', 'b']];
+        yield 'a function the translator knows' => ['CONCAT_WS', ['a', 'b']];
         yield 'an argument that could not be translated' => ['MD5', [null]];
         yield 'a unit that does not exist' => ['TIMESTAMPDIFF', ['MICROSECOND', 'a', 'b']];
         foreach (['MD5' => 0, 'SHA2' => 1, 'LPAD' => 2, 'WEEK' => 3, 'LOCATE' => 1, 'GREATEST' => 1, 'LEAST' => 1, 'FIELD' => 1, 'ELT' => 1, 'STRCMP' => 1,
