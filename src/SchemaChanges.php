@@ -284,6 +284,11 @@ final class SchemaChanges
             throw new QueryException("Duplicate column name '" . $to . "'", '42S21', 1060);
         }
 
+        // Newer versions of SQLite refuse them too: a column with such a name hides the row number.
+        if (in_array(strtolower($to), ['rowid', '_rowid_', 'oid'], true)) {
+            throw new QueryException("A column cannot be renamed to '$to' in SQLite", '42000', 1235);
+        }
+
         $records = $schema . '._wp_sqlite_mysql_information_schema_' . ($temporary ? 'tmp_' : '');
         [$t, $old, $new] = array_map($this->pdo->quote(...), [$table, $from, $to]);
         $checks = $this->pdo->query("SELECT c.constraint_name, c.check_clause FROM {$records}check_constraints c"

@@ -538,8 +538,8 @@ final class SchemaChangesTest extends TestCase
         yield 'the new name exists' => ['ALTER TABLE p RENAME COLUMN n TO UP', 1060];
         yield 'the table does not exist' => ['ALTER TABLE nope RENAME COLUMN n TO x', 1146];
         yield 'the table is in another database' => ['ALTER TABLE `other`.p RENAME COLUMN n TO x', 1049];
-        // MySQL takes this name. SQLite does not, and CHANGE COLUMN would lose the values.
-        yield 'SQLite reserves the name' => ['ALTER TABLE lone RENAME COLUMN pid TO rowid', 1];
+        // MySQL takes this name.
+        yield 'SQLite reserves the name' => ['ALTER TABLE lone RENAME COLUMN pid TO rowid', 1235];
         yield 'a CHECK uses it' => ['ALTER TABLE checked RENAME COLUMN total TO x', 3959];
     }
 
