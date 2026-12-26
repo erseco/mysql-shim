@@ -2945,5 +2945,41 @@
                 ["Abc6;ABC8;1010;913", "66x"]
             ]
         }
+    ],
+    "collations that are written": [
+        "done",
+        "done",
+        {
+            "columns": ["id", "FIELD(x COLLATE utf8mb4_bin, 'ABC')", "FIELD(BINARY x, 'ABC')", "GREATEST(x COLLATE UTF8MB4_BIN, 'ABC')", "GREATEST('ABC', x COLLATE UTF8MB4_BIN)", "STRCMP(CONCAT(x, '') COLLATE utf8mb4_bin, 'ABC')"],
+            "rows": [
+                ["1", "0", "0", "Abc", "Abc", "1"],
+                ["2", "1", "1", "ABC", "ABC", "0"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["(SELECT bn FROM t WHERE id = 1) = 'ABC'", "(SELECT CONCAT(bn, '') FROM t WHERE id = 1) = 'ABC'", "(SELECT x FROM t WHERE id = 1) = 'ABC'"],
+            "rows": [
+                ["0", "0", "1"]
+            ]
+        },
+        {
+            "columns": ["bn"],
+            "rows": [
+                ["10"],
+                ["9"],
+                ["ABC"],
+                ["Abc"],
+                ["Zeta"],
+                ["abc"],
+                ["b"]
+            ]
+        }
     ]
 }
