@@ -435,12 +435,6 @@ final class Expressions
                 }
                 break;
             case 'JOIN':
-            case 'INNER':
-            case 'LEFT':
-            case 'RIGHT':
-            case 'OUTER':
-            case 'CROSS':
-            case 'NATURAL':
                 $this->clause = 'FROM';
                 break;
             case 'STRAIGHT_JOIN':
@@ -1036,8 +1030,10 @@ final class Expressions
         }
         ++$this->at;
         if (($this->types[$this->at] ?? '') === 'literal' && preg_match('~^(?:_\w+|[nxb])$~Di', $token) === 1) {
-            // _utf8mb4'text', x'ff'.
-            return self::value($token . $this->tokens[$this->at++], self::TEXT) + ['collated' => $token[0] !== '_', 'binary' => $token[0] !== '_'];
+            // _utf8mb4'text', N'text', x'ff'.
+            $isBinary = in_array($word, ['X', 'B'], true);
+
+            return self::value($token . $this->tokens[$this->at++], self::TEXT) + ['collated' => $isBinary, 'binary' => $isBinary];
         }
         if (in_array($word, ['DATE', 'TIME', 'TIMESTAMP'], true) && ($this->types[$this->next()] ?? '') === 'literal') {
             // DATE '2024-01-05'.
@@ -1105,7 +1101,9 @@ final class Expressions
         }
         if ($arguments['binary'] && isset(self::COMPARING[$word]) && !in_array(null, $arguments['items'], true)) {
             $values = array_column($arguments['items'], 'text');
-            $values[0] .= self::BYTES;
+            if (preg_match('~\sCOLLATE\s+\S+$~Di', $values[0]) !== 1) {
+                $values[0] .= self::BYTES;
+            }
             $inner = implode(', ', $values);
         }
         $text .= $inner . $this->tokens[$this->at++];

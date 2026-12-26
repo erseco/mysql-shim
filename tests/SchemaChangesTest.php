@@ -258,12 +258,12 @@ final class SchemaChangesTest extends TestCase
         self::assertSame([[1, 'x', 99]], self::rows($engine, 'SELECT * FROM p2'));
         self::assertSame([], self::rows($engine, 'SELECT n FROM lone'));
 
-        foreach (['CREATE TABLE p2 LIKE lone' => 1050, 'CREATE TABLE p3 LIKE nobody' => 1146] as $sql => $errno) {
+        foreach (['CREATE TABLE p2 LIKE lone' => [1050, "Table 'p2' already exists"], 'CREATE TABLE p3 LIKE nobody' => [1146, "Table 'nobody' doesn't exist"]] as $sql => $error) {
             try {
                 $engine->query($sql);
                 self::fail($sql);
             } catch (QueryException $e) {
-                self::assertSame($errno, $e->errno, $sql);
+                self::assertSame($error, [$e->errno, $e->getMessage()], $sql);
             }
         }
     }
@@ -399,6 +399,13 @@ final class SchemaChangesTest extends TestCase
             }
         }
 
+        try {
+            $engine->query('ALTER TABLE p RENAME TO other');
+            self::fail('There is another one with that name.');
+        } catch (QueryException $e) {
+            self::assertSame("Table 'other' already exists", $e->getMessage());
+        }
+
         // The next one finds the table that was there.
         $engine->query('ALTER TABLE p RENAME AS words');
         self::assertSame([[1, null], [2, 1]], self::rows($engine, 'SELECT id, up FROM p ORDER BY id'));
@@ -409,12 +416,14 @@ final class SchemaChangesTest extends TestCase
     public function testARenameAmongOtherChangesIsRefused(): void
     {
         $engine = self::family();
-        try {
-            $engine->query('ALTER TABLE lone ADD COLUMN x INT, RENAME TO alone');
-            self::fail('The name would not change.');
-        } catch (QueryException $e) {
-            self::assertSame([1235, '42000'], [$e->errno, $e->sqlState]);
-            self::assertStringContainsString('RENAME TO', $e->getMessage());
+        foreach (['ALTER TABLE lone ADD COLUMN x INT, RENAME TO alone', 'alter table lone add column x int, rename to alone'] as $sql) {
+            try {
+                $engine->query($sql);
+                self::fail('The name would not change.');
+            } catch (QueryException $e) {
+                self::assertSame([1235, '42000'], [$e->errno, $e->sqlState]);
+                self::assertStringContainsString('RENAME TO', $e->getMessage());
+            }
         }
         self::assertSame([[1, 1], [2, 99]], self::rows($engine, 'SELECT * FROM lone'));
         $engine->query('ALTER TABLE lone RENAME INDEX nothing TO something');
@@ -434,6 +443,7 @@ final class SchemaChangesTest extends TestCase
         $engine = self::family();
         foreach ([
             'CREATE TABLE g (a INT, b INT GENERATED ALWAYS AS (a * 2) STORED)', 'CREATE TABLE g (a INT, b INT AS (a + 1))',
+            'create table g (a int, b int as (a + 1))',
             'ALTER TABLE parent ADD COLUMN g INT AS (id + 1) VIRTUAL',
         ] as $sql) {
             try {

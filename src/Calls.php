@@ -60,6 +60,8 @@ final class Calls
         }
 
         return match (true) {
+            // "||" binds tighter than any other operator of SQLite.
+            $name === 'CONCAT' && $count > 0 => '((' . implode(') || (', $arguments) . '))',
             $name === 'GREATEST' && $count > 1 => self::extreme('MAX', $arguments),
             $name === 'LEAST' && $count > 1 => self::extreme('MIN', $arguments),
             $name === 'FIELD' && $count > 1 => self::field($arguments),

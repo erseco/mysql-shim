@@ -81,6 +81,7 @@ final class MysqlReferenceTest extends TestCase
             }
             if (is_string($expected[$i])) {
                 self::assertSame($expected[$i], 'done', $sql);
+                self::assertFalse($result->hasRows, $sql);
                 continue;
             }
             self::assertSame($expected[$i]['columns'], $result->columns, $sql);

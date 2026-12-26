@@ -330,4 +330,16 @@ final class FunctionsTest extends TestCase
             self::assertSame($expected, self::value("mysql_timediff('$a', '$b')"), "$a, $b");
         }
     }
+
+    /** The server has no summer time in a DATETIME, whatever the time zone of the application is. */
+    public function testTimeDiffDoesNotDependOnTheTimeZone(): void
+    {
+        $zone = date_default_timezone_get();
+        date_default_timezone_set('Europe/Madrid');
+        try {
+            self::assertSame('24:00:00', self::value("mysql_timediff('2024-04-01 00:00:00', '2024-03-31 00:00:00')"));
+        } finally {
+            date_default_timezone_set($zone);
+        }
+    }
 }

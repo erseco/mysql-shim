@@ -73,9 +73,6 @@ final class PassthroughPolicy
         $skeleton = $scan->skeleton;
         $start = strspn($skeleton, " \t\r\n(");
         $kind = strtoupper(substr($skeleton, $start, strcspn($skeleton, " \t\r\n(", $start)));
-        if ($kind !== self::SELECT && $kind !== self::INSERT && $kind !== self::UPDATE && $kind !== self::DELETE) {
-            return null;
-        }
         if ($kind !== self::SELECT && self::writeTarget($kind, $skeleton) === null) {
             return null;
         }

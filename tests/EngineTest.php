@@ -917,13 +917,15 @@ final class EngineTest extends TestCase
     {
         foreach ([true, false] as $passthrough) {
             $engine = self::withUsers(['passthrough' => $passthrough]);
-            try {
-                $engine->query("SELECT name, COUNT(*) FROM mdl_user WHERE note <> 'with rollup' GROUP BY name WITH  ROLLUP");
-                self::fail('Without the totals the answer is wrong.');
-            } catch (QueryException $e) {
-                self::assertSame(1235, $e->errno);
-                self::assertSame('42000', $e->sqlState);
-                self::assertStringContainsString("'WITH ROLLUP'", $e->getMessage());
+            foreach (['WITH  ROLLUP', 'with rollup'] as $rollup) {
+                try {
+                    $engine->query("SELECT name, COUNT(*) FROM mdl_user WHERE note <> 'with rollup' GROUP BY name " . $rollup);
+                    self::fail('Without the totals the answer is wrong.');
+                } catch (QueryException $e) {
+                    self::assertSame(1235, $e->errno);
+                    self::assertSame('42000', $e->sqlState);
+                    self::assertStringContainsString("'WITH ROLLUP'", $e->getMessage());
+                }
             }
             self::assertSame([], $engine->query("SELECT name FROM mdl_user WHERE note = 'with rollup'")->rows);
         }
@@ -1267,12 +1269,15 @@ final class EngineTest extends TestCase
         foreach ([true, false] as $passthrough) {
             $engine = self::engine(['passthrough' => $passthrough]);
             $engine->query('CREATE TABLE d (id INT, day DATE, moment DATETIME)');
-            foreach (["INSERT INTO d VALUES (1, '2024-02-30', NULL)", "INSERT INTO d (moment) VALUES ('2023-02-29 10:00:00')"] as $sql) {
+            foreach ([
+                "INSERT INTO d VALUES (1, '2024-02-30', NULL)" => "Incorrect date value: '2024-02-30' for column 'day' at row 1",
+                "INSERT INTO d (moment) VALUES ('2023-02-29 10:00:00')" => "Incorrect datetime value: '2023-02-29 10:00:00' for column 'moment' at row 1",
+            ] as $sql => $message) {
                 try {
                     $engine->query($sql);
                     self::fail($sql);
                 } catch (QueryException $e) {
-                    self::assertSame([1292, '22007'], [$e->errno, $e->sqlState]);
+                    self::assertSame([1292, '22007', $message], [$e->errno, $e->sqlState, $e->getMessage()]);
                 }
             }
             $engine->query("SET SESSION sql_mode = ''");
