@@ -99,6 +99,7 @@ final class Calls
             $name === 'SPACE' && $count === 1 => self::php('REPEAT', ["' '", $arguments[0]]),
             $name === 'UUID' && $count === 0 => 'mysql_uuid()',
             $name === 'LAST_INSERT_ID' && $count === 0 => 'CAST(mysql_last_insert_id() AS INTEGER)',
+            $name === 'LAST_INSERT_ID' && $count === 1 => 'CAST(mysql_give_insert_id(' . $arguments[0] . ') AS INTEGER)',
             default => null,
         };
     }

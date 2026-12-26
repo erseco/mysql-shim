@@ -246,6 +246,13 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t\$modifiers[] = \"'floor'\";\n"
             . "\t\t\t}\n",
     ],
+    // Upstream turns the word into AUTOINCREMENT everywhere, so a column with that name, such as the
+    // one of information_schema.TABLES, is not found.
+    'auto-increment-name' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\tcase WP_MySQL_Lexer::AUTO_INCREMENT_SYMBOL:\n\t\t\t\treturn 'AUTOINCREMENT';\n",
+        'to' => "\t\t\t// mysql-shim: auto-increment-name.\n",
+    ],
 ];
 
 function patch_translator(string $directory): array

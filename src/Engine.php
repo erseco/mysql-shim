@@ -36,6 +36,8 @@ final class Engine
     private bool $autocommit = true;
     /** What SET foreign_key_checks asked for inside a transaction, where SQLite cannot change it. */
     private ?bool $foreignKeys = null;
+    /** After USE information_schema. SQLite would look for its tables among the ones of the user. */
+    private bool $informationSchema = false;
     /** @var array{direct: int, translated: int, canned: int} */
     private array $stats = ['direct' => 0, 'translated' => 0, 'canned' => 0];
 
@@ -111,6 +113,7 @@ final class Engine
      */
     public function query(string $sql): Result
     {
+        $this->ids->start();
         $scan = SqlScanner::scan($sql);
         if (trim($scan->skeleton, " \t\r\n;") === '') {
             return self::nothing($sql);
@@ -135,7 +138,7 @@ final class Engine
             }
         }
 
-        if ($this->passthrough && $this->lexical) {
+        if ($this->passthrough && $this->lexical && !$this->informationSchema) {
             $kind = PassthroughPolicy::directKind($scan);
             if ($kind !== null && $this->mayRunDirectly($kind, $scan->skeleton)) {
                 try {
@@ -211,7 +214,7 @@ final class Engine
         }
         $rows = $statement->rowCount();
 
-        return Result::done($rows, $kind === PassthroughPolicy::INSERT ? $this->ids->after($scan->skeleton, $rows) : 0);
+        return Result::done($rows, $kind === PassthroughPolicy::INSERT ? $this->ids->after($scan->skeleton, $rows) : $this->ids->given());
     }
 
     /** With autocommit off, a transaction starts with the first statement after the previous one. */
@@ -256,7 +259,7 @@ final class Engine
 
                 return $this->changes->run($translator, $verb, $sql, $skeleton);
             }
-            $statement = $translator->query($sql);
+            $statement = $translator->query($verb === 'INSERT' ? $this->ids->track($sql, $skeleton) : $sql);
         } catch (\PDOException $e) {
             throw QueryException::from($e, $verb);
         } finally {
@@ -266,6 +269,8 @@ final class Engine
                 $this->readModes($translator);
                 $this->readForeignKeyChecks($translator, $skeleton);
                 $this->readAutocommit($translator, $skeleton);
+            } elseif ($verb === 'USE') {
+                $this->informationSchema = strcasecmp((string) $translator->query('SELECT DATABASE()')->fetchColumn(), 'information_schema') === 0;
             }
             $this->applyForeignKeyChecks($translator);
         }
@@ -276,7 +281,7 @@ final class Engine
 
         $rows = $statement->rowCount();
 
-        return Result::done($rows, $verb === 'INSERT' || $verb === 'REPLACE' ? $this->ids->after($skeleton, $rows) : 0);
+        return Result::done($rows, $verb === 'INSERT' || $verb === 'REPLACE' ? $this->ids->after($skeleton, $rows) : $this->ids->given());
     }
 
     /**

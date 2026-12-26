@@ -990,6 +990,83 @@ final class EngineTest extends TestCase
         self::assertSame(['direct' => 26, 'translated' => 5, 'canned' => 0], $engine->stats());
     }
 
+    /** The expected values were recorded on MySQL 8.4 and MariaDB 11.8. */
+    public function testTheIdsOfAnUpsert(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = self::withUsers(['passthrough' => $passthrough]);
+            $engine->query('CREATE TABLE a (id INT AUTO_INCREMENT PRIMARY KEY, v INT)');
+            $engine->query('CREATE TABLE b (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(99) UNIQUE, n INT)');
+            $last = static fn (): int => (int) $engine->query('SELECT LAST_INSERT_ID()')->rows[0][0];
+            foreach ([
+                // Statement, id for the driver, LAST_INSERT_ID().
+                ["INSERT INTO b (k, n) VALUES ('1', 1), ('2', 2)", 1, 1],
+                ['INSERT INTO a (v) VALUES (1), (2), (3)', 1, 1],
+                ['INSERT INTO a (v) VALUES (4)', 4, 4],
+                ["INSERT INTO b (k, n) VALUES ('1', 5) ON DUPLICATE KEY UPDATE n = 5", 1, 4],
+                ["INSERT INTO b (k, n) VALUES ('1', 6), ('2', 6) on duplicate  key\nupdate n = VALUES(n); -- it's done", 2, 4],
+                ["INSERT INTO b (id, k, n) VALUES (1, '1', 7) ON DUPLICATE KEY UPDATE n = 7", 1, 4],
+                ["INSERT INTO b (k, n) VALUES ('2', 8) ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), n = 8", 2, 2],
+                ["INSERT INTO b (k, n) VALUES ('2', 8) ON DUPLICATE KEY UPDATE n = 9, `id` = last_insert_id(`id`)", 2, 2],
+                ['UPDATE b SET n = LAST_INSERT_ID(n + 1) WHERE id = 1', 8, 8],
+                ['UPDATE b SET n = 1 WHERE id = 1', 0, 8],
+            ] as [$sql, $id, $function]) {
+                self::assertSame([$id, $function], [$engine->query($sql)->insertId, $last()], $sql);
+            }
+            self::assertSame([[77]], $engine->query('SELECT LAST_INSERT_ID(77)')->rows);
+            self::assertSame(77, $last());
+
+            $text = "ON DUPLICATE KEY UPDATE it''s \\' \"";
+            $new = $engine->query("INSERT INTO b (k, n) VALUES ('1', 50), ('$text', 60), ('2', 70) ON DUPLICATE KEY UPDATE n = VALUES(n)");
+            $rows = $engine->query('SELECT id, k, n FROM b ORDER BY id')->rows;
+            self::assertSame([[1, '1', 50], [2, '2', 70], [$new->insertId, "ON DUPLICATE KEY UPDATE it's ' \"", 60]], $rows);
+            self::assertSame($new->insertId, $last());
+        }
+    }
+
+    public function testTablesOfTheUserAreNotWrittenFromTheInformationSchema(): void
+    {
+        $engine = self::withUsers([]);
+        $engine->query("INSERT INTO mdl_user (name) VALUES ('a')");
+        $count = $engine->query('SELECT COUNT(*) FROM mdl_user')->rows;
+        $engine->query('USE information_schema');
+        foreach (['DELETE FROM mdl_user', "UPDATE mdl_user SET name = 'b'", "INSERT INTO mdl_user (name) VALUES ('c')"] as $sql) {
+            try {
+                $engine->query($sql);
+                self::fail($sql);
+            } catch (QueryException) {
+            }
+        }
+        $engine->query('USE moodle');
+        self::assertSame($count, $engine->query('SELECT COUNT(*) FROM mdl_user')->rows);
+        self::assertGreaterThan(0, $engine->stats()['direct']);
+    }
+
+    /** FacturaScripts reads the next id this way. */
+    public function testAutoIncrementIsAlsoTheNameOfAColumn(): void
+    {
+        $engine = self::withUsers();
+        $engine->query("INSERT INTO mdl_user (id, name) VALUES (3, 'a')");
+
+        self::assertEquals([[4]], $engine->query("SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mdl_user'")->rows);
+        self::assertEquals([['mdl_user']], $engine->query('SELECT TABLE_NAME FROM information_schema.TABLES WHERE AUTO_INCREMENT > 1')->rows);
+    }
+
+    public function testSyntaxOfSqliteIsNotAccepted(): void
+    {
+        $engine = self::withUsers([]);
+        $engine->query("INSERT INTO mdl_user (name) VALUES ('a')");
+        $count = $engine->query('SELECT COUNT(*) FROM mdl_user')->rows;
+        foreach (['DELETE FROM mdl_user RETURNING id', "SELECT id FROM mdl_user WHERE name GLOB '*'"] as $sql) {
+            try {
+                $engine->query($sql);
+                self::fail($sql);
+            } catch (QueryException) {
+            }
+        }
+        self::assertSame($count, $engine->query('SELECT COUNT(*) FROM mdl_user')->rows);
+    }
+
     public function testTheIdsOfAnInsert(): void
     {
         foreach ([true, false] as $passthrough) {

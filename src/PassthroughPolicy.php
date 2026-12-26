@@ -26,6 +26,7 @@ final class PassthroughPolicy
     private const RISKY = '~
           \|\| | && | <=> | := | @ | \^ | \{
         | ; \s* \S
+        | == | \[ | \b LIMIT \s+ - | \b (?: RETURNING | CONFLICT | GLOB | NULLS ) \b
         | \b (?: XOR | DIV | MOD | REGEXP | RLIKE | BINARY | CAST | CONVERT | INTERVAL | DUAL
                | IGNORE | DUPLICATE | STRAIGHT_JOIN | PARTITION ) \b
         | \b SQL_[A-Z_]+ \b
