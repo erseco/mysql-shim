@@ -145,6 +145,9 @@ upstream source and fails if that source has changed. `require` the target's
 fails, so that a build can go on without the library; any other failure is an
 error.
 
+With Xdebug on, a long statement can go over `xdebug.max_nesting_level` (256) in
+the translator, and fails with error 1105. Raise it, or set `xdebug.mode=off`.
+
 Each release has the same copy as a ZIP, with its `SHA256SUMS`.
 `bin/build-release.sh <version> <directory>` builds it again from the tag.
 
