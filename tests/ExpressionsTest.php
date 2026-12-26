@@ -65,7 +65,7 @@ final class ExpressionsTest extends TestCase
         yield 'a column nobody knows' => ['SELECT 1 FROM a WHERE nope > 1 AND c.x > 1', 'SELECT 1 FROM a WHERE nope > 1 AND c.x > 1'];
         yield 'before the table is known' => ['SELECT x > 18 FROM a', 'SELECT x + 0 > 18 AS `x > 18` FROM a'];
         yield 'another name for the column' => ['SELECT x AS k, n AS m FROM a HAVING k > 18 AND m > 18', 'SELECT x AS k, n AS m FROM a HAVING k + 0 > 18 AND m > 18'];
-        yield 'the name of another column' => ['SELECT n AS x FROM a HAVING x > 18', 'SELECT n AS x FROM a HAVING x > 18'];
+        yield 'the name of another column' => ['SELECT n AS x FROM a HAVING x > 18', 'SELECT n AS x FROM a HAVING (n) > 18'];
         yield 'a column of a subquery' => ['SELECT 1 FROM (SELECT x AS k, n AS m FROM a) q WHERE q.k > 18 AND q.m > 18', 'SELECT 1 FROM (SELECT x AS k, n AS m FROM a) q WHERE q.k + 0 > 18 AND q.m > 18'];
         yield 'one name for two columns' => ['SELECT 1 FROM (SELECT x AS k FROM a) p, (SELECT n AS k FROM a) q WHERE q.k > 18', 'SELECT 1 FROM (SELECT x AS k FROM a) p, (SELECT n AS k FROM a) q WHERE q.k > 18'];
 
@@ -286,6 +286,25 @@ final class ExpressionsTest extends TestCase
         yield 'star with the name of the database' => [
             "SELECT 1 FROM (SELECT Moodle.`A`.*, b.* FROM a, b) q WHERE q.lt > 5 AND q.name > 5 AND q.d > '5'",
             "SELECT 1 FROM (SELECT Moodle.`A`.*, b.* FROM a, b) q WHERE q.lt + 0 > 5 AND q.name + 0 > 5 AND q.d > '5'",
+        ];
+        yield 'the name of another column, by clause' => [
+            "SELECT n AS x, x AS n FROM a WHERE x > 5 GROUP BY day HAVING x > 5 AND MAX(x) > 5 AND n > 5 ORDER BY x > 5, MAX(n) > '5', x",
+            'SELECT n AS x, x AS n FROM a WHERE x + 0 > 5 GROUP BY day HAVING (n) > 5 AND MAX(x) + 0 > 5 AND (x) + 0 > 5 ORDER BY x + 0 > 5, MAX(n) > 5, x',
+        ];
+        yield 'the name of a column of GROUP BY' => [
+            'SELECT n + 1 AS x, a.id AS id FROM a GROUP BY a.x, id HAVING x > 5 AND id > 5 AND GROUP_CONCAT(x ORDER BY x) > 5',
+            'SELECT n + 1 AS x, a.id AS id FROM a GROUP BY a.x, id HAVING x + 0 > 5 AND id > 5 AND GROUP_CONCAT(x ORDER BY x) + 0 > 5',
+        ];
+        foreach (['JOIN %s USING (`ID`)', 'NATURAL JOIN %s', 'NATURAL LEFT JOIN %s'] as $join) {
+            $from = '(SELECT id, x AS k FROM a) p ' . sprintf($join, '(SELECT id, day, n FROM a) r');
+            yield "star with a shared column: $join" => [
+                "WITH q (i, k, d, m) AS (SELECT * FROM $from) SELECT 1 FROM q WHERE k > 5 AND d > 3000 AND m > '5'",
+                "WITH q (i, k, d, m) AS (SELECT * FROM $from) SELECT 1 FROM q WHERE k + 0 > 5 AND (REPLACE(d, '-', '') + 0) > 3000 AND m > '5'",
+            ];
+        }
+        yield 'the second query of a union reads the names outside' => [
+            'SELECT 1 FROM a WHERE EXISTS (SELECT 1 FROM (SELECT x AS day FROM a) q WHERE day > 5 UNION (SELECT 1 FROM b WHERE day = 20240105))',
+            "SELECT 1 FROM a WHERE EXISTS (SELECT 1 FROM (SELECT x AS day FROM a) q WHERE day + 0 > 5 UNION SELECT 1 FROM b WHERE day = '2024-01-05')",
         ];
         yield 'a column with two types in a union' => [
             "SELECT 1 FROM (SELECT x FROM a UNION ALL SELECT num FROM c) q WHERE x > 5 AND x > '5'",

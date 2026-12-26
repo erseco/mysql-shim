@@ -147,10 +147,10 @@ final class Expressions
     private string $clause = '';
     /**
      * Each query by the position of its SELECT; 0 is the rest of the statement. "from" has the tables and the
-     * subqueries it reads, by the name it uses for them, and "items" the names and the values that it selects.
-     * They stay for the next pass.
+     * subqueries it reads, by the name it uses for them, and the columns that each one shares with the ones before
+     * it, by USING or NATURAL ("*"). "items" has the names and the values that it selects. They stay for the next pass.
      *
-     * @var array<int, array{outer: int|null, items: array<int, array{string, array}>, from: array<string, array{table?: string, query?: int}>}>
+     * @var array<int, array{outer: int|null, items: array<int, array{string, array}>, from: array<string, array{table?: string, query?: int, shared: list<string>}>}>
      */
     private array $scopes = [0 => ['outer' => null, 'items' => [], 'from' => []]];
     /** The query being read. */
@@ -170,6 +170,10 @@ final class Expressions
     private array $repeated = [];
     /** @var array<int|string, list<array>> What was found for each one. */
     private array $found = [];
+    /** The last name in FROM. */
+    private string $joined = '';
+    /** @var array<int, true> The SELECTs, by position, where NATURAL comes before the next name. */
+    private array $natural = [];
     /** The table an INSERT writes to, and its columns. */
     private string $target = '';
     /** @var list<string>|null */
@@ -337,7 +341,8 @@ final class Expressions
             $operand = false;
             $word = $this->word($this->at);
             if ($window && ($word === 'PARTITION' || $word === 'ORDER') && $this->word($this->at + 2) === 'BY') {
-                $text .= $this->clause('ORDER') . $this->space();
+                // The names that the query gives are not known here.
+                $text .= $this->clause('GROUP') . $this->space();
                 continue;
             }
             if (isset(self::CLAUSES[$word]) && !$this->isCall($word)) {
@@ -361,13 +366,14 @@ final class Expressions
                 $item = 0;
                 if ($word === 'UNION' || $word === 'EXCEPT' || $word === 'INTERSECT') {
                     $operand = $tail = true;
+                    $this->scope = $outer[7];
                 } elseif ($word === 'ORDER' || $word === 'LIMIT') {
                     $tail = true;
                     if ($selects !== [] && $selects !== [$this->scope]) {
                         // What a UNION gives, and not the tables of its last query.
                         $this->scope = $this->at;
                         $this->keep($this->queries[$this->at], ['selects' => $selects, 'names' => []]);
-                        $this->scopes[$this->at] ??= ['outer' => $outer[7], 'items' => [], 'from' => ['' => ['query' => $this->at]]];
+                        $this->scopes[$this->at] ??= ['outer' => $outer[7], 'items' => [], 'from' => ['' => ['query' => $this->at, 'shared' => []]]];
                     }
                 }
                 $text .= $this->clause($word);
@@ -460,9 +466,20 @@ final class Expressions
         switch ($word) {
             case 'GROUP':
             case 'ORDER':
-                $this->clause = 'BY';
+                $this->clause = $word === 'ORDER' ? 'ORDER BY' : 'BY';
                 if ($this->word($this->next()) === 'BY') {
                     $text .= $this->space() . $this->tokens[$this->at++];
+                }
+                break;
+            case 'NATURAL':
+                $this->natural[$this->scope] = true;
+                break;
+            case 'USING':
+                $this->clause = 'USING';
+                for ($i = $this->next(), $close = $this->closing[$i] ?? 0; $i < $close; ++$i) {
+                    if ($this->types[$i] === 'word') {
+                        $this->scopes[$this->scope]['from'][$this->joined]['shared'][] = strtolower(self::lastPart($this->tokens[$i]));
+                    }
                 }
                 break;
             case 'JOIN':
@@ -530,12 +547,19 @@ final class Expressions
                 // MySQL calls it what the statement says, and not what it has become.
                 return [$text . ($alias === '' && $text !== $written ? $this->nameAs($written) : $alias), $value];
             case 'BY':
+            case 'ORDER BY':
                 $value = $this->expression();
                 if (preg_match('~^\d+$~D', $value['text']) === 1) {
                     // The position of a value that is selected.
                     return [$value['text'] . ($this->selected[(int) $value['text'] - 1] ?? false ? ' COLLATE NOCASE' : ''), $value];
                 }
                 if ($value['operand'] !== null) {
+                    if (isset($value['operand']['name']) && $this->clause === 'ORDER BY') {
+                        $value['operand']['aliases'] = 'first';
+                    } elseif (isset($value['operand']['name'])) {
+                        // HAVING reads the column of GROUP BY.
+                        unset($this->named[strtolower(self::lastPart($value['operand']['name']))]);
+                    }
                     $value['operand'] = $this->plain($value['operand']);
                     $value['text'] = $value['operand']['text'];
                 }
@@ -599,7 +623,9 @@ final class Expressions
                 $text .= $this->tokens[$this->at++];
             }
         }
-        $this->keep($this->scopes[$this->scope]['from'][strtolower($alias ?? '')], $from);
+        $this->joined = strtolower($alias ?? '');
+        $this->keep($this->scopes[$this->scope]['from'][$this->joined], $from + ['shared' => isset($this->natural[$this->scope]) ? ['*'] : []]);
+        unset($this->natural[$this->scope]);
 
         return $text;
     }
@@ -657,7 +683,7 @@ final class Expressions
             return '';
         }
         $this->target = self::lastPart($this->tokens[$this->at]);
-        $this->keep($this->scopes[$this->scope]['from'][strtolower($this->target)], ['table' => $this->target]);
+        $this->keep($this->scopes[$this->scope]['from'][strtolower($this->target)], ['table' => $this->target, 'shared' => []]);
 
         return $this->tokens[$this->at++];
     }
@@ -766,8 +792,9 @@ final class Expressions
         }
         $name = $type === 'word' ? $this->tokens[$i] : $this->literals[self::index($this->tokens[$i])];
         $this->select($index, self::lastPart($name), $value);
-        if (!isset($value['operand']['name'])) {
-            $this->named[strtolower(self::lastPart($name))] = $value;
+        $name = strtolower(self::lastPart($name));
+        if (strtolower($value['operand']['name'] ?? '') !== $name) {
+            $this->named[$name] = $value;
         }
 
         return $text;
@@ -1106,8 +1133,8 @@ final class Expressions
         }
 
         $column = $this->column($token);
-        if ($this->clause === 'HAVING' && isset($this->named[$name = strtolower(trim($token, '`'))]) && $this->sources(['late' => false] + $column) !== self::NOBODY_KNOWS) {
-            // The name of an expression and of a column too: SQLite would read the column.
+        if ($this->clause === 'HAVING' && isset($this->named[$name = strtolower(trim($token, '`'))]) && $this->sources(['aliases' => ''] + $column) !== self::NOBODY_KNOWS) {
+            // The name of a value and of a column too: SQLite would read the column.
             $value = $this->named[$name];
 
             return ['text' => '(' . $value['text'] . ')'] + ($value['operand'] ?? $value);
@@ -1121,8 +1148,8 @@ final class Expressions
     {
         return [
             'text' => $name, 'kind' => self::NAME, 'name' => $name, 'scope' => $this->scope,
-            // Whether the names that the query gives count too.
-            'late' => $this->clause === 'HAVING' || $this->clause === 'BY',
+            // Whether the names that the query gives count too, after the columns that it reads or "first".
+            'aliases' => in_array($this->clause, ['HAVING', 'BY', 'ORDER BY'], true) ? 'last' : '',
         ];
     }
 
@@ -1147,7 +1174,13 @@ final class Expressions
         if ($isDistinct) {
             $text .= $this->space() . $this->tokens[$this->at++] . $this->space();
         }
+        $named = $this->named;
+        if (isset(self::AGGREGATES[$word]) || $word === 'GROUP_CONCAT') {
+            // It reads the rows of the tables, and not what the query gives.
+            $this->named = [];
+        }
         $arguments = $this->level();
+        $this->named = $named;
         $inner = $arguments['text'];
         $only = count($arguments['items']) === 1 ? $arguments['items'][0] : null;
         if (($isDistinct || $word === 'MIN' || $word === 'MAX') && $this->needsCollation($only)) {
@@ -1822,7 +1855,7 @@ final class Expressions
         if (!isset($value['name'])) {
             return $value['kind'];
         }
-        if ($this->queries === [] && !$value['late']) {
+        if ($this->queries === [] && $value['aliases'] === '') {
             // Every name is a column of a table.
             $this->early = $this->early || ($value['scope'] > 0 && $this->scopes[$value['scope']]['from'] === []);
 
@@ -1883,7 +1916,7 @@ final class Expressions
         }
         $name = strtolower($value['name']);
 
-        return $this->follow($value['scope'] . ($value['late'] ? ' late ' : ' ') . $name, function () use ($value, $name): array {
+        return $this->follow($value['scope'] . ' ' . $value['aliases'] . ' ' . $name, function () use ($value, $name): array {
             $dot = strrpos($name, '.');
 
             return $this->lookUp($value, $dot === false ? null : self::lastPart(substr($name, 0, $dot)), self::lastPart($name));
@@ -1920,14 +1953,13 @@ final class Expressions
     /** @return list<array> See sources(). */
     private function lookUp(array $value, ?string $alias, string $column): array
     {
-        $found = [];
-        foreach ($value['late'] && $alias === null ? $this->scopes[$value['scope']]['items'] : [] as [$name, $item]) {
-            $found = $name === $column ? [...$found, ...$this->sources($item)] : $found;
-        }
+        $aliases = $alias === null ? $value['aliases'] : '';
+        $found = $aliases === 'first' ? $this->selected($value['scope'], $column) : [];
         for ($i = $value['scope']; $i !== null && $found === []; $i = $scope['outer']) {
             $scope = $this->scopes[$i];
             // The FROM may come later.
             $this->early = $this->early || ($i > 0 && $scope['from'] === []);
+            $isKnown = true;
             foreach ($scope['from'] as $name => $from) {
                 if ($alias !== null && $alias !== (string) $name) {
                     continue;
@@ -1944,18 +1976,33 @@ final class Expressions
                         $found = [...$found, ...array_merge(...array_map($this->sources(...), $values))];
                     }
                 }
-                if ($found === [] && ($alias !== null || in_array('*', array_column($columns, 0), true))) {
-                    // A column that it has, but nobody knows which one.
-                    return $alias === null ? self::NOBODY_KNOWS : [['kind' => self::UNKNOWN]];
+                if ($found === [] && $alias !== null) {
+                    return [['kind' => self::UNKNOWN]];
                 }
+                $isKnown = $isKnown && !in_array('*', array_column($columns, 0), true);
             }
-            if (isset($scope['from'][$alias ?? ''])) {
+            if ($found === [] && $aliases !== '' && $i === $value['scope']) {
+                $found = $this->selected($i, $column);
+            }
+            if (!$isKnown || isset($scope['from'][$alias ?? ''])) {
+                // It has to be one of these.
                 break;
             }
         }
 
         // The queries of a UNION may read the same.
         return $found === [] ? self::NOBODY_KNOWS : array_values(array_column(array_map(static fn (array $source): array => [serialize($source), $source], $found), 1, 0));
+    }
+
+    /** @return list<array> The sources of what a query gives a name to. */
+    private function selected(int $select, string $name): array
+    {
+        $found = [];
+        foreach ($this->scopes[$select]['items'] as [$selected, $value]) {
+            $found = $selected === $name ? [...$found, ...$this->sources($value)] : $found;
+        }
+
+        return $found;
     }
 
     /** @return list<array{string, list<array>}> The columns of a subquery: see columns(). */
@@ -1997,13 +2044,19 @@ final class Expressions
                 continue;
             }
             $table = $name === '*' ? null : self::lastPart(substr($name, 0, -2));
+            $before = [];
             foreach ($this->scopes[$select]['from'] as $alias => $from) {
                 if ($table !== null && $table !== (string) $alias) {
                     continue;
                 }
                 $columns = isset($from['table']) ? $this->schema?->stored($from['table']) ?? [] : array_column($this->columnsOf($from['query']), 1, 0);
                 foreach ($columns === [] ? ['*'] : array_keys($columns) as $column) {
-                    $items[] = [(string) $column, ['kind' => self::NAME, 'name' => "`$alias`.`$column`", 'scope' => $select, 'late' => false]];
+                    if ($table === null && isset($before[$column]) && array_intersect(['*', $column], $from['shared']) !== []) {
+                        // It has been listed with the other table.
+                        continue;
+                    }
+                    $before[$column] = true;
+                    $items[] = [(string) $column, ['kind' => self::NAME, 'name' => "`$alias`.`$column`", 'scope' => $select, 'aliases' => '']];
                 }
             }
         }
