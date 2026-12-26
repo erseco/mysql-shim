@@ -2946,6 +2946,152 @@
             ]
         }
     ],
+    "words and names in either case": [
+        "done",
+        "done",
+        {
+            "columns": ["7 div 2", "7 mod 4", "10 + 7 mod 4", "2 * 7 div 4"],
+            "rows": [
+                ["3", "3", "13", "3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["STR_TO_DATE('2024-01-05 01:02 pm', '%Y-%m-%d %h:%i %p')"],
+            "rows": [
+                ["2024-01-05 13:02:00"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["c"],
+            "rows": [
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["K"],
+            "rows": []
+        },
+        {
+            "columns": ["K"],
+            "rows": [
+                ["ABC"]
+            ]
+        },
+        {
+            "columns": ["g", "N"],
+            "rows": [
+                ["b", "16"],
+                ["c", "12"]
+            ]
+        },
+        {
+            "columns": ["g", "n"],
+            "rows": [
+                ["b", "16"],
+                ["c", "12"]
+            ]
+        },
+        {
+            "columns": ["N'abc' = 'ABC'", "N'abc' LIKE 'ABC'", "X'41' = 'a'"],
+            "rows": [
+                ["1", "1", "0"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["COUNT(*)"],
+            "rows": [
+                ["2"]
+            ]
+        }
+    ],
+    "lines, spaces and comments": [
+        {
+            "columns": ["y", "m"],
+            "rows": [
+                ["2024", "5"]
+            ]
+        },
+        {
+            "columns": ["k"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["k"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["a`", "b`c"],
+            "rows": [
+                ["1", "2"]
+            ]
+        },
+        {
+            "columns": ["k", "l", "m"],
+            "rows": [
+                ["ab", "AB", "1"]
+            ]
+        },
+        {
+            "columns": ["STR_TO_DATE('2024-01-05   10:20', '%Y-%m-%d %H:%i')"],
+            "rows": [
+                ["2024-01-05 10:20:00"]
+            ]
+        },
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["LAST_INSERT_ID()"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["LAST_INSERT_ID()"],
+            "rows": [
+                ["51"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["LAST_INSERT_ID()"],
+            "rows": [
+                ["51"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["COUNT(*)"],
+            "rows": [
+                ["0"]
+            ]
+        }
+    ],
     "collations that are written": [
         "done",
         "done",
@@ -2981,5 +3127,137 @@
                 ["b"]
             ]
         }
+    ],
+    "dates and numbers in functions": [
+        "done",
+        "done",
+        {
+            "columns": ["da + INTERVAL 1 DAY + INTERVAL 1 MONTH", "da - INTERVAL 1 DAY - INTERVAL 1 YEAR"],
+            "rows": [
+                ["2024-02-06", "2023-01-04"],
+                ["2024-02-06", "2023-01-04"],
+                ["2024-02-01", "2022-12-30"],
+                [null, null]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["WEEKOFYEAR('2024-02-29')", "WEEKOFYEAR('2023-01-01')"],
+            "rows": [
+                ["9", "52"]
+            ]
+        },
+        {
+            "columns": ["TIMESTAMPDIFF(WEEK, '2024-01-01', '2024-01-08')", "TIMESTAMPDIFF(WEEK, '2024-01-01 00:00:00', '2024-01-07 23:59:59')"],
+            "rows": [
+                ["1", "0"]
+            ]
+        },
+        {
+            "columns": ["STR_TO_DATE('Wednesday 4 September 2024', '%W %e %M %Y')", "STR_TO_DATE('20', '%i')", "STR_TO_DATE('01-05', '%m-%d')"],
+            "rows": [
+                ["2024-09-04", "00:20:00", "0000-01-05"]
+            ]
+        },
+        {
+            "columns": ["SUBSTRING(123456, 0, 3)", "SUBSTRING(123456, -2)", "SUBSTRING('hello', 3, 1 - 2)", "SUBSTRING('hello', -3, -1)"],
+            "rows": [
+                ["", "56", "", ""]
+            ]
+        },
+        {
+            "columns": ["CAST('a'' 5' AS SIGNED)", "FORMAT(1, 35)"],
+            "rows": [
+                ["0", "1.00000000000000000000000000000000000"]
+            ]
+        },
+        {
+            "columns": ["CAST(7.256 AS DEC(10,2))", "CAST('1.5' AS DOUBLE)", "CAST('1.5' AS FLOAT)", "CAST(x AS NCHAR(2))"],
+            "rows": [
+                ["7.26", "1.5", "1.5", "Ab"],
+                ["7.26", "1.5", "1.5", "AB"],
+                ["7.26", "1.5", "1.5", "10"],
+                ["7.26", "1.5", "1.5", "9"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id", "n"],
+            "rows": [
+                ["3", "10"],
+                ["4", "13"]
+            ]
+        }
+    ],
+    "rows that are copied": [
+        "done",
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["COUNT(*)"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["v"],
+            "rows": [
+                ["1.5"],
+                ["2.0"]
+            ]
+        },
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id", "n", "d", "da"],
+            "rows": [
+                ["1", "2", "0.67", "2024-02-03"],
+                ["2", "2", "1.00", "2024-01-05"]
+            ]
+        }
+    ],
+    "a foreign key in lower case": ["done", "done", "done", "error 1452", "done", "done", "error 1452"],
+    "dates that do not exist, when they are allowed": [
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["da", "dt"],
+            "rows": [
+                ["0000-00-00", "0000-00-00 00:00:00"]
+            ]
+        },
+        "done"
     ]
 }

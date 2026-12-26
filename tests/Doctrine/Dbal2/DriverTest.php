@@ -334,6 +334,13 @@ final class DriverTest extends TestCase
         $statement->execute();
 
         self::assertSame(['s' => 'text', 'b' => 'blob', 'l' => 'blob', 'i' => 'integer', 'd' => 'text'], $statement->fetchAssociative());
+
+        $value = 'abc';
+        foreach ([1 => ParameterType::STRING, 2 => ParameterType::BINARY, 3 => ParameterType::LARGE_OBJECT] as $param => $type) {
+            $statement->bindParam($param, $value, $type);
+        }
+        $statement->execute();
+        self::assertSame(['text', 'blob', 'blob', 'integer', 'text'], $statement->fetchNumeric());
     }
 
     public function testAStatementCanBeExecutedAgainAndReadFromTheStart(): void
