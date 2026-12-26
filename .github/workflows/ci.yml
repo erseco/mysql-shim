@@ -110,6 +110,7 @@ jobs:
           # Some mutants never stop asking for memory.
           ini-values: memory_limit=512M
       - run: composer install --no-interaction --no-progress
+      # The surviving mutants are in the artifact, and not in warnings: most are harmless.
       - name: Run Infection
         env:
           FILES: ${{ matrix.files }}
@@ -118,7 +119,7 @@ jobs:
             named=$(sed -n 's/^ *files: src/src/p' .github/workflows/ci.yml | tr ' ' '\n')
             FILES=$(find src -name '*.php' | grep -vxF "$named")
           fi
-          composer mutation -- --no-progress --filter="$(echo $FILES | tr ' ' ',')"
+          composer mutation -- --no-progress --logger-github=false --filter="$(echo $FILES | tr ' ' ',')"
       - if: always()
         run: cat build/infection-summary.log >> "$GITHUB_STEP_SUMMARY" || true
       - if: always()
