@@ -53,7 +53,8 @@ jobs:
       - run: composer install --no-interaction --no-progress
       - run: composer lint
       - run: composer analyse -- --no-progress
-      - run: composer audit
+      # Doctrine DBAL 2, which Omeka S uses, needs a package that is abandoned.
+      - run: composer audit --abandoned=ignore
 
   mutation:
     name: Mutation testing
