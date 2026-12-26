@@ -610,7 +610,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'columns that hold dates' => [
             'SELECT 1 FROM c WHERE day < made AND made > day AND day < stamp AND made < stamp AND day <= day AND made < num',
-            "SELECT 1 FROM c WHERE CONCAT(day, ' 00:00:00') < made AND made > CONCAT(day, ' 00:00:00') AND CONCAT(day, ' 00:00:00') < stamp AND made < stamp AND day <= day AND made < num",
+            "SELECT 1 FROM c WHERE CONCAT(day, ' 00:00:00') < made AND made > CONCAT(day, ' 00:00:00') AND CONCAT(day, ' 00:00:00') < stamp AND made < stamp AND day <= day AND (REPLACE(REPLACE(REPLACE(made, '-', ''), ':', ''), ' ', '') + 0) < num",
         ];
         yield 'dates that are computed' => [
             "SELECT 1 FROM c WHERE DATE(made) = '2024-1-5' AND made = DATE(stamp) AND NOW() > '2024-1-5' AND LAST_DAY(day) < 20240105 AND CAST(stamp AS DATETIME) = '2024-1-5'",

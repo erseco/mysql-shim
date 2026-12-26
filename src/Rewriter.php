@@ -34,7 +34,7 @@ final class Rewriter
         // A string on the left of a call, and a number that a text column may be compared with.
         . '|(?:[<>]=?|\bBETWEEN(?:\s+\S+\s+AND)?)\s*[-\d.]|(?:[<>=]|\bBETWEEN(?:\s+\S+\s+AND)?)\s*(?:`?\w+`?\s*)?\('
         // Two columns that may be dates, a number that may be one, and what depends on the column.
-        . '|[<>]=?\s*[A-Za-z_`]|\b\d{8}(?:\d{6})?\b|\b(?:LIKE|REGEXP|RLIKE)\b'
+        . '|[<>]=?\s*[A-Za-z_`]|\b(?:\d\d)?\d\d[01]\d[0-3]\d(?:\d{6})?\b|\b(?:LIKE|REGEXP|RLIKE)\b'
         . '|\b(?:CAST|CONVERT|LOWER|UPPER|LCASE|UCASE|JSON_EXTRACT|GREATEST|LEAST|FIELD|STRCMP)\s*\(|\b(?:DATE|TIME|TIMESTAMP)\s*\?|\bCOUNT\s*\(\s*DISTINCT\b[^()]*,~i';
 
     /** Where the rows are compared with each other, and a function that may give text: it needs a collation. */

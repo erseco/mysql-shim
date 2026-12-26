@@ -285,13 +285,15 @@ final class EngineTest extends TestCase
 
         $engine->query('SELECT COUNT(*) FROM mdl_user');
         $engine->query('DELETE FROM mdl_user WHERE id = 99');
+        // It asks for the type of the column.
+        $engine->query("SELECT id FROM mdl_user WHERE name <> 'x' AND name > 5 AND id > 0");
         self::assertSame(0, $created);
 
         $engine->query("INSERT INTO mdl_user (name) VALUES ('ana')");
         $engine->query("INSERT INTO mdl_user (name) VALUES ('luis')");
         $engine->query('SHOW TABLES');
         self::assertSame(1, $created);
-        self::assertSame(['direct' => 4, 'translated' => 1, 'canned' => 0], $engine->stats());
+        self::assertSame(['direct' => 5, 'translated' => 1, 'canned' => 0], $engine->stats());
     }
 
     public function testStatementsSqliteCannotRunFallBackToTheTranslator(): void

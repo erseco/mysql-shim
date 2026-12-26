@@ -16,6 +16,8 @@ final class Schema
     private array $storage = [];
     /** @var array<string, array<string, array{type: string, scale: int, extra: string}>> */
     private array $columns = [];
+    /** @var array<string, array<string, string>> */
+    private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
     /** Whether a value that does not fit its column is an error. The engine keeps it up to date. */
@@ -36,6 +38,29 @@ final class Schema
         }
 
         return $this->storage[$table][strtolower($column)] ?? null;
+    }
+
+    /**
+     * The MySQL type of a column, in lower case, also of a temporary table. Null when there is no such column.
+     *
+     * It reads the translator's own tables without loading it, because a comparison may need it.
+     */
+    public function type(string $table, string $column): ?string
+    {
+        if (!isset($this->types[$table])) {
+            $name = $this->pdo->quote($table) . ' COLLATE NOCASE';
+            $isTemporary = $this->pdo->query("SELECT 1 FROM sqlite_temp_master WHERE type = 'table' AND name = $name")->fetchColumn() !== false;
+            $records = $isTemporary ? 'temp._wp_sqlite_mysql_information_schema_tmp_columns' : 'main._wp_sqlite_mysql_information_schema_columns';
+            try {
+                $types = $this->pdo->query("SELECT LOWER(column_name), LOWER(data_type) FROM $records WHERE table_name = $name")->fetchAll(\PDO::FETCH_KEY_PAIR);
+            } catch (\PDOException) {
+                // The translator has not made its tables yet.
+                $types = $isTemporary ? [] : array_map(static fn (array $definition): string => $definition['type'], $this->columns($table));
+            }
+            $this->types[$table] = $types;
+        }
+
+        return $this->types[$table][strtolower($column)] ?? null;
     }
 
     /**
@@ -82,6 +107,7 @@ final class Schema
     {
         $this->storage = [];
         $this->columns = [];
+        $this->types = [];
         $this->binary = [];
     }
 }
