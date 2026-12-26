@@ -70,4 +70,24 @@ final class SchemaTest extends TestCase
         self::assertFalse($schema->isBinary('t', 'b'));
         self::assertTrue($schema->isBinary('t', 'a'));
     }
+
+    public function testTheTypeOfAColumnIsReadWithoutTheTranslator(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE T (Id INT, Day DATE)');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
+        self::assertSame(['date', 'int', null, null], [$schema->type('t', 'DAY'), $schema->type('T', 'id'), $schema->type('t', 'nope'), $schema->type('nope', 'id')]);
+
+        // The table that hides it.
+        $engine->query('CREATE TEMPORARY TABLE t (day VARCHAR(9))');
+        self::assertSame('date', $schema->type('t', 'day'));
+        $schema->forget();
+        self::assertSame(['varchar', null], [$schema->type('t', 'day'), $schema->type('t', 'id')]);
+    }
+
+    public function testTheTypeOfAColumnBeforeTheTranslatorHasItsTables(): void
+    {
+        $schema = new Schema(mysql_shim_test_pdo(), static fn (string $table): array => [['Day', 'DATE', null, null]]);
+        self::assertSame('date', $schema->type('t', 'day'));
+    }
 }

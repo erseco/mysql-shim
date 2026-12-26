@@ -16,10 +16,14 @@ final class Schema
     private array $storage = [];
     /** @var array<string, array<string, array{type: string, scale: int, extra: string}>> */
     private array $columns = [];
+    /** @var array<string, array<string, string>> */
+    private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
     /** Whether a value that does not fit its column is an error. The engine keeps it up to date. */
     public bool $strict = true;
+    /** Whether a date may have a month or a day that is zero. The engine keeps it up to date too. */
+    public bool $zeroInDate = false;
 
     /**
      * @param \Closure(string): list<array{0: mixed, 1: mixed, 2: mixed, 3: mixed}> $describe
@@ -36,6 +40,29 @@ final class Schema
         }
 
         return $this->storage[$table][strtolower($column)] ?? null;
+    }
+
+    /**
+     * The MySQL type of a column, in lower case, also of a temporary table. Null when there is no such column.
+     *
+     * It reads the translator's own tables without loading it, because a comparison may need it.
+     */
+    public function type(string $table, string $column): ?string
+    {
+        if (!isset($this->types[$table])) {
+            $name = $this->pdo->quote($table) . ' COLLATE NOCASE';
+            $isTemporary = $this->isTemporary($table);
+            $records = $isTemporary ? 'temp._wp_sqlite_mysql_information_schema_tmp_columns' : 'main._wp_sqlite_mysql_information_schema_columns';
+            try {
+                $types = $this->pdo->query("SELECT LOWER(column_name), LOWER(data_type) FROM $records WHERE table_name = $name")->fetchAll(\PDO::FETCH_KEY_PAIR);
+            } catch (\PDOException) {
+                // The translator has not made its tables yet.
+                $types = $isTemporary ? [] : array_map(static fn (array $definition): string => $definition['type'], $this->columns($table));
+            }
+            $this->types[$table] = $types;
+        }
+
+        return $this->types[$table][strtolower($column)] ?? null;
     }
 
     /**
@@ -65,7 +92,8 @@ final class Schema
     {
         if (!isset($this->columns[$table])) {
             $this->columns[$table] = [];
-            foreach (($this->describe)($table) as [$name, $type, $scale, $extra]) {
+            // What describes a table does not know the temporary one that hides it.
+            foreach ($this->isTemporary($table) ? [] : ($this->describe)($table) as [$name, $type, $scale, $extra]) {
                 $this->columns[$table][strtolower((string) $name)] = [
                     'type' => strtolower((string) $type),
                     'scale' => (int) $scale,
@@ -77,11 +105,17 @@ final class Schema
         return $this->columns[$table];
     }
 
+    private function isTemporary(string $table): bool
+    {
+        return $this->pdo->query("SELECT 1 FROM sqlite_temp_master WHERE type = 'table' AND name = " . $this->pdo->quote($table) . ' COLLATE NOCASE')->fetchColumn() !== false;
+    }
+
     /** Forget everything: a statement may have changed a table. */
     public function forget(): void
     {
         $this->storage = [];
         $this->columns = [];
+        $this->types = [];
         $this->binary = [];
     }
 }
