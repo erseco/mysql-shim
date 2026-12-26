@@ -200,6 +200,9 @@ return [
         "SELECT id FROM u WHERE title = '2024-1-5'",
         "SELECT id FROM u WHERE created > '2024-01-05 10:20:29' ORDER BY id",
         "SELECT id FROM u WHERE day = '2024-1-5'",
+        // With a number that is not a date, the date becomes a number.
+        'SELECT id FROM u WHERE day < 3000 OR 3000 > day OR created < 3000 ORDER BY id',
+        'SELECT id FROM u WHERE day > 3000 AND 3000 < day AND created > 3000 ORDER BY id',
         // TRIM with its keywords.
         "SELECT TRIM(LEADING 'ab' FROM 'ababcab'), TRIM(trailing 'ab' FROM 'ababcab'), TRIM(BOTH 'ab' FROM 'ababcab'), TRIM('ab' FROM 'ababcab')",
         "SELECT TRIM(LEADING FROM '  a '), TRIM(TRAILING FROM '  a '), TRIM(BOTH FROM '  a '), TRIM('' FROM ' a '), TRIM('  a ')",

@@ -1585,13 +1585,6 @@ final class Expressions
         if ($this->schema === null) {
             return [$left, $right];
         }
-        $literal = $this->dateIn($right) ?? $this->dateIn($left);
-        $isNamed = isset($left['name']) && isset($right['name']);
-        $isComputed = isset($left['date']) || isset($right['date']);
-        $isNumber = $this->kind($left) === self::NUMERIC || $this->kind($right) === self::NUMERIC;
-        if ($literal === null && !$isNamed && !$isComputed && !$isNumber) {
-            return [$left, $right];
-        }
         [$leftType, $rightType] = [$this->dateType($left), $this->dateType($right)];
         if ($leftType !== null && $rightType !== null) {
             return [self::withTime($left, $leftType, $rightType), self::withTime($right, $rightType, $leftType)];
