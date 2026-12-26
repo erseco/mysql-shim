@@ -242,6 +242,9 @@ return (static function (): array {
         'SELECT id, MAX(day) AS day FROM u GROUP BY id', 'SELECT id, day + 0 AS day FROM u', 'SELECT id, COALESCE(day, \'2024-01-05\') AS day FROM u', 'SELECT id, day FROM u UNION ALL SELECT id + 10, day FROM u', 'SELECT id, ts AS day FROM m UNION ALL SELECT id + 10, day FROM u',
         'SELECT id, day FROM m UNION ALL SELECT id + 10, name FROM u', 'SELECT u.id, m.day FROM u JOIN m ON m.id = u.id', 'SELECT u.id, u.day FROM u JOIN m ON m.id = u.id', 'SELECT m.id, u.day FROM m LEFT JOIN u ON u.id = m.id AND u.day > 3000', 'SELECT id, (SELECT MAX(day) FROM u) AS day FROM m',
         'SELECT id, day FROM (SELECT id, ts AS day FROM m) p', 'SELECT p.* FROM (SELECT id, made AS day FROM u) p', 'SELECT DISTINCT id, day FROM u', 'SELECT id, day FROM u ORDER BY id LIMIT 3',
+        // With a time and without it.
+        'SELECT id, day FROM u UNION ALL SELECT id + 10, made FROM u', 'SELECT id, made AS day FROM u UNION ALL SELECT id + 10, ts FROM m', 'SELECT id, day FROM (SELECT id, ts AS day FROM m UNION ALL SELECT id + 10, ts FROM u) p UNION ALL SELECT id + 20, day FROM u',
+        'SELECT id, COALESCE(day, made) AS day FROM u', 'SELECT id, IF(id > 2, day, made) AS day FROM u', 'SELECT id, CASE WHEN id > 2 THEN ts ELSE day END AS day FROM u', 'SELECT id, GREATEST(day, made) AS day FROM u',
     ] as $query) {
         // A number with a text that is not one is another matter.
         $asText = str_contains($query, 'n AS day') || str_contains($query, 'day + 0') ? "day <= '20240105'" : "day <= '2024-01-05'";
@@ -251,6 +254,24 @@ return (static function (): array {
             $renamed[] = "WITH q AS ($query) SELECT id FROM q WHERE $condition";
             $renamed[] = "SELECT id, $condition AS c FROM ($query) q";
             $renamed[] = 'SELECT b.id FROM b JOIN (' . $query . ') q ON q.id = b.id AND ' . str_replace('day', 'q.day', $condition);
+        }
+    }
+
+    // The names that a query gives, in the subqueries of its HAVING and its ORDER BY.
+    $given = [];
+    foreach ([
+        'n + 0' => ["c > '9'", 'c = 5', "c BETWEEN '5' AND '10'", "c IN ('5', 240101)"], 'day' => ['c = 20240105', 'c < 3000', 'c <= 20240229', "c IN ('2024-1-5', 20231231)"], 'made' => ['c > 20240105', "c <= '2024-01-05'", 'c = 20231231'],
+        'DATE(made)' => ['c = 20240105', 'c + 1 > 20240106'], "CONCAT(name, '')" => ["c = 'ANA'", "c > 'b'"], 'name' => ["c = 'ANA'", "c IN ('bob', 'x')"], 'COALESCE(day, made) + 0' => ['c > 20240105000000', "c > '9'"],
+    ] as $value => $conditions) {
+        foreach ($conditions as $condition) {
+            foreach (['u', '(SELECT * FROM u) q'] as $from) {
+                $given[] = "SELECT id, $value AS c FROM $from HAVING EXISTS (SELECT 1 FROM b WHERE $condition)";
+                $given[] = "SELECT id, $value AS c FROM $from HAVING (SELECT COUNT(*) FROM b WHERE b.id IN (SELECT id FROM b WHERE $condition)) > 0";
+                $given[] = "SELECT id, $value AS c FROM $from HAVING IFNULL((SELECT MAX(id) FROM b WHERE $condition), 0) > 0 AND id > 0";
+                $given[] = "SELECT id, $value AS c FROM $from HAVING NOT EXISTS ((SELECT 1 FROM b WHERE $condition) UNION (SELECT 1 FROM b WHERE c IS NULL))";
+                $given[] = "SELECT id, $value AS c FROM $from ORDER BY (SELECT $condition), id";
+                $given[] = "SELECT id, $value AS c FROM $from ORDER BY (SELECT COUNT(*) FROM b WHERE $condition) DESC, id";
+            }
         }
     }
 
@@ -316,6 +337,7 @@ return (static function (): array {
         'around' => ['setup' => $tables, 'statements' => $around],
         'values of subqueries' => ['setup' => $tables, 'statements' => $values],
         'columns of subqueries' => ['setup' => $tables, 'statements' => $renamed],
+        'names in subqueries' => ['setup' => $tables, 'statements' => $given],
         'stored' => ['setup' => $tables, 'statements' => $stored],
         'temporary tables' => ['setup' => $hidden, 'statements' => $temporary],
     ];

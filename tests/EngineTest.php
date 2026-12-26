@@ -444,6 +444,29 @@ final class EngineTest extends TestCase
         self::assertEquals([[3], [4]], $engine->query('SELECT u.id + 1 AS n FROM u JOIN m ON m.id = u.id GROUP BY u.id, m.n HAVING n > 50 ORDER BY 1')->rows);
     }
 
+    public function testAQueryThatSqliteCannotReadIsReportedAsSuch(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE u (id INT, title INT)');
+        $this->expectException(QueryException::class);
+        $engine->query('SELECT u.id FROM u JOIN LATERAL (SELECT id FROM u) USING (id) WHERE title > 5');
+    }
+
+    public function testDatesWithAndWithoutATime(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE u (id INT, day DATE, made DATETIME)');
+        $engine->query("INSERT INTO u VALUES (1, '2024-01-05', '2024-01-05 10:20:30'), (2, NULL, '2024-01-05 00:00:00'), (3, '2024-02-29', NULL)");
+        $ids = static fn (string $sql): array => array_map(intval(...), array_column($engine->query($sql)->rows, 0));
+        $both = '(SELECT id, day AS k FROM u UNION ALL SELECT id + 10, made FROM u) q';
+
+        self::assertSame([1, 12], $ids("SELECT id FROM $both WHERE k = 20240105 ORDER BY id"));
+        self::assertSame([3, 11], $ids("SELECT id FROM $both WHERE k > '2024-01-05' ORDER BY id"));
+        self::assertSame([1, 12], $ids("SELECT id FROM $both WHERE k IN (20240105, 5) ORDER BY id"));
+        self::assertSame([20240105000000, 20240229000000], $ids("SELECT k + 0 FROM $both WHERE id < 10 AND k > 0 ORDER BY id"));
+        self::assertSame([1, 2], $ids('SELECT id FROM u WHERE COALESCE(day, made) = 20240105 ORDER BY id'));
+    }
+
     public function testATemporaryTableIsForgottenWithItsTransaction(): void
     {
         $engine = self::engine();

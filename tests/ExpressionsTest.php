@@ -737,7 +737,23 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'dates that are chosen' => [
             "SELECT 1 FROM c WHERE MAX(made) = '2024-1-5' AND COALESCE(day, NULL) = '2024-1-5' AND IF(num, day, day) = '2024-1-5' AND NULLIF(day, t) = '2024-1-5' AND GREATEST(day, made) = '2024-1-5' AND ELT(num, day) = '2024-1-5' AND IFNULL(t, day) = '2024-1-5'",
-            "SELECT 1 FROM c WHERE MAX(made) = '2024-01-05 00:00:00' AND COALESCE(day, NULL) = '2024-01-05' AND IF(num, day, day) = '2024-01-05' AND NULLIF(day, t) = '2024-01-05' AND GREATEST(day, made) COLLATE NOCASE = CONCAT('2024', '-1-5') AND ELT(num, day) COLLATE NOCASE = CONCAT('2024', '-1-5') AND IFNULL(t, day) COLLATE NOCASE = CONCAT('2024', '-1-5')",
+            "SELECT 1 FROM c WHERE MAX(made) = '2024-01-05 00:00:00' AND COALESCE(day, NULL) = '2024-01-05' AND IF(num, day, day) = '2024-01-05' AND NULLIF(day, t) = '2024-01-05' AND CONCAT(GREATEST(day, made), SUBSTRING(' 00:00:00', LENGTH(GREATEST(day, made)) - 9)) = '2024-01-05 00:00:00' AND ELT(num, day) COLLATE NOCASE = CONCAT('2024', '-1-5') AND IFNULL(t, day) COLLATE NOCASE = CONCAT('2024', '-1-5')",
+        ];
+        yield 'dates with and without a time' => [
+            'SELECT 1 FROM (SELECT day AS d FROM c UNION ALL SELECT made FROM c) q WHERE d > 20240105 AND d + 0 > 5 AND d IN (20240105) AND CAST(d AS SIGNED) > 5 AND DATE_ADD(d, INTERVAL 1 HOUR) = 20240105',
+            "SELECT 1 FROM (SELECT day AS d FROM c UNION ALL SELECT made FROM c) q WHERE CONCAT(d, SUBSTRING(' 00:00:00', LENGTH(d) - 9)) > '2024-01-05 00:00:00' AND (REPLACE(REPLACE(REPLACE(CONCAT(d, SUBSTRING(' 00:00:00', LENGTH(d) - 9)), '-', ''), ':', ''), ' ', '') + 0) + 0 > 5 AND CONCAT(d, SUBSTRING(' 00:00:00', LENGTH(d) - 9)) IN ('2024-01-05 00:00:00') AND CAST((REPLACE(REPLACE(REPLACE(CONCAT(d, SUBSTRING(' 00:00:00', LENGTH(d) - 9)), '-', ''), ':', ''), ' ', '') + 0) AS SIGNED) > 5 AND DATE_ADD(d, INTERVAL 1 HOUR) = '2024-01-05 00:00:00'",
+        ];
+        yield 'names given to a subquery of HAVING' => [
+            "SELECT num + 0 AS k FROM c HAVING EXISTS (SELECT 1 FROM a WHERE k > '5' AND id IN (SELECT id FROM a WHERE k > '6')) AND EXISTS ((SELECT 1 FROM a WHERE k > '7') UNION (SELECT 1 FROM a WHERE k > '8'))",
+            'SELECT num + 0 AS k FROM c HAVING EXISTS (SELECT 1 FROM a WHERE k > 5 AND id IN (SELECT id FROM a WHERE k > 6)) AND EXISTS (SELECT 1 FROM a WHERE k > 7 UNION SELECT 1 FROM a WHERE k > 8)',
+        ];
+        yield 'names given to a subquery of ORDER BY' => [
+            "SELECT num + 0 AS k FROM c ORDER BY (SELECT k > '5'), (SELECT 1 FROM a WHERE k > '6')",
+            "SELECT num + 0 AS k FROM c ORDER BY (SELECT k > 5 AS `k > '5'`), (SELECT 1 FROM a WHERE k > 6)",
+        ];
+        yield 'names not given to a subquery of WHERE' => [
+            "SELECT num + 0 AS k FROM c WHERE EXISTS (SELECT 1 FROM a WHERE k > '5')",
+            "SELECT num + 0 AS k FROM c WHERE EXISTS (SELECT 1 FROM a WHERE k > '5')",
         ];
         yield 'dates of a case' => [
             "SELECT 1 FROM c WHERE CASE WHEN num THEN day ELSE NULL END = '2024-1-5' AND CASE WHEN num THEN day ELSE t END = '2024-1-5' AND CASE num WHEN 1 THEN made END = '2024-1-5'",
@@ -761,6 +777,17 @@ final class ExpressionsTest extends TestCase
             $sql .= ", c$i AS (SELECT k FROM c" . ($i - 1) . ' UNION ALL SELECT * FROM c' . ($i - 1) . ')';
         }
         self::assertSame("$sql SELECT 1 FROM c40 WHERE k + 0 > 5", self::rewrite("$sql SELECT 1 FROM c40 WHERE k > 5"));
+    }
+
+    /** Each query changes the place of every column, so that each name depends on all the others. */
+    public function testARecursiveQueryThatMovesItsColumns(): void
+    {
+        $columns = static fn (int $first): string => implode(', ', array_map(static fn (int $i): string => 'c' . (($i + $first) % 20), range(0, 19)));
+        $sql = "WITH RECURSIVE t ({$columns(0)}) AS (SELECT " . implode(', ', range(1, 20));
+        foreach ([1, 2, 3] as $first) {
+            $sql .= " UNION ALL SELECT {$columns($first)} FROM t";
+        }
+        self::assertSame("$sql) SELECT c0 FROM t WHERE c0 > 3 AND c1 > 3", self::rewrite("$sql) SELECT c0 FROM t WHERE c0 > '3' AND c1 > '3'"));
     }
 
     #[DataProvider('typedProvider')]
