@@ -435,12 +435,6 @@ final class Expressions
                 }
                 break;
             case 'JOIN':
-            case 'INNER':
-            case 'LEFT':
-            case 'RIGHT':
-            case 'OUTER':
-            case 'CROSS':
-            case 'NATURAL':
                 $this->clause = 'FROM';
                 break;
             case 'STRAIGHT_JOIN':
