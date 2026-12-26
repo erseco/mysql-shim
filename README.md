@@ -132,7 +132,8 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
   ordinary one with `=` or `IN`, and nothing is computed, the one on the left
   decides. Rows, as in `(a, b) = (1, 'x')`, are compared byte by byte. A `UNION`
   whose first query has `DISTINCT`, `GROUP BY`, `HAVING` or `LIMIT` compares the
-  texts like that query, although another one has a `_bin` column.
+  texts like that query, although another one has a `_bin` column. Older versions
+  of SQLite, such as 3.46, ignore the `DISTINCT` of the other queries.
 - `=` between a `DATE` column and a `DATETIME` column is never true, not even at
   midnight. What gives values of both, such as `UNION` or `COALESCE()`, shows the
   `DATE` without a time, and `DISTINCT` takes it for another value.

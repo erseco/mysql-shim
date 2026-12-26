@@ -441,9 +441,9 @@ final class EngineTest extends TestCase
             }
         }
         self::assertSame(2, $count('SELECT DISTINCT q.* FROM (SELECT name FROM u) q'));
-        // The second query gives "Eva" or "eva", but not both.
+        // The second query gives "Eva" or "eva", but not both. SQLite 3.46 gives both with DISTINCT, which it ignores in a UNION.
         $engine->query("INSERT INTO u VALUES (4, 8, 'Eva'), (5, 9, 'eva')");
-        foreach (['SELECT DISTINCT name FROM u', 'SELECT name AS k FROM u GROUP BY k', 'SELECT name FROM u GROUP BY 1'] as $second) {
+        foreach (['SELECT name AS k FROM u GROUP BY k', 'SELECT name FROM u GROUP BY 1'] as $second) {
             self::assertSame(6, $count("SELECT name FROM m UNION $second"), $second);
         }
         self::assertEquals([[3], [4]], $engine->query('SELECT u.id + 1 AS n FROM u JOIN m ON m.id = u.id GROUP BY u.id, m.n HAVING n > 50 ORDER BY 1')->rows);
