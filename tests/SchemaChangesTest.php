@@ -512,37 +512,40 @@ final class SchemaChangesTest extends TestCase
     }
 
     #[DataProvider('columnsThatAreNotRenamed')]
-    public function testAColumnIsNotRenamed(string $sql, int $errno): void
+    public function testAColumnIsNotRenamed(string $sql, int $errno, string $message): void
     {
         $engine = self::family();
         $engine->query('CREATE TABLE checked (total INT, n INT, CONSTRAINT positive CHECK (total > 0))');
+        $engine->query('CREATE TABLE upper (Total INT, CONSTRAINT more CHECK (Total > 0))');
         $tables = static fn (): array => array_map(
             static fn (string $table): array => self::rows($engine, 'SHOW CREATE TABLE ' . $table),
-            ['p', 'checked'],
+            ['p', 'checked', 'upper'],
         );
         $before = $tables();
         try {
             $engine->query($sql);
             self::fail($sql);
         } catch (QueryException $e) {
-            self::assertSame($errno, $e->errno, $e->getMessage());
+            self::assertSame([$errno, $message], [$e->errno, $e->getMessage()]);
         }
         self::assertSame($before, $tables());
         self::assertFamilyIsWhole($engine);
     }
 
-    /** @return iterable<string, array{string, int}> The errors are the ones of MySQL 8.4. */
+    /** @return iterable<string, array{string, int, string}> The errors are the ones of MySQL 8.4. */
     public static function columnsThatAreNotRenamed(): iterable
     {
-        yield 'it does not exist' => ['ALTER TABLE p RENAME COLUMN nope TO x', 1054];
-        yield 'the new name exists' => ['ALTER TABLE p RENAME COLUMN n TO UP', 1060];
-        yield 'the table does not exist' => ['ALTER TABLE nope RENAME COLUMN n TO x', 1146];
-        yield 'the table is of the translator' => ['ALTER TABLE _wp_sqlite_mysql_information_schema_columns RENAME COLUMN COLUMN_COMMENT TO x', 1146];
-        yield 'the table is in another database' => ['ALTER TABLE `other`.p RENAME COLUMN n TO x', 1049];
+        yield 'it does not exist' => ['ALTER TABLE p RENAME COLUMN nope TO x', 1054, "Unknown column 'nope' in 'p'"];
+        yield 'the new name exists' => ['ALTER TABLE p RENAME COLUMN n TO UP', 1060, "Duplicate column name 'UP'"];
+        yield 'the table does not exist' => ['ALTER TABLE nope RENAME COLUMN n TO x', 1146, "Table 'moodle.nope' doesn't exist"];
+        yield 'the table is of the translator' => ['ALTER TABLE _wp_sqlite_mysql_information_schema_columns RENAME COLUMN COLUMN_COMMENT TO x', 1146, "Table 'moodle._wp_sqlite_mysql_information_schema_columns' doesn't exist"];
+        yield 'the table is in another database' => ['ALTER TABLE `other`.p RENAME COLUMN n TO x', 1049, "Unknown database 'other'"];
         // MySQL takes this name.
-        yield 'SQLite reserves the name' => ['ALTER TABLE lone RENAME COLUMN pid TO rowid', 1235];
-        yield 'a CHECK uses it' => ['ALTER TABLE checked RENAME COLUMN total TO x', 3959];
-        yield 'a CHECK uses it, in quotes and another case' => ['ALTER TABLE checked RENAME COLUMN `TOTAL` TO x', 3959];
+        yield 'SQLite reserves the name' => ['ALTER TABLE lone RENAME COLUMN pid TO rowid', 1235, "A column cannot be renamed to 'rowid' in SQLite"];
+        yield 'SQLite reserves the name, in another case' => ['ALTER TABLE lone RENAME COLUMN pid TO ROWID', 1235, "A column cannot be renamed to 'ROWID' in SQLite"];
+        yield 'a CHECK uses it' => ['ALTER TABLE checked RENAME COLUMN total TO x', 3959, "Check constraint 'positive' uses column 'total', hence column cannot be dropped or renamed."];
+        yield 'a CHECK uses it, in quotes and another case' => ['ALTER TABLE checked RENAME COLUMN `TOTAL` TO x', 3959, "Check constraint 'positive' uses column 'TOTAL', hence column cannot be dropped or renamed."];
+        yield 'a CHECK uses it, and writes it in another case' => ['ALTER TABLE upper RENAME COLUMN total TO x', 3959, "Check constraint 'more' uses column 'total', hence column cannot be dropped or renamed."];
     }
 
     public function testAColumnIsNotRenamedAfterUseInformationSchema(): void
