@@ -54,6 +54,18 @@ final class DatesTest extends TestCase
         self::assertSame(is_array($expected) ? array_combine(['date', 'time'], $expected) : $expected, Dates::read($text));
     }
 
+    public function testReadWithZeros(): void
+    {
+        foreach (['0000-00-00' => '0000-00-00', '2024-1-0' => '2024-01-00', '2024-00-31' => '2024-00-31', '20240000' => '2024-00-00', '2024-12-00' => '2024-12-00', '2024-1-5' => '2024-01-05'] as $text => $date) {
+            self::assertSame(['date' => $date, 'time' => '00:00:00'], Dates::read((string) $text, true));
+            self::assertSame($date . ' 00:00:00', Dates::toStore('datetime', (string) $text, true));
+        }
+        foreach (['2024-13-00', '2024-00-32', '2024-02-30', '20240100240000'] as $text) {
+            self::assertFalse(Dates::read((string) $text, true));
+        }
+        self::assertNull(Dates::toStore('date', '2024-01-00'));
+    }
+
     /** @return iterable<string, array{string, bool, array{string, string}|null}> */
     public static function numberProvider(): iterable
     {
@@ -104,14 +116,11 @@ final class DatesTest extends TestCase
 
     public function testWhatAColumnIsComparedWith(): void
     {
-        self::assertSame('2024-01-05', Dates::toCompare('date', '2024-1-5'));
-        self::assertSame('2024-01-05', Dates::toCompare('date', '2024-01-05 00:00:00'));
+        self::assertSame('2024-01-05', Dates::compared('date', ['date' => '2024-01-05', 'time' => '00:00:00']));
         // Later than the day itself.
-        self::assertSame('2024-01-05 10:20:30', Dates::toCompare('date', '2024-01-05 10:20:30'));
-        self::assertSame('2024-01-05 00:00:00', Dates::toCompare('datetime', '2024-01-05'));
-        self::assertSame('2024-01-05 00:00:00.5', Dates::toCompare('timestamp', '2024-01-05 00:00:00.5'));
-        self::assertNull(Dates::toCompare('time', '2024-01-05'));
-        self::assertNull(Dates::toCompare('date', '2024-02-30'));
-        self::assertNull(Dates::toCompare('date', 'nonsense'));
+        self::assertSame('2024-01-05 10:20:30', Dates::compared('date', ['date' => '2024-01-05', 'time' => '10:20:30']));
+        self::assertSame('2024-01-05 00:00:00', Dates::compared('datetime', ['date' => '2024-01-05', 'time' => '00:00:00']));
+        self::assertSame('2024-01-05 00:00:00.5', Dates::compared('timestamp', ['date' => '2024-01-05', 'time' => '00:00:00.5']));
+        self::assertNull(Dates::compared('time', ['date' => '2024-01-05', 'time' => '00:00:00']));
     }
 }

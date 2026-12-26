@@ -13,10 +13,13 @@ namespace MysqlShim;
 final class Dates
 {
     /**
-     * @return array{date: string, time: string}|false|null Null for a text that is not written as a date,
-     *                                                      and false for a date or a time that does not exist.
+     * @param bool $zeros Whether the month and the day may be zero, which depends on the SQL mode.
+     *
+     * @return array{date: string, time: string}|false|null Null for a text that is not written as a date, or has
+     *                                                      zeros that the mode does not allow, and false for a
+     *                                                      date or a time that does not exist.
      */
-    public static function read(string $text): array|false|null
+    public static function read(string $text, bool $zeros = false): array|false|null
     {
         if (preg_match('~^(\d{4})(\d\d)(\d\d)(?:(\d\d)(\d\d)(\d\d))?$~D', $text, $match) !== 1
             && preg_match('~^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2})(\.\d+)?)?)?$~D', $text, $match) !== 1) {
@@ -27,11 +30,12 @@ final class Dates
         if ($hour > 23 || $minute > 59 || $second > 59) {
             return false;
         }
-        if ((int) $month === 0 || (int) $day === 0) {
-            // Whether a date may have zeros depends on the SQL mode: the translator knows.
+        $hasZeros = (int) $month === 0 || (int) $day === 0;
+        if ($hasZeros && !$zeros) {
+            // The translator knows what to do with it.
             return null;
         }
-        if (!checkdate((int) $month, (int) $day, max(1, (int) $year))) {
+        if ($hasZeros ? $month > 12 || $day > 31 : !checkdate((int) $month, (int) $day, max(1, (int) $year))) {
             return false;
         }
 
@@ -46,9 +50,9 @@ final class Dates
      *
      * @return string|false|null As read(): null leaves the text as it is.
      */
-    public static function toStore(string $type, string $text): string|false|null
+    public static function toStore(string $type, string $text, bool $zeros = false): string|false|null
     {
-        $date = self::read($text);
+        $date = self::read($text, $zeros);
         if (!is_array($date)) {
             return $date;
         }
@@ -63,15 +67,9 @@ final class Dates
     /**
      * A date to compare as text with a column: a DATE has no time, and any other time than
      * midnight comes after it.
+     *
+     * @param array{date: string, time: string} $date
      */
-    public static function toCompare(string $type, string $text): ?string
-    {
-        $date = self::read($text);
-
-        return is_array($date) ? self::compared($type, $date) : null;
-    }
-
-    /** @param array{date: string, time: string} $date */
     public static function compared(string $type, array $date): ?string
     {
         return match ($type) {

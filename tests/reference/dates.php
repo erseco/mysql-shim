@@ -294,6 +294,17 @@ return (static function (): array {
         $stored[] = [$write, $all];
     }
 
+    // What is stored is found again, however it is written.
+    $zeros = [];
+    $dates = ['20240000', '20240100', '240100', '20240000000000', '20240100102030', '240105', '20240105102030', "'2024-00-00'", "'2024-1-0'", "'20240000'", "'0000-00-00'", "'2024-01-00 10:20:30'", '20240230'];
+    foreach ($dates as $written) {
+        foreach ($dates as $sought) {
+            $zeros[] = ["UPDATE u SET day = $written WHERE id = 3", "SELECT id, day FROM u WHERE day = $sought"];
+            $zeros[] = ["INSERT INTO u (id, made) VALUES (9, $written)", "SELECT id, made FROM u WHERE made = $sought"];
+        }
+        $zeros[] = ["UPDATE u SET day = $written, made = $written WHERE id = 3", 'SELECT id, day, made FROM u WHERE day BETWEEN 20240000 AND 20240100 OR made > 20240000'];
+    }
+
     // Temporary tables that hide the others, with the types swapped.
     $hidden = array_merge($tables, [
         'CREATE TEMPORARY TABLE u (id INT PRIMARY KEY AUTO_INCREMENT, day VARCHAR(20), made INT, ts DATE, n DATE, name VARCHAR(20), price DECIMAL(8,3))',
@@ -339,6 +350,9 @@ return (static function (): array {
         'columns of subqueries' => ['setup' => $tables, 'statements' => $renamed],
         'names in subqueries' => ['setup' => $tables, 'statements' => $given],
         'stored' => ['setup' => $tables, 'statements' => $stored],
+        'stored, not strict' => ['setup' => array_merge($tables, ["SET sql_mode = ''"]), 'statements' => $zeros],
+        'stored, strict without NO_ZERO_IN_DATE' => ['setup' => array_merge($tables, ["SET sql_mode = 'STRICT_ALL_TABLES'"]), 'statements' => $zeros],
+        'stored, not strict without zeros' => ['setup' => array_merge($tables, ["SET sql_mode = 'NO_ZERO_IN_DATE,NO_ZERO_DATE'"]), 'statements' => $zeros],
         'temporary tables' => ['setup' => $hidden, 'statements' => $temporary],
     ];
 })();

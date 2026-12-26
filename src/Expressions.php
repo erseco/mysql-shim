@@ -1791,9 +1791,10 @@ final class Expressions
      */
     private function dateIn(array $value): ?array
     {
+        $zeros = $this->schema !== null && $this->schema->zeroInDate;
         $date = match (true) {
-            isset($value['literal']) => Dates::read($this->literals[$value['literal']]),
-            $value['kind'] === self::NUMBER => Dates::fromNumber($value['text'], $this->schema !== null && $this->schema->zeroInDate),
+            isset($value['literal']) => Dates::read($this->literals[$value['literal']], $zeros),
+            $value['kind'] === self::NUMBER => Dates::fromNumber($value['text'], $zeros),
             default => null,
         };
 
@@ -2252,7 +2253,9 @@ final class Expressions
     {
         $literal = $value['operand']['literal'] ?? null;
         $text = $literal !== null ? $this->literals[$literal] : ($value['kind'] === self::NUMBER ? $value['text'] : null);
-        $date = $text === null ? null : Dates::toStore($type, $text);
+        $zeros = $this->schema->zeroInDate;
+        $read = $value['kind'] === self::NUMBER ? Dates::fromNumber($value['text'], $zeros) : null;
+        $date = $text === null ? null : Dates::toStore($type, $read === null ? $text : $read['date'] . ' ' . $read['time'], $zeros);
         if ($date === false) {
             if ($this->schema->strict) {
                 throw new QueryException('Incorrect ' . ($type === 'date' ? 'date' : 'datetime') . " value: '$text' for column '$column' at row 1", '22007', 1292);
