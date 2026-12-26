@@ -1,0 +1,66 @@
+{
+    "name": "erseco/mysql-shim",
+    "description": "MySQL dialect on SQLite for PHP-WASM playgrounds: a mysqli lookalike and a Doctrine DBAL driver that send statements straight to SQLite and fall back to the WordPress MySQL-on-SQLite translator.",
+    "type": "library",
+    "license": "GPL-3.0-or-later",
+    "homepage": "https://github.com/erseco/mysql-shim",
+    "keywords": ["mysql", "sqlite", "mysqli", "doctrine", "php-wasm"],
+    "support": {
+        "issues": "https://github.com/erseco/mysql-shim/issues"
+    },
+    "require": {
+        "php": ">=8.1",
+        "ext-pdo": "*",
+        "ext-pdo_sqlite": "*"
+    },
+    "require-dev": {
+        "doctrine/dbal": "^2.13.9",
+        "friendsofphp/php-cs-fixer": "^3.95",
+        "infection/infection": "^0.29 || ^0.30 || ^0.31",
+        "phpstan/phpstan": "^2.4",
+        "phpstan/phpstan-phpunit": "^2.1",
+        "phpunit/phpunit": "^10.5 || ^11.5",
+        "wordpress/sqlite-database-integration": "3.2.1"
+    },
+    "repositories": [
+        {
+            "type": "package",
+            "package": {
+                "name": "wordpress/sqlite-database-integration",
+                "version": "3.2.1",
+                "license": "GPL-2.0-or-later",
+                "dist": {
+                    "type": "zip",
+                    "url": "https://github.com/WordPress/sqlite-database-integration/releases/download/v3.2.1/plugin-sqlite-database-integration.zip",
+                    "shasum": "ae66e6d609145df30abbbb4648c958f1ec742b63"
+                }
+            }
+        }
+    ],
+    "autoload": {
+        "psr-4": {
+            "MysqlShim\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "MysqlShim\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "post-install-cmd": "@patch-translator",
+        "post-update-cmd": "@patch-translator",
+        "patch-translator": "@php bin/patch-translator.php vendor/wordpress/sqlite-database-integration/wp-includes/database",
+        "test": "phpunit",
+        "lint": "php-cs-fixer check --diff",
+        "fix": "php-cs-fixer fix",
+        "analyse": "phpstan analyse --memory-limit=1G",
+        "mutation": "@php -d memory_limit=-1 vendor/bin/infection --threads=max --only-covering-test-cases --show-mutations --initial-tests-php-options=\"-d memory_limit=-1\""
+    },
+    "config": {
+        "allow-plugins": {
+            "infection/extension-installer": true
+        },
+        "sort-packages": true
+    }
+}
