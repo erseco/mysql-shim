@@ -93,7 +93,18 @@ final class DatesTest extends TestCase
         yield 'minute' => ['20240105106000', false, null];
         yield 'second' => ['20240105101060', false, null];
         yield 'negative' => ['-240105', false, null];
-        yield 'decimals' => ['240105.5', false, null];
+        yield 'decimals' => ['240105.5', false, ['2024-01-05', '00:00:00']];
+        yield 'a part of a second' => ['20240105102030.250', false, ['2024-01-05', '10:20:30.25']];
+        yield 'no part of a second' => ['240105102030.0', false, ['2024-01-05', '10:20:30']];
+        yield 'less than one' => ['0.5', true, null];
+        yield 'zero with decimals' => ['0.0', false, ['0000-00-00', '00:00:00']];
+        yield 'only decimals' => ['.5', false, null];
+        yield 'exponent' => ['2.0240105e7', false, ['2024-01-05', '00:00:00']];
+        yield 'exponent with a sign' => ['20240105E+0', false, ['2024-01-05', '00:00:00']];
+        yield 'too big' => ['1e400', false, null];
+        yield 'hexadecimal' => ['0x13E', false, null];
+        yield 'more' => ['+20240105', false, ['2024-01-05', '00:00:00']];
+        yield 'in parentheses' => ['( 20240105 )', false, ['2024-01-05', '00:00:00']];
     }
 
     /** @param array{string, string}|null $expected */

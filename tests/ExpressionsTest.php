@@ -645,8 +645,15 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'union of a binary column' => [
             "SELECT CONCAT(bin, '') k FROM c UNION SELECT bin FROM c",
-            "SELECT CONCAT(bin, '') k FROM c UNION SELECT bin FROM c",
+            "SELECT CONCAT(bin, '') COLLATE `BINARY` k FROM c UNION SELECT bin FROM c",
         ];
+        yield 'union of a binary column, and a query that compares before' => [
+            "SELECT bin k FROM c UNION SELECT DISTINCT CONCAT(t, '') FROM c UNION SELECT t k FROM c GROUP BY k",
+            "SELECT bin k FROM c UNION SELECT DISTINCT CONCAT(t, '') COLLATE NOCASE AS `CONCAT(t, '')` FROM c UNION SELECT t k FROM c GROUP BY k",
+        ];
+        foreach (['SELECT DISTINCT t k FROM c', 'SELECT t k FROM c GROUP BY k', "SELECT t k FROM c HAVING k = 'x'"] as $first) {
+            yield "union with a binary column after: $first" => ["$first UNION SELECT bin FROM c GROUP BY 1", "$first UNION SELECT bin FROM c GROUP BY 1"];
+        }
         yield 'distinct keeps its place' => [
             "SELECT DISTINCT SQL_NO_CACHE CONCAT(t, '') k, num FROM c WHERE t IN (SELECT CONCAT(t, '') FROM c)",
             "SELECT DISTINCT CONCAT(t, '') COLLATE NOCASE k, num FROM c WHERE t IN (SELECT CONCAT(t, '') FROM c)",

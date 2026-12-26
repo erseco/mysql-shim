@@ -81,20 +81,30 @@ final class Dates
 
     /**
      * The date that a number is for MySQL: 20240105 and 240105, maybe with a time in six more digits.
-     * To compare it, a month may have 31 days: 20240230 comes after 20240229.
+     * To compare it, a month may have 31 days: 20240230 comes after 20240229. Decimals are a part of a second, or nothing
+     * without a time.
      *
-     * @param bool $zeros Whether the month and the day may be zero, which depends on the SQL mode.
+     * @param string $number As it is written: +20240105, (20240105.0) or 2.0240105e7.
+     * @param bool   $zeros  Whether the month and the day may be zero, which depends on the SQL mode.
      *
      * @return array{date: string, time: string}|null
      */
     public static function fromNumber(string $number, bool $zeros): ?array
     {
-        if ($number === '0') {
-            return ['date' => '0000-00-00', 'time' => '00:00:00'];
+        $number = trim($number, "+() \t\r\n");
+        if (preg_match('~^(?:\d+\.?\d*|\.\d+)e[+-]?\d+$~Di', $number) === 1) {
+            $number = sprintf('%.6F', (float) $number);
         }
-        $digits = ltrim($number, '0');
+        if (preg_match('~^(\d+)(?:\.(\d*))?$~D', $number, $match) !== 1) {
+            return null;
+        }
+        $digits = ltrim($match[1], '0');
+        $fraction = rtrim($match[2] ?? '', '0');
+        if ($digits === '') {
+            return $fraction === '' ? ['date' => '0000-00-00', 'time' => '00:00:00'] : null;
+        }
         $length = strlen($digits);
-        if (!ctype_digit($digits) || $length < 3 || $digits === '100') {
+        if ($length < 3 || $digits === '100') {
             return null;
         }
         if ($length <= 6 || ($length >= 9 && $length <= 12)) {
@@ -111,6 +121,6 @@ final class Dates
             return null;
         }
 
-        return ['date' => "$year-$month-$day", 'time' => "$hour:$minute:$second"];
+        return ['date' => "$year-$month-$day", 'time' => "$hour:$minute:$second" . (isset($match[4]) && $fraction !== '' ? '.' . $fraction : '')];
     }
 }

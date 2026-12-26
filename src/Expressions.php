@@ -842,11 +842,11 @@ final class Expressions
 
     /**
      * Whether a text is compared byte by byte because another query of the UNION has a binary one there.
-     * SQLite would do what the first query says.
+     * SQLite does what the first query says, so the others stay as they are.
      */
     private function isBinaryInUnion(?array $value, int $index): bool
     {
-        if ($this->union === null || $value === null || str_ends_with($value['name'] ?? '', '*') || self::isNumber($this->resolved($value)) || $this->isBinary($value)) {
+        if ($this->union === null || $value === null || str_ends_with($value['name'] ?? '', '*') || self::isNumber($this->resolved($value))) {
             return false;
         }
         if (!isset($this->queries[$this->union])) {
@@ -855,8 +855,36 @@ final class Expressions
 
             return false;
         }
+        if ($this->queries[$this->union]['selects'][0] !== $this->scope) {
+            return false;
+        }
+        if ($this->isBinary($value)) {
+            // SQLite knows it of a column, and not of what is computed from one.
+            return !isset($value['name']);
+        }
 
-        return array_filter($this->columnsOf($this->union)[count($this->items($this->scope, $index))][1] ?? [], $this->isBinary(...)) !== [];
+        return !$this->choosesRows() && array_filter($this->columnsOf($this->union)[count($this->items($this->scope, $index))][1] ?? [], $this->isBinary(...)) !== [];
+    }
+
+    /**
+     * Whether this query compares the values that it selects before the UNION does, with their own collation.
+     *
+     * Such a query, if it is the first one, leaves the UNION with its collation: it would have to go into a subquery.
+     */
+    private function choosesRows(): bool
+    {
+        for ($i = $this->scope; $i < $this->count && $this->tokens[$i] !== ')'; ++$i) {
+            $i = $this->closing[$i] ?? $i;
+            $word = $this->word($i);
+            if (in_array($word, ['DISTINCT', 'DISTINCTROW', 'GROUP', 'HAVING', 'LIMIT'], true)) {
+                return true;
+            }
+            if (in_array($word, ['UNION', 'EXCEPT', 'INTERSECT'], true)) {
+                break;
+            }
+        }
+
+        return false;
     }
 
     /** Whether the parenthesis here is a query of a UNION, or a whole statement. */

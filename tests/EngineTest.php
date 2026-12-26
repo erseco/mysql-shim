@@ -441,6 +441,11 @@ final class EngineTest extends TestCase
             }
         }
         self::assertSame(2, $count('SELECT DISTINCT q.* FROM (SELECT name FROM u) q'));
+        // The second query gives "Eva" or "eva", but not both.
+        $engine->query("INSERT INTO u VALUES (4, 8, 'Eva'), (5, 9, 'eva')");
+        foreach (['SELECT DISTINCT name FROM u', 'SELECT name AS k FROM u GROUP BY k', 'SELECT name FROM u GROUP BY 1'] as $second) {
+            self::assertSame(6, $count("SELECT name FROM m UNION $second"), $second);
+        }
         self::assertEquals([[3], [4]], $engine->query('SELECT u.id + 1 AS n FROM u JOIN m ON m.id = u.id GROUP BY u.id, m.n HAVING n > 50 ORDER BY 1')->rows);
     }
 
@@ -465,6 +470,16 @@ final class EngineTest extends TestCase
         self::assertSame([1, 12], $ids("SELECT id FROM $both WHERE k IN (20240105, 5) ORDER BY id"));
         self::assertSame([20240105000000, 20240229000000], $ids("SELECT k + 0 FROM $both WHERE id < 10 AND k > 0 ORDER BY id"));
         self::assertSame([1, 2], $ids('SELECT id FROM u WHERE COALESCE(day, made) = 20240105 ORDER BY id'));
+    }
+
+    public function testADateWrittenWithDecimals(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE u (id INT, day DATE, made DATETIME)');
+        $engine->query("INSERT INTO u VALUES (1, '1999-06-01', '1999-06-01 08:00:00'), (2, '2024-01-05', '2024-01-05 10:20:30'), (3, 20240229.0, 20240229.5)");
+        foreach (['made >= 20240106.0', 'day > 240105.0', 'made > 2.0240106e7', "day = '2024-02-29'", "made = '2024-02-29'"] as $condition) {
+            self::assertEquals([[3]], $engine->query("SELECT id FROM u WHERE $condition")->rows, $condition);
+        }
     }
 
     public function testATemporaryTableIsForgottenWithItsTransaction(): void

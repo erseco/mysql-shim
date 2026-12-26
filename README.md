@@ -130,7 +130,9 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
   accent-insensitive. Columns declared with a `_bin` collation, and what is
   computed from them, are case-sensitive. When such a column is compared with an
   ordinary one with `=` or `IN`, and nothing is computed, the one on the left
-  decides. Rows, as in `(a, b) = (1, 'x')`, are compared byte by byte.
+  decides. Rows, as in `(a, b) = (1, 'x')`, are compared byte by byte. A `UNION`
+  whose first query has `DISTINCT`, `GROUP BY`, `HAVING` or `LIMIT` compares the
+  texts like that query, although another one has a `_bin` column.
 - `=` between a `DATE` column and a `DATETIME` column is never true, not even at
   midnight. What gives values of both, such as `UNION` or `COALESCE()`, shows the
   `DATE` without a time, and `DISTINCT` takes it for another value.
@@ -140,6 +142,8 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
 - `=` between a date and a number of less than six digits is never true, and MySQL
   reads `0` as `0000-00-00` and `101` as `2000-01-01`. The other comparisons do. It
   is not true either between a `TIME` and a number.
+- A number that is computed, as in `made > 20240100 + 5`, is compared with a
+  `DATETIME` as a number, and MySQL reads a date in it if it does not change.
 - `day BETWEEN 20240101 AND 99999999` gives the later days. MySQL gives none, as
   for any limit that is not a date, or a time for a `TIME`.
 - A comparison never fails: MySQL in strict mode refuses an `UPDATE` or a `DELETE`
