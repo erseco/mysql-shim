@@ -171,9 +171,8 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
   `SELECT *` and in an `INSERT` without a list of columns. Dropping a column, an
   index or a foreign key that does not exist is not an error.
 - These fail with an error: an `UPDATE` that writes to two tables, `INSERT
-  IGNORE` with a row that breaks a foreign key, `RENAME COLUMN` of a
-  column in a foreign key or among other changes, `RENAME TO`
-  among other changes, `= ANY (…)`, `> ALL (…)`, `DEFAULT` in a list of values, `INSERT INTO t () VALUES ()`,
+  IGNORE` with a row that breaks a foreign key, `RENAME COLUMN` or
+  `RENAME TO` among other changes, `= ANY (…)`, `> ALL (…)`, `DEFAULT` in a list of values, `INSERT INTO t () VALUES ()`,
   `@variable := value` inside a query, `EXTRACT()` of two parts
   (`YEAR_MONTH`), generated columns, the date `0000-00-00`,
   and the spatial functions (`ST_GeomFromText()` and the rest).

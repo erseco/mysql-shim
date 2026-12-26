@@ -96,7 +96,7 @@ final class SchemaChanges
                 : $this->renameTables($translator, [$match]);
         }
         if (preg_match(self::RENAME_COLUMN, $skeleton, $match) === 1) {
-            return $this->renameColumn($translator, self::name($match[1]), self::name($match[2]), self::name($match[3]));
+            return $this->renameColumn($translator, $match[1], self::name($match[2]), self::name($match[3]));
         }
         if ($verb === 'ALTER' && preg_match('~\bRENAME\s+(?:TO|AS)\s~i', $skeleton) === 1) {
             // The translator would leave the name as it is without a word.
@@ -257,27 +257,56 @@ final class SchemaChanges
         return Result::done();
     }
 
-    /** Rename a column with CHANGE COLUMN, which the translator does support, and the definition it already has. */
-    private function renameColumn(\WP_MySQL_On_SQLite $translator, string $table, string $from, string $to): Result
+    /**
+     * SQLite renames the column in place, with its rows, indexes and foreign keys. The
+     * translator keeps the name in its own tables too.
+     */
+    private function renameColumn(\WP_MySQL_On_SQLite $translator, string $qualified, string $from, string $to): Result
     {
-        preg_match_all('~^  (`(?:[^`]|``)+`) (.*?),?$~m', self::definition($translator, $table), $lines);
-        $columns = array_combine(array_map(static fn (string $name): string => strtolower(self::name($name)), $lines[1]), $lines[2]);
-        if (!isset($columns[strtolower($from)])) {
+        $table = self::name($qualified);
+        $database = (string) $translator->query('SELECT DATABASE()')->fetchColumn();
+        if (strcasecmp($database, 'information_schema') === 0) {
+            throw new QueryException("Access denied to database 'information_schema'", '42000', 1044);
+        }
+        if (preg_match('~^(`[^`]+`|[^`.\s]+)\s*\.~', $qualified, $match) === 1 && strcasecmp(self::name($match[1]), $database) !== 0) {
+            throw new QueryException("Unknown database '" . self::name($match[1]) . "'", '42000', 1049);
+        }
+        $temporary = $this->exists($table, true);
+        if (!$temporary && !$this->exists($table, false)) {
+            throw new QueryException("Table '" . $database . '.' . $table . "' doesn't exist", '42S02', 1146);
+        }
+        $schema = $temporary ? 'temp' : 'main';
+        $columns = $this->pdo->query('SELECT LOWER(name) FROM pragma_table_info(' . $this->pdo->quote($table) . ", '$schema')")->fetchAll(\PDO::FETCH_COLUMN);
+        if (!in_array(strtolower($from), $columns, true)) {
             throw new QueryException("Unknown column '" . $from . "' in '" . $table . "'", '42S22', 1054);
         }
-        if (strcasecmp($from, $to) !== 0 && isset($columns[strtolower($to)])) {
+        if (strcasecmp($from, $to) !== 0 && in_array(strtolower($to), $columns, true)) {
             throw new QueryException("Duplicate column name '" . $to . "'", '42S21', 1060);
         }
-        [$t, $c] = [$this->pdo->quote($table), $this->pdo->quote($from)];
-        $keys = $translator->query('SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE()'
-            . " AND ((TABLE_NAME = $t AND COLUMN_NAME = $c AND REFERENCED_TABLE_NAME IS NOT NULL)"
-            . " OR (REFERENCED_TABLE_NAME = $t AND REFERENCED_COLUMN_NAME = $c))")->fetchColumn();
-        if ((int) $keys > 0) {
-            // The translator would leave the foreign keys with the old name.
-            throw new QueryException("This version of MySQL on SQLite doesn't yet support 'RENAME COLUMN of a foreign key'", '42000', 1235);
+
+        $records = $schema . '._wp_sqlite_mysql_information_schema_' . ($temporary ? 'tmp_' : '');
+        [$t, $old, $new] = array_map($this->pdo->quote(...), [$table, $from, $to]);
+        $checks = $this->pdo->query("SELECT c.constraint_name, c.check_clause FROM {$records}check_constraints c"
+            . " JOIN {$records}table_constraints t USING (constraint_schema, constraint_name) WHERE t.table_name = $t")->fetchAll(\PDO::FETCH_KEY_PAIR);
+        foreach ($checks as $name => $clause) {
+            if (preg_match('~(?<![\w$])' . preg_quote($from, '~') . '(?![\w$])~i', $clause) === 1) {
+                throw new QueryException("Check constraint '$name' uses column '$from', hence column cannot be dropped or renamed.", 'HY000', 3959);
+            }
         }
-        $translator->query('ALTER TABLE ' . self::quote($table) . ' CHANGE COLUMN ' . self::quote($from) . ' ' . self::quote($to)
-            . ' ' . $columns[strtolower($from)]);
+
+        $this->pdo->exec('SAVEPOINT rename_column');
+        try {
+            $this->pdo->exec("ALTER TABLE $schema." . self::quote($table) . ' RENAME COLUMN ' . self::quote($from) . ' TO ' . self::quote($to));
+            foreach (['columns', 'statistics', 'key_column_usage'] as $record) {
+                $this->pdo->exec("UPDATE $records$record SET column_name = $new WHERE table_name = $t AND column_name = $old");
+            }
+            $this->pdo->exec("UPDATE {$records}key_column_usage SET referenced_column_name = $new WHERE referenced_table_name = $t AND referenced_column_name = $old");
+        } catch (\PDOException $e) {
+            $this->pdo->exec('ROLLBACK TO rename_column');
+            throw $e;
+        } finally {
+            $this->pdo->exec('RELEASE rename_column');
+        }
 
         return Result::done();
     }

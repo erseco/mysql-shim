@@ -452,30 +452,116 @@ final class SchemaChangesTest extends TestCase
         );
     }
 
+    public function testARenamedColumnKeepsWhatTheTableHad(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query("CREATE TABLE t (id INT PRIMARY KEY, a VARCHAR(5) COLLATE utf8mb4_bin, e ENUM('c\\\\d', 'z'), at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, UNIQUE KEY k (a))");
+        $engine->query("INSERT INTO t VALUES (1, 'x', 'z', '2020-01-01'), (2, 'X', 'c\\\\d', '2020-01-01')");
+        $types = 'SELECT COLUMN_TYPE, COLUMN_DEFAULT, EXTRA FROM information_schema.COLUMNS WHERE TABLE_NAME = \'t\' ORDER BY ORDINAL_POSITION';
+        $before = self::rows($engine, $types);
+        foreach (['a TO n', 'e TO f', 'at TO moment'] as $change) {
+            $engine->query('ALTER TABLE t RENAME COLUMN ' . $change);
+        }
+        self::assertSame($before, self::rows($engine, $types));
+
+        self::assertSame([[1]], self::rows($engine, "SELECT id FROM t WHERE n = 'x'"));
+        self::assertSame([['n', 'utf8mb4_bin', 'UNI'], ['f', 'utf8mb4_0900_ai_ci', ''], ['moment', null, '']], self::rows(
+            $engine,
+            "SELECT COLUMN_NAME, COLLATION_NAME, COLUMN_KEY FROM information_schema.COLUMNS WHERE TABLE_NAME = 't' AND COLUMN_NAME <> 'id' ORDER BY ORDINAL_POSITION",
+        ));
+        $engine->query("UPDATE t SET f = 'z' WHERE id = 2");
+        self::assertSame([[1]], self::rows($engine, "SELECT id FROM t WHERE moment = '2020-01-01 00:00:00'"));
+
+        // The translator copies the table for this one, from its own records.
+        $engine->query('ALTER TABLE t MODIFY COLUMN id BIGINT');
+        self::assertSame([[1, 'x', 'z'], [2, 'X', 'z']], self::rows($engine, 'SELECT id, n, f FROM t ORDER BY id'));
+        self::assertSame(['id', 'n', 'f', 'moment'], $engine->query('SELECT * FROM t')->columns);
+    }
+
+    public function testAColumnInAForeignKeyIsRenamed(): void
+    {
+        $engine = self::family();
+        $engine->query('ALTER TABLE p RENAME COLUMN id TO pk');
+        $engine->query('ALTER TABLE c RENAME COLUMN pid TO parent');
+
+        self::assertStringContainsString(
+            'CONSTRAINT `c_pid` FOREIGN KEY (`parent`) REFERENCES `p` (`pk`) ON DELETE CASCADE',
+            self::rows($engine, 'SHOW CREATE TABLE c')[0][1],
+        );
+        self::assertStringContainsString('FOREIGN KEY (`up`) REFERENCES `p` (`pk`)', self::rows($engine, 'SHOW CREATE TABLE p')[0][1]);
+        $engine->query('ALTER TABLE c MODIFY COLUMN id BIGINT NOT NULL');
+        self::assertSame([[1, 1], [2, 2]], self::rows($engine, 'SELECT id, parent FROM c ORDER BY id'));
+        self::assertForeignKeysWork($engine);
+        $engine->query('DELETE FROM r');
+        $engine->query('DELETE FROM p WHERE pk = 2');
+        self::assertSame([[1, 1]], self::rows($engine, 'SELECT id, parent FROM c'));
+    }
+
+    public function testAColumnOfATemporaryTableIsRenamed(): void
+    {
+        $engine = self::family();
+        $engine->query('CREATE TEMPORARY TABLE p (id INT PRIMARY KEY, word VARCHAR(9))');
+        $engine->query("INSERT INTO p VALUES (7, 'a')");
+        $engine->query('ALTER TABLE p RENAME COLUMN id TO num');
+        self::assertSame(['num', 'word'], $engine->query('SELECT * FROM p')->columns);
+        self::assertStringContainsString('`num` int', self::rows($engine, 'SHOW CREATE TABLE p')[0][1]);
+
+        // The table that it hid is as it was.
+        $engine->query('DROP TEMPORARY TABLE p');
+        self::assertFamilyIsWhole($engine);
+    }
+
     #[DataProvider('columnsThatAreNotRenamed')]
     public function testAColumnIsNotRenamed(string $sql, int $errno): void
     {
         $engine = self::family();
-        $before = self::rows($engine, 'SHOW CREATE TABLE p');
+        $engine->query('CREATE TABLE checked (total INT, n INT, CONSTRAINT positive CHECK (total > 0))');
+        $tables = static fn (): array => array_map(
+            static fn (string $table): array => self::rows($engine, 'SHOW CREATE TABLE ' . $table),
+            ['p', 'checked'],
+        );
+        $before = $tables();
         try {
             $engine->query($sql);
             self::fail($sql);
         } catch (QueryException $e) {
-            self::assertSame($errno, $e->errno);
+            self::assertSame($errno, $e->errno, $e->getMessage());
         }
-        self::assertSame($before, self::rows($engine, 'SHOW CREATE TABLE p'));
+        self::assertSame($before, $tables());
         self::assertFamilyIsWhole($engine);
     }
 
-    /** @return iterable<string, array{string, int}> */
+    /** @return iterable<string, array{string, int}> The errors are the ones of MySQL 8.4. */
     public static function columnsThatAreNotRenamed(): iterable
     {
         yield 'it does not exist' => ['ALTER TABLE p RENAME COLUMN nope TO x', 1054];
         yield 'the new name exists' => ['ALTER TABLE p RENAME COLUMN n TO UP', 1060];
         yield 'the table does not exist' => ['ALTER TABLE nope RENAME COLUMN n TO x', 1146];
-        // MySQL renames these two, and we refuse them.
-        yield 'other tables reference it' => ['ALTER TABLE p RENAME COLUMN id TO pk', 1235];
-        yield 'it is in a foreign key' => ['ALTER TABLE c RENAME COLUMN pid TO parent', 1235];
+        yield 'the table is in another database' => ['ALTER TABLE `other`.p RENAME COLUMN n TO x', 1049];
+        // MySQL takes this name. SQLite does not, and CHANGE COLUMN would lose the values.
+        yield 'SQLite reserves the name' => ['ALTER TABLE lone RENAME COLUMN pid TO rowid', 1];
+        yield 'a CHECK uses it' => ['ALTER TABLE checked RENAME COLUMN total TO x', 3959];
+    }
+
+    public function testAColumnIsNotRenamedAfterUseInformationSchema(): void
+    {
+        $engine = self::family();
+        $engine->query('USE information_schema');
+        try {
+            $engine->query('ALTER TABLE lone RENAME COLUMN pid TO x');
+            self::fail('It is not a table of that database.');
+        } catch (QueryException $e) {
+            self::assertSame([1044, '42000'], [$e->errno, $e->sqlState]);
+        }
+    }
+
+    public function testAColumnThatACheckDoesNotUseIsRenamed(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (total INT, tot INT, CHECK (total > 0))');
+        $engine->query('ALTER TABLE ' . self::rows($engine, 'SELECT DATABASE()')[0][0] . '.t RENAME COLUMN tot TO x');
+        self::assertSame(['total', 'x'], $engine->query('SELECT * FROM t')->columns);
+        self::assertStringContainsString('`x` int', self::rows($engine, 'SHOW CREATE TABLE t')[0][1]);
     }
 
     public function testTheVerbsItHandles(): void
