@@ -1,6 +1,12 @@
 # mysql-shim
 
 [![CI](https://github.com/erseco/mysql-shim/actions/workflows/ci.yml/badge.svg)](https://github.com/erseco/mysql-shim/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/erseco/mysql-shim/graph/badge.svg)](https://codecov.io/gh/erseco/mysql-shim)
+[![Mutation score: 90% or more](https://img.shields.io/badge/mutation%20score-%E2%89%A5%2090%25-brightgreen)](infection.json5)
+[![PHPStan level 5](https://img.shields.io/badge/PHPStan-level%205-brightgreen)](phpstan.neon.dist)
+[![PHP 8.1 or later](https://img.shields.io/badge/PHP-%E2%89%A5%208.1-777bb4)](composer.json)
+[![Dependabot](https://img.shields.io/badge/Dependabot-enabled-025e8c?logo=dependabot)](.github/dependabot.yml)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
 The MySQL dialect on a SQLite file, for PHP applications that run in PHP-WASM
 playgrounds where there is no MySQL server and no `mysqli` or `pdo_mysql`
