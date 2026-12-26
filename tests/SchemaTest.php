@@ -85,6 +85,25 @@ final class SchemaTest extends TestCase
         self::assertSame(['varchar', null], [$schema->type('t', 'day'), $schema->type('t', 'id')]);
     }
 
+    public function testTheColumnsOfATemporaryTable(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (id INT)');
+        $engine->query('CREATE TEMPORARY TABLE T (Id INT AUTO_INCREMENT PRIMARY KEY, price DECIMAL(8,3), day DATE)');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
+
+        self::assertSame([
+            'id' => ['type' => 'int', 'scale' => 0, 'extra' => 'auto_increment'],
+            'price' => ['type' => 'decimal', 'scale' => 3, 'extra' => ''],
+            'day' => ['type' => 'date', 'scale' => 0, 'extra' => ''],
+        ], $schema->columns('t'));
+        self::assertSame(['id' => 'INTEGER', 'price' => 'REAL', 'day' => 'TEXT'], $schema->stored('t'));
+
+        // One that the translator did not make.
+        $engine->pdo()->exec('CREATE TEMPORARY TABLE own (id INTEGER)');
+        self::assertSame([[], null], [$schema->columns('own'), $schema->type('own', 'id')]);
+    }
+
     public function testTheTypeOfAColumnBeforeTheTranslatorHasItsTables(): void
     {
         $schema = new Schema(mysql_shim_test_pdo(), static fn (string $table): array => [['Day', 'DATE', null, null]]);

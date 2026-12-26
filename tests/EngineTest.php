@@ -408,7 +408,7 @@ final class EngineTest extends TestCase
         self::assertSame(['direct' => 0, 'translated' => 2, 'canned' => 0], $engine->stats());
     }
 
-    public function testTemporaryTablesAreWrittenThroughTheTranslator(): void
+    public function testTemporaryTablesAreWrittenDirectly(): void
     {
         $engine = self::engine();
         $engine->query('CREATE TEMPORARY TABLE tmp (id BIGINT NOT NULL auto_increment, n VARCHAR(10), PRIMARY KEY (id))');
@@ -416,7 +416,7 @@ final class EngineTest extends TestCase
         $engine->query("INSERT INTO tmp (n) VALUES ('a')");
 
         self::assertSame([['a']], $engine->query('SELECT n FROM tmp')->rows);
-        self::assertSame(['direct' => 1, 'translated' => 2, 'canned' => 0], $engine->stats());
+        self::assertSame(['direct' => 2, 'translated' => 1, 'canned' => 0], $engine->stats());
     }
 
     public function testSchemaChangesAreNoticed(): void
@@ -1074,7 +1074,7 @@ final class EngineTest extends TestCase
         }
     }
 
-    /** MySQL reports the id of the row in the first two. Here it is not known, but it is never the one of another row. */
+    /** MySQL reports the id of the row. Here it is not known when it changes, but it is never the one of another row. */
     public function testAnUpsertThatCannotReportItsRow(): void
     {
         $engine = self::engine();
@@ -1084,7 +1084,7 @@ final class EngineTest extends TestCase
             $engine->query("INSERT INTO $table (k, n) VALUES ('x', 1), ('y', 2)");
         }
         self::assertSame(0, $engine->query("INSERT INTO b (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE id = id + 100, n = 9")->insertId);
-        self::assertSame(0, $engine->query("INSERT INTO c (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE n = 9")->insertId);
+        self::assertSame(1, $engine->query("INSERT INTO c (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE n = 9")->insertId);
         self::assertSame([[2, 'y', 2], [101, 'x', 9]], $engine->query('SELECT * FROM b ORDER BY id')->rows);
     }
 

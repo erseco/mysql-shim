@@ -16,7 +16,7 @@ final class Schema
     private array $storage = [];
     /** @var array<string, array<string, array{type: string, scale: int, extra: string}>> */
     private array $columns = [];
-    /** @var array<string, array<string, string>> */
+    /** @var array<string, array<string, array{type: string, scale: int, extra: string}>> */
     private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
@@ -34,12 +34,18 @@ final class Schema
     /** How SQLite stores a column: TEXT, INTEGER, REAL or BLOB. Null when there is no such column. */
     public function storage(string $table, string $column): ?string
     {
+        return $this->stored($table)[strtolower($column)] ?? null;
+    }
+
+    /** @return array<string, string> The same for all the columns of a table, in their order. */
+    public function stored(string $table): array
+    {
         if (!isset($this->storage[$table])) {
             $types = $this->pdo->query('PRAGMA table_info("' . str_replace('"', '""', $table) . '")')->fetchAll(\PDO::FETCH_NUM);
             $this->storage[$table] = array_change_key_case(array_column($types, 2, 1));
         }
 
-        return $this->storage[$table][strtolower($column)] ?? null;
+        return $this->storage[$table];
     }
 
     /**
@@ -49,20 +55,45 @@ final class Schema
      */
     public function type(string $table, string $column): ?string
     {
-        if (!isset($this->types[$table])) {
-            $name = $this->pdo->quote($table) . ' COLLATE NOCASE';
-            $isTemporary = $this->isTemporary($table);
-            $records = $isTemporary ? 'temp._wp_sqlite_mysql_information_schema_tmp_columns' : 'main._wp_sqlite_mysql_information_schema_columns';
-            try {
-                $types = $this->pdo->query("SELECT LOWER(column_name), LOWER(data_type) FROM $records WHERE table_name = $name")->fetchAll(\PDO::FETCH_KEY_PAIR);
-            } catch (\PDOException) {
-                // The translator has not made its tables yet.
-                $types = $isTemporary ? [] : array_map(static fn (array $definition): string => $definition['type'], $this->columns($table));
-            }
-            $this->types[$table] = $types;
+        $this->types[$table] ??= ($this->isTemporary($table) ? null : $this->records('main._wp_sqlite_mysql_information_schema_columns', $table))
+            ?? $this->columns($table);
+
+        return $this->types[$table][strtolower($column)]['type'] ?? null;
+    }
+
+    /**
+     * What the translator wrote about the columns of a table.
+     *
+     * @return array<string, array{type: string, scale: int, extra: string}>|null Null when it has not made its tables yet.
+     */
+    private function records(string $from, string $table): ?array
+    {
+        try {
+            return self::byName($this->pdo->query(
+                "SELECT column_name, data_type, numeric_scale, extra FROM $from WHERE table_name = " . $this->pdo->quote($table) . ' COLLATE NOCASE ORDER BY ordinal_position',
+            )->fetchAll(\PDO::FETCH_NUM));
+        } catch (\PDOException) {
+            return null;
+        }
+    }
+
+    /**
+     * @param list<array{0: mixed, 1: mixed, 2: mixed, 3: mixed}> $columns
+     *
+     * @return array<string, array{type: string, scale: int, extra: string}>
+     */
+    private static function byName(array $columns): array
+    {
+        $byName = [];
+        foreach ($columns as [$name, $type, $scale, $extra]) {
+            $byName[strtolower((string) $name)] = [
+                'type' => strtolower((string) $type),
+                'scale' => (int) $scale,
+                'extra' => strtolower((string) $extra),
+            ];
         }
 
-        return $this->types[$table][strtolower($column)] ?? null;
+        return $byName;
     }
 
     /**
@@ -86,23 +117,14 @@ final class Schema
     /**
      * The columns of a table in their order, by name in lower case.
      *
-     * @return array<string, array{type: string, scale: int, extra: string}> Empty for a table that is unknown or temporary.
+     * @return array<string, array{type: string, scale: int, extra: string}> Empty for a table that is unknown.
      */
     public function columns(string $table): array
     {
-        if (!isset($this->columns[$table])) {
-            $this->columns[$table] = [];
-            // What describes a table does not know the temporary one that hides it.
-            foreach ($this->isTemporary($table) ? [] : ($this->describe)($table) as [$name, $type, $scale, $extra]) {
-                $this->columns[$table][strtolower((string) $name)] = [
-                    'type' => strtolower((string) $type),
-                    'scale' => (int) $scale,
-                    'extra' => strtolower((string) $extra),
-                ];
-            }
-        }
-
-        return $this->columns[$table];
+        // What describes a table does not know the temporary one that hides it.
+        return $this->columns[$table] ??= $this->isTemporary($table)
+            ? $this->records('temp._wp_sqlite_mysql_information_schema_tmp_columns', $table) ?? []
+            : self::byName(($this->describe)($table));
     }
 
     private function isTemporary(string $table): bool

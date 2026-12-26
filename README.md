@@ -134,10 +134,13 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
 - `=` between a `DATE` column and a `DATETIME` column is never true, not even at
   midnight. A function that chooses between the two, such as `COALESCE()`, gives
   the `DATE` without a time.
-- A date is compared as text with a number that is not a date, as in `day > 3000`,
-  when it is a column of a subquery written with its name (`q.day`), or an alias in
-  `HAVING`. `=` with a date of less than six digits, such as `101`, is never true.
+- A date is compared as text with a text that is not a constant, such as a
+  `VARCHAR` column. MySQL reads a date in that text.
+- `=` between a date and a number of less than six digits is never true, and MySQL
+  reads `0` as `0000-00-00` and `101` as `2000-01-01`. The other comparisons do.
   `day BETWEEN 20240101 AND 99999999` gives the later days, and MySQL gives none.
+- A comparison never fails: MySQL in strict mode refuses an `UPDATE` or a `DELETE`
+  with `day < 3000`, because 3000 is not a date.
 - `VARCHAR` lengths are not enforced.
 - Numbers follow SQLite: 64-bit signed integers, no unsigned types. Decimals
   are stored with the digits of their column but shown without the final zeros
@@ -228,6 +231,14 @@ of its own. After adding one, record the answers again:
 docker run --rm -d --name shim-reference -e MARIADB_ROOT_PASSWORD=x -e MARIADB_DATABASE=shim \
   -p 127.0.0.1:33999:3306 mariadb:11.8
 php tests/reference/record.php 'mysql:host=127.0.0.1;port=33999;dbname=shim' root x
+```
+
+`dates.php` makes thousands of statements that compare dates, in every place where
+a column may be. Only what MariaDB and MySQL answer alike counts, so it needs both:
+
+```sh
+docker run --rm -d --name shim-reference-mysql -e MYSQL_ROOT_PASSWORD=x -p 127.0.0.1:33998:3306 mysql:8.4
+php tests/reference/record-dates.php 'mysql:host=127.0.0.1;port=33999' 'mysql:host=127.0.0.1;port=33998' root x
 ```
 
 ## Licence

@@ -227,7 +227,7 @@ final class RewriterTest extends TestCase
         ];
         yield 'a column of a subquery' => [
             "SELECT x.cnt FROM (SELECT COUNT(*) AS cnt, id FROM u) x WHERE x.cnt > '3' AND `X`.`id` = '5' AND u.cnt = '6' AND cnt < '7' AND id = '8'",
-            "SELECT x.cnt FROM (SELECT COUNT(*) AS cnt, id FROM u) x WHERE mysql_compare(quote(x.cnt), '3') > 0 AND `X`.`id` = '5' AND u.cnt = '6' AND mysql_compare(quote(cnt), '7') < 0 AND id = '8'",
+            "SELECT x.cnt FROM (SELECT COUNT(*) AS cnt, id FROM u) x WHERE x.cnt > 3 AND `X`.`id` = '5' AND u.cnt = '6' AND cnt < 7 AND id = '8'",
         ];
         yield 'a column of a joined subquery' => [
             "SELECT u.name FROM u JOIN (SELECT MAX(age) top FROM u) AS m ON m.top >= '33' LEFT JOIN v ON v.id = '1' WHERE u.age = m.top AND m.top < '100' AND u.id = '2'",

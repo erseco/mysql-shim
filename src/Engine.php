@@ -204,7 +204,7 @@ final class Engine
             return false;
         }
         $target = PassthroughPolicy::writeTarget($kind, $skeleton);
-        // No columns: an unknown or temporary table. Let the translator handle it.
+        // No columns: an unknown table. Let the translator handle it.
         $columns = $target === null ? [] : $this->schema->columns($target['table']);
         foreach ($columns as $name => $column) {
             if (!isset(self::PLAIN_TYPES[$column['type']]) || str_contains($column['extra'], 'on update')

@@ -181,11 +181,11 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'cte with names' => [
             "WITH q (name, c) AS (SELECT x, COUNT(*) FROM a GROUP BY x) SELECT name FROM q WHERE c > '1' AND name > '1' AND q.name > 1",
-            "WITH q (name, c) AS (SELECT x, COUNT(*) FROM a GROUP BY x) SELECT name FROM q WHERE c > 1 AND mysql_compare(quote(name), '1') > 0 AND q.name + 0 > 1",
+            "WITH q (name, c) AS (SELECT x, COUNT(*) FROM a GROUP BY x) SELECT name FROM q WHERE c > 1 AND name > '1' AND q.name + 0 > 1",
         ];
         yield 'recursive cte' => [
             "WITH RECURSIVE r (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < '5') SELECT n FROM r WHERE r.n > '3'",
-            "WITH RECURSIVE r (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE mysql_compare(quote(n), '5') < 0) SELECT n FROM r WHERE mysql_compare(quote(r.n), '3') > 0",
+            'WITH RECURSIVE r (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 5) SELECT n FROM r WHERE r.n > 3',
         ];
         yield 'two ctes' => [
             "WITH p AS (SELECT n + 1 AS k FROM a), q AS (SELECT x AS k2 FROM a) SELECT 1 FROM p, q WHERE p.k > '1' AND q.k2 > 1",
@@ -261,15 +261,43 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'one name, two types' => [
             "SELECT 1 FROM (SELECT n + 1 AS k FROM a) p, (SELECT CONCAT(x) AS k FROM a) q WHERE p.k > '18'",
-            "SELECT 1 FROM (SELECT n + 1 AS k FROM a) p, (SELECT CONCAT(x) AS k FROM a) q WHERE mysql_compare(quote(p.k), '18') > 0",
+            'SELECT 1 FROM (SELECT n + 1 AS k FROM a) p, (SELECT CONCAT(x) AS k FROM a) q WHERE p.k > 18',
         ];
         yield 'column of a subquery in capitals' => [
             "SELECT 1 FROM (SELECT n + 1 AS k FROM a) Q WHERE Q.K > '18' AND q.k < '20'",
             'SELECT 1 FROM (SELECT n + 1 AS k FROM a) Q WHERE Q.K > 18 AND q.k < 20',
         ];
         yield 'unknown column of a subquery' => [
-            "SELECT 1 FROM (SELECT * FROM a) q WHERE q.k > '18' AND q.k > 18",
-            "SELECT 1 FROM (SELECT * FROM a) q WHERE mysql_compare(quote(q.k), '18') > 0 AND q.k + 0 > 18",
+            "SELECT 1 FROM (SELECT * FROM (SELECT z.* FROM nobody_knows z) p) q WHERE q.k > '18' AND q.k > 18 AND k > 18",
+            "SELECT 1 FROM (SELECT * FROM (SELECT z.* FROM nobody_knows z) p) q WHERE mysql_compare(quote(q.k), '18') > 0 AND q.k + 0 > 18 AND k > 18",
+        ];
+        yield 'column of a star' => [
+            "SELECT 1 FROM (SELECT y.*, 'a' AS lit FROM (SELECT a.*, n + 1 AS k FROM a) y) q WHERE q.k > '18' AND n > '5' AND q.x > 5 AND q.lit > 5 AND lt > 5",
+            "SELECT 1 FROM (SELECT y.*, 'a' AS lit FROM (SELECT a.*, n + 1 AS k FROM a) y) q WHERE q.k > 18 AND n > '5' AND q.x + 0 > 5 AND q.lit + 0 > 5 AND lt + 0 > 5",
+        ];
+        yield 'a column with two types in a union' => [
+            "SELECT 1 FROM (SELECT x FROM a UNION ALL SELECT num FROM c) q WHERE x > 5 AND x > '5'",
+            "SELECT 1 FROM (SELECT x FROM a UNION ALL SELECT num FROM c) q WHERE x + 0 > 5 AND x > '5'",
+        ];
+        yield 'order of a union' => [
+            "SELECT x FROM a UNION SELECT CONCAT(name, '') FROM b ORDER BY x",
+            "SELECT x FROM a UNION SELECT CONCAT(name, '') COLLATE NOCASE AS `CONCAT(name, '')` FROM b ORDER BY x COLLATE NOCASE",
+        ];
+        yield 'a name of WITH, only in its query' => [
+            'SELECT 1 FROM (WITH a AS (SELECT num AS x FROM c) SELECT x FROM a WHERE x > 5) q JOIN a ON a.x > 5 AND q.x > 5',
+            'SELECT 1 FROM (WITH a AS (SELECT num AS x FROM c) SELECT x FROM a WHERE x > 5) q JOIN a ON a.x + 0 > 5 AND q.x > 5',
+        ];
+        yield 'index hints' => [
+            'UPDATE a USE INDEX FOR ORDER BY (b, c) IGNORE KEY (mixed) SET d = 1.26666, day = 20240105 WHERE x > 5 AND id IN (1, 2)',
+            "UPDATE a USE INDEX FOR ORDER BY (b, c) IGNORE KEY (mixed) SET d = 1.267, day = '2024-01-05' WHERE x + 0 > 5 AND id IN (1, 2)",
+        ];
+        yield 'not an index hint' => [
+            'UPDATE IGNORE a SET d = 1.26666, n = (1 + 2) WHERE day = 20240105',
+            "UPDATE IGNORE a SET d = 1.267, n = (1 + 2) WHERE day = '2024-01-05'",
+        ];
+        yield 'partitions' => [
+            'SELECT 1 FROM a PARTITION (b, c) WHERE x > 5 AND day = 20240105',
+            "SELECT 1 FROM a PARTITION (b, c) WHERE x + 0 > 5 AND day = '2024-01-05'",
         ];
         yield 'union without spaces' => [
             '(SELECT 1)UNION ALL(SELECT 2)',
@@ -654,7 +682,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'dates of a query' => [
             "SELECT 1 FROM c WHERE (SELECT MAX(day) FROM c) = '2024-1-5' AND made > (SELECT day FROM c LIMIT 1) AND (SELECT t FROM c LIMIT 1) = '2024-1-5' AND (SELECT CONCAT(t, '') FROM c LIMIT 1) = '2024-1-5' AND (SELECT day FROM c UNION SELECT day FROM c) = '2024-1-5'",
-            "SELECT 1 FROM c WHERE (SELECT MAX(day) FROM c) = '2024-01-05' AND made > CONCAT((SELECT day FROM c LIMIT 1), ' 00:00:00') AND (SELECT t FROM c LIMIT 1) COLLATE NOCASE = CONCAT('2024', '-1-5') AND (SELECT CONCAT(t, '') FROM c LIMIT 1) COLLATE NOCASE = CONCAT('2024', '-1-5') AND (SELECT day FROM c UNION SELECT day FROM c) COLLATE NOCASE = '2024-1-5'",
+            "SELECT 1 FROM c WHERE (SELECT MAX(day) FROM c) = '2024-01-05' AND made > CONCAT((SELECT day FROM c LIMIT 1), ' 00:00:00') AND (SELECT t FROM c LIMIT 1) COLLATE NOCASE = CONCAT('2024', '-1-5') AND (SELECT CONCAT(t, '') FROM c LIMIT 1) COLLATE NOCASE = CONCAT('2024', '-1-5') AND (SELECT day FROM c UNION SELECT day FROM c) = '2024-01-05'",
         ];
         yield 'a date next to a computed text' => [
             "SELECT 1 FROM c WHERE CONCAT(day, '') = '2024-1-5' AND '2024-1-5' <> LOWER(t) AND CONCAT(day, '') IN ('2024-1-5', 'a') AND CONCAT(day, '') BETWEEN '2024-1-5' AND '2024-1-6' AND own(day) = '2024-1-5'",
