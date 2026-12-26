@@ -57,9 +57,22 @@ jobs:
       - run: composer audit --abandoned=ignore
 
   mutation:
-    name: Mutation testing
+    name: Mutation testing (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each part has to reach the minimum score. "rest" has every file that no other part names.
+        include:
+          - part: expressions
+            files: src/Expressions.php
+          - part: functions
+            files: src/Functions.php src/Calls.php src/SqlScanner.php
+          - part: engine
+            files: src/Engine.php src/InsertIds.php src/PassthroughPolicy.php src/Rewriter.php
+          - part: rest
+            files: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -70,13 +83,21 @@ jobs:
           extensions: pdo_sqlite, mbstring
           coverage: pcov
       - run: composer install --no-interaction --no-progress
-      - run: composer mutation -- --no-progress
+      - name: Run Infection
+        env:
+          FILES: ${{ matrix.files }}
+        run: |
+          if [ -z "$FILES" ]; then
+            named=$(sed -n 's/^ *files: src/src/p' .github/workflows/ci.yml | tr ' ' '\n')
+            FILES=$(find src -name '*.php' | grep -vxF "$named")
+          fi
+          composer mutation -- --no-progress --filter="$(echo $FILES | tr ' ' ',')"
       - if: always()
         run: cat build/infection-summary.log >> "$GITHUB_STEP_SUMMARY" || true
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: infection
+          name: infection-${{ matrix.part }}
           path: build/infection*.log
           if-no-files-found: ignore
 
