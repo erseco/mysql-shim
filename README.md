@@ -86,6 +86,40 @@ and `@@name`).
 path needs (`utf8mb4_*` collations, Unicode `LOWER`/`UPPER`, and the helpers the
 rewriter calls).
 
+## Performance
+
+![Median time per statement, for this library and for the translator alone](docs/performance.svg)
+
+Simple statements gain the most, because parsing them takes longer than running
+them. Those that go through the translator anyway, such as `CREATE TABLE`, are a
+little slower.
+
+<details>
+<summary>The numbers, and how they were measured</summary>
+
+| Statement | Translator alone | This library | Times faster |
+|---|--:|--:|--:|
+| SELECT by primary key | 350 µs | 9 µs | 39× |
+| INSERT of 500 rows | 21.2 ms | 767 µs | 28× |
+| SELECT with a join | 300 µs | 15 µs | 20× |
+| UPDATE by primary key | 185 µs | 15 µs | 13× |
+| INSERT of one row | 128 µs | 25 µs | 5.1× |
+| DELETE by primary key | 78 µs | 16 µs | 5.0× |
+| GROUP BY of 5,000 rows | 803 µs | 491 µs | 1.6× |
+| SELECT of 10,000 rows | 1.6 ms | 1.4 ms | 1.1× |
+| ORDER BY of 20,000 rows | 2.9 ms | 2.8 ms | 1.0× |
+| ALTER TABLE | 588 µs | 627 µs | 0.9× |
+| information_schema | 368 µs | 418 µs | 0.9× |
+| CREATE TABLE | 647 µs | 747 µs | 0.9× |
+| INSERT with a DATETIME | 135 µs | 188 µs | 0.7× |
+
+Median of 16 rounds for each side, in separate processes and alternating order.
+v0.1.0 against the translator's trunk at `13cf432`, on a database file with
+5,000 users and 20,000 posts. PHP 8.4 CLI without opcache, SQLite 3.55, Apple
+silicon. Both sides gave the same results. PHP-WASM was not measured.
+
+</details>
+
 ## Known differences from MySQL
 
 - One connection: named locks are always granted; nothing ever blocks.
