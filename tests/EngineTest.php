@@ -1034,6 +1034,10 @@ final class EngineTest extends TestCase
         yield 'several new rows' => ["INSERT INTO b (k, n) VALUES ('c', 1), ('d', 1), ('e', 1) ON DUPLICATE KEY UPDATE n = VALUES(n)", 3, 3];
         yield 'comments between the words' => ["INSERT INTO b (k, n) VALUES ('x', 5) ON /* c */ DUPLICATE/**/KEY UPDATE n = VALUES(n)", 1, 1];
         yield 'an empty comment before the words' => ["INSERT INTO b (k, n) VALUES ('x', 5)\n--\nON DUPLICATE KEY UPDATE n = VALUES(n)", 1, 1];
+        yield 'an update that gives the id' => ["insert into b (k, n) values ('x', 5) on duplicate key update n = last_insert_id(42)", 42, 42];
+        yield 'an id and a function that gives another' => ["INSERT INTO b (id, k, n) VALUES (50, 'w', LAST_INSERT_ID(77))", 77, 77];
+        yield 'null in lower case' => ["insert into b (id, k, n) values (null, 'r', 1), (null, 's', 1)", 3, 3];
+        yield 'a word like SELECT in a column' => ["INSERT INTO b (id, k) VALUES (60, 'a SELECT NULL')", 60, 1];
         yield 'an id that is given' => ["INSERT INTO b (id, k, n) VALUES (50, 'w', 5) ON DUPLICATE KEY UPDATE k = VALUES(k)", 50, 1];
         yield 'the key is assigned' => ["INSERT INTO b (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE n = 9, id = LAST_INSERT_ID(id)", 1, 1];
         yield 'a value of its own and a generated id' => ["INSERT INTO b (k, n) VALUES ('z', LAST_INSERT_ID(77))", 3, 3];
@@ -1065,6 +1069,30 @@ final class EngineTest extends TestCase
         self::assertSame(0, $engine->query("INSERT INTO b (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE id = id + 100, n = 9")->insertId);
         self::assertSame(0, $engine->query("INSERT INTO c (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE n = 9")->insertId);
         self::assertSame([[2, 'y', 2], [101, 'x', 9]], $engine->query('SELECT * FROM b ORDER BY id')->rows);
+    }
+
+    public function testStatementsForLaterVersionsAreNotRun(): void
+    {
+        $engine = self::withUsers();
+        $engine->query('/*!99999 DELETE */ /*!40000 SELECT */ 1');
+        try {
+            $engine->query("/*!99999 INSERT INTO mdl_user (name) VALUES ('a') */");
+        } catch (QueryException) {
+        }
+        self::assertEquals([[0]], $engine->query('SELECT COUNT(*) FROM mdl_user')->rows);
+        self::assertEquals([[7]], $engine->query('/*!40000 SELECT */ 7')->rows);
+    }
+
+    public function testSettingsInLowerCase(): void
+    {
+        $engine = self::withUsers();
+        $engine->query('CREATE TABLE child (id INT PRIMARY KEY, parent INT, FOREIGN KEY (parent) REFERENCES mdl_user (id))');
+        $engine->query("set foreign_key_checks = 'off'");
+        self::assertSame(1, $engine->query('INSERT INTO child VALUES (1, 99)')->affectedRows);
+        $engine->query("set autocommit = 'off'");
+        $engine->query('DELETE FROM child');
+        $engine->query('rollback');
+        self::assertEquals([[1]], $engine->query('SELECT COUNT(*) FROM child')->rows);
     }
 
     /** The last id of the connection is the same as the new one. */
@@ -1130,6 +1158,7 @@ final class EngineTest extends TestCase
             "INSERT INTO b (k, n) VALUES ('c', 1), ('x', 1), ('d', 1) ON DUPLICATE KEY UPDATE n = VALUES(n)" => 'c',
             "INSERT INTO b (k, n) VALUES ('x', 1), ('e', 1), ('y', 1), ('f', 1) ON DUPLICATE KEY UPDATE n = VALUES(n)" => 'e',
             "INSERT IGNORE INTO b (k, n) VALUES ('g', 1), ('x', 1), ('h', 1)" => 'g',
+            "insert ignore into b (k, n) values ('i', 1), ('x', 1), ('j', 1)" => 'i',
         ] as $sql => $first) {
             $id = $engine->query($sql)->insertId;
             self::assertSame([[$first]], $engine->query("SELECT k FROM b WHERE id = $id")->rows, $sql);

@@ -82,6 +82,8 @@ jobs:
           php-version: "8.4"
           extensions: pdo_sqlite, mbstring
           coverage: pcov
+          # Some mutants never stop asking for memory.
+          ini-values: memory_limit=512M
       - run: composer install --no-interaction --no-progress
       - name: Run Infection
         env:

@@ -131,6 +131,13 @@ final class PassthroughPolicyTest extends TestCase
         yield 'length, which counts bytes' => ['SELECT LENGTH(a) FROM t'];
         yield 'instr, which ignores case' => ["SELECT INSTR(a, 'x') FROM t"];
         yield 'datetime with single digits' => ["SELECT * FROM t WHERE d = '2024-01-05 1:2:3'"];
+        yield 'substring from the end' => ['SELECT SUBSTR(a, -2) FROM t'];
+        yield 'substring at position 0' => ['SELECT 1, substring(a, 0, 2) FROM t'];
+        yield 'substring with a negative length' => ['SELECT SUBSTRING(a, 2, -1) FROM t'];
+        yield 'substring with a length that is not a number' => ['SELECT SUBSTR(a, 2, 1 + b) FROM t'];
+        yield 'substring with a length that starts with a number' => ['SELECT SUBSTR(a, 2, 1 - 3) FROM t'];
+        yield 'substring before another function' => ['SELECT SUBSTR(a, 0), LOWER(a) FROM t'];
+        yield 'substring after another function' => ['SELECT LOWER(a), SUBSTR(LOWER(a), 0) FROM t'];
         yield 'like with a backslash and no escape' => ["SELECT * FROM t WHERE a LIKE 'x\\\\_%'"];
         yield 'like against an expression' => ['SELECT * FROM t WHERE a LIKE b'];
         yield 'one like of two lacks an escape' => ["SELECT * FROM t WHERE a LIKE 'x\\\\_' ESCAPE '|' AND b LIKE 'y\\\\_'"];

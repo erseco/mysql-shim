@@ -121,7 +121,7 @@ rewriter calls).
   index or a foreign key that does not exist is not an error.
 - These fail with an error: an `UPDATE` that writes to two tables, `INSERT
   IGNORE` with a row that breaks a foreign key, `RENAME COLUMN`, `RENAME TO`
-  among other changes, `= ANY (…)`, `> ALL (…)`, `DEFAULT` in a list of values,
+  among other changes, `= ANY (…)`, `> ALL (…)`, `DEFAULT` in a list of values, `INSERT INTO t () VALUES ()`,
   `@variable := value` inside a query, `EXTRACT()` of two parts
   (`YEAR_MONTH`), generated columns, the date `0000-00-00`,
   and the spatial functions (`ST_GeomFromText()` and the rest).
