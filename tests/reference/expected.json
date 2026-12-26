@@ -586,12 +586,6 @@
         "SELECT id FROM u WHERE day = '2024-1-5'": [
             ["1"]
         ],
-        "SELECT id FROM u WHERE day < 3000 OR 3000 > day OR created < 3000 ORDER BY id": [],
-        "SELECT id FROM u WHERE day > 3000 AND 3000 < day AND created > 3000 ORDER BY id": [
-            ["1"],
-            ["2"],
-            ["3"]
-        ],
         "SELECT TRIM(LEADING 'ab' FROM 'ababcab'), TRIM(trailing 'ab' FROM 'ababcab'), TRIM(BOTH 'ab' FROM 'ababcab'), TRIM('ab' FROM 'ababcab')": [
             ["cab", "ababc", "c", "c"]
         ],

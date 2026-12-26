@@ -134,6 +134,8 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
 - `=` between a `DATE` column and a `DATETIME` column is never true, not even at
   midnight. A function that chooses between the two, such as `COALESCE()`, gives
   the `DATE` without a time.
+- A date column is compared as text with a plain number that is not a date of 8 or
+  14 digits: `day < 3000` and `day < 240101` are true for every row.
 - `VARCHAR` lengths are not enforced.
 - Numbers follow SQLite: 64-bit signed integers, no unsigned types. Decimals
   are stored with the digits of their column but shown without the final zeros
