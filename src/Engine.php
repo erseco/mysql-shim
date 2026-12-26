@@ -170,7 +170,7 @@ final class Engine
     /** A statement that is only for some versions of MySQL, as mysqldump writes them: /*!40101 SET … *\/. */
     private static function withoutVersion(string $sql): string
     {
-        return preg_match('~^(?:\s|(?:\#|--\s)[^\n]*\n|/\*(?!!)(?:[^*]++|\*(?!/))*+\*/)*+/\*!(\d{5,6})?((?:[^*]++|\*(?!/))*+)\*/[\s;]*$~D', $sql, $match) === 1 && (int) $match[1] <= 80400 ? $match[2] : $sql;
+        return preg_match('~^(?:\s|(?:\#|--(?=\s))[^\n]*\n|/\*(?!!)(?:[^*]++|\*(?!/))*+\*/)*+/\*!(\d{5,6})?((?:[^*]++|\*(?!/))*+)\*/[\s;]*$~D', $sql, $match) === 1 && (int) $match[1] <= 80400 ? $match[2] : $sql;
     }
 
     public function pdo(): \PDO

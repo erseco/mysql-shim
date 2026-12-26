@@ -112,6 +112,7 @@ rewriter calls).
   and not 2.
 - `ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0 when it
   assigns the `AUTO_INCREMENT` column or writes to a temporary table.
+  Then `lastInsertId()` of the `PDO` object itself gives -1.
   `VALUES (…) AS new` is an error.
 - `UPDATE t SET a = 1, b = a` stores the old `a` in `b`, as standard SQL says.
   MySQL stores 1.

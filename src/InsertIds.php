@@ -14,7 +14,7 @@ final class InsertIds
         . '(?:`?[\w$]+`?\s*\.\s*)?`?([\w$]+)`?\s*(?:\(((?:\s*`?[\w$]+`?\s*(?:,|(?=\))))*)\))?~i';
 
     /** Finds ON DUPLICATE KEY UPDATE, outside strings, identifiers and comments. */
-    private const UPSERT = '~(?:\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'|"(?:[^"\\\\]++|\\\\.|"")*+"|`[^`]*+`|/\*.*?\*/|(?:\#|--\s)[^\n]*+)(*SKIP)(*FAIL)'
+    private const UPSERT = '~(?:\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'|"(?:[^"\\\\]++|\\\\.|"")*+"|`[^`]*+`|/\*.*?\*/|(?:\#|--(?=\s))[^\n]*+)(*SKIP)(*FAIL)'
         . '|\bON(?&gap)DUPLICATE(?&gap)KEY(?&gap)UPDATE\b(?(DEFINE)(?<gap>(?:\s|/\*.*?\*/)++))~is';
 
     /** The last id of the connection when no row was added since mark(). MySQL has no negative ids of its own. */

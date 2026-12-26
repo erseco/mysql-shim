@@ -1033,6 +1033,7 @@ final class EngineTest extends TestCase
     {
         yield 'several new rows' => ["INSERT INTO b (k, n) VALUES ('c', 1), ('d', 1), ('e', 1) ON DUPLICATE KEY UPDATE n = VALUES(n)", 3, 3];
         yield 'comments between the words' => ["INSERT INTO b (k, n) VALUES ('x', 5) ON /* c */ DUPLICATE/**/KEY UPDATE n = VALUES(n)", 1, 1];
+        yield 'an empty comment before the words' => ["INSERT INTO b (k, n) VALUES ('x', 5)\n--\nON DUPLICATE KEY UPDATE n = VALUES(n)", 1, 1];
         yield 'an id that is given' => ["INSERT INTO b (id, k, n) VALUES (50, 'w', 5) ON DUPLICATE KEY UPDATE k = VALUES(k)", 50, 1];
         yield 'the key is assigned' => ["INSERT INTO b (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE n = 9, id = LAST_INSERT_ID(id)", 1, 1];
         yield 'a value of its own and a generated id' => ["INSERT INTO b (k, n) VALUES ('z', LAST_INSERT_ID(77))", 3, 3];
@@ -1105,7 +1106,7 @@ final class EngineTest extends TestCase
     {
         $engine = self::withUsers();
         $engine->query('CREATE TABLE child (id INT PRIMARY KEY, parent INT, FOREIGN KEY (parent) REFERENCES mdl_user (id))');
-        $engine->query("-- it's a dump\n\n/*!40014 SET FOREIGN_KEY_CHECKS=0 */;");
+        $engine->query("--\n-- it's a dump\n--\n/*!40014 SET FOREIGN_KEY_CHECKS=0 */;");
         self::assertSame(1, $engine->query('INSERT INTO child VALUES (1, 99)')->affectedRows);
         foreach (['/*!USE information_schema*/', '/*!50000 USE information_schema */', '/*!80400 USE information_schema */', "-- a\n\n/* b */ /*!50000 USE information_schema */;"] as $use) {
             $engine->query($use);
