@@ -22,6 +22,8 @@ final class Schema
     private array $binary = [];
     /** Whether a value that does not fit its column is an error. The engine keeps it up to date. */
     public bool $strict = true;
+    /** Whether a date may have a month or a day that is zero. The engine keeps it up to date too. */
+    public bool $zeroInDate = false;
 
     /**
      * @param \Closure(string): list<array{0: mixed, 1: mixed, 2: mixed, 3: mixed}> $describe
@@ -49,7 +51,7 @@ final class Schema
     {
         if (!isset($this->types[$table])) {
             $name = $this->pdo->quote($table) . ' COLLATE NOCASE';
-            $isTemporary = $this->pdo->query("SELECT 1 FROM sqlite_temp_master WHERE type = 'table' AND name = $name")->fetchColumn() !== false;
+            $isTemporary = $this->isTemporary($table);
             $records = $isTemporary ? 'temp._wp_sqlite_mysql_information_schema_tmp_columns' : 'main._wp_sqlite_mysql_information_schema_columns';
             try {
                 $types = $this->pdo->query("SELECT LOWER(column_name), LOWER(data_type) FROM $records WHERE table_name = $name")->fetchAll(\PDO::FETCH_KEY_PAIR);
@@ -90,7 +92,8 @@ final class Schema
     {
         if (!isset($this->columns[$table])) {
             $this->columns[$table] = [];
-            foreach (($this->describe)($table) as [$name, $type, $scale, $extra]) {
+            // What describes a table does not know the temporary one that hides it.
+            foreach ($this->isTemporary($table) ? [] : ($this->describe)($table) as [$name, $type, $scale, $extra]) {
                 $this->columns[$table][strtolower((string) $name)] = [
                     'type' => strtolower((string) $type),
                     'scale' => (int) $scale,
@@ -100,6 +103,11 @@ final class Schema
         }
 
         return $this->columns[$table];
+    }
+
+    private function isTemporary(string $table): bool
+    {
+        return $this->pdo->query("SELECT 1 FROM sqlite_temp_master WHERE type = 'table' AND name = " . $this->pdo->quote($table) . ' COLLATE NOCASE')->fetchColumn() !== false;
     }
 
     /** Forget everything: a statement may have changed a table. */

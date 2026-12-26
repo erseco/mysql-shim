@@ -533,10 +533,20 @@ final class Expressions
         $start = $this->at;
         $token = $this->token($start);
         $name = null;
+        if ($token === '(' && !$this->startsQuery($start)) {
+            // Tables that are joined first.
+            ++$this->at;
+
+            return $token . $this->level(true)['text'] . $this->tokens[$this->at++];
+        }
         if ($token === '(') {
             $group = $this->group();
             $text = $group['text'];
             $isQuery = $group['query'];
+            if (!$isQuery) {
+                // A subquery joined with something else, in parentheses: its columns are not known.
+                $this->scopes[$this->scope]['queries'][''] = true;
+            }
         } elseif ($this->types[$start] === 'word' && !isset(self::CONNECTORS[strtoupper($token)])) {
             if ($this->token($this->next(1)) === '(') {
                 return $this->expression()['text'];
@@ -1554,16 +1564,21 @@ final class Expressions
         }
 
         [$column, $low, $high] = [$this->plain($value), $this->plain($low), $this->plain($high)];
+        if (($column['kind'] === self::NUMBER || isset($column['literal'])) && !$this->isInteger($low) && !$this->isInteger($high)) {
+            // One bound that is a date makes dates of the value and of the other bound.
+            if ($this->dateType($low) !== null) {
+                [$column, $high] = [$this->matchDates($low, $column)[1], $this->matchDates($low, $high)[1]];
+            } elseif ($this->dateType($high) !== null) {
+                [$column, $low] = [$this->matchDates($high, $column)[1], $this->matchDates($high, $low)[1]];
+            }
+        }
         [$value, $first] = $this->matchDates($column, $low);
         [$other, $last] = $this->matchDates($column, $high);
-        if ($value['kind'] === $other['kind']) {
-            [$low, $high] = [$first, $last];
-        } elseif ($other['kind'] === self::NUMERIC) {
-            // One is a date and the other a number: all three are numbers.
-            [$value, $low] = [$other, $this->digits($first)];
-        } else {
-            $high = $this->digits($last);
+        if ($value['text'] !== $other['text']) {
+            // It is not the same for both: a date for one, and a number or a date with a time for the other.
+            return ($not === '' ? '(' : 'NOT (') . $this->compare($column, ' >= ', '>=', $low) . ' AND ' . $this->compare($column, ' <= ', '<=', $high) . ')';
         }
+        [$low, $high] = [$first, $last];
         $kind = $this->kind($value);
         [$lowNumber, $highNumber] = [$this->number($low), $this->number($high)];
         $isNumeric = self::isNumber($kind);
@@ -1641,24 +1656,20 @@ final class Expressions
         if (!self::isNumber($this->kind($other)) && !$this->isInteger($other)) {
             return [$date, $other];
         }
-        if (!isset($date['name']) || $type === 'time') {
+        if ($type === 'time') {
             return [$this->asNumber($date), $other];
         }
-        // Only the digits: DATE_FORMAT() gives NULL for a date with zeros, and the row would be lost.
+        if (!isset($date['name'])) {
+            // DATE_FORMAT() gives NULL for a date with zeros, and the row would be lost.
+            return [self::value('COALESCE(' . $this->asNumber($date)['text'] . ', ' . $date['text'] . ' * 0)', self::NUMERIC), $other];
+        }
+        // Only its digits, which also works for a date with zeros.
         $digits = 'REPLACE(' . $date['text'] . ', ' . $this->add('-') . ', ' . $this->add('') . ')';
         foreach ($type === 'date' ? [] : [':', ' '] as $separator) {
             $digits = 'REPLACE(' . $digits . ', ' . $this->add($separator) . ', ' . $this->add('') . ')';
         }
 
         return [self::value('(' . $digits . ' + 0)', self::NUMERIC), $other];
-    }
-
-    /** A date that matchDate() has written, as a number again. */
-    private function digits(array $date): array
-    {
-        return isset($date['literal'])
-            ? self::value((string) preg_replace('~\D~', '', $this->literals[$date['literal']]), self::NUMBER)
-            : $this->asNumber($date);
     }
 
     /**
@@ -1670,7 +1681,7 @@ final class Expressions
     {
         $date = match (true) {
             isset($value['literal']) => Dates::read($this->literals[$value['literal']]),
-            $value['kind'] === self::NUMBER => Dates::fromNumber($value['text'], $this->schema?->strict === false),
+            $value['kind'] === self::NUMBER => Dates::fromNumber($value['text'], $this->schema !== null && $this->schema->zeroInDate),
             default => null,
         };
 
@@ -1698,7 +1709,8 @@ final class Expressions
         // The same name may be a column of two tables, when it is not clear which one it is.
         $types = [];
         foreach ($this->tablesOf($value['name']) as $table) {
-            $types[] = $this->schema->type($table, $name);
+            $type = $this->schema->type($table, $name);
+            $types[] = $type === 'timestamp' ? 'datetime' : $type;
         }
         $types = array_values(array_unique(array_filter($types)));
 
@@ -1876,7 +1888,7 @@ final class Expressions
         }
         for ($i = $this->schema === null ? null : $this->scope; $i !== null; $i = $scope['outer']) {
             $scope = $this->scopes[$i];
-            $found = array_filter($scope['tables'], fn (string $table): bool => $this->schema->storage($table, $name) !== null);
+            $found = array_filter($scope['tables'], fn (string $table): bool => $this->schema->storage($table, self::lastPart($name)) !== null);
             if ($found !== []) {
                 return array_values(array_unique($found));
             }

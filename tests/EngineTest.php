@@ -296,6 +296,19 @@ final class EngineTest extends TestCase
         self::assertSame(['direct' => 5, 'translated' => 1, 'canned' => 0], $engine->stats());
     }
 
+    public function testTheSqlModeCountsBeforeTheTranslatorIsLoaded(): void
+    {
+        $first = self::engine();
+        $first->query('CREATE TABLE z (id INT, made DATETIME)');
+        $first->query("INSERT INTO z VALUES (1, '2023-12-31 00:00:00'), (2, '2024-01-05 00:00:00')");
+        foreach (['' => [[2]], 'STRICT_ALL_TABLES' => [[2]], 'STRICT_TRANS_TABLES,NO_ZERO_IN_DATE' => [[1], [2]]] as $mode => $rows) {
+            $engine = new Engine($first->pdo(), static fn (\PDO $pdo): \WP_MySQL_On_SQLite => new \WP_MySQL_On_SQLite('mysql-on-sqlite:path=:memory:;dbname=moodle', null, null, ['sqlite_pdo' => $pdo]), ['sql_mode' => $mode]);
+            self::assertSame($rows, $engine->query('SELECT id FROM z WHERE made >= 20240100 ORDER BY id')->rows, $mode);
+            $engine->query('SHOW TABLES');
+            self::assertSame($rows, $engine->query('SELECT id FROM z WHERE made >= 20240100 ORDER BY id')->rows, $mode);
+        }
+    }
+
     public function testStatementsSqliteCannotRunFallBackToTheTranslator(): void
     {
         $engine = self::withUsers();
