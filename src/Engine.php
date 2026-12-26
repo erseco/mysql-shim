@@ -55,8 +55,6 @@ final class Engine
             'SELECT COLUMN_NAME, DATA_TYPE, NUMERIC_SCALE, EXTRA FROM information_schema.columns'
             . ' WHERE table_schema = DATABASE() AND table_name = ' . $this->pdo->quote($table) . ' ORDER BY ORDINAL_POSITION',
         )->fetchAll(\PDO::FETCH_NUM));
-        // Until the translator is loaded and tells.
-        $this->schema->zeroInDate = $this->sqlMode !== null && preg_match('~\b(?:NO_ZERO_IN_DATE|TRADITIONAL|DEFAULT)\b~i', $this->sqlMode) !== 1;
         $this->changes = new SchemaChanges(
             $pdo,
             $this->query(...),
@@ -348,7 +346,6 @@ final class Engine
         $this->strict = $translator->is_sql_mode_active('STRICT_TRANS_TABLES')
             || $translator->is_sql_mode_active('STRICT_ALL_TABLES');
         $this->schema->strict = $this->strict;
-        $this->schema->zeroInDate = !$translator->is_sql_mode_active('NO_ZERO_IN_DATE');
         // With ANSI_QUOTES a double quote delimits an identifier, which the scanner reads as a string.
         // With PIPES_AS_CONCAT, "||" is not OR.
         $this->lexical = !$translator->is_sql_mode_active('ANSI_QUOTES') && !$translator->is_sql_mode_active('PIPES_AS_CONCAT');

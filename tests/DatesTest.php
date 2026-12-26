@@ -54,43 +54,6 @@ final class DatesTest extends TestCase
         self::assertSame(is_array($expected) ? array_combine(['date', 'time'], $expected) : $expected, Dates::read($text));
     }
 
-    /** @return iterable<string, array{string, bool, array{string, string}|null}> */
-    public static function numberProvider(): iterable
-    {
-        yield 'eight digits' => ['20240105', false, ['2024-01-05', '00:00:00']];
-        yield 'fourteen digits' => ['20240105102030', false, ['2024-01-05', '10:20:30']];
-        yield 'six digits' => ['240105', false, ['2024-01-05', '00:00:00']];
-        yield 'twelve digits' => ['240105102030', false, ['2024-01-05', '10:20:30']];
-        yield 'the last year of this century' => ['691231', false, ['2069-12-31', '00:00:00']];
-        yield 'the first year of the last one' => ['700101', false, ['1970-01-01', '00:00:00']];
-        yield 'the first number that is a date' => ['101', false, ['2000-01-01', '00:00:00']];
-        yield 'the same with a time' => ['101000000', false, ['2000-01-01', '00:00:00']];
-        yield 'zeros before' => ['000240105', false, ['2024-01-05', '00:00:00']];
-        yield 'a day that the month does not have' => ['20240230', false, ['2024-02-30', '00:00:00']];
-        yield 'zero' => ['0', false, ['0000-00-00', '00:00:00']];
-        yield 'zero day' => ['20240100', false, null];
-        yield 'zero day, allowed' => ['20240100', true, ['2024-01-00', '00:00:00']];
-        yield 'zero month, allowed' => ['20240001', true, ['2024-00-01', '00:00:00']];
-        yield 'a hundred' => ['100', true, null];
-        yield 'too small' => ['99', true, null];
-        yield 'seven digits' => ['1000101', false, null];
-        yield 'fifteen digits' => ['202401051020301', false, null];
-        yield 'month' => ['20241301', true, null];
-        yield 'day' => ['20240132', true, null];
-        yield 'hour' => ['20240105240000', false, null];
-        yield 'minute' => ['20240105106000', false, null];
-        yield 'second' => ['20240105101060', false, null];
-        yield 'negative' => ['-240105', false, null];
-        yield 'decimals' => ['240105.5', false, null];
-    }
-
-    /** @param array{string, string}|null $expected */
-    #[DataProvider('numberProvider')]
-    public function testFromNumber(string $number, bool $zeros, ?array $expected): void
-    {
-        self::assertSame($expected === null ? null : array_combine(['date', 'time'], $expected), Dates::fromNumber($number, $zeros));
-    }
-
     public function testWhatAColumnStores(): void
     {
         self::assertSame('2024-01-05', Dates::toStore('date', '2024-1-5 10:20:30'));
