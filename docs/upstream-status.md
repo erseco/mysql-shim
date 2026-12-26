@@ -30,3 +30,6 @@ Outside the patches:
 | `CONCAT()` in `Calls`: `CONCAT('ab', 1 + 1)` gave 1 | Not reported yet |
 | `<=>` and `!` | [#673](https://github.com/WordPress/sqlite-database-integration/pull/673), open |
 | `PassthroughPolicy`: speed | [#652](https://github.com/WordPress/sqlite-database-integration/issues/652), open |
+
+[This chart](ast-cache.svg) compares the direct path with a cache of syntax trees
+in the translator, a prototype that could make most of the direct path unnecessary.
