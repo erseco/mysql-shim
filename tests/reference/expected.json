@@ -1,5 +1,5 @@
 {
-    "server": "11.8.9-MariaDB-ubu2404",
+    "server": "11.8.10-MariaDB-ubu2404",
     "queries": {
         "SELECT g FROM t GROUP BY g HAVING SUM(CASE WHEN n = '5' THEN 1 ELSE 0 END) > '0' ORDER BY g": [
             ["a"]
@@ -288,6 +288,10 @@
             ["4"]
         ],
         "SELECT COUNT(*) FROM t HAVING COUNT(*) > 10": [],
+        "SELECT 'x' FROM t HAVING COUNT(*) > 1": [
+            ["x"]
+        ],
+        "SELECT 'x' FROM t HAVING COUNT(*) > 10": [],
         "SELECT CONCAT('n', COUNT(*)) FROM t HAVING COUNT(*) > '1'": [
             ["n4"]
         ],

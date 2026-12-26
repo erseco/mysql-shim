@@ -111,16 +111,16 @@
             "columns": ["nm", "COUNT(*)"],
             "rows": [
                 ["Hello", "2"],
-                ["World", "1"],
-                [null, "1"]
+                [null, "1"],
+                ["World", "1"]
             ]
         },
         {
             "columns": ["nm", "COUNT(*)"],
             "rows": [
                 ["Hello", "2"],
-                ["World", "1"],
-                [null, "1"]
+                [null, "1"],
+                ["World", "1"]
             ]
         }
     ],

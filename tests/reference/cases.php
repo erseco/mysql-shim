@@ -125,6 +125,8 @@ return [
         // HAVING without GROUP BY.
         "SELECT COUNT(*) FROM t HAVING COUNT(*) > '1'",
         'SELECT COUNT(*) FROM t HAVING COUNT(*) > 10',
+        "SELECT 'x' FROM t HAVING COUNT(*) > 1",
+        "SELECT 'x' FROM t HAVING COUNT(*) > 10",
         "SELECT CONCAT('n', COUNT(*)) FROM t HAVING COUNT(*) > '1'",
         'SELECT id, n + 1 AS k FROM t HAVING k > 7 ORDER BY id',
         "SELECT g, n + 1 AS k FROM t WHERE id = 2 OR id = 3 HAVING k > '7' ORDER BY k",

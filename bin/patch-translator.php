@@ -216,7 +216,8 @@ const TRANSLATOR_PATCHES = [
     ],
     // Upstream turns HAVING without GROUP BY into GROUP BY 1, which fails when the first
     // column is an aggregate, and merges rows when it is not. SQLite accepts the first
-    // case as it is; in the second, HAVING filters rows like WHERE.
+    // case as it is; in the second, HAVING filters rows like WHERE. When only HAVING has an
+    // aggregate, SQLite needs a GROUP BY: a constant puts every row in one group.
     'having-without-group-by' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\t\tif ( ! \$group_by ) {\n\t\t\t\t\t\t\$parts[] = 'GROUP BY 1';\n\t\t\t\t\t}\n\t\t\t\t\t\$parts[] = \$having_clause;\n",
@@ -228,6 +229,9 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t\t\t}\n"
             . "\t\t\t\t\t\t\$parts[] = 'WHERE ' . \$condition;\n"
             . "\t\t\t\t\t\tcontinue;\n"
+            . "\t\t\t\t\t}\n"
+            . "\t\t\t\t\tif ( ! \$group_by && ! \\MysqlShim\\Calls::hasAggregate( \$node->get_first_child_node( 'selectItemList' ) ) ) {\n"
+            . "\t\t\t\t\t\t\$parts[] = 'GROUP BY NULL';\n"
             . "\t\t\t\t\t}\n"
             . "\t\t\t\t\t\$parts[] = \$having_clause;\n",
     ],

@@ -26,8 +26,8 @@ return [
         "SELECT NULLIF('a','A')",
         'SELECT MAX(CONCAT(name)), MIN(CONCAT(name)) FROM a',
         'SELECT CONCAT(name) AS nm FROM a ORDER BY nm',
-        'SELECT CONCAT(descr) AS nm, COUNT(*) FROM a GROUP BY nm ORDER BY 2 DESC',
-        'SELECT CONCAT(descr) AS nm, COUNT(*) FROM a GROUP BY 1 ORDER BY 2 DESC',
+        'SELECT CONCAT(descr) AS nm, COUNT(*) FROM a GROUP BY nm ORDER BY 2 DESC, 1',
+        'SELECT CONCAT(descr) AS nm, COUNT(*) FROM a GROUP BY 1 ORDER BY 2 DESC, 1',
     ],
     'names in having' => [
         'CREATE TABLE a (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50), n INT, d DECIMAL(20,5), dbl DOUBLE, descr VARCHAR(50), b BIGINT, g VARCHAR(10), created DATETIME, dt DATE, flags INT) DEFAULT CHARSET=utf8mb4',
