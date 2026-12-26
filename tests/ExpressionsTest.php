@@ -76,7 +76,7 @@ final class ExpressionsTest extends TestCase
         yield 'coalesce of both, string first' => ["SELECT 1 FROM a WHERE '5' <= IFNULL(n, x)", "SELECT 1 FROM a WHERE '5' <= CAST(IFNULL(n, x) AS CHAR)"];
         yield 'coalesce of both, equality' => ["SELECT 1 FROM a WHERE IFNULL(n, x) = '5'", "SELECT 1 FROM a WHERE IFNULL(n, x) IN ('5', 5)"];
         yield 'coalesce of both, in a list' => ["SELECT 1 FROM a WHERE IFNULL(n, x) IN ('5', 6)", "SELECT 1 FROM a WHERE IFNULL(n, x) COLLATE NOCASE IN ('5', 5, 6, '6')"];
-        yield 'coalesce of both, in a range' => ["SELECT 1 FROM a WHERE IFNULL(n, x) BETWEEN '5' AND '7'", "SELECT 1 FROM a WHERE CAST(IFNULL(n, x) AS CHAR) BETWEEN '5' AND '7'"];
+        yield 'coalesce of both, in a range' => ["SELECT 1 FROM a WHERE IFNULL(n, x) BETWEEN '5' AND '7'", "SELECT 1 FROM a WHERE CAST(IFNULL(n, x) AS CHAR) COLLATE NOCASE BETWEEN '5' AND '7'"];
         yield 'coalesce of both, in a range of numbers' => ['SELECT 1 FROM a WHERE IFNULL(n, x) BETWEEN 5 AND 7', 'SELECT 1 FROM a WHERE IFNULL(n, x) + 0 BETWEEN 5 AND 7'];
         yield 'coalesce of both with a text column' => ['SELECT 1 FROM a WHERE IFNULL(n, x) = lt', 'SELECT 1 FROM a WHERE CAST(IFNULL(n, x) AS CHAR) = lt'];
         yield 'a text column with a coalesce of both' => ['SELECT 1 FROM a WHERE lt = IFNULL(n, x)', 'SELECT 1 FROM a WHERE lt = CAST(IFNULL(n, x) AS CHAR)'];
@@ -293,7 +293,39 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'the name of a column of GROUP BY' => [
             'SELECT n + 1 AS x, a.id AS id FROM a GROUP BY a.x, id HAVING x > 5 AND id > 5 AND GROUP_CONCAT(x ORDER BY x) > 5',
-            'SELECT n + 1 AS x, a.id AS id FROM a GROUP BY a.x, id HAVING x + 0 > 5 AND id > 5 AND GROUP_CONCAT(x ORDER BY x) + 0 > 5',
+            'SELECT n + 1 AS x, a.id AS id FROM a GROUP BY a.x, id HAVING (a.x) + 0 > 5 AND id > 5 AND GROUP_CONCAT(x ORDER BY x) + 0 > 5',
+        ];
+        yield 'the name of a column of GROUP BY that two tables have' => [
+            "SELECT a.id + 1 AS x, a.x AS name FROM a JOIN b ON b.id = a.id GROUP BY a.id, b.x HAVING x > '5' AND name > 5",
+            "SELECT a.id + 1 AS x, a.x AS name FROM a JOIN b ON b.id = a.id GROUP BY a.id, b.x HAVING (b.x) > '5' AND (a.x) + 0 > 5",
+        ];
+        yield 'a binary column in one query of a union' => [
+            "SELECT CONCAT(t, '') k, num, t FROM c UNION SELECT CONCAT(bin, ''), num, bin FROM c ORDER BY 1, k, 2",
+            "SELECT CONCAT(t, '') COLLATE `BINARY` k, num, t COLLATE `BINARY` AS `t` FROM c UNION SELECT CONCAT(bin, ''), num, bin FROM c ORDER BY 1, k COLLATE `BINARY`, 2",
+        ];
+        yield 'a binary column after a star of a union' => [
+            "(SELECT q.*, CONCAT(t, '') k FROM (SELECT num, day FROM c) q, c) EXCEPT (SELECT 1, 2, bin FROM c)",
+            "SELECT q.*, CONCAT(t, '') COLLATE `BINARY` k FROM (SELECT num, day FROM c) q, c EXCEPT SELECT 1, 2, bin FROM c",
+        ];
+        yield 'a star of a subquery without repeated rows' => [
+            "SELECT DISTINCT q.*, CONCAT(t, '') k FROM (SELECT t FROM c) q UNION SELECT q.*, t FROM (SELECT t FROM c) q",
+            "SELECT DISTINCT q.*, CONCAT(t, '') COLLATE NOCASE k FROM (SELECT t FROM c) q UNION SELECT q.*, t FROM (SELECT t FROM c) q",
+        ];
+        yield 'a computed column of a subquery with a binary one' => [
+            "SELECT 1 FROM (SELECT DISTINCT CONCAT(t, '') AS k FROM c) q JOIN c ON q.k = c.bin AND q.k = c.t",
+            "SELECT 1 FROM (SELECT DISTINCT CONCAT(t, '') COLLATE NOCASE AS k FROM c) q JOIN c ON q.k COLLATE `BINARY` = c.bin AND q.k = c.t",
+        ];
+        yield 'a union that may start with the query that is not binary' => [
+            'SELECT MAX(k), COUNT(DISTINCT q.k) FROM (SELECT t AS k, bin AS l FROM c UNION ALL SELECT bin, bin FROM c) q WHERE k = l AND l = k GROUP BY k, l ORDER BY k',
+            'SELECT MAX(k COLLATE `BINARY`) AS `MAX(k)`, COUNT(DISTINCT q.k COLLATE `BINARY`) AS `COUNT(DISTINCT q.k)` FROM (SELECT t AS k, bin AS l FROM c UNION ALL SELECT bin, bin FROM c) q WHERE k COLLATE `BINARY` = l AND l = k GROUP BY k COLLATE `BINARY`, l ORDER BY k COLLATE `BINARY`',
+        ];
+        yield 'numbers and strings in a union' => [
+            "SELECT 1 FROM (SELECT num AS k FROM c UNION ALL SELECT CONCAT(t, '') FROM c) q, c WHERE k = c.t AND CONCAT(k, '') = k",
+            "SELECT 1 FROM (SELECT num AS k FROM c UNION ALL SELECT CONCAT(t, '') FROM c) q, c WHERE CAST(k AS CHAR) = c.t AND CONCAT(k, '') COLLATE NOCASE = CAST(k AS CHAR)",
+        ];
+        yield 'the repeated rows of another query are not of the union' => [
+            "SELECT DISTINCT CONCAT(t, '') FROM c WHERE t IN (SELECT bin FROM c UNION ALL SELECT CONCAT(t, '') FROM c)",
+            "SELECT DISTINCT CONCAT(t, '') COLLATE NOCASE AS `CONCAT(t, '')` FROM c WHERE t IN (SELECT bin FROM c UNION ALL SELECT CONCAT(t, '') FROM c)",
         ];
         foreach (['JOIN %s USING (`ID`)', 'NATURAL JOIN %s', 'NATURAL LEFT JOIN %s'] as $join) {
             $from = '(SELECT id, x AS k FROM a) p ' . sprintf($join, '(SELECT id, day, n FROM a) r');
@@ -308,7 +340,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'a column with two types in a union' => [
             "SELECT 1 FROM (SELECT x FROM a UNION ALL SELECT num FROM c) q WHERE x > 5 AND x > '5'",
-            "SELECT 1 FROM (SELECT x FROM a UNION ALL SELECT num FROM c) q WHERE x + 0 > 5 AND x > '5'",
+            "SELECT 1 FROM (SELECT x FROM a UNION ALL SELECT num FROM c) q WHERE x + 0 > 5 AND CAST(x AS CHAR) > '5'",
         ];
         yield 'order of a union' => [
             "SELECT x FROM a UNION SELECT CONCAT(name, '') FROM b ORDER BY x",

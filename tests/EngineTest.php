@@ -419,6 +419,31 @@ final class EngineTest extends TestCase
         self::assertSame(['direct' => 2, 'translated' => 1, 'canned' => 0], $engine->stats());
     }
 
+    public function testAUnionWithABinaryColumnTellsCaseApart(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE u (id INT, n INT, name VARCHAR(20)) COLLATE=utf8mb4_general_ci');
+        $engine->query('CREATE TABLE m (id INT, n INT, name VARCHAR(20) COLLATE utf8mb4_bin) COLLATE=utf8mb4_general_ci');
+        $engine->query("INSERT INTO u VALUES (1, 5, 'Ana'), (2, 6, 'ana'), (3, 7, 'bob')");
+        $engine->query("INSERT INTO m VALUES (1, 50, 'ANA'), (2, 60, 'ana'), (3, 70, 'Bob')");
+        $count = static fn (string $sql): int => count($engine->query($sql)->rows);
+
+        foreach (['name', "CONCAT(name, '')"] as $a) {
+            self::assertSame(2, $count("SELECT $a FROM u UNION SELECT $a FROM u"));
+            foreach (['name', "CONCAT(name, '')"] as $b) {
+                self::assertSame(5, $count("SELECT $a AS k FROM u UNION SELECT $b FROM m"), "$a, $b");
+                self::assertSame(5, $count("SELECT $b AS k FROM m UNION SELECT $a FROM u ORDER BY 1"), "$b, $a");
+                self::assertSame(
+                    ['ANA', 'Ana', 'Bob', 'ana', 'bob'],
+                    array_column($engine->query("SELECT $a AS k FROM u UNION SELECT $b FROM m ORDER BY k")->rows, 0),
+                );
+                self::assertSame(2, $count("(SELECT $a AS k FROM u) EXCEPT (SELECT $b FROM m)"), "$a, $b");
+            }
+        }
+        self::assertSame(2, $count('SELECT DISTINCT q.* FROM (SELECT name FROM u) q'));
+        self::assertEquals([[3], [4]], $engine->query('SELECT u.id + 1 AS n FROM u JOIN m ON m.id = u.id GROUP BY u.id, m.n HAVING n > 50 ORDER BY 1')->rows);
+    }
+
     public function testATemporaryTableIsForgottenWithItsTransaction(): void
     {
         $engine = self::engine();

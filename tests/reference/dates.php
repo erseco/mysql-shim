@@ -124,6 +124,7 @@ return (static function (): array {
         static fn (string $u, string $m): string => 'SELECT id, MAX(day) AS made, MAX(made) AS n, MAX(ts) AS name, MAX(n) AS day, MAX(name) AS ts FROM u GROUP BY id HAVING ' . preg_replace('~%(\\w+)~', 'MAX($1)', $u),
         static fn (string $u, string $m): string => "SELECT id, day AS made, made AS n, ts AS name, n AS day, name AS ts FROM u ORDER BY {$as($u, '')}, id",
         static fn (string $u, string $m): string => "SELECT id, day AS made, made AS n, ts AS name, n AS day, name AS ts FROM m ORDER BY {$as($m, '')} DESC, id",
+        static fn (string $u, string $m): string => "SELECT u.id, u.n AS day, u.name AS made, u.day AS ts, u.made AS n, u.ts AS name FROM u JOIN m ON m.id = u.id GROUP BY u.id, m.day, m.made, m.ts, m.n, m.name HAVING {$as($m, '')}",
         // With a column that two tables share.
         static fn (string $u, string $m): string => "WITH z (id, uid, day, made, ts, n, name, price) AS (SELECT * FROM (SELECT id, id AS uid FROM m) p JOIN u USING (id)) SELECT id FROM z WHERE {$as($u, '')}",
         static fn (string $u, string $m): string => "WITH z (id, uid, day, made, ts, n, name, price) AS (SELECT * FROM (SELECT id, id AS uid FROM m) p NATURAL JOIN (SELECT * FROM u) r) SELECT id FROM z WHERE {$as($u, '')}",
