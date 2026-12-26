@@ -1066,6 +1066,30 @@ final class EngineTest extends TestCase
         self::assertSame([[2, 'y', 2], [101, 'x', 9]], $engine->query('SELECT * FROM b ORDER BY id')->rows);
     }
 
+    /** The last id of the connection is the same as the new one. */
+    public function testAnUpsertThatAddsARowWithTheIdOfAnotherTable(): void
+    {
+        $engine = self::engine();
+        foreach (['a', 'b'] as $table) {
+            $engine->query("CREATE TABLE $table (id INT AUTO_INCREMENT PRIMARY KEY, k INT UNIQUE)");
+        }
+        $engine->query('INSERT INTO a (k) VALUES (1)');
+        foreach ([1, 1, 2] as $k) {
+            $result = $engine->query("INSERT INTO b (k) VALUES ($k) ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)");
+            self::assertSame([[$result->insertId]], $engine->query("SELECT id FROM b WHERE k = $k")->rows);
+            self::assertSame([[$result->insertId]], $engine->query('SELECT LAST_INSERT_ID()')->rows);
+        }
+        self::assertSame([['a'], ['b']], $engine->query('SHOW TABLES')->rows);
+    }
+
+    public function testFoundRowsAfterAnIndexHint(): void
+    {
+        $engine = self::withUsers();
+        $engine->query("INSERT INTO mdl_user (name) VALUES ('a'), ('b'), ('c')");
+        $engine->query('SELECT SQL_CALC_FOUND_ROWS id FROM mdl_user USE INDEX (PRIMARY) ORDER BY id LIMIT 1');
+        self::assertEquals([[3]], $engine->query('SELECT FOUND_ROWS()')->rows);
+    }
+
     /** The first attempt fails, because SQLite does not round. */
     public function testTheIdOfAnUpsertThatIsRounded(): void
     {
@@ -1081,9 +1105,9 @@ final class EngineTest extends TestCase
     {
         $engine = self::withUsers();
         $engine->query('CREATE TABLE child (id INT PRIMARY KEY, parent INT, FOREIGN KEY (parent) REFERENCES mdl_user (id))');
-        $engine->query('/*!40014 SET FOREIGN_KEY_CHECKS=0 */;');
+        $engine->query("-- it's a dump\n\n/*!40014 SET FOREIGN_KEY_CHECKS=0 */;");
         self::assertSame(1, $engine->query('INSERT INTO child VALUES (1, 99)')->affectedRows);
-        foreach (['/*!USE information_schema*/', '/*!50000 USE information_schema */', '/*!80400 USE information_schema */'] as $use) {
+        foreach (['/*!USE information_schema*/', '/*!50000 USE information_schema */', '/*!80400 USE information_schema */', "-- a\n\n/* b */ /*!50000 USE information_schema */;"] as $use) {
             $engine->query($use);
             try {
                 $engine->query('DELETE FROM child');

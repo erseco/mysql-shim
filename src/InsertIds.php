@@ -17,8 +17,11 @@ final class InsertIds
     private const UPSERT = '~(?:\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'|"(?:[^"\\\\]++|\\\\.|"")*+"|`[^`]*+`|/\*.*?\*/|(?:\#|--\s)[^\n]*+)(*SKIP)(*FAIL)'
         . '|\bON(?&gap)DUPLICATE(?&gap)KEY(?&gap)UPDATE\b(?(DEFINE)(?<gap>(?:\s|/\*.*?\*/)++))~is';
 
-    /** The state before a statement. "before" is the last id of the connection, when an upsert cannot report its rows. */
-    private const NOTHING = ['given' => null, 'updated' => 0, 'row' => 0, 'before' => null];
+    /** The last id of the connection when no row was added since mark(). MySQL has no negative ids of its own. */
+    private const MARK = -1;
+
+    /** The state before a statement. */
+    private const NOTHING = ['given' => null, 'updated' => 0, 'row' => 0];
 
     /** What the function LAST_INSERT_ID() gives. It is shared with SQLite, so it holds nothing else. */
     private readonly \ArrayObject $last;
@@ -58,10 +61,9 @@ final class InsertIds
         if (stripos($skeleton, 'DUPLICATE') === false || preg_match(self::TARGET, $skeleton, $match) !== 1) {
             return $sql;
         }
-        $this->current['before'] = (int) $this->pdo->lastInsertId();
         $generated = self::generated($this->schema->columns($match[1]));
         if ($generated === null) {
-            return $sql;
+            return $this->mark($sql);
         }
         $tracked = preg_replace_callback(
             self::UPSERT,
@@ -73,11 +75,19 @@ final class InsertIds
         $update = (string) preg_replace('~^.*\bDUPLICATE\b~is', '', $skeleton);
         if ($tracked === null || $count !== 1 || preg_match('~[\s,.`]' . preg_quote($generated, '~') . '`?\s*=~i', $update) === 1) {
             // SQLite only evaluates the last value that a column is given, so ours would be left out.
-            return $sql;
+            return $this->mark($sql);
         }
-        $this->current['before'] = null;
 
         return $tracked;
+    }
+
+    /** Give the connection a last id that no insert gives, to know afterwards whether the statement added a row. */
+    private function mark(string $sql): string
+    {
+        $this->pdo->exec('CREATE TEMPORARY TABLE IF NOT EXISTS _mysql_shim_mark (id INTEGER PRIMARY KEY)');
+        $this->pdo->exec('REPLACE INTO temp._mysql_shim_mark VALUES (' . self::MARK . ')');
+
+        return $sql;
     }
 
     /** @param array<string, array{extra: string}> $columns */
@@ -114,7 +124,7 @@ final class InsertIds
             // The upsert added no row: it is the id of the last one it updated, and it does not count as generated.
             return $this->current['given'] ?? $this->current['row'];
         }
-        if ($this->current['before'] === $id) {
+        if ($id === self::MARK) {
             // The upsert added no row, and which one it updated is not known.
             return $this->given();
         }

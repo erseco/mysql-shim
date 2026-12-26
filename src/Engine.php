@@ -170,7 +170,7 @@ final class Engine
     /** A statement that is only for some versions of MySQL, as mysqldump writes them: /*!40101 SET … *\/. */
     private static function withoutVersion(string $sql): string
     {
-        return preg_match('~^\s*/\*!(\d{5,6})?((?:[^*]++|\*(?!/))*+)\*/[\s;]*$~D', $sql, $match) === 1 && (int) $match[1] <= 80400 ? $match[2] : $sql;
+        return preg_match('~^(?:\s|(?:\#|--\s)[^\n]*\n|/\*(?!!)(?:[^*]++|\*(?!/))*+\*/)*+/\*!(\d{5,6})?((?:[^*]++|\*(?!/))*+)\*/[\s;]*$~D', $sql, $match) === 1 && (int) $match[1] <= 80400 ? $match[2] : $sql;
     }
 
     public function pdo(): \PDO
@@ -278,7 +278,8 @@ final class Engine
                 $this->readForeignKeyChecks($translator, $skeleton);
                 $this->readAutocommit($translator, $skeleton);
             }
-            if (preg_match('~\bUSE\b~i', $skeleton) === 1) {
+            // USE may be in a version comment. In these statements it can only be USE INDEX.
+            if (!in_array($verb, ['SELECT', 'INSERT', 'REPLACE', 'UPDATE', 'DELETE', 'WITH'], true) && preg_match('~\bUSE\b~i', $skeleton) === 1) {
                 $this->informationSchema = strcasecmp((string) $translator->query('SELECT DATABASE()')->fetchColumn(), 'information_schema') === 0;
             }
             $this->applyForeignKeyChecks($translator);
