@@ -11,11 +11,11 @@ namespace MysqlShim;
 final class InsertIds
 {
     private const TARGET = '~^\s*(?:INSERT|REPLACE)\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*(?:INTO\s+)?'
-        . '(?:`?[\w$]+`?\s*\.\s*)?`?([\w$]+)`?\s*(?:\(((?:\s*`?[\w$]+`?\s*,?)*)\))?~i';
+        . '(?:`?[\w$]+`?\s*\.\s*)?`?([\w$]+)`?\s*(?:\(((?:\s*`?[\w$]+`?\s*(?:,|(?=\))))*)\))?~i';
 
     /** Finds ON DUPLICATE KEY UPDATE, outside strings, identifiers and comments. */
     private const UPSERT = '~(?:\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'|"(?:[^"\\\\]++|\\\\.|"")*+"|`[^`]*+`|/\*.*?\*/|(?:\#|--\s)[^\n]*+)(*SKIP)(*FAIL)'
-        . '|\bON\s+DUPLICATE\s+KEY\s+UPDATE\b~is';
+        . '|\bON(?&gap)DUPLICATE(?&gap)KEY(?&gap)UPDATE\b(?(DEFINE)(?<gap>(?:\s|/\*.*?\*/)++))~is';
 
     /** What the function LAST_INSERT_ID() gives. It is shared with SQLite, so it holds nothing else. */
     private readonly \ArrayObject $last;
@@ -101,17 +101,23 @@ final class InsertIds
         if ($columns !== [] && $generated === null) {
             return 0;
         }
-        $isUpsert = preg_match('~\bON\s+DUPLICATE\s+KEY\b~i', $skeleton) === 1;
         if ($this->current['updated'] >= $rows) {
             // The upsert added no row: it is the id of the last one it updated, and it does not count as generated.
             return $this->current['row'];
         }
-        if ($generated !== null && !$isUpsert && $this->isGiven($generated, array_keys($columns), $match[2] ?? '', substr($skeleton, strlen($match[0])))) {
+        if ($generated !== null && $this->isGiven($generated, array_keys($columns), $match[2] ?? '', substr($skeleton, strlen($match[0])))) {
             // The id was in the statement: MySQL reports it, but it does not count as generated.
             return $id;
         }
 
-        return $this->last['id'] = $isUpsert ? $id : $id - $rows + 1;
+        $added = $rows - $this->current['updated'];
+        if ($added > 1 && $generated !== null && preg_match('~\b(?:DUPLICATE|IGNORE)\b~i', $skeleton) === 1) {
+            // The rows that were not added left gaps. The added ones have the highest ids.
+            $id = (int) $this->pdo->query("SELECT MIN(id) FROM (SELECT `$generated` AS id FROM `$match[1]` WHERE `$generated` <= $id ORDER BY 1 DESC LIMIT $added)")->fetchColumn();
+            $added = 1;
+        }
+
+        return $this->last['id'] = $id - $added + 1;
     }
 
     /**
@@ -128,11 +134,11 @@ final class InsertIds
         if ($position === false) {
             return false;
         }
-        if (preg_match('~^\s*VALUES?\s*\((.*)~is', $rest, $values) !== 1) {
+        if (preg_match('~^\s*(?:VALUES?\s*\(|\(?\s*SELECT\s)(.*)~is', $rest, $values) !== 1) {
             return true;
         }
         $first = explode(',', (string) preg_replace('~\((?:[^()]++|(?R))*+\)~', '', $values[1]));
 
-        return preg_match('~^\s*(?:NULL|0|DEFAULT)\s*(?:$|\))~i', $first[$position] ?? '') !== 1;
+        return preg_match('~^\s*(?:NULL|0|DEFAULT)\s*(?:$|\)|FROM\b)~i', $first[$position] ?? '') !== 1;
     }
 }

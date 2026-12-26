@@ -1024,6 +1024,48 @@ final class EngineTest extends TestCase
         }
     }
 
+    /**
+     * Each statement runs on fresh tables. The expected values were recorded on MySQL 8.4.
+     *
+     * @return iterable<string, array{string, int, int}>
+     */
+    public static function upsertProvider(): iterable
+    {
+        yield 'several new rows' => ["INSERT INTO b (k, n) VALUES ('c', 1), ('d', 1), ('e', 1) ON DUPLICATE KEY UPDATE n = VALUES(n)", 3, 3];
+        yield 'comments between the words' => ["INSERT INTO b (k, n) VALUES ('x', 5) ON /* c */ DUPLICATE/**/KEY UPDATE n = VALUES(n)", 1, 1];
+        yield 'an id that is given' => ["INSERT INTO b (id, k, n) VALUES (50, 'w', 5) ON DUPLICATE KEY UPDATE k = VALUES(k)", 50, 1];
+        yield 'a select without the id' => ["INSERT INTO b (id, k, n) SELECT NULL, CONCAT(k, '2'), n FROM b", 3, 3];
+        yield 'a select in parentheses' => ["INSERT INTO b (SELECT NULL, CONCAT(k, '2'), n FROM b WHERE n > 0)", 3, 3];
+    }
+
+    #[DataProvider('upsertProvider')]
+    public function testTheIdOfOneStatement(string $sql, int $id, int $function): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine(['passthrough' => $passthrough]);
+            $engine->query('CREATE TABLE b (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(99) UNIQUE, n INT)');
+            $engine->query("INSERT INTO b (k, n) VALUES ('x', 1), ('y', 2)");
+            self::assertSame($id, $engine->query($sql)->insertId);
+            self::assertSame($function, (int) $engine->query('SELECT LAST_INSERT_ID()')->rows[0][0]);
+        }
+    }
+
+    /** SQLite skips an id for each row that it does not add, so only the row can tell. */
+    public function testTheFirstIdAfterAGap(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE b (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(99) UNIQUE, n INT)');
+        $engine->query("INSERT INTO b (k, n) VALUES ('x', 1), ('y', 2)");
+        foreach ([
+            "INSERT INTO b (k, n) VALUES ('c', 1), ('x', 1), ('d', 1) ON DUPLICATE KEY UPDATE n = VALUES(n)" => 'c',
+            "INSERT INTO b (k, n) VALUES ('x', 1), ('e', 1), ('y', 1), ('f', 1) ON DUPLICATE KEY UPDATE n = VALUES(n)" => 'e',
+            "INSERT IGNORE INTO b (k, n) VALUES ('g', 1), ('x', 1), ('h', 1)" => 'g',
+        ] as $sql => $first) {
+            $id = $engine->query($sql)->insertId;
+            self::assertSame([[$first]], $engine->query("SELECT k FROM b WHERE id = $id")->rows, $sql);
+        }
+    }
+
     public function testTablesOfTheUserAreNotWrittenFromTheInformationSchema(): void
     {
         $engine = self::withUsers([]);
