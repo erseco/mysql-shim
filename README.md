@@ -114,6 +114,14 @@ rewriter calls).
   assigns the `AUTO_INCREMENT` column or writes to a temporary table.
   Then `lastInsertId()` of the `PDO` object itself gives -1.
   `VALUES (…) AS new` is an error.
+- `x'41' = 'A'` is false: a hexadecimal literal is not equal to its text.
+- `LEFT()`, `RIGHT()`, `REPEAT()` and `LPAD()` cut a length with decimals instead
+  of rounding it, and `TIMEDIFF()` drops the fraction of a second.
+- `CONCAT(5 / 2)` gives `2.5`, and MySQL gives `2.5000`.
+- `GROUP_CONCAT(DISTINCT … ORDER BY …)` sorts text that looks like a number as a
+  number.
+- The date that `DATE_ADD()` gives is not equal to one without zeros, as `'2024-1-6'`.
+- `INSERT()`, the function, and `XOR` are errors.
 - `UPDATE t SET a = 1, b = a` stores the old `a` in `b`, as standard SQL says.
   MySQL stores 1.
 - `ADD COLUMN … AFTER` and `FIRST` put the column at the end, which shows in
