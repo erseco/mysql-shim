@@ -27,7 +27,8 @@ Outside the patches:
 | `SchemaChanges`: `ALTER TABLE` keeps the rows that reference the table | [#615](https://github.com/WordPress/sqlite-database-integration/pull/615), open |
 | `InsertIds` | [#674](https://github.com/WordPress/sqlite-database-integration/pull/674), open; it leaves out upserts that update a row |
 | `GROUP_CONCAT … SEPARATOR` in `Rewriter` | [#637](https://github.com/WordPress/sqlite-database-integration/pull/637), merged after 3.2.1 |
-| `CONCAT()` in `Calls`: `CONCAT('ab', 1 + 1)` gave 1 | Not reported yet |
+| `CONCAT()` in `Calls`: `CONCAT('ab', 1 + 1)` gave 1 | [#686](https://github.com/WordPress/sqlite-database-integration/pull/686), open |
+| `SchemaChanges`: `ALTER TABLE … RENAME COLUMN` fails | Not reported yet |
 | `<=>` and `!` | [#673](https://github.com/WordPress/sqlite-database-integration/pull/673), open |
 | `PassthroughPolicy`: speed | [#652](https://github.com/WordPress/sqlite-database-integration/issues/652), open |
 
