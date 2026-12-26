@@ -88,7 +88,7 @@ rewriter calls).
 
 ## Performance
 
-![Median time per statement, for this library and for the translator alone](docs/performance.svg)
+![Median time per statement in PHP-WASM, for this library and for the translator alone](docs/performance.svg)
 
 Simple statements gain the most, because parsing them takes longer than running
 them. Those that go through the translator anyway, such as `CREATE TABLE`, are a
@@ -97,26 +97,29 @@ little slower.
 <details>
 <summary>The numbers, and how they were measured</summary>
 
-| Statement | Translator alone | This library | Times faster |
-|---|--:|--:|--:|
-| SELECT by primary key | 350 µs | 9 µs | 39× |
-| INSERT of 500 rows | 21.2 ms | 767 µs | 28× |
-| SELECT with a join | 300 µs | 15 µs | 20× |
-| UPDATE by primary key | 185 µs | 15 µs | 13× |
-| INSERT of one row | 128 µs | 25 µs | 5.1× |
-| DELETE by primary key | 78 µs | 16 µs | 5.0× |
-| GROUP BY of 5,000 rows | 803 µs | 491 µs | 1.6× |
-| SELECT of 10,000 rows | 1.6 ms | 1.4 ms | 1.1× |
-| ORDER BY of 20,000 rows | 2.9 ms | 2.8 ms | 1.0× |
-| ALTER TABLE | 588 µs | 627 µs | 0.9× |
-| information_schema | 368 µs | 418 µs | 0.9× |
-| CREATE TABLE | 647 µs | 747 µs | 0.9× |
-| INSERT with a DATETIME | 135 µs | 188 µs | 0.7× |
+| Statement | Translator, WASM | Library, WASM | | Translator, native | Library, native | |
+|---|--:|--:|--:|--:|--:|--:|
+| SELECT by primary key | 885 µs | 60 µs | 15× | 355 µs | 9 µs | 39× |
+| INSERT of 500 rows | 52.5 ms | 4.7 ms | 11× | 21.6 ms | 779 µs | 28× |
+| SELECT with a join | 750 µs | 89 µs | 8.5× | 305 µs | 15 µs | 20× |
+| UPDATE by primary key | 464 µs | 62 µs | 7.5× | 189 µs | 15 µs | 13× |
+| DELETE by primary key | 184 µs | 46 µs | 4.0× | 79 µs | 16 µs | 5.0× |
+| INSERT of one row | 302 µs | 79 µs | 3.8× | 130 µs | 26 µs | 5.1× |
+| GROUP BY of 5,000 rows | 2.3 ms | 1.5 ms | 1.5× | 814 µs | 493 µs | 1.7× |
+| SELECT of 10,000 rows | 3.3 ms | 2.9 ms | 1.1× | 1.6 ms | 1.4 ms | 1.1× |
+| ORDER BY of 20,000 rows | 7.5 ms | 7.1 ms | 1.1× | 3.0 ms | 2.9 ms | 1.0× |
+| ALTER TABLE | 1.4 ms | 1.5 ms | 0.9× | 600 µs | 636 µs | 0.9× |
+| CREATE TABLE | 1.5 ms | 1.7 ms | 0.9× | 663 µs | 758 µs | 0.9× |
+| information_schema | 933 µs | 1.1 ms | 0.9× | 378 µs | 422 µs | 0.9× |
+| INSERT with a DATETIME | 322 µs | 451 µs | 0.7× | 137 µs | 192 µs | 0.7× |
 
-Median of 16 rounds for each side, in separate processes and alternating order.
 v0.1.0 against the translator's trunk at `13cf432`, on a database file with
-5,000 users and 20,000 posts. PHP 8.4 CLI without opcache, SQLite 3.55, Apple
-silicon. Both sides gave the same results. PHP-WASM was not measured.
+5,000 users and 20,000 posts. Median of 16 rounds for each side, each in a new
+process or PHP instance, with the order changed between rounds. Both sides gave
+the same results.
+
+WASM is PHP 8.4 and SQLite 3.51 in `@php-wasm/node`, not in a browser. Native is
+PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
 
 </details>
 
