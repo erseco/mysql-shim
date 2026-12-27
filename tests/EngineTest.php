@@ -1365,7 +1365,7 @@ final class EngineTest extends TestCase
         ];
         yield 'full-text search' => [
             "SELECT name FROM mdl_user WHERE MATCH (name, note) AGAINST ('ÖNE zzz') > 0 ORDER BY MATCH (name, note) AGAINST ('ÖNE zzz') DESC, id",
-            [['öne'], ['ÖNE']],
+            [['one'], ['öne'], ['ÖNE']],
         ];
         yield 'full-text search in boolean mode' => [
             "SELECT name FROM mdl_user WHERE MATCH (name) AGAINST ('+tw* -one' IN BOOLEAN MODE)",

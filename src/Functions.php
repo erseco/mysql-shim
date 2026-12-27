@@ -216,7 +216,7 @@ final class Functions
 
     /**
      * A stand-in for MySQL full-text search: how many times the words of the query appear
-     * in the columns, as whole words or as the start of one, whatever their case.
+     * in the columns, as whole words or as the start of one, whatever their case and accents.
      *
      * In boolean mode a word marked "+" must appear and one marked "-" must not; quoted
      * phrases must appear as written. There are no stop words, no minimum word length and
@@ -224,9 +224,9 @@ final class Functions
      */
     public static function fulltextMatch(mixed $query, mixed $mode, mixed ...$columns): float
     {
-        $text = self::fold(implode(' ', array_map('strval', array_filter($columns, static fn (mixed $c): bool => $c !== null))));
+        $text = self::foldWords(implode(' ', array_map('strval', array_filter($columns, static fn (mixed $c): bool => $c !== null))));
         $boolean = $mode === 'BOOLEAN';
-        preg_match_all('~([+\-]?)(?:"([^"]*)"|([\p{L}\p{N}_\x27]+)\*?)~u', self::fold((string) $query), $terms, PREG_SET_ORDER);
+        preg_match_all('~([+\-]?)(?:"([^"]*)"|([\p{L}\p{N}_\x27]+)\*?)~u', self::foldWords((string) $query), $terms, PREG_SET_ORDER);
 
         $score = 0.0;
         foreach ($terms as $term) {
@@ -254,6 +254,15 @@ final class Functions
     private static function fold(string $text): string
     {
         return mb_strtolower($text, 'UTF-8');
+    }
+
+    /** Marks of their own, as the vowels of Arabic, count here as an accent does. LIKE does tell them apart. */
+    private static function foldWords(string $text): string
+    {
+        $folded = (string) Accents::fold($text);
+
+        // Most texts have only ASCII by now, and this runs for each row.
+        return preg_match('~[\x80-\xff]~', $folded) === 1 ? (string) preg_replace('~\p{Mn}+~u', '', $folded) : $folded;
     }
 
     /**

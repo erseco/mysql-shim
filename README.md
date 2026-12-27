@@ -230,7 +230,8 @@ To repeat it: [`tests/workload/bench.php`](tests/workload/bench.php), and
 - There are no views, triggers, routines or events. `information_schema` has
   their tables, empty.
 - `MATCH … AGAINST` matches whole words and word prefixes, with `+`, `-` and
-  quoted phrases in boolean mode. There is no relevance weighting, stop-word
+  quoted phrases in boolean mode. It ignores the case and the accents, also in a column with
+  a `_bin` collation, where MySQL does not. There is no relevance weighting, stop-word
   list or minimum word length.
 
 ## Installing it into an application
