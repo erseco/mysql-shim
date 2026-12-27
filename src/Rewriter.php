@@ -35,7 +35,7 @@ final class Rewriter
         '~(?:\b(?:FROM|JOIN)|,|\()\s*\(\s*SELECT\b~i',
         // The result of a call, a string or a number on the left.
         '~[)?]\s*(?:[<>=]|!=|(?:NOT\s+)?(?:IN|BETWEEN)\b)~i', '~(?<![\w`.])\d+(?:\.\d*)?\s*(?:[<>=]|!=|(?:NOT\s+)?(?:IN|BETWEEN)\b)~i',
-        '~(?:\b(?:END|NULL|TRUE|FALSE)|_bin|_ci)\s*(?:[<>=]|!=|(?:NOT\s+)?(?:IN|BETWEEN)\b)~i',
+        '~(?:\b(?:END|NULL|TRUE|FALSE)|_bin|_c[is](?:_ks)?)\s*(?:[<>=]|!=|(?:NOT\s+)?(?:IN|BETWEEN)\b)~i',
         // Something on the left of a call.
         '~(?:(?:[<>=]|\bBETWEEN(?:\s+\S+\s+AND)?)\s*(?:`?\w+`?\s*)?|\bIN\s*\([^()]*)\(~i',
         // A comparison in ORDER BY or GROUP BY, where a date may have an alias.
@@ -264,9 +264,9 @@ final class Rewriter
         );
 
         // A binary collation on the pattern is how MySQL asks for a case-sensitive match.
-        $sql = (string) preg_replace('~\bLIKE\s+(' . self::OPERAND . ')\s+COLLATE\s+[A-Za-z0-9]+_bin\b~i', 'LIKE BINARY $1', $sql);
+        $sql = (string) preg_replace('~\bLIKE\s+(' . self::OPERAND . ')\s+COLLATE\s+\w+_bin\b~i', 'LIKE BINARY $1', $sql);
         $sql = (string) preg_replace_callback(
-            '~\bCOLLATE\s+[A-Za-z0-9]+_bin\s+(NOT\s+)?REGEXP\b~i',
+            '~\bCOLLATE\s+\w+_bin\s+(NOT\s+)?REGEXP\b~i',
             static fn (array $m): string => (isset($m[1]) ? 'NOT ' : '') . 'REGEXP BINARY',
             $sql,
         );

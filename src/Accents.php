@@ -231,11 +231,13 @@ final class Accents
                 $changed = $start . (preg_replace_callback(
                     '~\G(\s*+)((?:[^(),]++|(\((?:[^()]++|(?3))*+\)))++)(,|$)~',
                     static function (array $item) use ($sql, $schema, $query): string {
-                        // A collation that ends in _as_ci minds the accents.
-                        $value = (string) preg_replace('~(?:\s+COLLATE\s+\w+(?<!_as)_ci)?\s*(?:(?<=[\s)`])(?:ASC|DESC)\s*)?$~Di', '', $item[2], 1);
-
-                        $sorted = self::sorted($value, $sql, $query, $schema);
+                        $value = (string) preg_replace('~(?:\s+COLLATE\s+\w+)?\s*(?:(?<=[\s)`])(?:ASC|DESC)\s*)?$~Di', '', $item[2], 1);
                         $end = substr($item[2], strlen($value));
+                        if (preg_match('~^\s+COLLATE\s+(\w+)~i', $end, $collation) === 1 && !Collations::isFolded($collation[1])) {
+                            // It has an order of its own.
+                            return $item[0];
+                        }
+                        $sorted = self::sorted($value, $sql, $query, $schema);
 
                         // The collation that is written would count, and not the one that ignores the accents.
                         return $item[1] . $sorted . ($sorted === $value || !str_contains($sorted, 'mysql_fold') ? $end : preg_replace('~^\s+COLLATE\s+\w+~i', '', $end)) . $item[4];

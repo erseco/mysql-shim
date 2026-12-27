@@ -82,9 +82,9 @@ and `@@name`).
 7. `InsertIds` keeps what `LAST_INSERT_ID()` and the connection answer after an
    `INSERT`.
 
-`Collations` and `Functions` register on the PDO connection what the direct
-path needs (`utf8mb4_*` collations, Unicode `LOWER`/`UPPER`, and the helpers the
-rewriter calls).
+`Functions` registers on the PDO connection what the direct path needs: Unicode
+`LOWER`/`UPPER`, and the helpers the rewriter calls. `Collations` adds the common ones
+of MySQL, and any other when SQLite asks for it.
 
 ## Performance
 
@@ -136,6 +136,9 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
   whose first query has `DISTINCT`, `GROUP BY`, `HAVING` or `LIMIT` compares the
   texts like that query, although another one has a `_bin` column. Older versions
   of SQLite, such as 3.46, ignore the `DISTINCT` of the other queries.
+- `COLLATE x` counts, with the letters of their own that Spanish, Swedish and Danish have, such
+  as the ñ. Those of other languages sort like `utf8mb4_0900_ai_ci`. The collation of a column
+  only counts if it ends in `_bin`.
 - What gives values of a `DATE` and a `DATETIME`, such as `UNION` or `COALESCE()`,
   shows the `DATE` without a time, and `DISTINCT` takes it for another value.
 - A date in a row, or next to `IN (SELECT …)`, is only equal to a value of its own

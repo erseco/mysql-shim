@@ -43,6 +43,8 @@ final class Engine
     private bool $informationSchema = false;
     /** Whether SQLite has the functions of Geometry, which few applications use. */
     private bool $hasGeometry = false;
+    /** @var array<string, true> The collations that SQLite has asked for. */
+    private array $collations = [];
     /** @var array{direct: int, translated: int, canned: int} */
     private array $stats = ['direct' => 0, 'translated' => 0, 'canned' => 0];
 
@@ -188,6 +190,9 @@ final class Engine
 
                     return $result;
                 } catch (\PDOException $e) {
+                    if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
+                        return $this->run($original, $originalScan);
+                    }
                     // SQLite undoes a failed statement. The translator gives the MySQL verdict.
                     if (in_array($e->errorInfo[1] ?? null, self::ENDS_THE_TRANSACTION, true)) {
                         $this->endLostTransaction();
@@ -200,6 +205,13 @@ final class Engine
         try {
             return $this->translate($sql, $scan, $doubles);
         } catch (QueryException $e) {
+            if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
+                // The first time does not count.
+                --$this->stats['translated'];
+                $this->ids->start();
+
+                return $this->run($original, $originalScan);
+            }
             if (!$this->lexical || !str_contains($e->getMessage(), 'cannot store REAL value in INTEGER column')) {
                 throw $e;
             }
@@ -338,6 +350,10 @@ final class Engine
 
         ++$this->stats['translated'];
         try {
+            if (in_array($verb, ['CHECK', 'OPTIMIZE', 'REPAIR'], true) || (SchemaChanges::handles($verb) && preg_match('~\bRENAME\b~i', $skeleton) === 1)) {
+                // The first ones give the error as a row. With RENAME, half of it may be done when a table needs a collation.
+                Collations::learnAll($this->pdo, $this->collations);
+            }
             if (SchemaChanges::handles($verb)) {
                 if ($translator->inTransaction() && SchemaChanges::commits($skeleton)) {
                     $translator->query('COMMIT');
