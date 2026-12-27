@@ -3,52 +3,17 @@
 declare(strict_types=1);
 
 /**
- * Times the library, or the translator of WordPress alone, with the same journal for both:
+ * Times each kind of statement on a file with 5,000 users and 20,000 posts, and gives the medians in microseconds:
  *
- *     php tests/workload/bench.php lib <installed copy> [trace.jsonl]
- *     php tests/workload/bench.php alone <wp-includes/database of the plugin> [trace.jsonl]
+ *     php tests/workload/bench.php lib <installed copy>
+ *     php tests/workload/bench.php alone <wp-includes/database of the plugin>
  *
- * With a trace of instrument.php, it runs the whole of it. Without one, it gives the median of each kind of statement,
- * in microseconds, on a file with 5,000 users and 20,000 posts. bench.mjs runs this file in PHP-WASM.
+ * bench.mjs does it in PHP-WASM, and sessions.php times what an application sends.
  */
-[, $mode, $copy] = $argv;
-$trace = $argv[3] ?? '';
+require __DIR__ . '/lib.php';
+
 $file = (string) tempnam(sys_get_temp_dir(), 'bench');
-$sql = [];
-if ($trace !== '') {
-    require __DIR__ . '/lib.php';
-    foreach (read_trace($trace) as $entry) {
-        $sql[] = $entry['sql'];
-    }
-}
-$start = hrtime(true);
-if ($mode === 'lib') {
-    require $copy . '/autoload.php';
-    $engine = MysqlShim\Engine::open($file, ['database' => 'replay', 'mysql_version' => 80400, 'pragmas' => ['journal_mode = WAL', 'synchronous = NORMAL']]);
-    $run = static fn (string $statement): array => $engine->query($statement)->rows;
-} else {
-    require $copy . '/load.php';
-    $driver = new WP_MySQL_On_SQLite("mysql-on-sqlite:path=$file;dbname=replay", null, null, ['mysql_version' => 80400]);
-    $run = static function (string $statement) use ($driver): array {
-        $result = $driver->query($statement);
-
-        return $result->columnCount() > 0 ? $result->fetchAll(PDO::FETCH_NUM) : [];
-    };
-}
-
-if ($sql !== []) {
-    $errors = 0;
-    foreach ($sql as $statement) {
-        try {
-            $run($statement);
-        } catch (Throwable) {
-            ++$errors;
-        }
-    }
-    echo json_encode(['statements' => count($sql), 'ms' => round((hrtime(true) - $start) / 1e6, 1), 'errors' => $errors]), "\n";
-    exit;
-}
-
+$run = open_version($argv[1], $argv[2], $file, 'bench');
 $run('CREATE TABLE users (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(60) NOT NULL, email VARCHAR(100) NOT NULL, status INT NOT NULL DEFAULT 0, KEY email (email))');
 $run('CREATE TABLE posts (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, user_id BIGINT UNSIGNED NOT NULL, title VARCHAR(200) NOT NULL, body LONGTEXT NOT NULL, score INT NOT NULL, KEY user_id (user_id))');
 $run('CREATE TABLE events (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(60) NOT NULL, made DATETIME NOT NULL)');
@@ -94,3 +59,4 @@ foreach ($kinds as $name => [$times, $make]) {
     $medians[$name] = round($taken[intdiv($times, 2)], 1);
 }
 echo json_encode($medians), "\n";
+array_map(unlink(...), glob($file . '*') ?: []);

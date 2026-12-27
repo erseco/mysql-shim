@@ -45,6 +45,11 @@ final class Result
      */
     public static function read(\PDOStatement $statement, array $doubles = [], array $names = []): self
     {
+        if ($statement instanceof \WP_MySQL_On_SQLite_Statement) {
+            // Its own getColumnMeta() asks two queries for each column, to tell the type that MySQL would give. SQLite knows
+            // the names, and the table.
+            $statement = \Closure::bind(static fn (\WP_MySQL_On_SQLite_Statement $translated): \PDOStatement => $translated->statement, null, \WP_MySQL_On_SQLite_Statement::class)($statement);
+        }
         $columns = $computed = [];
         for ($i = 0, $count = $statement->columnCount(); $i < $count; ++$i) {
             $meta = $statement->getColumnMeta($i);
@@ -52,7 +57,7 @@ final class Result
             $columns[] = preg_match('~^\'((?:[^\']|\'\')*)\'$~D', (string) $meta['name'], $literal) === 1
                 ? str_replace("''", "'", $literal[1])
                 : strtr((string) $meta['name'], $names);
-            $computed[] = ($meta['table'] ?? $meta['mysqli:orgtable'] ?? '') === '' && !($doubles[$i] ?? false);
+            $computed[] = ($meta['table'] ?? '') === '' && !($doubles[$i] ?? false);
         }
 
         // An error in the middle of the rows. Before PHP 8.5 it does not throw: fetchAll() returns the ones it had.

@@ -2,7 +2,32 @@
 
 declare(strict_types=1);
 
-/** What the tools of this directory share. The translator has to be loaded, for its lexer. */
+/** What the tools of this directory share. shape() needs the lexer of the translator. */
+
+/**
+ * What bench.php and request.php time, with the same journal: "lib" is an installed copy of the library, and "alone" is
+ * the translator of WordPress without it. The translator is not asked for the names of the columns, which takes it more
+ * time. The library always gives them.
+ *
+ * @return \Closure(string): list<list<mixed>>
+ */
+function open_version(string $mode, string $copy, string $file, string $database): \Closure
+{
+    if ($mode === 'lib') {
+        require $copy . '/autoload.php';
+        $engine = MysqlShim\Engine::open($file, ['database' => $database, 'mysql_version' => 80400, 'pragmas' => ['journal_mode = WAL', 'synchronous = NORMAL']]);
+
+        return static fn (string $statement): array => $engine->query($statement)->rows;
+    }
+    require $copy . '/load.php';
+    $driver = new WP_MySQL_On_SQLite("mysql-on-sqlite:path=$file;dbname=$database", null, null, ['mysql_version' => 80400]);
+
+    return static function (string $statement) use ($driver): array {
+        $result = $driver->query($statement);
+
+        return $result->columnCount() > 0 ? $result->fetchAll(PDO::FETCH_NUM) : [];
+    };
+}
 
 /** @return \Generator<int, array<string, mixed>> The entries of a trace, with the statement in "sql". */
 function read_trace(string $file): \Generator

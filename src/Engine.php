@@ -25,6 +25,9 @@ final class Engine
     /** The errors after which SQLite may undo the whole transaction: no memory, interrupted, input or output, full disk. */
     private const ENDS_THE_TRANSACTION = [7, 9, 10, 13];
 
+    /** How many statements to remember. A request has a few hundred that are not alike. */
+    private const STATEMENTS = 1000;
+
     private readonly \Closure $translatorFactory;
     private readonly bool $passthrough;
     private readonly ?string $sqlMode;
@@ -178,33 +181,43 @@ final class Engine
 
     private function run(string $sql, ScannedSql $scan): Result
     {
-        [$original, $originalScan, $doubles] = [$sql, $scan, []];
+        [$original, $originalScan, $doubles, $isPlain, $kind] = [$sql, $scan, [], false, ''];
         if ($this->lexical) {
-            $sql = Rewriter::rewrite($original, $scan, $this->schema, false, $doubles);
-            if ($sql !== $original) {
-                $scan = SqlScanner::scan($sql);
+            // An application sends a few statements again and again, with other values.
+            $shape = $this->schema->refresh() ? Rewriter::shape($scan) : null;
+            $kind = $this->schema->plain[$shape ?? ''] ?? null;
+            if ($kind === null) {
+                $sql = Rewriter::rewrite($original, $scan, $this->schema, false, $doubles, $isPlain);
+                if ($sql !== $original) {
+                    $scan = SqlScanner::scan($sql);
+                }
+                $kind = $this->passthrough ? PassthroughPolicy::directKind($scan) ?? '' : '';
+                if ($isPlain && $shape !== null && $this->schema->isKnown) {
+                    if (count($this->schema->plain) >= self::STATEMENTS) {
+                        // The ones of an import, which do not come back, must not keep the others out.
+                        $this->schema->plain = [];
+                    }
+                    $this->schema->plain[$shape] = $kind;
+                }
             }
         }
 
-        if ($this->passthrough && $this->lexical && !$this->informationSchema) {
-            $kind = PassthroughPolicy::directKind($scan);
-            if ($kind !== null && $this->mayRunDirectly($kind, $scan)) {
-                try {
-                    $result = $this->runDirectly($kind, $sql, $scan, $doubles);
-                    if ($result !== null) {
-                        ++$this->stats['direct'];
+        if ($kind !== '' && !$this->informationSchema && $this->mayRunDirectly($kind, $scan)) {
+            try {
+                $result = $this->runDirectly($kind, $sql, $scan, $doubles);
+                if ($result !== null) {
+                    ++$this->stats['direct'];
 
-                        return $result;
-                    }
-                } catch (\PDOException $e) {
-                    if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
-                        return $this->run($original, $originalScan);
-                    }
-                    // SQLite undoes a failed statement. The translator gives the MySQL verdict.
-                    if (in_array($e->errorInfo[1] ?? null, self::ENDS_THE_TRANSACTION, true)) {
-                        $this->endLostTransaction();
-                        throw $e;
-                    }
+                    return $result;
+                }
+            } catch (\PDOException $e) {
+                if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
+                    return $this->run($original, $originalScan);
+                }
+                // SQLite undoes a failed statement. The translator gives the MySQL verdict.
+                if (in_array($e->errorInfo[1] ?? null, self::ENDS_THE_TRANSACTION, true)) {
+                    $this->endLostTransaction();
+                    throw $e;
                 }
             }
         }
