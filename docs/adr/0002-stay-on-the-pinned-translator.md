@@ -28,7 +28,7 @@ Everything was run on 2026-12-27 with trunk `13cf432`, and compared with MySQL 8
 With this library, no table differs, on 3.2.1 or on trunk. On trunk no answer of the 245,380 statements changes, so trunk gives
 nothing that the three applications need.
 
-Each patch was left out by itself, on 3.2.1 and on trunk. Tests fail each time, so none is redundant. 17 of the 26 are in open
+Each patch was left out by itself, on 3.2.1 and on trunk. Tests fail each time, so none is redundant. 17 of the 28 are in open
 pull requests upstream, and none of those is in a release.
 
 ## Decision
@@ -42,7 +42,7 @@ to change here in the same commit as the version.
 
 ## What would change it
 
-- **A release with the eight open pull requests.** Move to it: 17 patches go and 9 stay.
+- **A release with the eight open pull requests.** Move to it: 17 patches go and 11 stay.
 - **The new parser of upstream** ([#432](https://github.com/WordPress/sqlite-database-integration/pull/432) moves the driver to
   it). The speed patch goes. Everything that reads the syntax tree has to be written again: most patches, a part of `Calls`, and
   `SchemaChanges`. Before doing that, measure the translator alone again.

@@ -40,9 +40,10 @@ final class Result
     /**
      * Read all the rows of a statement that returns some.
      *
-     * @param list<bool> $doubles Which columns are a DOUBLE, although they are computed: see Expressions::rewrite().
+     * @param list<bool>            $doubles Which columns are a DOUBLE, although they are computed: see Expressions::rewrite().
+     * @param array<string, string> $names   What has to be called in another way: see PassthroughPolicy::concatenated().
      */
-    public static function read(\PDOStatement $statement, array $doubles = []): self
+    public static function read(\PDOStatement $statement, array $doubles = [], array $names = []): self
     {
         $columns = $computed = [];
         for ($i = 0, $count = $statement->columnCount(); $i < $count; ++$i) {
@@ -50,7 +51,7 @@ final class Result
             // SQLite names a string without an alias as it is written. MySQL leaves out the quotes.
             $columns[] = preg_match('~^\'((?:[^\']|\'\')*)\'$~D', (string) $meta['name'], $literal) === 1
                 ? str_replace("''", "'", $literal[1])
-                : (string) $meta['name'];
+                : strtr((string) $meta['name'], $names);
             $computed[] = ($meta['table'] ?? $meta['mysqli:orgtable'] ?? '') === '' && !($doubles[$i] ?? false);
         }
 

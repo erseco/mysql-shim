@@ -1401,6 +1401,10 @@ final class Expressions
             $values = array_column($arguments['items'], 'text');
             $inner = 'CASE WHEN ' . implode(' IS NOT NULL AND ', $values) . ' IS NOT NULL THEN CONCAT(quote('
                 . implode("), ',', quote(", $values) . ')) END COLLATE NOCASE';
+        } elseif (in_array($word, ['LOWER', 'UPPER', 'LCASE', 'UCASE'], true) && $only !== null && $this->isBytes($only)) {
+            // Bytes are not letters: the servers do not change them.
+            $text = 'CAST(';
+            $inner .= ' AS CHAR';
         } elseif (in_array($word, ['LOWER', 'UPPER', 'LCASE', 'UCASE'], true) && $only !== null && !$this->isTextOrUnknown($only)) {
             // Before PHP 8.4, a function gets a number in 32 bits.
             $inner = 'CAST(' . $inner . ' AS CHAR)';
@@ -1498,7 +1502,10 @@ final class Expressions
             ? (preg_match('~^\d{4}-\d{1,2}-\d{1,2}$~D', $this->literals[$date['literal']]) === 1 ? 'date' : null)
             : $this->dateType($date);
 
-        return ($type === 'date' || $type === 'mixed') && preg_match('~(?:HOUR|MINUTE|SECOND)\w*\s*$~i', $arguments) === 1 ? 'datetime' : $type;
+        // The INTERVAL of the date itself, as in ADDDATE(DATE_ADD(d, INTERVAL 1 DAY), hours), does not count.
+        $arguments = (string) preg_replace('~\((?:[^()]++|(?R))*+\)~', '', (string) preg_replace('~^\s*\((.*)\)\s*$~s', '$1', $arguments));
+
+        return ($type === 'date' || $type === 'mixed') && preg_match('~\bINTERVAL\b.*(?:HOUR|MINUTE|SECOND)\w*\s*$~is', $arguments) === 1 ? 'datetime' : $type;
     }
 
     /**
