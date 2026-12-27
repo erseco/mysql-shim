@@ -845,9 +845,12 @@ final class Expressions
         unset($this->assigned[$name]);
         if (($this->target !== '' || count($this->scopes[0]['from']) === 1) && strcasecmp($stored, 'DEFAULT') !== 0) {
             // An integer column gives the next ones what it holds, and not what it was given.
-            $this->assigned[$name] = isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value) && preg_match('~^-?\d+$~D', $stored) !== 1
+            $isList = $this->schema?->members($table, $name) !== null;
+            $this->assigned[$name] = $isList || $this->position($value['operand'] ?? $value) !== null
+                ? self::value('(' . $stored . ')', self::TEXT) + ($isList ? ['list' => ['table' => $table, 'column' => $name]] : [])
+                : (isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value) && preg_match('~^-?\d+$~D', $stored) !== 1
                 ? self::value('CAST(ROUND(' . $value['text'] . ', 0) AS SIGNED)', self::NUMERIC)
-                : ['text' => '(' . $stored . ')'] + ($value['operand'] ?? $value);
+                : ['text' => '(' . $stored . ')'] + ($value['operand'] ?? $value));
         }
 
         return $text . $stored;
@@ -1795,10 +1798,8 @@ final class Expressions
         $left = $this->plain($left);
         if ($this->startsQuery($start + 1)) {
             $query = $this->group();
-            $item = $query['items'][0] ?? null;
-            $left = $item === null ? $left : $this->matchDates($left, $item)[0];
 
-            return $left['text'] . $this->collationFor($left, $item) . $operator . $query['text'];
+            return $left['text'] . $this->collationFor($left, $query['items'][0] ?? null) . $operator . $query['text'];
         }
 
         // The items one by one, to change some.
@@ -1893,6 +1894,14 @@ final class Expressions
                 [$column, $high] = [$this->matchDates($low, $column)[1], $this->matchDates($low, $high)[1]];
             } elseif ($this->dateType($high) !== null) {
                 [$column, $low] = [$this->matchDates($high, $column)[1], $this->matchDates($high, $low)[1]];
+            }
+        }
+        if (self::isNumber($this->resolved($low)) || self::isNumber($this->resolved($high))) {
+            // With one number, all three are, also a text that has none: it is 0.
+            $position = $this->position($column);
+            if ($position !== null) {
+                $column = $position;
+                [$low, $high] = array_map(fn (array $bound): array => isset($bound['literal']) ? self::value((string) (float) $this->literals[$bound['literal']], self::NUMBER) : $bound, [$low, $high]);
             }
         }
         [$value, $first] = $this->matchDates($column, $low);
@@ -2076,31 +2085,74 @@ final class Expressions
 
     /**
      * What an ENUM or a SET is for MySQL next to a number: the place of its value in the list, from 1, or the sum of a bit
-     * for each of its values. Null for anything else.
+     * for each of its values. Null for anything else. A column of a UNION is a text, at least in a calculation.
      */
     private function position(array $value): ?array
     {
-        if (!isset($value['name']) || $this->schema === null) {
+        $sources = isset($value['list']) ? [$value['list']] : (isset($value['name']) ? $this->sources($value) : []);
+        if (count($sources) !== 1 || !isset($sources[0]['table']) || isset($sources[0]['union'])) {
             return null;
         }
-        $lists = array_unique(array_map(
-            fn (array $source): ?array => isset($source['table']) ? [$this->schema->type($source['table'], $source['column']), $this->schema->members($source['table'], $source['column'])] : null,
-            $this->sources($value),
-        ), SORT_REGULAR);
-        [$type, $members] = count($lists) === 1 ? $lists[0] ?? [null, null] : [null, null];
+        [$table, $column] = [$sources[0]['table'], $sources[0]['column']];
+        $members = $this->schema?->members($table, $column);
         if ($members === null) {
             return null;
         }
         $text = $value['text'];
+        $isEnum = $this->schema->type($table, $column) === 'enum';
         $parts = [];
         foreach ($members as $i => $member) {
             $literal = $this->add($member);
             $literal = $this->protect(['text' => $literal, 'literal' => self::index($literal)], $value);
-            $parts[] = $type === 'enum' ? ' WHEN ' . $literal . ' THEN ' . ($i + 1) : '(FIND_IN_SET(' . $literal . ', ' . $text . ') > 0) * ' . (1 << $i);
+            $parts[] = match (true) {
+                $isEnum => ' WHEN ' . $literal . ' THEN ' . ($i + 1),
+                // FIND_IN_SET() does not tell "a" from "A".
+                $this->schema->isBinary($table, $column) => "(REPLACE(CONCAT(',', $text, ','), " . $this->add(',' . $member . ',') . ", '') <> CONCAT(',', $text, ',')) * " . (1 << $i),
+                default => '(FIND_IN_SET(' . $literal . ', ' . $text . ') > 0) * ' . (1 << $i),
+            };
+        }
+        // What is not in the list may be a number that was written to it. Else it is 0, and NULL is NULL.
+        $text = match (true) {
+            $isEnum => 'CASE ' . $text . implode('', $parts) . ' ELSE ' . $text . ' + 0 END',
+            preg_grep('~^\s*[-+.\d]~', $members) === [] => implode(' + ', $parts) . ' + (' . $text . ' + 0)',
+            default => implode(' + ', $parts),
+        };
+
+        return self::value('(' . $text . ')', self::NUMERIC) + ['scale' => 0, 'position' => true];
+    }
+
+    /**
+     * What is stored in an ENUM or a SET: the value that has a position, for a number or for a text with one.
+     *
+     * @param list<string> $members
+     */
+    private function member(array $value, array $members, bool $isEnum): string
+    {
+        $operand = $value['operand'] ?? $value;
+        $literal = isset($operand['literal']) ? $this->literals[$operand['literal']] : null;
+        if ($literal !== null && in_array(strtolower($literal), array_map(strtolower(...), $members), true)) {
+            return $value['text'];
+        }
+        $number = $literal ?? $operand['text'];
+        if (preg_match('~^\d{1,18}$~D', $number) === 1) {
+            $chosen = $isEnum ? array_slice($members, (int) $number - 1, 1) : array_filter($members, static fn (int $i): bool => ((int) $number >> $i & 1) === 1, ARRAY_FILTER_USE_KEY);
+
+            // MySQL refuses a number that is not in the list.
+            return (int) $number > ($isEnum ? count($members) : (1 << count($members)) - 1) || ($isEnum && (int) $number === 0) ? $value['text'] : $this->add(implode(',', $chosen));
+        }
+        if ($literal !== null || !self::isNumber($this->resolved($operand))) {
+            return $value['text'];
+        }
+        $text = $value['text'];
+        if ($isEnum) {
+            return "COALESCE(ELT($text, " . implode(', ', array_map($this->add(...), $members)) . "), $text)";
+        }
+        $parts = [];
+        foreach ($members as $i => $member) {
+            $parts[] = "IF(($text) & " . (1 << $i) . ', ' . $this->add($member) . ', NULL)';
         }
 
-        // A value that is not in the list is 0, and NULL is NULL.
-        return self::value('(' . ($type === 'enum' ? 'CASE ' . $text . implode('', $parts) . ' ELSE ' . $text . ' * 0 END' : implode(' + ', $parts)) . ')', self::NUMERIC) + ['scale' => 0, 'position' => true];
+        return "CASE WHEN ($text) IS NULL THEN NULL ELSE CONCAT_WS(',', " . implode(', ', $parts) . ') END';
     }
 
     /** A value in an operation with numbers. */
@@ -2245,9 +2297,11 @@ final class Expressions
             return [$value];
         }
         $first = null;
+        $isUnion = false;
         $sources = $seen = [];
         $pending = [$value];
         while (($next = array_pop($pending)) !== null) {
+            $isUnion = $isUnion || isset($next['union']);
             if (!isset($next['name'])) {
                 // The queries of a UNION may read the same.
                 $sources[serialize($next)] = $next;
@@ -2261,7 +2315,7 @@ final class Expressions
             $pending = [...$pending, ...array_reverse($found)];
         }
 
-        return $this->found[$first] = $sources === [] ? self::NOBODY_KNOWS : array_values($sources);
+        return $this->found[$first] = $sources === [] ? self::NOBODY_KNOWS : array_map(static fn (array $source): array => $source + ($isUnion ? ['union' => true] : []), array_values($sources));
     }
 
     /** @return list<array> What a name stands for where it is used: columns of tables, and values of the queries it is read from. */
@@ -2354,7 +2408,7 @@ final class Expressions
         foreach ($query['selects'] as $select) {
             foreach ($this->items($select) as $i => [$name, $value]) {
                 $columns[$i] ??= [$query['names'][$i] ?? $name, []];
-                $columns[$i][1][] = $value;
+                $columns[$i][1][] = $value !== null && count($query['selects']) > 1 ? $value + ['union' => true] : $value;
             }
         }
 
@@ -2514,6 +2568,16 @@ final class Expressions
         }
         $type = $definition['type'];
         $literal = $value['operand']['literal'] ?? null;
+        $members = $this->schema->members($table, $column);
+        if ($members !== null) {
+            return $this->member($value, $members, $type === 'enum');
+        }
+        if ($type === 'decimal' || isset(self::INTEGER_TYPES[$type])) {
+            $position = $this->position($value['operand'] ?? $value);
+            if ($position !== null) {
+                return $position['text'];
+            }
+        }
         if ($type === 'date' || $type === 'datetime' || $type === 'timestamp') {
             return $this->storeDate($value, $type, $column);
         }

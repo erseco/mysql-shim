@@ -7,6 +7,8 @@ namespace MysqlShim\Tests;
 use MysqlShim\Engine;
 use MysqlShim\QueryException;
 use MysqlShim\Result;
+use MysqlShim\Rewriter;
+use MysqlShim\SqlScanner;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -786,6 +788,32 @@ final class EngineTest extends TestCase
         $engine->query("INSERT INTO `123` VALUES (1, 'zoe'), (2, 'Álvaro')");
 
         self::assertEquals([[2], [1]], $engine->query('SELECT id FROM `123` ORDER BY name')->rows);
+    }
+
+    /** @return iterable<array{string, bool}> Whether an ENUM may be a number in it. */
+    public static function enumProvider(): iterable
+    {
+        foreach (["SELECT * FROM t WHERE kind = 'a'", "SELECT id FROM t WHERE t.`kind` <> 'a' AND id = 5", "SELECT id FROM t WHERE (kind IN ('a', 'b') OR kind LIKE 'c') AND id > 5", "SELECT id FROM t WHERE id = 5 AND NOT kind = 'a' LIMIT 5",
+            'SELECT kind, COUNT(*) FROM t GROUP BY kind', 'SELECT DISTINCT kind FROM t WHERE kind IS NOT NULL', 'SELECT id, kind FROM t WHERE id IN (1, 2)', "DELETE FROM t WHERE kind = 'a'", "DELETE FROM u WHERE name = 'a'", "INSERT INTO u (name) VALUES ('a')"] as $sql) {
+            yield [$sql, false];
+        }
+        foreach (['SELECT id FROM t WHERE kind = 1', "SELECT id FROM t WHERE kind = 'a' + 1", "SELECT id FROM t WHERE 1 + kind = 'a'", 'SELECT id FROM t WHERE 1 = kind', 'SELECT id FROM t WHERE id = kind', "SELECT id FROM t WHERE kind IN ('a', 2)", 'SELECT id FROM t WHERE 5 IN (1, kind, 2)',
+            'SELECT kind AS k FROM t HAVING k = 1', 'SELECT kind k FROM t HAVING k = 1', 'SELECT kind + 0 FROM t', 'SELECT -kind FROM t', 'SELECT id FROM t WHERE kind BETWEEN id AND id', 'SELECT CASE kind WHEN 1 THEN 2 END FROM t', 'SELECT kind FROM t ORDER BY kind + 0', 'INSERT INTO t VALUES (5, 1)', 'DELETE FROM t WHERE kind < 1'] as $sql) {
+            yield [$sql, true];
+        }
+    }
+
+    /** To read a statement well takes much longer than to send it. */
+    #[DataProvider('enumProvider')]
+    public function testAnEnumIsOnlyLookedAtWhenItMayBeANumber(string $sql, bool $isLookedAt): void
+    {
+        $engine = self::engine();
+        $engine->query("CREATE TABLE t (id INT, kind ENUM('a','b'))");
+        $engine->query('CREATE TABLE u (id INT, name VARCHAR(9))');
+        $engine->query('SELECT id FROM t');
+        $schema = (fn () => $this->schema)->call($engine);
+
+        self::assertSame($isLookedAt, Rewriter::hasExpressions(SqlScanner::scan($sql), $schema));
     }
 
     /** A column of the same name has another type from then on. */

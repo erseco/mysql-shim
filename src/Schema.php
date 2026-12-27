@@ -42,7 +42,7 @@ final class Schema
     private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
-    /** @var array<string, list<string>|null> */
+    /** @var array<string, array<string, list<string>|null>> */
     private array $members = [];
     /** @var array<string, array<string, true>>|null The columns of all the tables, by kind: see has(). */
     private ?array $names = null;
@@ -121,7 +121,7 @@ final class Schema
      */
     public function members(string $table, string $column): ?array
     {
-        return $this->members[$table . ' ' . strtolower($column)] ??= $this->listed($table, $column);
+        return $this->members[$table][strtolower($column)] ??= $this->listed($table, $column);
     }
 
     /** @return list<string>|null */
@@ -143,7 +143,7 @@ final class Schema
      * It is all the tables, and not the ones of the statement: a view, or a table that others made, is often a copy of one.
      * refresh() comes first, once for each statement.
      *
-     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'list' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE; an ENUM or a SET.
+     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'list' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE; an ENUM or a SET, or a table that has one.
      * @param list<string>                            $names In lower case.
      */
     public function has(string $kind, array $names): bool
@@ -182,6 +182,10 @@ final class Schema
                 if (strcasecmp(substr((string) $collation, -4), '_bin') === 0) {
                     $found['binary'][$name] = true;
                 }
+            }
+            if ($found['list'] !== []) {
+                $tables = $this->pdo->query("SELECT DISTINCT table_name FROM {$from}columns WHERE data_type IN ('enum', 'set')")->fetchAll(\PDO::FETCH_COLUMN);
+                $found['list'] += array_fill_keys(array_map(strtolower(...), $tables), true);
             }
         }
 
