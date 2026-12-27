@@ -159,9 +159,8 @@ final class Rewriter
     /** Whether a statement may have something for Expressions to change. The schema tells the columns that are dates. */
     public static function hasExpressions(ScannedSql $scan, ?Schema $schema = null): bool
     {
-        $skeleton = $scan->skeleton;
-        $schema?->about($skeleton);
         // What an executable comment holds is code or not depending on the version: leave it to the translator.
+        $skeleton = $scan->skeleton;
         if (preg_match(self::STATEMENT, $skeleton, $statement) !== 1 || str_contains($skeleton, '/*!')) {
             return false;
         }

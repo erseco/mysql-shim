@@ -259,8 +259,6 @@ final class Engine
 
     public function pdo(): \PDO
     {
-        $this->schema->share();
-
         return $this->pdo;
     }
 

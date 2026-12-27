@@ -19,8 +19,17 @@ final class Schema
     private const SAVED = 'main._wp_sqlite_mysql_information_schema_';
     private const SAVED_TEMPORARY = 'temp._wp_sqlite_mysql_information_schema_tmp_';
 
-    /** The columns of some tables there. All have the same schema, and without it SQLite does not use the index. */
-    private const COLUMNS = '%1$scolumns WHERE table_schema = (SELECT table_schema FROM %1$scolumns LIMIT 1) AND table_name IN (%2$s)';
+    /** The columns of a table there. All have the same schema, and without it SQLite does not use the index. */
+    private const COLUMNS = '%1$scolumns WHERE table_schema = (SELECT table_schema FROM %1$scolumns LIMIT 1) AND table_name = %2$s';
+
+    /** The kinds of has(). The others are texts. */
+    private const KINDS = [
+        'date' => 'date', 'datetime' => 'date', 'timestamp' => 'date', 'time' => 'date',
+        'tinyint' => 'number', 'smallint' => 'number', 'mediumint' => 'number', 'int' => 'number', 'bigint' => 'number', 'decimal' => 'number', 'float' => 'number', 'double' => 'number',
+        'binary' => 'bytes', 'varbinary' => 'bytes', 'tinyblob' => 'bytes', 'blob' => 'bytes', 'mediumblob' => 'bytes', 'longblob' => 'bytes',
+        'geometry' => 'bytes', 'point' => 'bytes', 'linestring' => 'bytes', 'polygon' => 'bytes', 'multipoint' => 'bytes', 'multilinestring' => 'bytes', 'multipolygon' => 'bytes',
+        'geomcollection' => 'bytes', 'geometrycollection' => 'bytes',
+    ];
 
     /** The tables of information_schema that only change with the ones they describe. The others count rows. */
     private const DESCRIPTIONS = '(?:FROM|JOIN)\s+`?information_schema`?\s*\.\s*`?(?:COLUMNS|STATISTICS|KEY_COLUMN_USAGE|TABLE_CONSTRAINTS|REFERENTIAL_CONSTRAINTS)\b';
@@ -33,22 +42,10 @@ final class Schema
     private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
-    /** @var list<string> The constants above that there are tables for. */
-    private array $saved = [];
-    /** @var array<string, int>|null All the tables, by name in lower case. */
-    private ?array $tables = null;
-    /** @var array<string, int> What the statement may name and the translator does not know, or not all of it, by name in lower case. */
-    private array $strangers = [];
-    /** Whether others may make tables on this connection. */
-    private bool $isShared = false;
-    /** Whether has() could read what it needed for the last statement. */
-    public bool $isKnown = true;
-    /** @var array<string, array<string, array<string, true>>> The columns of a table by kind: see has(). */
-    private array $kinds = [];
-    /** The statement that has() is asked about. */
-    private string $statement = '';
-    /** @var array<string, array<string, true>>|null The columns of all its tables, by kind. */
+    /** @var array<string, array<string, true>>|null The columns of all the tables, by kind: see has(). */
     private ?array $names = null;
+    /** Whether has() could read them for the last statement. */
+    public bool $isKnown = true;
     /** @var array<string, string> What the engine knows of the statements that it does not have to rewrite: see Rewriter::shape(). */
     public array $plain = [];
     /** @var array<string, Result> The last answers about the tables, the oldest first. */
@@ -115,23 +112,11 @@ final class Schema
             ?? $this->columns($table);
     }
 
-    /** Which statement has() is asked about from now on. refresh() comes first, once for each statement. */
-    public function about(string $skeleton): void
-    {
-        $this->statement = $skeleton;
-        $this->names = null;
-        $this->isKnown = true;
-    }
-
-    /** Somebody else has the connection from now on, and may make tables that the translator does not know. */
-    public function share(): void
-    {
-        $this->isShared = true;
-        $this->plain = [];
-    }
-
     /**
-     * Whether some table of the statement has a column of a kind with one of these names. True when it is not known.
+     * Whether some table has a column of a kind with one of these names. True when it is not known.
+     *
+     * It is all the tables, and not the ones of the statement: a view, or a table that others made, is often a copy of one.
+     * refresh() comes first, once for each statement.
      *
      * @param 'date'|'text'|'binary'|'number'|'bytes'|'double' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE.
      * @param list<string>                            $names In lower case.
@@ -147,67 +132,32 @@ final class Schema
             return true;
         }
 
-        return array_intersect_key(array_flip($names), $this->names[$kind] ?? []) !== [];
+        return array_intersect_key(array_flip($names), $this->names[$kind]) !== [];
     }
 
     /**
-     * The columns of the tables that the statement names, by kind. A database may have thousands of columns, and a
-     * request only uses a few tables. When one of them was not made by the translator, or has a column that was not,
-     * the columns of all the tables count: it is often a copy of one, or a view.
+     * There may be thousands of columns, and each request reads them. LOWER() and LIKE are functions in PHP, which take
+     * most of the time when SQLite calls them for each one, so the work is done here.
      *
      * @return array<string, array<string, true>>
      */
     private function named(): array
     {
-        if ($this->tables === null) {
-            $this->saved = [self::SAVED, ...($this->isTemporary(substr(self::SAVED_TEMPORARY, 5) . 'columns') ? [self::SAVED_TEMPORARY] : [])];
-            $names = array_map(static fn (string $from): string => "SELECT LOWER(table_name) FROM {$from}tables", $this->saved);
-            $tables = array_flip($this->pdo->query(implode(' UNION ', $names))->fetchAll(\PDO::FETCH_COLUMN));
-            $all = $this->pdo->query("SELECT LOWER(name) FROM sqlite_master WHERE type IN ('table', 'view')")->fetchAll(\PDO::FETCH_COLUMN);
-            [$this->tables, $this->strangers] = [$tables, array_diff_key(array_flip($all), $tables)];
-        }
-        // Any word may be a table.
-        $words = array_flip(Rewriter::names($this->statement));
-        $tables = array_intersect_key($words, $this->tables);
-        $this->read($tables);
-        if ($this->isShared || array_intersect_key($words, $this->strangers) !== []) {
-            $tables = $this->tables;
-            $this->read($tables);
-        }
-
-        $names = [];
-        foreach (array_intersect_key($this->kinds, $tables) as $table) {
-            foreach ($table as $kind => $columns) {
-                $names[$kind] = ($names[$kind] ?? []) + $columns;
-            }
-        }
-
-        return $names;
-    }
-
-    /** @param array<string, int> $tables Their names are the keys. */
-    private function read(array $tables): void
-    {
-        $new = array_map(strval(...), array_keys(array_diff_key($tables, $this->kinds)));
-        $kinds = array_fill_keys($new, []);
-        foreach ($new === [] ? [] : $this->saved as $from) {
-            $columns = $this->pdo->query("SELECT LOWER(table_name), LOWER(column_name), CASE WHEN data_type IN ('date', 'datetime', 'timestamp', 'time') THEN 'date'"
-                . " WHEN data_type IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint', 'decimal', 'float', 'double') THEN 'number'"
-                . " WHEN data_type IN ('binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob')"
-                . " OR data_type LIKE 'geom%' OR data_type LIKE '%point' OR data_type LIKE '%linestring' OR data_type LIKE '%polygon' THEN 'bytes' ELSE 'text' END,"
-                . " collation_name LIKE '%\\_bin' ESCAPE '\\', data_type IN ('float', 'double') FROM " . sprintf(self::COLUMNS, $from, implode(', ', array_map($this->pdo->quote(...), $new))))->fetchAll(\PDO::FETCH_NUM);
-            foreach ($columns as [$table, $name, $kind, $isBinary, $isDouble]) {
-                foreach ([$kind, ...($isBinary ? ['binary'] : []), ...($isDouble ? ['double'] : [])] as $kind) {
-                    $kinds[$table][$kind][$name] = true;
+        $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => []];
+        foreach ([self::SAVED, ...($this->isTemporary(substr(self::SAVED_TEMPORARY, 5) . 'columns') ? [self::SAVED_TEMPORARY] : [])] as $from) {
+            foreach ($this->pdo->query("SELECT column_name, data_type, collation_name FROM {$from}columns")->fetchAll(\PDO::FETCH_NUM) as [$name, $type, $collation]) {
+                $name = strtolower($name);
+                $found[self::KINDS[$type] ?? 'text'][$name] = true;
+                if ($type === 'double' || $type === 'float') {
+                    $found['double'][$name] = true;
+                }
+                if (strcasecmp(substr((string) $collation, -4), '_bin') === 0) {
+                    $found['binary'][$name] = true;
                 }
             }
         }
-        foreach ($this->isShared ? [] : $new as $table) {
-            if (array_diff_key($this->stored($table), ...array_values($kinds[$table])) !== []) {
-                $this->strangers[$table] = 0;
-            }
-        }
-        $this->kinds += $kinds;
+
+        return $found;
     }
 
     /**
@@ -319,6 +269,7 @@ final class Schema
      */
     public function refresh(): bool
     {
+        $this->isKnown = true;
         try {
             $this->askVersion ??= $this->pdo->prepare('PRAGMA main.schema_version');
             $this->askVersion->execute();
@@ -344,9 +295,6 @@ final class Schema
         $this->columns = [];
         $this->types = [];
         $this->binary = [];
-        $this->tables = null;
-        $this->strangers = [];
-        $this->kinds = [];
         $this->names = null;
         $this->plain = [];
         $this->answers = [];

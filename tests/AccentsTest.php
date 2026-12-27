@@ -78,16 +78,6 @@ final class AccentsTest extends TestCase
         self::assertSame([1, 2, 3], $ids('n'));
     }
 
-    /** It used to turn this off for a name that any table of the database has with a binary collation. */
-    public function testATableThatIsNotInTheStatementDoesNotCount(): void
-    {
-        $engine = self::engine();
-        $engine->query('CREATE TABLE other (id INT, name VARCHAR(20) COLLATE utf8mb4_bin)');
-
-        self::assertSame([[3], [2], [1]], $engine->query('SELECT id FROM p ORDER BY name')->rows);
-        self::assertSame([[2]], $engine->query("SELECT id FROM p WHERE name LIKE 'alv%'")->rows);
-    }
-
     /** An expression of 8 KB used to be too long for the pattern that splits the list. */
     public function testALongOrder(): void
     {

@@ -725,12 +725,6 @@ final class EngineTest extends TestCase
         $engine->query('SELECT id FROM mdl_user LIMIT 5, 18446744073709551615');
         self::assertSame([], $schema->plain);
 
-        // Somebody who takes the connection may hide a table with a temporary one.
-        $engine->query('SELECT age FROM mdl_user');
-        self::assertCount(1, $schema->plain);
-        $engine->pdo();
-        self::assertSame([], $schema->plain);
-
         // Nor one that was looked at when the tables could not be read.
         $empty = self::engine();
         $empty->query('SELECT 1 AS name ORDER BY name');
