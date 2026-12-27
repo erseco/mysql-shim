@@ -40,6 +40,9 @@ final class Expressions
     private const NULL = 8;
     private const ROW = 9;
 
+    /** What comes before "*" or "t.*" in the name of an item that is a star, and not a text or an alias like that. */
+    private const STAR = "\0";
+
     /** What sources() gives for a column that is in no table of the schema. */
     private const NOBODY_KNOWS = [['kind' => self::NAME]];
 
@@ -565,9 +568,10 @@ final class Expressions
                 $this->selected[$index] ??= $isBinary ? '' : $this->collation($value['operand']);
                 $text = $isBinary ? $value['text'] . self::BYTES : ($this->unique ? $this->collate($value) : $value['text']);
                 // MySQL calls it what the statement says, and not what it has become. A column has its own name, also in parentheses.
-                $isColumn = isset($value['operand']['name']) && !str_ends_with($written, '*');
+                $isStar = str_ends_with($written, '*');
+                $isColumn = isset($value['operand']['name']) && !$isStar;
                 $name = $isColumn ? self::lastPart($value['operand']['name']) : $this->nameOf($written);
-                $alias = $this->alias($value, $index, $name);
+                $alias = $this->alias($value, $index, $isStar ? self::STAR . $written : $name);
                 if ($this->target !== '') {
                     return [$this->store(['text' => $text] + $value, $this->target, $this->targetColumn($index)) . $alias, $value];
                 }
@@ -2097,7 +2101,7 @@ final class Expressions
         $aliases = $value['aliases'];
         $found = $alias === null && $aliases === 'first' ? $this->selected($value['scope'], $column) : [];
         // A star is many columns.
-        for ($i = $column === '*' ? null : $value['scope']; $i !== null && $found === []; $i = $scope['outer']) {
+        for ($i = str_ends_with($name, '*') || $column === self::STAR . '*' ? null : $value['scope']; $i !== null && $found === []; $i = $scope['outer']) {
             $scope = $this->scopes[$i];
             // The FROM may come later.
             $this->early = $this->early || ($i > 0 && $scope['from'] === []);
@@ -2120,7 +2124,7 @@ final class Expressions
                 if ($found === [] && $alias !== null) {
                     return [['kind' => self::UNKNOWN]];
                 }
-                $isKnown = $isKnown && !in_array('*', array_column($columns, 0), true);
+                $isKnown = $isKnown && !in_array(self::STAR . '*', array_column($columns, 0), true);
             }
             if ($found === [] && $alias === null && $aliases !== '') {
                 $found = $this->selected($i, $column);
@@ -2170,7 +2174,7 @@ final class Expressions
      *
      * @param array{selects: list<int>, names: list<string>} $query
      *
-     * @return list<array{string, list<array>}> The name is "*" for columns that are not known.
+     * @return list<array{string, list<array>}> The name is STAR and "*" for columns that are not known.
      */
     private function columns(array $query): array
     {
@@ -2190,16 +2194,16 @@ final class Expressions
     {
         $items = [];
         foreach (array_slice($this->scopes[$select]['items'], 0, $end) as [$name, $value]) {
-            if (!str_ends_with($name, '*')) {
+            if (!str_starts_with($name, self::STAR)) {
                 $items[] = [$name, $value];
                 continue;
             }
             $columns = [];
             foreach ($this->scopes[$select]['from'] as $alias => $from) {
                 $names = array_keys(isset($from['table']) ? $this->schema?->stored($from['table']) ?? [] : array_column($this->columnsOf($from['query']), 1, 0));
-                $columns[$alias] = array_map(static fn (int|string $column): array => [(string) $alias, (string) $column], $names === [] ? ['*'] : $names);
+                $columns[$alias] = array_map(static fn (int|string $column): array => [(string) $alias, (string) $column], $names === [] ? [self::STAR . '*'] : $names);
             }
-            foreach ($name === '*' ? self::star($this->scopes[$select]['joins'] ?? [], $columns) : $columns[self::lastPart(substr($name, 0, -2))] ?? [] as [$alias, $column]) {
+            foreach ($name === self::STAR . '*' ? self::star($this->scopes[$select]['joins'] ?? [], $columns) : $columns[self::lastPart(substr($name, 1, -2))] ?? [] as [$alias, $column]) {
                 $items[] = [$column, ['kind' => self::NAME, 'name' => self::quoted($alias) . '.' . self::quoted($column), 'scope' => $select, 'aliases' => '']];
             }
         }

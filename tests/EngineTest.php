@@ -515,6 +515,12 @@ final class EngineTest extends TestCase
         ] as $sql) {
             self::assertEquals([[1]], $engine->query($sql)->rows, $sql);
         }
+        foreach (['t.*', '*', 'day', '1', 'a`.`*'] as $alias) {
+            $name = '`' . str_replace('`', '``', $alias) . '`';
+            $sql = "SELECT id, `the.day` AS $name FROM t";
+            self::assertEquals([[1]], $engine->query("SELECT id FROM ($sql) q WHERE $name = 20240105 AND q.$name < 20240106")->rows, $alias);
+            self::assertEquals([[1]], $engine->query("WITH w (x, i, d) AS (SELECT '*', q.* FROM ($sql) q UNION SELECT 'q.*', 3, NULL) SELECT i FROM w WHERE d = 20240105")->rows, $alias);
+        }
         // The alias is "x.id", and not "id".
         self::assertEquals([[1, '2024-01-05']], $engine->query("SELECT id, `the.day` AS 'x.id' FROM t HAVING id = 1 AND `x.id` = 20240105")->rows);
     }
