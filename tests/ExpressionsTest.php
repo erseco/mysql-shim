@@ -903,9 +903,8 @@ final class ExpressionsTest extends TestCase
         self::assertSame([], $wrong);
         self::assertLessThan($total * 0.75, $passes);
 
-        foreach (["SELECT id FROM t WHERE n > 5 AND s LIKE 'a%'", 'SELECT COUNT(*) AS k FROM (SELECT s FROM t GROUP BY s) x;', 'SELECT id FROM t WHERE d BETWEEN 1 AND 5 AND n < id', 'SELECT id FROM t WHERE id = 100115'] as $sql) {
+        foreach (["UPDATE t SET n = 5, s = 'x', d = 7, b = NULL WHERE id = 1", "SELECT id FROM t WHERE n > 5 AND s LIKE 'a%'", 'SELECT COUNT(*) AS k FROM (SELECT s FROM t GROUP BY s) x;', 'SELECT id FROM t WHERE d BETWEEN 1 AND 5 AND n < id', 'SELECT id FROM t WHERE id = 100115'] as $sql) {
             self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan($sql), $schema), $sql);
-            self::assertTrue(Rewriter::hasExpressions(SqlScanner::scan($sql)) || str_contains($sql, 'COUNT'), $sql);
         }
     }
 

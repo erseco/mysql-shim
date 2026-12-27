@@ -70,7 +70,7 @@ final class Rewriter
     private const ROUNDED = '~\d\.\d|\.\d|\bSELECT\b|[=,(]\s*(?!VALUES\b)[A-Za-z_]\w*\s*\(|=\s*\(~i';
 
     /** An assignment after another one, whose value may have a column that the first one changed. */
-    private const ASSIGNED = '~,\s*' . self::NAME . '\s*=\s*(?!NULL\b|\?|\d+\s*(?:,|WHERE\b|$))~i';
+    private const ASSIGNED = '~,\s*' . self::NAME . '\s*=\s*+(?!NULL\b|\?|\d+\s*(?:,|WHERE\b|$))~i';
 
     /** A string literal in the numbered skeleton: NUL, its index, NUL. */
     private const LITERAL = '\x00\d+\x00';
