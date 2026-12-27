@@ -254,6 +254,56 @@ final class ConnectionTest extends TestCase
         self::assertSame($engine, (new Connection($engine, 'x'))->engine());
     }
 
+    /** Every digit is what MySQL 8.4 and MariaDB 11.8 give. An application rounds the sum to cents: 992.24, and not 992.25. */
+    public function testDoublesAreAddedInOrderAndHaveEveryDigit(): void
+    {
+        $connection = self::connection();
+        $connection->query('CREATE TABLE l (id INT PRIMARY KEY, x DOUBLE, d DECIMAL(10,3), g INT)');
+        $connection->query('INSERT INTO l VALUES (1, 752.56, 752.56, 1), (2, 239.685, 239.685, 1), (3, 0.1, 0.1, 2), (4, 0.2, 0.2, 2), (5, NULL, NULL, 3)');
+        foreach ([
+            'SELECT SUM(x), AVG(x), SUM(d), SUM(x) * 1, sum(x + 1) FROM l WHERE g = 1' => [['992.2449999999999', '496.12249999999995', '992.245', '992.2449999999999', '994.2449999999999']],
+            'SELECT g, SUM(x), SUM(DISTINCT x), AVG(x) FROM l GROUP BY g ORDER BY SUM(x) DESC' => [['1', '992.2449999999999', '992.2449999999999', '496.12249999999995'], ['2', '0.30000000000000004', '0.30000000000000004', '0.15000000000000002'], ['3', null, null, null]],
+            'SELECT id, SUM(x) OVER (ORDER BY id) AS w FROM l WHERE g = 1' => [['1', '752.56'], ['2', '992.2449999999999']],
+            'SELECT 0.1 + 0.2, 0.1e0 + 0.2e0, SUM(d) + 0.1 FROM l WHERE g = 2' => [['0.3', '0.30000000000000004', '0.4']],
+            'SELECT q.s FROM (SELECT SUM(x) AS s FROM l WHERE g = 1) q' => [['992.2449999999999']],
+            'SELECT SUM(x), ROUND(SUM(x), 2) FROM l WHERE id > 9' => [[null, null]],
+            // An integer, which a function gets in 32 bits before PHP 8.4.
+            'SELECT SUM(IFNULL(x, 3000000000)), AVG(IF(id = 5, 3000000000, x)) FROM l WHERE id IN (1, 5)' => [['3000000752.56', '1500000376.28']],
+            'SELECT ROUND(SUM(x), 2) AS total FROM l HAVING total > 100' => [['992.54']],
+            'SELECT SUM(x) FROM l HAVING SUM(x) > 100 AND AVG(x) > 1' => [['992.545']],
+            'SELECT SUM(x) FROM l HAVING SUM(x) > 1000' => [],
+            'SELECT SUM(v) FROM (SELECT IFNULL(x, 3000000000) AS v FROM l WHERE id IN (1, 5)) q' => [['3000000752.56']],
+            'WITH q AS (SELECT x AS v FROM l WHERE id = 1 UNION ALL SELECT 3000000000) SELECT SUM(v) FROM q' => [['3000000752.56']],
+            // MariaDB shows 0.30, and MySQL every digit of the first one.
+            'SELECT SUM(ROUND(x, 2)), ROUND(x, 2) + ROUND(x, 1) FROM l WHERE g = 2 GROUP BY g' => [['0.3', '0.2']],
+            // Only the main query, and all the ones of a UNION.
+            'WITH q AS (SELECT SUM(x) AS s FROM l) SELECT 0.1 + 0.2 FROM q' => [['0.3']],
+            'WITH q AS (SELECT g, x FROM l WHERE g = 1) SELECT SUM(x) FROM q' => [['992.2449999999999']],
+            'SELECT 1e0 UNION ALL SELECT 0.1 + 0.2' => [['1'], ['0.3']],
+            'SELECT SUM(x) FROM l WHERE g = 1 UNION ALL SELECT SUM(x) FROM l WHERE g = 2' => [['992.2449999999999'], ['0.30000000000000004']],
+        ] as $sql => $rows) {
+            self::assertSame($rows, $connection->query($sql)->fetch_all(), $sql);
+        }
+        self::assertSame(["SUM(IF(id = 1, x, 'ñ'))" => '752.56'], $connection->query("SELECT SUM(IF(id = 1, x, 'ñ')) FROM l")->fetch_assoc());
+        self::assertSame(["SUM(x * LENGTH('ñ')) + (1)" => '1506.12'], $connection->query("SELECT SUM(x * LENGTH('ñ')) + (1) FROM l WHERE id = 1")->fetch_assoc());
+        // A column of another table with the name of this one, and decimals that do not come from ROUND().
+        $connection->query('CREATE TABLE f (x DOUBLE(10,2), z DOUBLE)');
+        $connection->query('INSERT INTO f VALUES (0.1, 0.1), (0.2, 0.2)');
+        self::assertSame([['0.3', '0.3', '1.3', '0.30000000000000004', '0.6000000000000001']], $connection->query('SELECT SUM(x), SUM(x * 2) - SUM(x), SUM(x) + 1, SUM(z), SUM(x + z) FROM f')->fetch_all());
+        self::assertSame([['0.3']], $connection->query('SELECT SUM(v) FROM (SELECT x AS v FROM f) q')->fetch_all());
+        self::assertSame([['0.30000000000000004']], $connection->query('SELECT SUM(x) FROM l WHERE g = 2')->fetch_all());
+        self::assertSame([['0.30000000000000004']], $connection->query('SELECT SUM(IF(ROUND(x) < 1, x, 0)) FROM l WHERE g = 2')->fetch_all());
+        self::assertSame([['0.3', '0.30000000000000004']], $connection->query('SELECT SUM(IFNULL(ROUND(x, 2), 0)), MAX(x) + MIN(x) FROM l WHERE g = 2')->fetch_all());
+        self::assertSame([['0.3', '-0.3', '-0.3', '-0.30000000000000004']], $connection->query('SELECT SUM(CASE WHEN x > 0 THEN x ELSE 0 END), -SUM(x), SUM(-x), -SUM(z) FROM f')->fetch_all());
+        $connection->query('CREATE TABLE w (x DOUBLE(10,0))');
+        $connection->query('INSERT INTO w VALUES (3)');
+        self::assertSame([['0.3']], $connection->query('SELECT x * 0.1 FROM w')->fetch_all());
+        // From another database.
+        [$database] = $connection->query('SELECT DATABASE()')->fetch_row();
+        $connection->query('USE information_schema');
+        self::assertSame([['0.30000000000000004', '0.3']], $connection->query("SELECT SUM(z), SUM(x) FROM $database.f")->fetch_all());
+    }
+
     public function testNumbersDoNotDependOnThePrecisionOfPhp(): void
     {
         $connection = self::connection();

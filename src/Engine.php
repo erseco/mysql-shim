@@ -171,9 +171,9 @@ final class Engine
 
     private function run(string $sql, ScannedSql $scan): Result
     {
-        [$original, $originalScan] = [$sql, $scan];
+        [$original, $originalScan, $doubles] = [$sql, $scan, []];
         if ($this->lexical) {
-            $sql = Rewriter::rewrite($original, $scan, $this->schema);
+            $sql = Rewriter::rewrite($original, $scan, $this->schema, false, $doubles);
             if ($sql !== $original) {
                 $scan = SqlScanner::scan($sql);
             }
@@ -183,7 +183,7 @@ final class Engine
             $kind = PassthroughPolicy::directKind($scan);
             if ($kind !== null && $this->mayRunDirectly($kind, $scan)) {
                 try {
-                    $result = $this->runDirectly($kind, $scan);
+                    $result = $this->runDirectly($kind, $scan, $doubles);
                     ++$this->stats['direct'];
 
                     return $result;
@@ -198,7 +198,7 @@ final class Engine
         }
 
         try {
-            return $this->translate($sql, $scan);
+            return $this->translate($sql, $scan, $doubles);
         } catch (QueryException $e) {
             if (!$this->lexical || !str_contains($e->getMessage(), 'cannot store REAL value in INTEGER column')) {
                 throw $e;
@@ -274,11 +274,12 @@ final class Engine
         return $columns !== [] && ($special === [] || PassthroughPolicy::storesAsWritten($kind, $scan, $special));
     }
 
-    private function runDirectly(string $kind, ScannedSql $scan): Result
+    /** @param list<bool> $doubles See Result::read(). */
+    private function runDirectly(string $kind, ScannedSql $scan, array $doubles): Result
     {
         $statement = $this->pdo->query((string) $scan->sqlite);
         if ($kind === PassthroughPolicy::SELECT) {
-            return Result::read($statement);
+            return Result::read($statement, $doubles);
         }
         $rows = $statement->rowCount();
 
@@ -318,7 +319,8 @@ final class Engine
         }
     }
 
-    private function translate(string $sql, ScannedSql $scan): Result
+    /** @param list<bool> $doubles See Result::read(). */
+    private function translate(string $sql, ScannedSql $scan, array $doubles = []): Result
     {
         $translator = $this->translator();
         $skeleton = $scan->skeleton;
@@ -371,7 +373,7 @@ final class Engine
         }
 
         if ($statement->columnCount() > 0) {
-            return Result::read($statement);
+            return Result::read($statement, $doubles);
         }
 
         $rows = $statement->rowCount();

@@ -205,6 +205,9 @@ final class Expressions
     private array $named = [];
     /** @var array<int, true> The places of the values that it selects, up to now. */
     private array $items = [];
+    /** @var list<bool> Whether each column of the result is a DOUBLE, up to the first star. */
+    private array $doubles = [];
+
     /** Whether a name was used before the FROM that explains it. */
     private bool $early = false;
     private int $wrapped = 0;
@@ -232,8 +235,9 @@ final class Expressions
      * @param list<string> $literals      The string literals, by index.
      * @param bool         $roundIntegers Round what is assigned to an integer column. MySQL always does;
      *                                    SQLite only complains when the value has decimals.
+     * @param list<bool>   $doubles       Gets whether each column of the result is a DOUBLE, up to the first star.
      */
-    public static function rewrite(string $sql, array &$literals, ?Schema $schema = null, bool $roundIntegers = false, array $names = []): string
+    public static function rewrite(string $sql, array &$literals, ?Schema $schema = null, bool $roundIntegers = false, array $names = [], array &$doubles = []): string
     {
         // A string next to a word needs a space if it becomes a number: WHERE'5' < n. Not in _utf8mb4'a' or x'ff'.
         // So does a parenthesis that may become a call: AND(a)^(b).
@@ -254,6 +258,8 @@ final class Expressions
                 break;
             }
         }
+
+        $doubles = $pass->doubles;
 
         return $rewritten ?? $sql;
     }
@@ -277,7 +283,7 @@ final class Expressions
 
     private function statement(): ?string
     {
-        [$this->at, $this->clause, $this->wrapped, $this->target, $this->targetColumns, $this->joins, $this->assigned] = [0, '', 0, '', null, [], []];
+        [$this->at, $this->clause, $this->wrapped, $this->target, $this->targetColumns, $this->joins, $this->assigned, $this->doubles] = [0, '', 0, '', null, [], [], []];
         $text = $this->level(true)['text'];
 
         return $this->at === $this->count ? $text : null;
@@ -580,15 +586,22 @@ final class Expressions
                 // MySQL calls it what the statement says, and not what it has become. A column has its own name, also in parentheses.
                 $isStar = str_ends_with($written, '*');
                 $isColumn = isset($value['operand']['name']) && !$isStar;
+                if (($this->scopes[$this->scope]['outer'] ?? null) === 0 && count($this->doubles) >= $index && !$isStar) {
+                    // Every query of a UNION has to give one. A DOUBLE(10,2) has two decimals, and in MariaDB ROUND(x, 2) too.
+                    $this->doubles[$index] = $value['operand'] !== null && $this->scale($value['operand']) === -1 && ($this->doubles[$index] ?? true);
+                }
                 $name = $isColumn ? self::lastPart($value['operand']['name']) : $this->nameOf($written);
                 $alias = $this->alias($value, $index, $isStar ? self::STAR . $written : $name);
                 if ($this->target !== '') {
                     return [$this->store(['text' => $text] + $value, $this->target, $this->targetColumn($index)) . $alias, $value];
                 }
                 $isRenamed = $text !== $written || ($isColumn && str_starts_with($written, '('));
+                if ($alias === '' && preg_match('~^[\x01-\x7f]+$~D', $name) !== 1) {
+                    // The translator only takes names in ASCII. A sum is called like it is written, so SQLite adds it.
+                    return [(string) preg_replace(['~\bMYSQL_(SUM|AVG)_DOUBLE\(\(((?:[^()]++|\((?2)\))*+)\) \* 1\.0\)~', '~\bMYSQL_(SUM|AVG)_DOUBLE\(~'], ['$1($2)', '$1('], $text), $value];
+                }
 
-                // The translator only takes names in ASCII.
-                return [$text . ($alias === '' && $isRenamed && preg_match('~^[\x01-\x7f]+$~D', $name) === 1 ? ' AS ' . self::quoted($name) : $alias), $value];
+                return [$text . ($alias === '' && $isRenamed ? ' AS ' . self::quoted($name) : $alias), $value];
             case 'BY':
             case 'ORDER BY':
                 $value = $this->expression();
@@ -804,7 +817,9 @@ final class Expressions
         if ($this->token($this->at) !== '(') {
             return $text;
         }
+        $doubles = $this->doubles;
         $query = $this->group();
+        $this->doubles = $doubles;
         $this->keep($this->queries[$key], ['selects' => $query['selects'], 'names' => $columns]);
 
         return $text . $query['text'];
@@ -1362,6 +1377,7 @@ final class Expressions
         if ($isDistinct) {
             $text .= $this->space() . $this->tokens[$this->at++] . $this->space();
         }
+        $opening = $text;
         [$named, $assigned] = [$this->named, $this->assigned];
         if ($word === 'VALUES') {
             // The row that an INSERT could not add.
@@ -1417,6 +1433,11 @@ final class Expressions
         };
         $value = self::value($text, $kind);
         $scale = $this->scaleOf($word, $arguments['items']);
+        if ($scale !== null && $scale < 0 && ($word === 'SUM' || $word === 'AVG') && !$isDistinct && $text === $opening . $inner . ')') {
+            // The servers add in order. A window needs the function of SQLite.
+            // Before PHP 8.4, a function gets an integer in 32 bits.
+            $value = self::value('MYSQL_' . $word . '_DOUBLE(' . ($only !== null && $this->storages($only) === ['REAL'] ? $inner : '(' . $inner . ') * 1.0') . ')', $kind);
+        }
         if ($scale !== null) {
             return ($this->rounded($word, $arguments['items']) ?? $value) + ['scale' => $scale];
         }
@@ -1511,7 +1532,7 @@ final class Expressions
                     return self::value('CAST(' . $this->asNumber($source)['text'] . ' AS SIGNED)', self::NUMERIC);
                 }
                 if ($isNumber && !$this->isInteger($source)) {
-                    return self::value('CAST(' . ($this->scale($source) === -1 ? 'MYSQL_ROUND_DOUBLE(' : 'ROUND(') . $source['text'] . ') AS SIGNED)', self::NUMERIC);
+                    return self::value('CAST(' . (($this->scale($source) ?? 0) < 0 ? 'MYSQL_ROUND_DOUBLE(' : 'ROUND(') . $source['text'] . ') AS SIGNED)', self::NUMERIC);
                 }
                 if ($kind === self::UNKNOWN || $kind === self::MIXED) {
                     return self::value('CAST(mysql_signed(quote(' . $source['text'] . ')) AS SIGNED)', self::NUMERIC);
@@ -2494,7 +2515,8 @@ final class Expressions
 
     /**
      * How many digits a number has after the point when MySQL works it out exactly: an integer, a DECIMAL and what is
-     * computed from them. It is -1 for a DOUBLE, which it rounds in binary, and null when it is not known.
+     * computed from them. It is -1 for a DOUBLE, which it rounds in binary, -2 for one that MySQL shows with a number
+     * of decimals, as a DOUBLE(10,2) or in MariaDB after ROUND(x, 2), and null when it is not known.
      */
     private function scale(?array $value): ?int
     {
@@ -2517,7 +2539,12 @@ final class Expressions
     /** @param list<int|null> $scales */
     private static function commonScale(array $scales): ?int
     {
-        return $scales === [] || in_array(null, $scales, true) ? null : (min($scales) < 0 ? -1 : max($scales));
+        if ($scales === [] || in_array(null, $scales, true)) {
+            return null;
+        }
+        $doubles = array_filter($scales, static fn (int $scale): bool => $scale < 0);
+
+        return max($doubles === [] ? $scales : $doubles);
     }
 
     /** @param list<array|null> $arguments */
@@ -2535,6 +2562,10 @@ final class Expressions
         }
         $scale = self::commonScale(array_map($this->scale(...), array_values(array_filter($arguments, static fn (?array $value): bool => $value === null || $value['kind'] !== self::NULL))));
 
+        if ($function === 'ROUND' && $scale === -1) {
+            return -2;
+        }
+
         return $function === 'AVG' && $scale !== null && $scale >= 0 ? $scale + self::DIVISION : $scale;
     }
 
@@ -2550,7 +2581,7 @@ final class Expressions
             return null;
         }
         $digits = $arguments[1]['text'] ?? '0';
-        $isDouble = $this->scale($number) === -1;
+        $isDouble = ($this->scale($number) ?? 0) < 0;
         $text = $isDouble ? 'MYSQL_ROUND_DOUBLE(' . $number['text'] . ', ' . $digits . ')' : $this->exact($number)['text'];
         if ($text === $number['text']) {
             return null;

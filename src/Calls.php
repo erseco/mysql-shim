@@ -307,7 +307,7 @@ final class Calls
         if ($node->rule_name === 'sumExpr' && !$node->has_child_node('windowingClause')) {
             return true;
         }
-        if ($node->rule_name === 'functionCall' && stripos((string) $node->get_first_descendant_token()?->get_value(), 'group_concat') === 0) {
+        if ($node->rule_name === 'functionCall' && preg_match('~^(?:group_concat|mysql_(?:sum|avg)_double)~i', (string) $node->get_first_descendant_token()?->get_value()) === 1) {
             return true;
         }
         foreach ($node->get_child_nodes() as $child) {

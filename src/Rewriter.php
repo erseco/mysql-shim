@@ -84,9 +84,11 @@ final class Rewriter
     /**
      * @param Schema|null $schema        Tells the type of a column. Without it, only what the statement says is known.
      * @param bool        $roundIntegers See Expressions::rewrite().
+     * @param list<bool>  $doubles       See Expressions::rewrite().
      */
-    public static function rewrite(string $sql, ScannedSql $scan, ?Schema $schema = null, bool $roundIntegers = false): string
+    public static function rewrite(string $sql, ScannedSql $scan, ?Schema $schema = null, bool $roundIntegers = false, array &$doubles = []): string
     {
+        $doubles = [];
         $skeleton = $scan->skeleton;
         $constructs = preg_match(self::TRIGGER, $skeleton) === 1;
         $expressions = ($roundIntegers && !str_contains($skeleton, '/*!')) || self::hasExpressions($scan, $schema);
@@ -114,7 +116,7 @@ final class Rewriter
         }
         if ($expressions || $names !== []) {
             $schema?->refresh();
-            $rewritten = Expressions::rewrite($rewritten, $literals, $schema, $roundIntegers, $names);
+            $rewritten = Expressions::rewrite($rewritten, $literals, $schema, $roundIntegers, $names, $doubles);
         }
         if ($rewritten === $numbered) {
             return $sql;
@@ -152,6 +154,9 @@ final class Rewriter
             }
         }
         // The rest depends on the columns, and a pass takes longer than most statements.
+        if ($schema !== null && preg_match_all('~\b(?:SUM|AVG)\s*(\((?:[^()]++|(?1))*+\))~i', $skeleton, $added) > 0 && $schema->has('double', self::names(implode(' ', $added[1])))) {
+            return true;
+        }
         if (preg_match('~\b(?:LIKE|REGEXP|RLIKE)\b~i', $skeleton) === 1) {
             preg_match_all('~(\S+)\s+(?:NOT\s+)?(?:LIKE|REGEXP|RLIKE)\s+(?:\?[),;]*+(?!\S)|(\S+))~i', $skeleton, $sides);
             $sides = trim(implode(' ', [...$sides[1], ...$sides[2]]));

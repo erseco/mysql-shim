@@ -20,9 +20,9 @@ final class Schema
 
     /** @var array<string, array<string, string>> */
     private array $storage = [];
-    /** @var array<string, array<string, array{type: string, scale: int, extra: string}>> */
+    /** @var array<string, array<string, array{type: string, scale: int|null, extra: string}>> */
     private array $columns = [];
-    /** @var array<string, array<string, array{type: string, scale: int, extra: string}>> */
+    /** @var array<string, array<string, array{type: string, scale: int|null, extra: string}>> */
     private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
@@ -70,19 +70,22 @@ final class Schema
         return $this->described($table)[strtolower($column)]['type'] ?? null;
     }
 
-    /** The digits after the point of a column with exact numbers, -1 for a FLOAT or a DOUBLE, and null for any other type. */
+    /**
+     * The digits after the point of a column with exact numbers, -1 for a FLOAT or a DOUBLE, -2 for a DOUBLE(10,2), and
+     * null for any other type.
+     */
     public function scale(string $table, string $column): ?int
     {
         $definition = $this->described($table)[strtolower($column)] ?? ['type' => '', 'scale' => 0];
 
         return match ($definition['type']) {
             'decimal', 'tinyint', 'smallint', 'mediumint', 'int', 'bigint' => $definition['scale'],
-            'float', 'double' => -1,
+            'float', 'double' => $definition['scale'] === null ? -1 : -2,
             default => null,
         };
     }
 
-    /** @return array<string, array{type: string, scale: int, extra: string}> */
+    /** @return array<string, array{type: string, scale: int|null, extra: string}> */
     private function described(string $table): array
     {
         return $this->types[$table] ??= ($this->isTemporary($table) ? null : $this->records('main._wp_sqlite_mysql_information_schema_columns', $table))
@@ -92,21 +95,21 @@ final class Schema
     /**
      * Whether some table has a column of a kind with one of these names. True when it is not known.
      *
-     * @param 'date'|'text'|'binary'|'number'|'bytes' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB.
+     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE.
      * @param list<string>                            $names In lower case.
      */
     public function has(string $kind, array $names): bool
     {
         $this->refresh();
         if ($this->names === null) {
-            $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => []];
+            $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => []];
             foreach (['main._wp_sqlite_mysql_information_schema_columns', 'temp._wp_sqlite_mysql_information_schema_tmp_columns'] as $i => $from) {
                 try {
                     $columns = $this->pdo->query("SELECT DISTINCT LOWER(column_name), CASE WHEN data_type IN ('date', 'datetime', 'timestamp', 'time') THEN 'date'"
                         . " WHEN data_type IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint', 'decimal', 'float', 'double') THEN 'number'"
                         . " WHEN data_type IN ('binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob')"
                         . " OR data_type LIKE 'geom%' OR data_type LIKE '%point' OR data_type LIKE '%linestring' OR data_type LIKE '%polygon' THEN 'bytes' ELSE 'text' END,"
-                        . " collation_name LIKE '%\\_bin' ESCAPE '\\' FROM $from")->fetchAll(\PDO::FETCH_NUM);
+                        . " collation_name LIKE '%\\_bin' ESCAPE '\\', data_type IN ('float', 'double') FROM $from")->fetchAll(\PDO::FETCH_NUM);
                 } catch (\PDOException) {
                     if ($i === 0) {
                         // The translator has not made its tables yet.
@@ -114,8 +117,11 @@ final class Schema
                     }
                     continue;
                 }
-                foreach ($columns as [$name, $type, $isBinary]) {
+                foreach ($columns as [$name, $type, $isBinary, $isDouble]) {
                     $found[$type][$name] = true;
+                    if ($isDouble) {
+                        $found['double'][$name] = true;
+                    }
                     if ($isBinary) {
                         $found['binary'][$name] = true;
                     }
@@ -130,7 +136,7 @@ final class Schema
     /**
      * What the translator wrote about the columns of a table.
      *
-     * @return array<string, array{type: string, scale: int, extra: string}>|null Null when it has not made its tables yet.
+     * @return array<string, array{type: string, scale: int|null, extra: string}>|null Null when it has not made its tables yet.
      */
     private function records(string $from, string $table): ?array
     {
@@ -146,7 +152,7 @@ final class Schema
     /**
      * @param list<array{0: mixed, 1: mixed, 2: mixed, 3: mixed}> $columns
      *
-     * @return array<string, array{type: string, scale: int, extra: string}>
+     * @return array<string, array{type: string, scale: int|null, extra: string}>
      */
     private static function byName(array $columns): array
     {
@@ -154,7 +160,7 @@ final class Schema
         foreach ($columns as [$name, $type, $scale, $extra]) {
             $byName[strtolower((string) $name)] = [
                 'type' => strtolower((string) $type),
-                'scale' => (int) $scale,
+                'scale' => $scale === null ? null : (int) $scale,
                 'extra' => strtolower((string) $extra),
             ];
         }
@@ -183,7 +189,7 @@ final class Schema
     /**
      * The columns of a table in their order, by name in lower case.
      *
-     * @return array<string, array{type: string, scale: int, extra: string}> Empty for a table that is unknown.
+     * @return array<string, array{type: string, scale: int|null, extra: string}> Empty for a table that is unknown.
      */
     public function columns(string $table): array
     {

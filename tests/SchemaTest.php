@@ -39,7 +39,7 @@ final class SchemaTest extends TestCase
         $expected = [
             'id' => ['type' => 'bigint', 'scale' => 0, 'extra' => 'auto_increment'],
             'price' => ['type' => 'decimal', 'scale' => 5, 'extra' => ''],
-            'note' => ['type' => 'text', 'scale' => 0, 'extra' => ''],
+            'note' => ['type' => 'text', 'scale' => null, 'extra' => ''],
         ];
         self::assertSame($expected, $schema->columns('t'));
         self::assertSame($expected, $schema->columns('t'));
@@ -134,7 +134,7 @@ final class SchemaTest extends TestCase
         self::assertSame([
             'id' => ['type' => 'int', 'scale' => 0, 'extra' => 'auto_increment'],
             'price' => ['type' => 'decimal', 'scale' => 3, 'extra' => ''],
-            'day' => ['type' => 'date', 'scale' => 0, 'extra' => ''],
+            'day' => ['type' => 'date', 'scale' => null, 'extra' => ''],
         ], $schema->columns('t'));
         self::assertSame(['id' => 'INTEGER', 'price' => 'REAL', 'day' => 'TEXT'], $schema->stored('t'));
 
