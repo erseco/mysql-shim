@@ -34,8 +34,8 @@ final class Geometry
             Functions::define($pdo, $name, self::fromText(...), -1);
         }
         foreach (['Point', 'LineString', 'Polygon'] as $kind) {
-            Functions::define($pdo, 'ST_' . $kind . 'FromText', static function (?string $text, mixed $srid = 0) use ($kind): ?string {
-                $value = self::fromText($text, $srid);
+            Functions::define($pdo, 'ST_' . $kind . 'FromText', static function (?string $text, mixed $srid = 0, ?string $options = '') use ($kind): ?string {
+                $value = self::fromText($text, $srid, $options);
 
                 return $value === null || self::kind($value) === strtoupper($kind) ? $value : throw self::invalid();
             }, -1);
@@ -54,9 +54,9 @@ final class Geometry
     }
 
     /** What is stored for a geometry in WKT. */
-    private static function fromText(?string $text, mixed $srid = 0): ?string
+    private static function fromText(?string $text, mixed $srid = 0, ?string $options = ''): ?string
     {
-        if ($text === null || $srid === null) {
+        if ($text === null || $srid === null || $options === null) {
             return null;
         }
         $at = 0;
@@ -65,7 +65,7 @@ final class Geometry
             throw self::invalid();
         }
 
-        return pack('V', (int) $srid) . self::binary((int) $srid === self::LATITUDE_FIRST ? self::swapped($geometry) : $geometry);
+        return pack('V', (int) $srid) . self::binary((int) $srid === self::LATITUDE_FIRST && stripos($options, 'long-lat') === false ? self::swapped($geometry) : $geometry);
     }
 
     /** @return array{string, array} The kind, and its points, or the geometries that it has. */

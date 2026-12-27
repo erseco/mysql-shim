@@ -247,6 +247,31 @@ const TRANSLATOR_PATCHES = [
         'from' => "\t\t\treturn sprintf( 'AND %s', \$value );\n",
         'to' => "\t\t\t// mysql-shim: show-condition.\n\t\t\treturn sprintf( 'AND (%s)', \$value );\n",
     ],
+    // A geometry is stored in the bytes that MySQL uses: see Geometry. In a text column, SQLite compares them up to the
+    // first zero, and any two points are equal.
+    'geometry-types' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => ''
+            . "\t\t'geometry'           => 'TEXT',\n"
+            . "\t\t'point'              => 'TEXT',\n"
+            . "\t\t'linestring'         => 'TEXT',\n"
+            . "\t\t'polygon'            => 'TEXT',\n"
+            . "\t\t'multipoint'         => 'TEXT',\n"
+            . "\t\t'multilinestring'    => 'TEXT',\n"
+            . "\t\t'multipolygon'       => 'TEXT',\n"
+            . "\t\t'geomcollection'     => 'TEXT',\n"
+            . "\t\t'geometrycollection' => 'TEXT',\n",
+        'to' => "\t\t// mysql-shim: geometry-types.\n"
+            . "\t\t'geometry'           => 'BLOB',\n"
+            . "\t\t'point'              => 'BLOB',\n"
+            . "\t\t'linestring'         => 'BLOB',\n"
+            . "\t\t'polygon'            => 'BLOB',\n"
+            . "\t\t'multipoint'         => 'BLOB',\n"
+            . "\t\t'multilinestring'    => 'BLOB',\n"
+            . "\t\t'multipolygon'       => 'BLOB',\n"
+            . "\t\t'geomcollection'     => 'BLOB',\n"
+            . "\t\t'geometrycollection' => 'BLOB',\n",
+    ],
     // The tables of information_schema about what this library does not have: they exist, and are empty.
     'empty-information-schema-tables' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',

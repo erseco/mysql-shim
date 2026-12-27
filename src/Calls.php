@@ -70,6 +70,8 @@ final class Calls
             $name === 'TRUNCATE' && $count === 2, $name === 'ROUND' && $count > 0 && $count < 3 => 'CAST(' . self::php($name, $arguments) . ' AS NUMERIC)',
             // A DOUBLE, which is rounded in another way: see Expressions.
             $name === 'MYSQL_ROUND_DOUBLE' => 'CAST(mysql_round_double(CAST(' . $arguments[0] . ' AS REAL), CAST(' . ($arguments[1] ?? '0') . ' AS INTEGER)) AS NUMERIC)',
+            // Bytes, and not a text.
+            str_starts_with($name, 'ST_') && preg_match('~(?:FROMTEXT|ASBINARY|ASWKB)$~D', $name) === 1 => 'CAST(' . $name . '(' . implode(', ', $arguments) . ') AS BLOB)',
             // The integer division of MySQL: see Expressions.
             $name === 'MYSQL_DIV' && $count === 2 => 'CAST(' . $arguments[0] . ' / ' . $arguments[1] . ' AS INTEGER)',
             $name === 'FROM_UNIXTIME' && $count === 1 => 'DATETIME(' . $arguments[0] . " + 0, 'unixepoch')",

@@ -106,9 +106,11 @@ final class Accents
         }
         if ($changed !== []) {
             // What another change has already written may have one of these inside.
+            // The longest first: ORDER BY name is also the start of ORDER BY name, id.
+            uasort($changed, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
             foreach ($changed as $new => $old) {
                 $end = preg_match('~[\w$\x80-\xff]$~D', $old) === 1 ? '(?![\w$\x80-\xff])' : '';
-                $keys = array_map(static fn (int|string $key): string => (string) preg_replace_callback('~' . preg_quote($old, '~') . $end . '~', static fn (): string => $new, (string) $key), array_keys($names));
+                $keys = array_map(static fn (int|string $key): string => (string) preg_replace_callback('~(?<![\w$\x80-\xff])' . preg_quote($old, '~') . $end . '~', static fn (): string => $new, (string) $key), array_keys($names));
                 $names = array_combine($keys, $names);
             }
             $names += $changed;

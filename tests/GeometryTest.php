@@ -85,6 +85,15 @@ final class GeometryTest extends TestCase
         self::assertSame([[28.0]], $engine->query("SELECT ST_X(g) FROM m WHERE ST_GeometryType(g) = 'POINT'")->rows);
     }
 
+    /** An option of MySQL, which MariaDB does not have. */
+    public function testTheLongitudeFirst(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $long = "ST_GeomFromText('POINT(-16 28)', 4326, 'axis-order=long-lat')";
+
+        self::assertSame([['POINT(28 -16)', 1]], $engine->query("SELECT ST_AsText($long), ST_PointFromText('POINT(28 -16)', 4326) = $long")->rows);
+    }
+
     /** What a dump of MySQL has, and what is not a geometry. */
     public function testTheBytesOfAnotherServer(): void
     {

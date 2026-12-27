@@ -104,7 +104,8 @@ final class Schema
                 try {
                     $columns = $this->pdo->query("SELECT DISTINCT LOWER(column_name), CASE WHEN data_type IN ('date', 'datetime', 'timestamp', 'time') THEN 'date'"
                         . " WHEN data_type IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint', 'decimal', 'float', 'double') THEN 'number'"
-                        . " WHEN data_type IN ('binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob') THEN 'bytes' ELSE 'text' END,"
+                        . " WHEN data_type IN ('binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob')"
+                        . " OR data_type LIKE 'geom%' OR data_type LIKE '%point' OR data_type LIKE '%linestring' OR data_type LIKE '%polygon' THEN 'bytes' ELSE 'text' END,"
                         . " collation_name LIKE '%\\_bin' ESCAPE '\\' FROM $from")->fetchAll(\PDO::FETCH_NUM);
                 } catch (\PDOException) {
                     if ($i === 0) {

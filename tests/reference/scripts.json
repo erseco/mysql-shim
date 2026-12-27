@@ -5150,6 +5150,13 @@
             ]
         },
         {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
             "columns": ["phone"],
             "rows": [
                 ["34600999999"],
@@ -5234,10 +5241,18 @@
                 ["5", "5000.00000", "1", "1.20", "4"]
             ]
         },
+        "done",
+        "done",
+        {
+            "columns": ["id", "i", "d"],
+            "rows": [
+                ["1", "2", "2.00000"],
+                ["5", "3", "3.00000"]
+            ]
+        },
         {
             "columns": ["id"],
             "rows": [
-                ["1"],
                 ["3"],
                 ["4"]
             ]
@@ -5331,6 +5346,59 @@
             "columns": ["GROUP_CONCAT(id ORDER BY name)", "GROUP_CONCAT(id ORDER BY name_order SEPARATOR ';')"],
             "rows": [
                 ["3,2,1", "2;1;3"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(id ORDER BY name SEPARATOR ';')", "GROUP_CONCAT(id ORDER BY name, name_order SEPARATOR ';')"],
+            "rows": [
+                ["3;2;1", "3;2;1"]
+            ]
+        }
+    ],
+    "geometries are compared by their bytes": [
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["COUNT(DISTINCT g)"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id", "id"],
+            "rows": [
+                ["1", "1"],
+                ["2", "2"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id", "HEX(g)"],
+            "rows": [
+                ["1", "00000000010100000000000000000000000000000000000000"],
+                ["2", "0000000001010000000000000000001C400000000000002240"],
+                ["3", null]
+            ]
+        },
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["9"]
+            ]
+        },
+        {
+            "columns": ["ST_AsText(ls)"],
+            "rows": [
+                ["LINESTRING(0 0,1 1)"]
             ]
         }
     ],

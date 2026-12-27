@@ -830,7 +830,7 @@ final class Expressions
         unset($this->assigned[$name]);
         if (($this->target !== '' || count($this->scopes[0]['from']) === 1) && strcasecmp($stored, 'DEFAULT') !== 0) {
             // An integer column gives the next ones what it holds, and not what it was given.
-            $this->assigned[$name] = isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value)
+            $this->assigned[$name] = isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value) && preg_match('~^-?\d+$~D', $stored) !== 1
                 ? self::value('CAST(ROUND(' . $value['text'] . ', 0) AS SIGNED)', self::NUMERIC)
                 : ['text' => '(' . $stored . ')'] + ($value['operand'] ?? $value);
         }
@@ -2576,7 +2576,9 @@ final class Expressions
             return [$left, $right];
         }
         // MySQL compares a quotient with more digits than it shows: 1 / 3 is not 0.3333.
-        $exact = fn (array $value): array => preg_match('~/|\bAVG\s*\(~i', $value['text']) === 1 ? ['text' => 'MYSQL_EXACT(' . $value['text'] . ')'] + $value : $this->exact($value);
+        // Before PHP 8.4, a function gets an integer in 32 bits. What is already rounded needs nothing else.
+        $exact = fn (array $value): array => preg_match('~/|\bAVG\s*\(~i', $value['text']) === 1 && (isset($value['precedence']) || preg_match('~^(?:ROUND|TRUNCATE|FLOOR|CEIL|CEILING)\s*\(~i', $value['text']) !== 1)
+            ? ['text' => 'MYSQL_EXACT((' . $value['text'] . ') * 1.0)'] + $value : $this->exact($value);
 
         return [$exact($left), $exact($right)];
     }
