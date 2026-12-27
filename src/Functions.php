@@ -675,6 +675,10 @@ final class Functions
         if ($quoted === 'NULL') {
             return null;
         }
+        if ($quoted[0] === 'X') {
+            // Bytes.
+            $quoted = "'" . hex2bin(substr($quoted, 2, -1));
+        }
         if ($quoted[0] === "'") {
             return preg_match('~^\'\s*([+-]?\d+)~', $quoted, $integer) === 1 ? $integer[1] : '0';
         }

@@ -93,6 +93,26 @@ final class AccentsTest extends TestCase
         self::assertCount(3, $rows);
     }
 
+    /** The name was in one table when the first query ran, and it is in two for the second one. */
+    public function testAnotherConnectionAddsAColumn(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'shim');
+        try {
+            [$one, $two] = [Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]), Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR])];
+            $one->query('CREATE TABLE a (id INT, name VARCHAR(20))');
+            $one->query('CREATE TABLE b (id INT)');
+            $one->query("INSERT INTO a VALUES (1, 'zeta'), (2, 'Álava')");
+            $one->query('INSERT INTO b VALUES (1), (2)');
+            $sql = 'SELECT a.* FROM a JOIN b ON a.id = b.id WHERE a.id > (0) ORDER BY name';
+            self::assertSame([[2, 'Álava'], [1, 'zeta']], $one->query($sql)->rows);
+            $two->query('ALTER TABLE b ADD COLUMN name VARCHAR(20)');
+            self::assertSame([[2, 'Álava'], [1, 'zeta']], $one->query($sql)->rows);
+        } finally {
+            unset($one, $two);
+            unlink($file);
+        }
+    }
+
     public function testABinaryColumnOnTheRight(): void
     {
         self::assertSame([[2]], self::engine()->query("SELECT id FROM p WHERE 'A' LIKE code")->rows);

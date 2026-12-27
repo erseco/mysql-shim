@@ -166,7 +166,8 @@ final class Accents
             $gap = $left[0] === '(' ? ' ' : '';
             $folded = $gap . self::folded($left, $sql, $schema) . $like . $right;
             if ($m[0][1] < $from) {
-                $names[$folded] = $text;
+                // An item of its own starts after the space.
+                $names += [$folded => $text, ltrim($folded) => $text];
             }
 
             return $folded;
@@ -277,7 +278,8 @@ final class Accents
     private static function item(string $text): array
     {
         $text = trim((string) preg_replace('~^\s*(?:(?:ALL|DISTINCT|DISTINCTROW|HIGH_PRIORITY|STRAIGHT_JOIN|SQL_\w+)\s+)+~i', '', $text));
-        if (preg_match('~^(.*?[\w$`)\x80-\xff])\s+(?:AS\s+)?(`[^`]*`|[\w$\x80-\xff]+)$~Dis', $text, $match) === 1) {
+        // After an operator it is not a name: a AND b.
+        if (preg_match('~^(.*?[\w$`)\x80-\xff])(?<!\bAND|\bOR|\bXOR|\bNOT|\bDIV|\bMOD|\bLIKE|\bREGEXP|\bRLIKE|\bIS|\bIN|\bBINARY|\bCOLLATE)\s+(?:AS\s+)?(`[^`]*`|[\w$\x80-\xff]+)$~Dis', $text, $match) === 1) {
             return [$match[1], strtolower(trim($match[2], '`'))];
         }
 
@@ -306,13 +308,20 @@ final class Accents
                 return $item;
             }
         }
-        // A column that a star gives, or that is not selected. Two tables may have it.
+        if (preg_match('~\bNATURAL\b|\bUSING\s*\((?:[^()]*[\s,`])?' . preg_quote($name, '~') . '[\s,`)]~i', $query['from']) === 1) {
+            // One column for the two tables.
+            return $value;
+        }
+        // A column that a star gives, or that is not selected. Two tables may have it, and also a subquery that names it.
+        preg_match_all('~\((?:[^()]++|(?R))*+\)~', $query['from'], $inside);
+        $inSubquery = in_array($name, Rewriter::names(implode(' ', $inside[0])), true);
         $from = (string) preg_replace(['~(\((?:[^()]++|(?1))*+\))~', '~\b(?:WHERE|GROUP|HAVING)\b.*~is'], ['()', ''], $query['from']);
         preg_match_all('~(?:\bFROM|\bJOIN|,)\s+(\(\)|' . self::NAME . ')(?:\s+(?:AS\s+)?(?!(?:ON|USING|JOIN|LEFT|RIGHT|INNER|CROSS|NATURAL|STRAIGHT_JOIN|USE|FORCE|IGNORE)\b)(`[^`]*`|[\w$\x80-\xff]++))?~i', $from, $tables, PREG_SET_ORDER);
         $holders = [];
+        $schema->refresh();
         foreach (count($tables) > 1 ? $tables : [] as $table) {
             $source = (string) (array_slice(Rewriter::names($table[1]), -1)[0] ?? '');
-            if ($source === '' || isset($schema->columns($source)[$name])) {
+            if ($source === '' ? $inSubquery : isset($schema->columns($source)[$name])) {
                 $holders[] = strtolower(trim($table[2] ?? $source, '`'));
             }
         }
@@ -351,7 +360,7 @@ final class Accents
     private static function hasAlias(array $names, string $sql): bool
     {
         // After AS, or right after a value: not after a word that comes before a column.
-        preg_match_all('~(?:\bAS\s+|(?<!\bSELECT|\bDISTINCT|\bBY|\bWHERE|\bAND|\bOR|\bON|\bNOT)(?<=[\w`)])\s+)(' . self::NAME . ')(?=\s*(?:,|\)|$|\bFROM\b))~i', $sql, $given);
+        preg_match_all('~(?:\bAS\s+|(?<!\bSELECT|\bDISTINCT|\bBY|\bWHERE|\bAND|\bOR|\bON|\bNOT|\bFROM|\bJOIN)(?<=[\w`)])\s+)(' . self::NAME . ')(?=\s*(?:,|\)|$|\bFROM\b))~i', $sql, $given);
 
         return array_intersect($names, Rewriter::names(implode(' ', $given[1]))) !== [];
     }
