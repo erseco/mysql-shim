@@ -1262,6 +1262,9 @@ return [
         'SELECT COUNT(DISTINCT name COLLATE utf8mb4_bin) FROM p',
         "SELECT id FROM p WHERE name LIKE 'J%' COLLATE utf8mb4_bin ORDER BY id",
         "SELECT id FROM p WHERE name = 'jose' COLLATE 'utf8mb4_spanish_ci' ORDER BY id",
+        "INSERT INTO p VALUES (20, '10'), (21, '7'), (22, '3')",
+        'SELECT id FROM p WHERE id > 19 AND name COLLATE utf8mb4_0900_as_cs > 5 ORDER BY id',
+        'SELECT id FROM p WHERE id > 19 AND name COLLATE utf8mb4_spanish_ci > 5 ORDER BY id',
     ],
     'accents in every clause' => [
         'CREATE TABLE p (id INT, name VARCHAR(20)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',

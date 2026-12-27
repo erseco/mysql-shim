@@ -13,6 +13,8 @@ namespace MysqlShim;
  */
 final class Collations
 {
+    private const NAME = '(?:utf8(?:mb[34])?|latin[1257]|ascii|cp125[0167]|ucs2|utf16|utf32)_\w+';
+
     /** The ones that this library writes. */
     public static function register(\PDO $pdo): void
     {
@@ -22,7 +24,7 @@ final class Collations
     /** Whether an error of SQLite is that it does not know a collation of MySQL. Now it does. */
     public static function learn(\PDO $pdo, string $error): bool
     {
-        if (preg_match('~no such collation sequence: ((?:utf8(?:mb[34])?|latin[1257]|ascii|cp125[0167]|ucs2|utf16|utf32)_\w+)~i', $error, $missing) !== 1) {
+        if (preg_match('~no such collation sequence: (' . self::NAME . ')~i', $error, $missing) !== 1) {
             return false;
         }
         self::define($pdo, $missing[1], self::comparison(strtolower($missing[1])));

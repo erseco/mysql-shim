@@ -35,7 +35,7 @@ final class Rewriter
         '~(?:\b(?:FROM|JOIN)|,|\()\s*\(\s*SELECT\b~i',
         // The result of a call, a string or a number on the left.
         '~[)?]\s*(?:[<>=]|!=|(?:NOT\s+)?(?:IN|BETWEEN)\b)~i', '~(?<![\w`.])\d+(?:\.\d*)?\s*(?:[<>=]|!=|(?:NOT\s+)?(?:IN|BETWEEN)\b)~i',
-        '~(?:\b(?:END|NULL|TRUE|FALSE)|_bin|_ci)\s*(?:[<>=]|!=|(?:NOT\s+)?(?:IN|BETWEEN)\b)~i',
+        '~(?:\b(?:END|NULL|TRUE|FALSE)|_bin|_c[is])\s*(?:[<>=]|!=|(?:NOT\s+)?(?:IN|BETWEEN)\b)~i',
         // Something on the left of a call.
         '~(?:(?:[<>=]|\bBETWEEN(?:\s+\S+\s+AND)?)\s*(?:`?\w+`?\s*)?|\bIN\s*\([^()]*)\(~i',
         // A comparison in ORDER BY or GROUP BY, where a date may have an alias.
