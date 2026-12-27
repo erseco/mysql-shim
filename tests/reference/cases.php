@@ -163,7 +163,7 @@ return [
         "SELECT RIGHT('foobar', 3), RIGHT('ab', 5), RIGHT('ab', 0), RIGHT('año', 2), LEFT('foobar', 2)",
         "SELECT SHA1('a'), SHA('a'), SHA2('a', 256), SHA2('a', 512), MD5('a'), CRC32('MySQL'), CRC32('a')",
         "SELECT FIND_IN_SET('b', 'a,b,c'), FIND_IN_SET('x', 'a,b'), FIND_IN_SET('5', '1,5'), FIND_IN_SET(n, '7,9') FROM t WHERE id = 3",
-        "SELECT REPEAT('ab', 3), REPEAT('ab', 0), REPEAT('ab', -1), REVERSE('abc'), SPACE(3)",
+        "SELECT REPEAT('ab', 3), REPEAT('ab', 0), REPEAT('ab', -1), REVERSE('abc'), REVERSE(5000000001), SPACE(3)",
         "SELECT STR_TO_DATE('29/02/2024', '%d/%m/%Y'), STR_TO_DATE('2024-01-05 10:20:30', '%Y-%m-%d %H:%i:%s'), STR_TO_DATE('nope', '%d/%m/%Y'), STR_TO_DATE('1 Jan 2024', '%e %b %Y')",
         "SELECT TIMESTAMPDIFF(DAY, '2024-01-01', '2024-03-01'), TIMESTAMPDIFF(MONTH, '2024-01-31', '2024-02-29'), TIMESTAMPDIFF(YEAR, '2000-02-29', '2024-02-28'), TIMESTAMPDIFF(HOUR, '2024-01-01', '2024-01-02 01:59:59')",
         "SELECT TIMESTAMPDIFF(MINUTE, '2024-01-01 10:00:00', '2024-01-01 09:00:30'), TIMESTAMPDIFF(SECOND, '1970-01-01', '2100-01-01'), TIMESTAMPDIFF(WEEK, '2024-01-01', '2024-01-16'), TIMESTAMPDIFF(QUARTER, '2024-01-01', '2024-12-31')",

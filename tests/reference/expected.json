@@ -393,8 +393,8 @@
         "SELECT FIND_IN_SET('b', 'a,b,c'), FIND_IN_SET('x', 'a,b'), FIND_IN_SET('5', '1,5'), FIND_IN_SET(n, '7,9') FROM t WHERE id = 3": [
             ["2", "0", "2", "2"]
         ],
-        "SELECT REPEAT('ab', 3), REPEAT('ab', 0), REPEAT('ab', -1), REVERSE('abc'), SPACE(3)": [
-            ["ababab", "", "", "cba", "   "]
+        "SELECT REPEAT('ab', 3), REPEAT('ab', 0), REPEAT('ab', -1), REVERSE('abc'), REVERSE(5000000001), SPACE(3)": [
+            ["ababab", "", "", "cba", "1000000005", "   "]
         ],
         "SELECT STR_TO_DATE('29/02/2024', '%d/%m/%Y'), STR_TO_DATE('2024-01-05 10:20:30', '%Y-%m-%d %H:%i:%s'), STR_TO_DATE('nope', '%d/%m/%Y'), STR_TO_DATE('1 Jan 2024', '%e %b %Y')": [
             ["2024-02-29", "2024-01-05 10:20:30", null, "2024-01-01"]

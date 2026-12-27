@@ -1711,6 +1711,20 @@ final class EngineTest extends TestCase
         self::assertEquals([['mdl_user']], $engine->query('SELECT TABLE_NAME FROM information_schema.TABLES WHERE AUTO_INCREMENT > 1')->rows);
     }
 
+    /** Not among the scripts of the reference: MariaDB gives other columns. The rows are the ones of both servers. */
+    public function testAnIndexOfAnotherTableIsNotShown(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine(['passthrough' => $passthrough]);
+            $engine->query('CREATE TABLE t (a INT, b INT, KEY ka (a), KEY kb (b))');
+            $engine->query('CREATE TABLE u (a INT, c INT, KEY ka (a), KEY kc (c))');
+
+            $rows = $engine->query("SHOW INDEX FROM t WHERE Key_name = 'ka' OR Key_name = 'kc'")->rows;
+
+            self::assertSame([['t', 'ka', 'a']], array_map(static fn (array $row): array => [$row[0], $row[2], $row[4]], $rows));
+        }
+    }
+
     public function testSyntaxOfSqliteIsNotAccepted(): void
     {
         $engine = self::withUsers([]);

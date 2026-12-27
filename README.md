@@ -142,13 +142,15 @@ To repeat it: [`tests/workload/bench.php`](tests/workload/bench.php), and
 - `LIKE` and `ORDER BY` ignore the case and the accents, as in MySQL. `=`, `IN`,
   `GROUP BY`, `DISTINCT` and unique keys only ignore the case of ASCII letters:
   `name = 'Jose'` does not find `José`. So does an `ORDER BY` in a `UNION`, by a
-  name that a subquery gives, or by a position after a `*`. Columns declared with a `_bin` collation, and what is
+  name that a subquery gives, or by a position after a `*`. Columns with bytes or a `_bin` collation, and what is
   computed from them, are case-sensitive. When such a column is compared with an
   ordinary one with `=` or `IN`, and nothing is computed, the one on the left
   decides. Rows, as in `(a, b) = (1, 'x')`, are compared byte by byte. A `UNION`
   whose first query has `DISTINCT`, `GROUP BY`, `HAVING` or `LIMIT` compares the
   texts like that query, although another one has a `_bin` column. Older versions
   of SQLite, such as 3.46, ignore the `DISTINCT` of the other queries.
+- `LIKE` and `ORDER BY` ignore the case of what is computed from a column with bytes, as in
+  `CONCAT(raw, 'x') LIKE 'a%'`, and `LIKE` also the one of such a column when a text column of any table has the same name.
 - `COLLATE x` counts, with the letters of their own that Spanish, Swedish and Danish have, such
   as the ñ. Those of other languages sort like `utf8mb4_0900_ai_ci`. The collation of a column
   only counts if it ends in `_bin`.

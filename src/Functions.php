@@ -100,12 +100,12 @@ final class Functions
 
     public static function lower(mixed $value): ?string
     {
-        return $value === null ? null : mb_strtolower((string) $value, 'UTF-8');
+        return $value === null ? null : mb_convert_case((string) $value, MB_CASE_LOWER_SIMPLE, 'UTF-8');
     }
 
     public static function upper(mixed $value): ?string
     {
-        return $value === null ? null : mb_strtoupper((string) $value, 'UTF-8');
+        return $value === null ? null : mb_convert_case((string) $value, MB_CASE_UPPER_SIMPLE, 'UTF-8');
     }
 
     /**

@@ -162,7 +162,8 @@ final class Rewriter
             $sides = trim(implode(' ', [...$sides[1], ...$sides[2]]));
             // With something else than names, any of the columns may be in it.
             $isPlain = preg_match('~^(?:' . self::NAME . '\s*)+$~D', $sides) === 1;
-            if ($schema === null || $schema->has('binary', self::names($isPlain ? $sides : $skeleton)) || preg_match('~\bCOLLATE\s+\w+_bin\b~i', $skeleton) === 1) {
+            $compared = self::names($isPlain ? $sides : $skeleton);
+            if ($schema === null || $schema->has('binary', $compared) || $schema->has('bytes', $compared) || preg_match('~\bCOLLATE\s+\w+_bin\b~i', $skeleton) === 1) {
                 return true;
             }
         }
