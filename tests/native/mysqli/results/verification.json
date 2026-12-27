@@ -1,0 +1,495 @@
+{
+  "library_commit": "8cd30a2c1415c005b3d67a41f31b0a7ffb540a7c",
+  "sources_sha256": {
+    "mysqli.c": "0b60c25844539dc9fc4376639c67ad7360d7f7e154042f6bed3b2920d2dec2fa",
+    "api.h": "38da150d431dd727f0f30f2a4a5ce43022b840008448384faca3ba196fbe88e3",
+    "Session.php": "e783aeb78926413257b333c7aa409c37cdd3bec438f69e2c542bdbffd09ff3e8"
+  },
+  "build": {
+    "host": "Apple M5, 24 GiB",
+    "target": "Linux aarch64",
+    "container": "php:8.4-cli",
+    "cpus": 1,
+    "memory_mib": 1024,
+    "flags": "-O2 -Wall -Wextra -Werror -Wno-unused-parameter",
+    "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+    "phpize_configure_make_ms": 5001,
+    "so_bytes": 78472,
+    "gzip9_bytes": 21197
+  },
+  "valgrind": {
+    "version": "3.24.0",
+    "php": "8.4.29",
+    "use_zend_alloc": 0,
+    "pcre_jit": 0,
+    "errors": 0,
+    "in_use_at_exit_bytes": 0,
+    "allocations": 187133,
+    "frees": 187133,
+    "bytes_allocated": 55205001
+  },
+  "matrix": [
+    {
+      "image": "php:8.1-cli-bookworm",
+      "status": "PASS",
+      "module": "0.1.0-sqlite-dev",
+      "php": "8.1.34",
+      "integer_bytes": 8,
+      "sqlite": "3.40.1",
+      "routes": {
+        "direct": 18,
+        "translated": 14,
+        "canned": 0
+      }
+    },
+    {
+      "image": "php:8.2-cli-bookworm",
+      "status": "PASS",
+      "module": "0.1.0-sqlite-dev",
+      "php": "8.2.37",
+      "integer_bytes": 8,
+      "sqlite": "3.40.1",
+      "routes": {
+        "direct": 18,
+        "translated": 14,
+        "canned": 0
+      }
+    },
+    {
+      "image": "php:8.3-cli",
+      "status": "PASS",
+      "module": "0.1.0-sqlite-dev",
+      "php": "8.3.38",
+      "integer_bytes": 8,
+      "sqlite": "3.46.1",
+      "routes": {
+        "direct": 18,
+        "translated": 14,
+        "canned": 0
+      }
+    },
+    {
+      "image": "php:8.4-cli",
+      "status": "PASS",
+      "module": "0.1.0-sqlite-dev",
+      "php": "8.4.29",
+      "integer_bytes": 8,
+      "sqlite": "3.46.1",
+      "routes": {
+        "direct": 18,
+        "translated": 14,
+        "canned": 0
+      }
+    },
+    {
+      "image": "php:8.5-cli",
+      "status": "PASS",
+      "module": "0.1.0-sqlite-dev",
+      "php": "8.5.14",
+      "integer_bytes": 8,
+      "sqlite": "3.46.1",
+      "routes": {
+        "direct": 18,
+        "translated": 14,
+        "canned": 0
+      }
+    },
+    {
+      "image": "php:8.4-zts",
+      "status": "PASS",
+      "module": "0.1.0-sqlite-dev",
+      "php": "8.4.29",
+      "integer_bytes": 8,
+      "sqlite": "3.46.1",
+      "routes": {
+        "direct": 18,
+        "translated": 14,
+        "canned": 0
+      }
+    },
+    {
+      "image": "php:8.1-cli-alpine + PHPIZE_DEPS",
+      "status": "PASS",
+      "module": "0.1.0-sqlite-dev",
+      "php": "8.1.34",
+      "integer_bytes": 8,
+      "sqlite": "3.48.0",
+      "routes": {
+        "direct": 18,
+        "translated": 14,
+        "canned": 0
+      }
+    },
+    {
+      "image": "php:8.2-cli-alpine + PHPIZE_DEPS",
+      "status": "PASS",
+      "module": "0.1.0-sqlite-dev",
+      "php": "8.2.37",
+      "integer_bytes": 8,
+      "sqlite": "3.54.1",
+      "routes": {
+        "direct": 18,
+        "translated": 14,
+        "canned": 0
+      }
+    },
+    {
+      "image": "php:8.3-cli-alpine + PHPIZE_DEPS",
+      "status": "PASS",
+      "module": "0.1.0-sqlite-dev",
+      "php": "8.3.38",
+      "integer_bytes": 8,
+      "sqlite": "3.54.1",
+      "routes": {
+        "direct": 18,
+        "translated": 14,
+        "canned": 0
+      }
+    },
+    {
+      "image": "php:8.4-cli-alpine + PHPIZE_DEPS",
+      "status": "PASS",
+      "module": "0.1.0-sqlite-dev",
+      "php": "8.4.29",
+      "integer_bytes": 8,
+      "sqlite": "3.54.1",
+      "routes": {
+        "direct": 18,
+        "translated": 14,
+        "canned": 0
+      }
+    },
+    {
+      "image": "php:8.5-cli-alpine + PHPIZE_DEPS",
+      "status": "PASS",
+      "module": "0.1.0-sqlite-dev",
+      "php": "8.5.14",
+      "integer_bytes": 8,
+      "sqlite": "3.54.1",
+      "routes": {
+        "direct": 18,
+        "translated": 14,
+        "canned": 0
+      }
+    }
+  ],
+  "corpus": {
+    "status": "PASS",
+    "module": "0.1.0-sqlite-dev",
+    "php": "8.4.29",
+    "groups": 88,
+    "statements": 24492,
+    "errors": 66
+  },
+  "updated_baseline": {
+    "library_commit": "3c08a10e6c434af2dc368ac6776fbc926cb02e3d",
+    "corpus": {
+      "status": "PASS",
+      "module": "0.1.0-sqlite-dev",
+      "php": "8.4.29",
+      "groups": 100,
+      "statements": 24735,
+      "errors": 73
+    }
+  },
+  "driver_probes": {
+    "moodle_53": {
+      "driver": "mysqli_native_moodle_database",
+      "driver_sha256": "42bc77f214bc34539c1737c4873593c7259ed1c884bfb315e42795e0b3a6ffe9",
+      "php": "8.4.29",
+      "module": "mysqli",
+      "version": "0.1.0-sqlite-dev",
+      "sqlite": "3.46.1",
+      "routes": {
+        "direct": 4,
+        "translated": 4,
+        "canned": 0
+      }
+    },
+    "moodle_45": {
+      "driver": "mysqli_native_moodle_database",
+      "driver_sha256": "487dc3aa79b057e95418a3043c04574419584f8c35e60f0818a12321676e645c",
+      "php": "8.4.29",
+      "module": "mysqli",
+      "version": "0.1.0-sqlite-dev",
+      "sqlite": "3.46.1",
+      "routes": {
+        "direct": 4,
+        "translated": 4,
+        "canned": 0
+      }
+    },
+    "facturascripts": {
+      "driver": "FacturaScripts\\Core\\Base\\DataBase\\MysqlEngine",
+      "driver_sha256": "c04c2b37472c9459f90ac6e33a615bf296e8ad9a126efae76682c4406aaa3e41",
+      "php": "8.4.29",
+      "module": "mysqli",
+      "version": "0.1.0-sqlite-dev",
+      "sqlite": "3.46.1",
+      "routes": {
+        "direct": 1,
+        "translated": 10,
+        "canned": 0
+      }
+    }
+  },
+  "server_comparison": [
+    {
+      "backend": "mysqli_sqlite",
+      "php": "8.4.29",
+      "server": "8.4.0-sqlite",
+      "text": [
+        [
+          "1",
+          "José",
+          "19.99",
+          "00FF"
+        ],
+        [
+          "2",
+          "Χαρά",
+          "10.5",
+          null
+        ]
+      ],
+      "prepared": [
+        1,
+        "José",
+        19.99,
+        "00FF"
+      ],
+      "prepared_types": [
+        "int",
+        "string",
+        "float",
+        "string"
+      ]
+    },
+    {
+      "backend": "official",
+      "php": "8.4.29",
+      "server": "8.4.13",
+      "text": [
+        [
+          "1",
+          "José",
+          "19.99",
+          "00FF"
+        ],
+        [
+          "2",
+          "Χαρά",
+          "10.50",
+          null
+        ]
+      ],
+      "prepared": [
+        1,
+        "José",
+        "19.99",
+        "00FF"
+      ],
+      "prepared_types": [
+        "int",
+        "string",
+        "string",
+        "string"
+      ]
+    },
+    {
+      "backend": "official",
+      "php": "8.4.29",
+      "server": "11.8.10-MariaDB-ubu2404",
+      "text": [
+        [
+          "1",
+          "José",
+          "19.99",
+          "00FF"
+        ],
+        [
+          "2",
+          "Χαρά",
+          "10.50",
+          null
+        ]
+      ],
+      "prepared": [
+        1,
+        "José",
+        "19.99",
+        "00FF"
+      ],
+      "prepared_types": [
+        "int",
+        "string",
+        "string",
+        "string"
+      ]
+    }
+  ],
+  "facturascripts": {
+    "version": "2026.85",
+    "release_zip_sha256": "e14bc202babcc58896282b0897745399036a8312831e6c6e55da1eca038512d2",
+    "playground_commit": "6c99723e57d2859622ae6ecc010426ee53b34312",
+    "probes": [
+      {
+        "phase": "install",
+        "php": "8.4.29",
+        "module": "mysqli",
+        "version": "0.1.0-sqlite-dev",
+        "tables": null,
+        "routes": null,
+        "elapsed_ms": 699.088751
+      },
+      {
+        "phase": "wizard",
+        "php": "8.4.29",
+        "module": "mysqli",
+        "version": "0.1.0-sqlite-dev",
+        "tables": null,
+        "routes": null,
+        "elapsed_ms": 3704.023501
+      },
+      {
+        "phase": "init",
+        "php": "8.4.29",
+        "module": "mysqli",
+        "version": "0.1.0-sqlite-dev",
+        "tables": 47,
+        "routes": {
+          "direct": 204,
+          "translated": 233,
+          "canned": 70
+        },
+        "elapsed_ms": 1402.499084
+      },
+      {
+        "phase": "reopen",
+        "php": "8.4.29",
+        "module": "mysqli",
+        "version": "0.1.0-sqlite-dev",
+        "tables": 47,
+        "routes": {
+          "direct": 16,
+          "translated": 1,
+          "canned": 0
+        },
+        "elapsed_ms": 351.144208
+      }
+    ]
+  },
+  "moodle": {
+    "4.5": "6c9700dc14937fc483502983acebc1ad86157d3e",
+    "5.3": "e1db652ad257c0343e3fbb2c16c70629f91a551c",
+    "playground_commit": "8fa51d2513068c03b55ecdf303cd43e134cf37b6",
+    "runs": [
+      {
+        "version": "4.5",
+        "installer_seconds": 79,
+        "probes": [
+          {
+            "backend": "mysqli",
+            "phase": "exercise",
+            "php": "8.3.38",
+            "driver": "mysqli_native_moodle_database",
+            "tables": 494,
+            "routes": {
+              "direct": 459,
+              "translated": 71,
+              "canned": 8
+            },
+            "boot_ms": 717.311458,
+            "admin_auth_ms": 54.411917,
+            "total_ms": 1100.182167,
+            "peak_php_bytes": 59244544
+          },
+          {
+            "backend": "mysqli",
+            "phase": "reopen",
+            "php": "8.3.38",
+            "driver": "mysqli_native_moodle_database",
+            "tables": 494,
+            "routes": {
+              "direct": 23,
+              "translated": 2,
+              "canned": 0
+            },
+            "boot_ms": 170.294375,
+            "admin_auth_ms": 59.528209,
+            "total_ms": 239.611709,
+            "peak_php_bytes": 27262976
+          }
+        ]
+      },
+      {
+        "version": "4.5",
+        "installer_seconds": 90,
+        "probes": [
+          {
+            "backend": "portable",
+            "phase": "exercise",
+            "php": "8.3.38",
+            "driver": "mysqli_sqlite_moodle_database",
+            "tables": 494,
+            "routes": null,
+            "boot_ms": 977.768918,
+            "admin_auth_ms": 80.490708,
+            "total_ms": 1558.997418,
+            "peak_php_bytes": 61341696
+          },
+          {
+            "backend": "portable",
+            "phase": "reopen",
+            "php": "8.3.38",
+            "driver": "mysqli_sqlite_moodle_database",
+            "tables": 494,
+            "routes": null,
+            "boot_ms": 210.93675,
+            "admin_auth_ms": 123.5015,
+            "total_ms": 345.631458,
+            "peak_php_bytes": 27262976
+          }
+        ]
+      },
+      {
+        "version": "5.3",
+        "installer_seconds": 91,
+        "probes": [
+          {
+            "backend": "mysqli",
+            "phase": "exercise",
+            "php": "8.4.29",
+            "driver": "mysqli_native_moodle_database",
+            "tables": 499,
+            "routes": {
+              "direct": 538,
+              "translated": 76,
+              "canned": 9
+            },
+            "boot_ms": 1329.208792,
+            "admin_auth_ms": 75.620042,
+            "total_ms": 2099.098626,
+            "peak_php_bytes": 63438848
+          },
+          {
+            "backend": "mysqli",
+            "phase": "reopen",
+            "php": "8.4.29",
+            "driver": "mysqli_native_moodle_database",
+            "tables": 499,
+            "routes": {
+              "direct": 23,
+              "translated": 2,
+              "canned": 0
+            },
+            "boot_ms": 321.575751,
+            "admin_auth_ms": 72.709666,
+            "total_ms": 407.904542,
+            "peak_php_bytes": 27262976
+          }
+        ]
+      }
+    ]
+  }
+}

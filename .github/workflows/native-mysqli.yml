@@ -1,0 +1,86 @@
+name: Experimental mysqli
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/native-mysqli.yml"
+      - "tests/native/mysqli/**"
+      - "tests/reference/**"
+      - "src/**"
+      - "bin/**"
+      - "composer.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  driver:
+    name: mysqli bridge (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.1", "8.2", "8.3", "8.4", "8.5"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_sqlite, mbstring, curl, dom, fileinfo, xml, opcache, intl, bcmath, gd, sodium, zip, :mysqli
+          coverage: none
+      - name: Build an isolated module and check it with and without CLI OPcache
+        run: |
+          src=tests/native/mysqli
+          sh bin/build-dist.sh "$RUNNER_TEMP/dist"
+          sh "$src/build.sh" "$RUNNER_TEMP/module"
+          mkdir "$RUNNER_TEMP/test-ini"
+          echo "extension=$RUNNER_TEMP/module/modules/mysqli_sqlite.so" > "$RUNNER_TEMP/test-ini/native.ini"
+          export PHP_INI_SCAN_DIR=":$RUNNER_TEMP/test-ini"
+          for opcache in 0 1; do
+            EXPECTED_OPCACHE="$opcache" php -d "opcache.enable_cli=$opcache" -r '
+              if ((opcache_get_status(false)["opcache_enabled"] ?? false) !== (bool) getenv("EXPECTED_OPCACHE")) {
+                  throw new RuntimeException("Unexpected OPcache mode");
+              }
+            '
+            php -d "opcache.enable_cli=$opcache" "$src/check.php" "$RUNNER_TEMP/dist"
+          done
+          php "$src/reference.php" "$RUNNER_TEMP/dist"
+          php -d memory_limit=768M "$src/corpus.php" "$RUNNER_TEMP/dist"
+      - name: Check out Moodle 4.5.17+ for PHP 8.3
+        if: matrix.php == '8.3'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: moodle/moodle
+          ref: 6c9700dc14937fc483502983acebc1ad86157d3e
+          path: moodle
+          persist-credentials: false
+      - name: Install original Moodle with the native driver and verify the gradebook after reopening
+        if: matrix.php == '8.3'
+        run: |
+          git -C moodle archive -o "$RUNNER_TEMP/moodle.tar" HEAD
+          export PHP_INI_SCAN_DIR=":$RUNNER_TEMP/test-ini"
+          sh tests/native/mysqli/moodle.sh mysqli "$RUNNER_TEMP/moodle.tar" - "$RUNNER_TEMP/dist"
+      - name: Check out the existing Playground wizard for PHP 8.4
+        if: matrix.php == '8.4'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: erseco/facturascripts-playground
+          ref: 6c99723e57d2859622ae6ecc010426ee53b34312
+          path: playground
+          persist-credentials: false
+      - name: Install original FacturaScripts and verify balanced sales and purchase entries after reopening
+        if: matrix.php == '8.4'
+        run: |
+          src="$PWD/tests/native/mysqli"
+          node "$src/wizard.mjs" playground > "$RUNNER_TEMP/wizard.php"
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://facturascripts.com/DownloadBuild/1/2026.85 -o release.zip
+          echo 'e14bc202babcc58896282b0897745399036a8312831e6c6e55da1eca038512d2  release.zip' | sha256sum --check
+          unzip -q release.zip
+          tar cf release.tar -C facturascripts .
+          export PHP_INI_SCAN_DIR=":$RUNNER_TEMP/test-ini"
+          sh "$src/facturascripts.sh" release.tar "$RUNNER_TEMP/dist" "$RUNNER_TEMP/wizard.php"
