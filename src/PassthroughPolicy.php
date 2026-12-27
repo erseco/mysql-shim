@@ -89,8 +89,8 @@ final class PassthroughPolicy
      *
      * @param array<string, string> $names What each call was, by what it is now: a column without an alias has it for a name.
      *
-     * @return string|null Null for what has to go to the translator: an argument that is missing, which is an error, or
-     *                     only one, which stays the number that it is.
+     * @return string|null Null for what has to go to the translator: an argument that is missing, which is an error, only
+     *                     one, which stays the number that it is, or two calls that would have the same name.
      */
     public static function concatenated(string $sqlite, array &$names = []): ?string
     {
@@ -106,7 +106,8 @@ final class PassthroughPolicy
             $arguments = array_map(static fn (string $argument): ?string => trim($argument) === '' ? null : self::concatenated($argument), $found[1]);
             $isKnown = $isKnown && count($arguments) > 1 && !in_array(null, $arguments, true);
             $written = '((' . implode(') || (', $arguments) . '))';
-            $names[$written] = $m[0];
+            // Two that are not written in the same way, as concat(a, b) and CONCAT(a, b), have two names.
+            $isKnown = $isKnown && ($names[$written] ??= $m[0]) === $m[0];
 
             return $written;
         }, $sqlite);
