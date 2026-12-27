@@ -25,6 +25,15 @@ function portable(string $path): PDO
     return $pdo;
 }
 
+// An application with expression indexes must leave the scalar registrations to PHP.
+function indexed(string $path): PDO
+{
+    $pdo = mysql_sqlite_bridge_open("sqlite:$path", 2);
+    Functions::register($pdo);
+
+    return $pdo;
+}
+
 function untouched(): void
 {
     $other = new PDO('sqlite::memory:');
@@ -100,6 +109,16 @@ check($pdo->query('SELECT COUNT(*) FROM t')->fetchColumn() === 1, 'A failed writ
 check($engine->stats()['direct'] > 0 && $engine->stats()['translated'] > 0, 'Both SQL paths must run');
 untouched();
 
+// The same arguments can return different bytes even within a single connection.
+$precision = ini_get('precision');
+try {
+    ini_set('precision', '5');
+    check($pdo->query('SELECT lower(1.234567890123)')->fetchColumn() === '1.2346', 'Numeric conversion');
+    ini_set('precision', '12');
+    check($pdo->query('SELECT lower(1.234567890123)')->fetchColumn() === '1.23456789012', 'Precision changed');
+} finally {
+    ini_set('precision', $precision);
+}
 // The extension cannot promise deterministic results across changes in PHP configuration.
 try {
     $pdo->exec('CREATE INDEX expression_index ON t(lower(label))');
@@ -139,6 +158,29 @@ foreach ([true, false] as $nativeFirst) {
     }
 }
 
+foreach ([true, false] as $nativeFirst) {
+    $file = tempnam(sys_get_temp_dir(), 'fx') ?: throw new RuntimeException('No temp file');
+    try {
+        $db = $nativeFirst ? indexed($file) : portable($file);
+        $db->exec("CREATE TABLE words(label TEXT); INSERT INTO words VALUES ('Été'), ('Alpha'), ('ñ'), ('Ω')");
+        $functions = ['lower', 'upper', 'mysql_fold', 'mysql_soundex'];
+        foreach ($functions as $function) {
+            $db->exec("CREATE INDEX fx_$function ON words($function(label))");
+        }
+        unset($db);
+        $db = $nativeFirst ? portable($file) : indexed($file);
+        check($db->query('PRAGMA integrity_check')->fetchColumn() === 'ok', 'Expression index integrity');
+        foreach ($functions as $function) {
+            $order = "ORDER BY $function(label), rowid";
+            check($db->query("SELECT rowid FROM words INDEXED BY fx_$function $order")->fetchAll(PDO::FETCH_COLUMN)
+                === $db->query("SELECT rowid FROM words NOT INDEXED $order")->fetchAll(PDO::FETCH_COLUMN), 'Expression index order changed');
+        }
+    } finally {
+        unset($db);
+        unlink($file);
+    }
+}
+
 for ($i = 0; $i < 100; ++$i) {
     $db = mysql_sqlite_bridge_open('sqlite::memory:', 1 + $i % 3);
     if ($i % 3 !== 1) {
@@ -148,7 +190,7 @@ for ($i = 0; $i < 100; ++$i) {
 }
 untouched();
 $stats = mysql_sqlite_bridge_stats();
-check($stats['connections'] === 103, 'Unexpected number of bridge connections');
+check($stats['connections'] === 105, 'Unexpected number of bridge connections');
 echo json_encode(['php' => PHP_VERSION, 'integer_bytes' => PHP_INT_SIZE, 'sqlite' => $pdo->getAttribute(PDO::ATTR_SERVER_VERSION),
     'stats' => $stats, 'engine' => $engine->stats()], JSON_THROW_ON_ERROR), "\n";
 
