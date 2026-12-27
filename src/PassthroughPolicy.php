@@ -104,11 +104,7 @@ final class PassthroughPolicy
             }
             preg_match_all('~(?:^|,)((?:' . self::QUOTED . '|(\((?:[^()\'`]++|' . self::QUOTED . '|(?2))*+\))|[^()\'`,])*+)~', substr($m[1], 1, -1), $found);
             $arguments = array_map(static fn (string $argument): ?string => trim($argument) === '' ? null : self::concatenated($argument), $found[1]);
-            if (count($arguments) < 2 || in_array(null, $arguments, true)) {
-                $isKnown = false;
-
-                return $m[0];
-            }
+            $isKnown = $isKnown && count($arguments) > 1 && !in_array(null, $arguments, true);
             $written = '((' . implode(') || (', $arguments) . '))';
             $names[$written] = $m[0];
 

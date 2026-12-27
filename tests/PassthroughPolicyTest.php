@@ -60,6 +60,7 @@ final class PassthroughPolicyTest extends TestCase
         yield 'three' => ['SELECT concat (a, 1,`b`)', 'SELECT ((a) || ( 1) || (`b`))'];
         yield 'only one, which stays a number' => ['SELECT CONCAT(a)', null];
         yield 'only one inside another' => ['SELECT CONCAT(b, CONCAT(a))', null];
+        yield 'only one before a right one' => ['SELECT CONCAT(a), CONCAT(a, b)', null];
         yield 'none' => ['SELECT CONCAT()', null];
         yield 'the first is missing' => ['SELECT CONCAT(,a)', null];
         yield 'the last is missing' => ['SELECT CONCAT(a, )', null];

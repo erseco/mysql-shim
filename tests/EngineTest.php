@@ -341,6 +341,12 @@ final class EngineTest extends TestCase
             self::assertSame([[$item], [[$value]]], [$result->columns, $result->rows]);
         }
         self::assertSame($before + 3, $engine->stats()['direct']);
+        // A string in double quotes that gives no name.
+        $engine->query('ALTER TABLE t ADD other INT');
+        self::assertSame([['a', 'other'], [['Q', null]]], [($result = $engine->query('SELECT * FROM t WHERE a = "Q"'))->columns, $result->rows]);
+        self::assertSame([['LOWER(a)', 'a'], [['q', 'Q']]], [($result = $engine->query('SELECT LOWER(a), a FROM t WHERE a = "Q"'))->columns, $result->rows]);
+        $before += 2;
+        self::assertSame($before + 3, $engine->stats()['direct']);
         foreach (['LOWER("Q")' => 'q', 'CONCAT(a, "x")' => 'Qx', 'UPPER(a /* c */)' => 'Q'] as $item => $value) {
             $result = $engine->query("SELECT a, $item FROM t");
             self::assertSame([['a', $item], [['Q', $value]]], [$result->columns, $result->rows]);
