@@ -4,7 +4,7 @@ Date: 2026-12-27. Status: accepted.
 
 ## Context
 
-The library cannot work without the WordPress translator with our patches. Until v0.2.0,
+The library cannot work without the WordPress translator with our patches. Before 0.3.0,
 `composer.json` had it as a development package, from a repository of its own, and scripts patched it
 after the installation. Composer
 [ignores](https://getcomposer.org/doc/04-schema.md) `require-dev` and `repositories` in a dependency,

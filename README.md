@@ -51,8 +51,8 @@ composer config repositories.mysql-sqlite-bridge vcs https://github.com/erseco/m
 composer require erseco/mysql-sqlite-bridge:dev-main
 ```
 
-Do not ask for a version: v0.2.0 and the ones before it install without an error, but do not work through
-Composer. The first one that does will be 0.3.0.
+Do not ask for a version: every one before 0.3.0 installs without an error, but does not work through
+Composer.
 
 Nothing is downloaded or changed after that. The translator is [in the
 package](docs/adr/0003-distribute-the-patched-translator.md), and it needs no script, plugin or other package.
@@ -130,7 +130,7 @@ this library was made for:
 | | This library | The component alone |
 |---|---|---|
 | Interface | `mysqli`-like, Doctrine DBAL 2.13, its own | PDO; `prepare()` is not there |
-| Statements refused, of 245,380 | 3 | 12,024 |
+| Statements that it refuses more than the other, of 245,380 | None | 12,287 |
 | Tables with other data at the end, of 615 | 0, without counting those ids | 14 |
 | Time in PHP-WASM | 14 to 32 s | 57 to 171 s |
 
@@ -165,6 +165,7 @@ an application to it.
 - The length of a `VARCHAR` and the range of a number are not enforced, and there are no unsigned numbers.
 - `DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second.
 - There are no views, triggers, routines or events, and a generated column is an error.
+- `MATCH … AGAINST` finds the words that InnoDB finds, but has no relevance order and ignores parentheses.
 - `WITH ROLLUP`, `= ANY (…)`, an `UPDATE` that writes to two tables, and most spatial functions are errors.
 - Affected rows count what a statement matched, and not only what it changed.
 

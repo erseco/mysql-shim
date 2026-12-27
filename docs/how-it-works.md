@@ -33,3 +33,7 @@
 `Functions` registers on the PDO connection what the direct path needs: Unicode
 `LOWER`/`UPPER`, and the helpers the rewriter calls. `Collations` adds the common ones
 of MySQL, and any other when SQLite asks for it.
+
+When a connection to a file of 1 MB or more ends, and again each time that the file is twice as
+large, SQLite makes statistics, so that it chooses the right index. It does not wait for another
+connection that is writing.

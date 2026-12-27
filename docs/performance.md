@@ -1,6 +1,6 @@
 # Performance
 
-Version 0.2.0 of this library, and release 3.2.1 of the
+Version 0.2.0 of this library, as fast in these sessions as 0.2.1, and release 3.2.1 of the
 [WordPress translator](https://github.com/WordPress/sqlite-database-integration) alone, on an Apple M4.
 
 ![Time to run the SQL of a whole session in PHP-WASM. Moodle 5.3: 32.1 s, and 170.7 s with the translator alone. FacturaScripts 2026.85: 13.8 s and 65.4 s. Omeka S 4.3: 21.7 s and 56.7 s.](performance.svg)
@@ -11,11 +11,11 @@ The SQL that each application sent, from its installation on, was recorded and r
 the application is a request of PHP here too: it loads the classes, opens the file, runs its statements and
 forgets everything.
 
-| Session | Statements, requests | PHP-WASM: this library | Translator alone | Native: this library | Translator alone | The translator alone refuses |
+| Session | Statements, requests | PHP-WASM: this library | Translator alone | Native: this library | Translator alone | It refuses more than this library |
 |---|--:|--:|--:|--:|--:|--:|
 | Moodle 5.3 | 116,386 in 122 | 32.1 s | 170.7 s | 14.1 s | 70.3 s | 271 |
 | FacturaScripts 2026.85 | 94,837 in 8 | 13.8 s | 65.4 s | 5.6 s | 30.1 s | 10,163 |
-| Omeka S 4.3 | 34,157 in 271 | 21.7 s | 56.7 s | 11.8 s | 28.3 s | 1,590 |
+| Omeka S 4.3 | 34,157 in 271 | 21.7 s | 56.7 s | 11.8 s | 28.3 s | 1,853 |
 
 A statement that is refused is quick, so the translator alone looks faster here than it is. PHP-WASM is
 PHP 8.3 in `@php-wasm/node`, with OPcache, the median of two rounds. Native is PHP 8.4 CLI without OPcache,

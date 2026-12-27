@@ -24,6 +24,8 @@ the `GROUP_CONCAT(x, s)` that `Rewriter` writes as two values: `1/2` becomes `1/
 | `binary-column-collation`, `table-collation`, `column-default-collation` | `_bin` columns ignore case | [#456](https://github.com/WordPress/sqlite-database-integration/issues/456), no PR |
 | `substring-function` | Position 0 and some negative positions give other text | Not reported yet |
 | `insert-value-count`, `insert-query-value-count` | `INSERT INTO t (a) VALUES (1, 2)` stores the row and drops the 2 | [#688](https://github.com/WordPress/sqlite-database-integration/pull/688), open, by us; taken from commit `5f0792e` |
+| `add-date-function` | `ADDDATE()` and `SUBDATE()` with an `INTERVAL` are syntax errors | Not reported yet |
+| `add-column-implicit-default` | `ALTER TABLE t ADD x INT NOT NULL` fails when the table has rows. The servers give them 0 | Not reported yet |
 | `show-create-collation` | `SHOW CREATE TABLE` leaves out `COLLATE utf8mb4_bin`, and a renamed table loses it | Not reported yet |
 | `function-calls`, `keyword-function-calls` | Hooks for `Calls`, the functions that upstream lacks | Partly in open PRs, such as [#583](https://github.com/WordPress/sqlite-database-integration/pull/583) |
 | `empty-information-schema-tables` | Tables such as `VIEWS` do not exist | Not reported yet |

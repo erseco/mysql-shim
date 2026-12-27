@@ -1,7 +1,7 @@
 # The rename, and the first version on Packagist
 
 What has to be done, in this order. Nothing of it was done on 27 December 2026: the repository is
-`erseco/mysql-shim`, there is no package on Packagist, and the last version is v0.2.0.
+`erseco/mysql-shim`, there is no package on Packagist, and no version works through Composer yet.
 [Why this name](adr/0004-name-and-namespace.md).
 
 ## 1. Before the rename
@@ -16,8 +16,8 @@ What has to be done, in this order. Nothing of it was done on 27 December 2026: 
   | Repository, commit | Lines of `scripts/fetch-mysql-shim.sh` |
   |---|---|
   | moodle-playground `8fa51d2` | 56, 58 |
-  | omeka-s-playground `5286c6e` | 79, 80, 82, 86 |
-  | facturascripts-playground `6c99723` | 47, 49 |
+  | omeka-s-playground `796d258` | 79, 80, 82, 86 |
+  | facturascripts-playground `a7a60c6` | 47, 49 |
 
   The change is the same in the three, and works before and after the rename:
 
@@ -76,7 +76,7 @@ stay](adr/0004-name-and-namespace.md):
 | `bin/build-translator.sh` | The address in the notice. Then run it, and commit `translator/README.txt` |
 | `docs/rename-and-packagist.md` | Delete it when all is done |
 
-**In the others**, by line, at the commits above, alpine-omeka-s `cb240a8` and erseco/erseco `753149c`:
+**In the others**, by line, at the commits above, alpine-omeka-s `194d6bb` and erseco/erseco `753149c`:
 
 | Repository | Files |
 |---|---|
@@ -89,11 +89,12 @@ stay](adr/0004-name-and-namespace.md):
 The commits that they pin (`MYSQL_SHIM_PINNED_REF`) do not change with the rename. Leave what tells the past, such as
 `docs/performance.md` of omeka-s-playground and `CHANGELOG-TECHNICAL.md` of facturascripts-playground.
 
-No other user is known: GitHub's code search finds these five repositories only.
+omeka-s-contrib/omeka-s-skills has a link to this repository, in `skills/omeka-s-docker/references/image-notes.md`. The redirect
+covers it. GitHub's code search finds no other user.
 
 ## 4. Version 0.3.0
 
-The first version for Packagist is **0.3.0**. 0.1.0, 0.1.1 and 0.2.0 are taken, and do not work through
+The first version for Packagist is **0.3.0**. The ones before it do not work through
 Composer. It stays below 1.0 because the way to distribute it is new, and an official package may take the place
 of the translator.
 
@@ -103,8 +104,8 @@ of the tag:
 - [ ] CI is green, with every job run and not skipped.
 - [ ] `sh tests/consumer/run.sh` passes.
 - [ ] The archive has what an application needs, and nothing else:
-  `git archive HEAD | tar -t | grep -vE '^(src|translator|bin)/'` gives `LICENSE`, `README.md`, `autoload.php` and
-  `composer.json`.
+  `git archive HEAD | tar -t | grep -vE '^(src|translator|bin|docs)/'` gives `CONTRIBUTING.md`, `LICENSE`, `README.md`,
+  `autoload.php` and `composer.json`.
 - [ ] `composer validate --strict` and `composer audit --abandoned=ignore` pass. There is no `version` in
   `composer.json`: the tag says it.
 - [ ] Tag it `v0.3.0`, and make the release with the ZIP and the `SHA256SUMS` of
@@ -131,11 +132,11 @@ A draft of the notes. Add what the other pull requests change:
 - [ ] Log in as `erseco`, and give the address of the repository in
   [Submit](https://packagist.org/packages/submit). The name comes from the `composer.json` of `main`, and **cannot
   change later**.
-- [ ] **Hide 0.1.0, 0.1.1 and 0.2.0** there at once. Do not delete the tags: alpine-omeka-s downloads a release of one.
+- [ ] **Hide every version before 0.3.0** there at once: 0.1.0, 0.1.1, 0.2.0, 0.2.1 and any later one. Do not delete the tags: alpine-omeka-s downloads the release of one.
 
-  *The trap.* Composer gives the old tags the name of `main`, so the three are offered as `mysql-sqlite-bridge`. They
+  *The trap.* Composer gives the old tags the name of `main`, so all of them are offered as `mysql-sqlite-bridge`. They
   install, and `Engine::open()` fails. It is worse when a machine lacks something that 0.3.0 asks for, such as
-  `mbstring`: a plain `composer require` then takes 0.2.0, with one line that says why it is not the latest. This was seen with a
+  `mbstring`: a plain `composer require` then takes the last of them, with one line that says why it is not the latest. This was seen with a
   local copy of the repository; hiding a version on Packagist was not tried.
 - [ ] The page of the package says that it is updated automatically. If not, connect GitHub in the profile there.
 - [ ] From an empty folder, with an empty cache:

@@ -6,7 +6,7 @@ Date: 2026-12-27. Status: accepted, not applied to the repository yet.
 
 The library is going to be on Packagist, where a name cannot be changed. For a PHP developer, "mysql shim"
 is something else: the old `mysql_*` functions on top of `mysqli`. `dshafik/php7-mysql-shim`, which does that,
-has 839,059 downloads, and seven repositories on GitHub are called `mysql-shim`, this one among them.
+has 839,059 downloads, and other repositories on GitHub are called `mysql-shim` too.
 
 ## Options
 
@@ -47,4 +47,4 @@ These stay too, because something outside this repository reads them:
 
 - The address of the repository changes later, by hand. Until then every link here uses the present one, and
   GitHub redirects it afterwards. [The steps, in order](../rename-and-packagist.md).
-- The tags up to v0.2.0 have the old name inside, and Packagist will show them under the new one.
+- The tags before v0.3.0 have the old name inside, and Packagist will show them under the new one.

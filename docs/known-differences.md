@@ -69,7 +69,10 @@
   in a text: `CONCAT(d, 'x')` gives `3.0x`, and not `3x`. `CONCAT(ROUND(d), 'x')` gives `3x`.
 - `GROUP_CONCAT(DISTINCT … ORDER BY …)` sorts text that looks like a number as a
   number.
-- The date that `DATE_ADD()` gives is not equal to one without zeros, as `'2024-1-6'`.
+- The date that `DATE_ADD()` gives is not equal to one without zeros, as `'2024-1-6'`. It and
+  `ADDDATE()` take `'2024-02-30'` for the first of March and not for `NULL`, do not read a date in
+  the number `20240105`, and drop the fraction of a second. `ADDDATE()` rounds 2.5 days to 3, also
+  when it is a `DOUBLE`, which MySQL rounds to 2.
 - The index that a foreign key needs in the child table can be dropped. SQLite does not use it.
 - `INSERT()`, the function, and `XOR` are errors. So is an `UPDATE` that reads a column
   after giving it a random value: `SET a = UUID(), b = a`.
@@ -91,6 +94,8 @@
   have the latitude first, only 4326 does here.
 - There are no views, triggers, routines or events. `information_schema` has
   their tables, empty.
-- `MATCH … AGAINST` matches whole words and word prefixes, with `+`, `-` and
-  quoted phrases in boolean mode. There is no relevance weighting, stop-word
-  list or minimum word length.
+- `MATCH … AGAINST` finds the words that InnoDB finds with its default settings, for which `de` or `la`
+  are nothing, with `+`, `-`, `word*` and quoted phrases in boolean mode. It ignores the case and
+  the accents, also in a column with a `_bin` collation, where MySQL does not. `ß` is not `ss`, nor `œ`
+  the same as `oe`. There is no relevance weighting, so rows may come in another order. Parentheses, `>`, `<`
+  and `~` are ignored, and a query with a mistake is not an error.
