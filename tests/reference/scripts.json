@@ -5850,6 +5850,44 @@
             ]
         },
         {
+            "columns": ["id", "id"],
+            "rows": [
+                ["4", "4"],
+                ["3", "3"],
+                ["2", "2"],
+                ["1", "1"]
+            ]
+        },
+        {
+            "columns": ["id", "code", "code"],
+            "rows": [
+                ["2", "C", "C"],
+                ["4", "D", "D"],
+                ["3", "a", "a"],
+                ["1", "b", "b"]
+            ]
+        },
+        {
+            "columns": ["id", "(SELECT COUNT(*) FROM p WHERE name LIKE 'z%')"],
+            "rows": [
+                ["1", "1"],
+                ["2", "1"],
+                ["3", "1"]
+            ]
+        },
+        {
+            "columns": ["EXISTS(WITH c AS (SELECT 1) SELECT 1 FROM p WHERE name LIKE 'z%')"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
             "columns": ["cost", "cost", "id"],
             "rows": [
                 ["1", "1", "8"],

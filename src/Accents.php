@@ -176,7 +176,7 @@ final class Accents
         }, $sql) ?? $sql;
     }
 
-    /** Whether what comes next is part of what a query gives, and not of a condition. */
+    /** Whether what comes next is part of what a query gives, also inside a call or a subquery. */
     private static function isSelected(string $before): bool
     {
         // A column may be called like a clause.
@@ -184,19 +184,20 @@ final class Accents
         do {
             $before = (string) preg_replace('~\([^()]*+\)~', '', $before, -1, $groups);
         } while ($groups > 0);
-        // Out of the calls, which may have an ORDER BY of their own.
-        while (($open = strrpos($before, '(')) !== false && preg_match('~\G\(\s*(?:SELECT|WITH)\b~i', $before, $query, 0, $open) !== 1) {
-            $before = substr($before, 0, $open);
+        foreach (explode('(', $before) as $level) {
+            if (preg_match('~.*\b(SELECT|FROM|WHERE|ON|HAVING|BY|SET)\b~is', $level, $clause) === 1 && strcasecmp($clause[1], 'SELECT') === 0) {
+                return true;
+            }
         }
 
-        return preg_match('~.*\b(SELECT|FROM|WHERE|ON|HAVING|BY|SET)\b~is', $before, $clause) === 1 && strcasecmp($clause[1], 'SELECT') === 0;
+        return false;
     }
 
     private static function folded(string $operand, string $sql, Schema $schema): string
     {
         $names = Rewriter::names($operand);
         if ($schema->has('number', $names)) {
-            if (preg_match('~^' . self::NAME . '$~D', $operand) === 1 && !$schema->has('text', array_slice($names, -1)) && !self::hasAlias($names, $sql)) {
+            if (self::isColumn($operand) && !$schema->has('text', array_slice($names, -1)) && !self::hasAlias($names, $sql)) {
                 // A column with a number, which has no letters.
                 return $operand;
             }
@@ -237,7 +238,7 @@ final class Accents
                         $end = substr($item[2], strlen($value));
 
                         // The collation that is written would count, and not the one that ignores the accents.
-                        return $item[1] . $sorted . ($sorted === $value ? $end : preg_replace('~^\s+COLLATE\s+\w+~i', '', $end)) . $item[4];
+                        return $item[1] . $sorted . (!str_contains($sorted, 'mysql_fold') ? $end : preg_replace('~^\s+COLLATE\s+\w+~i', '', $end)) . $item[4];
                     },
                     $list,
                 ) ?? $list);
@@ -264,7 +265,7 @@ final class Accents
         $meant = $query === null || !$isName ? null : self::meant($value, $query['items']);
         if ($meant !== null) {
             // The names that the query gives do not count for what it reads.
-            return self::isText($meant, $query['from'], $schema) ? 'mysql_fold(' . $meant . ')' : $value;
+            return self::isText($meant, $query['from'], $schema) ? 'mysql_fold(' . $meant . ')' : (count($named) > 1 && str_contains($meant, '.') && self::isColumn($meant) ? $meant : $value);
         }
         if (!self::isText($value, $sql, $schema)) {
             return $value;
@@ -327,7 +328,7 @@ final class Accents
             return [$match[1], strtolower(trim($match[3], '`'))];
         }
 
-        return [$text, preg_match('~^' . self::NAME . '$~D', $text) === 1 ? (string) array_slice(Rewriter::names($text), -1)[0] : ''];
+        return [$text, self::isColumn($text) ? (string) array_slice(Rewriter::names($text), -1)[0] : ''];
     }
 
     /**
@@ -359,8 +360,13 @@ final class Accents
         $name = array_slice(Rewriter::names($item), -1);
 
         // SQLite does not see the names that the query gives inside a call, but the column.
-        return preg_match('~^' . self::NAME . '$~D', $item) === 1 && !self::hasAlias($name, $sql)
+        return self::isColumn($item) && !self::hasAlias($name, $sql)
             && $schema->has('text', $name) && !$schema->has('binary', $name) && !$schema->has('number', $name);
+    }
+
+    private static function isColumn(string $text): bool
+    {
+        return preg_match('~^' . self::NAME . '$~D', $text) === 1;
     }
 
     /** Whether it is a call to a function that gives a text, and nothing else. */
