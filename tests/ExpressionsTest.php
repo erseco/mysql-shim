@@ -921,6 +921,48 @@ final class ExpressionsTest extends TestCase
         self::assertSame($expected, self::rewrite($sql));
     }
 
+    public function testNoTokensLeaveNothingToRewrite(): void
+    {
+        $literals = [];
+        self::assertSame('', Expressions::rewrite('', $literals));
+    }
+
+    public function testOnlyACompleteLiteralCanSkipTheOperators(): void
+    {
+        // Both paths produce the same SQL. Check the cursor too, without a timing assertion.
+        $read = \Closure::bind(static function (string $sql): array {
+            $literals = [];
+            $pass = new Expressions($sql, $literals, null, false, []);
+
+            return [$pass->listedValue()['text'] ?? null, $pass->at];
+        }, null, Expressions::class);
+        self::assertNotNull($read);
+        foreach (["\x003\x00", '12.30', '2.5e0', 'NuLl'] as $literal) {
+            foreach ([',', ')'] as $end) {
+                self::assertSame([$literal, 1], $read($literal . $end));
+            }
+        }
+        foreach (['', '12.30', 'n,', '?,', '(),', '2+3,', 'NULL IS NULL,', "\x000\x00\x001\x00,"] as $expression) {
+            self::assertSame([null, 0], $read($expression));
+        }
+    }
+
+    public function testStoredLiteralsKeepScaleTypesAndAssignmentOrder(): void
+    {
+        self::assertSame(
+            "INSERT INTO Mixed (Price, Note) VALUES ('-1.26', NULL), (20.00, '20%'), (ROUND(ROUND(19.995 + 1, 3), 2), 'A' 'B')",
+            self::rewrite("INSERT INTO Mixed (Price, Note) VALUES ('-1.255', NULL), (19.995, '20%'), (19.995 + 1, 'A' 'B')"),
+        );
+        self::assertSame(
+            "UPDATE a SET d='3.142', n = 2, x = NULL, r = (2) + ('3.142') WHERE n = 4",
+            self::rewrite("UPDATE a SET d='3.14159', n = 2.5e0, x = NULL, r = n + d WHERE n = 4"),
+        );
+        self::assertSame(
+            "INSERT INTO a (n, made, x, d) VALUES (2,'2026-03-05 00:00:00',x'00FF','-11.000')",
+            self::rewrite("INSERT INTO a (n, made, x, d) VALUES (2.5e0,'2026-03-05',x'00FF','-10.9999')"),
+        );
+    }
+
     public function testRoundsExpressionsInIntegerColumnsOnlyWhenAsked(): void
     {
         $sql = "UPDATE a SET x = n * 1.3, n = n * 1.3, d = 1, id = '5' WHERE n * 1.3 > 2";
