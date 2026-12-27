@@ -119,6 +119,13 @@ final class Session
         return ParameterBinder::literal($value, $binary);
     }
 
+    public function timeout(mixed $seconds): bool
+    {
+        // sqlite3_busy_timeout receives a signed int in milliseconds.
+        return is_int($seconds) && $seconds >= 0 && $seconds <= 2147483
+            && $this->engine->pdo()->setAttribute(\PDO::ATTR_TIMEOUT, $seconds);
+    }
+
     public function attribute(int $attribute): string|array|\PDO
     {
         return match ($attribute) {

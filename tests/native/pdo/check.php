@@ -44,7 +44,16 @@ foreach ([
 }
 fails(static fn () => new PDO($dsn, 'test', 'rejected'));
 fails(static fn () => new PDO($dsn, null, null, [PDO::ATTR_PERSISTENT => true]));
-$initialized = new PDO($dsn, null, null, [1002 => 'CREATE TABLE warm (n INT)']);
+$initialized = new PDO($dsn, null, null, [1002 => 'CREATE TABLE warm (n INT)', PDO::ATTR_TIMEOUT => 2]);
+$handle = $initialized->getAttribute(10001);
+expectSame(2000, $handle->query('PRAGMA busy_timeout')->fetchColumn());
+expectSame(true, $initialized->setAttribute(PDO::ATTR_TIMEOUT, 0));
+expectSame(0, $handle->query('PRAGMA busy_timeout')->fetchColumn());
+foreach ([-1, 2147484] as $seconds) {
+    fails(static fn () => $initialized->setAttribute(PDO::ATTR_TIMEOUT, $seconds), 'IM001');
+}
+expectSame(0, $handle->query('PRAGMA busy_timeout')->fetchColumn());
+unset($handle);
 expectSame(0, $initialized->query('SELECT COUNT(*) FROM warm')->fetchColumn());
 unset($initialized);
 $db = new PDO($dsn, 'root', '');

@@ -232,6 +232,17 @@ static bool bridge_set_attribute(pdo_dbh_t *dbh, zend_long attribute, zval *valu
 				return true;
 			}
 			break;
+		case PDO_ATTR_TIMEOUT: {
+			bridge_db *db = dbh->driver_data;
+			zval status;
+			ZVAL_UNDEF(&status);
+			zend_call_method_with_1_params(Z_OBJ(db->session), NULL, NULL, "timeout", &status, value);
+			if (Z_TYPE(status) == IS_TRUE) {
+				return true;
+			}
+			zval_ptr_dtor(&status);
+			break;
+		}
 		case MYSQL_INIT:
 			if (Z_TYPE_P(value) == IS_STRING) {
 				return bridge_exec(dbh, Z_STR_P(value)) >= 0;
