@@ -32,8 +32,8 @@ final class CallsTest extends TestCase
         yield 'date format with a quote' => ['DATE_FORMAT', ['a', "'%Y''%m'"], "mysql_date_format(CAST(a AS TEXT), CAST('%Y''%m' AS TEXT))"];
         yield 'date format that is not a literal' => ['DATE_FORMAT', ['a', 'b'], 'mysql_date_format(CAST(a AS TEXT), CAST(b AS TEXT))'];
         yield 'unit of a difference' => ['TIMESTAMPDIFF', ['`SQL_TSI_day`', 'a', 'b'], "CAST(mysql_timestampdiff(CAST('DAY' AS TEXT), CAST(a AS TEXT), CAST(b AS TEXT)) AS INTEGER)"];
-        yield 'days after a date' => ['ADDDATE', ['a', '1 + 1'], "CASE WHEN LENGTH(a) = 10 THEN DATE(a, (1 + 1) || ' DAY') ELSE DATETIME(a, (1 + 1) || ' DAY') END"];
-        yield 'days before a date' => ['SUBDATE', ['a', '-1'], "CASE WHEN LENGTH(a) = 10 THEN DATE(a, -(-1) || ' DAY') ELSE DATETIME(a, -(-1) || ' DAY') END"];
+        yield 'days after a date' => ['ADDDATE', ['a', '1 + 1'], "CASE WHEN LENGTH(a) = 10 THEN DATE(a, (CASE TYPEOF(1 + 1) WHEN 'text' THEN CAST(1 + 1 AS INTEGER) ELSE CAST(ROUND(1 + 1) AS INTEGER) END) || ' DAY') ELSE DATETIME(a, (CASE TYPEOF(1 + 1) WHEN 'text' THEN CAST(1 + 1 AS INTEGER) ELSE CAST(ROUND(1 + 1) AS INTEGER) END) || ' DAY') END"];
+        yield 'days before a date' => ['SUBDATE', ['a', '-1'], "CASE WHEN LENGTH(a) = 10 THEN DATE(a, -(CASE TYPEOF(-1) WHEN 'text' THEN CAST(-1 AS INTEGER) ELSE CAST(ROUND(-1) AS INTEGER) END) || ' DAY') ELSE DATETIME(a, -(CASE TYPEOF(-1) WHEN 'text' THEN CAST(-1 AS INTEGER) ELSE CAST(ROUND(-1) AS INTEGER) END) || ' DAY') END"];
         yield 'last insert id' => ['LAST_INSERT_ID', [], 'CAST(mysql_last_insert_id() AS INTEGER)'];
         yield 'a last insert id that is given' => ['LAST_INSERT_ID', ['a'], 'CAST(mysql_give_insert_id(a) AS INTEGER)'];
         yield 'any value' => ['ANY_VALUE', ['a + 1'], '(a + 1)'];
