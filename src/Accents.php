@@ -142,10 +142,12 @@ final class Accents
     {
         // After a word or a sign that ends an expression, so that it is all that is on the left.
         $pattern = '~(?:^|[(,=]|\b(?:WHERE|AND|OR|NOT|ON|WHEN|THEN|ELSE|SELECT|DISTINCT|HAVING|BY)\b|\|\||&&)\s*+\K(' . self::OPERAND . ')(\s+(?:NOT\s+)?LIKE\s+)(?!BINARY\b)(' . self::OPERAND . ')~i';
-        $from = preg_match('~\bFROM\b~i', $sql, $match, PREG_OFFSET_CAPTURE) === 1 ? $match[0][1] : strlen($sql);
+        $offset = 0;
 
-        return preg_replace_callback($pattern, static function (array $m) use (&$literals, $schema, &$names, $sql, $from): string {
-            [$text, $left, $like, $right] = [$m[0][0], $m[1][0], $m[3][0], $m[4][0]];
+        return preg_replace_callback($pattern, static function (array $m) use (&$literals, $schema, &$names, $sql, &$offset): string {
+            [$text, $left, , $like, $right] = $m;
+            $at = (int) strpos($sql, $text, $offset);
+            $offset = $at + strlen($text);
             $compared = Rewriter::names($left . ' ' . $right);
             // A name that the statement gives may be any of its columns.
             if ($schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared)) {
@@ -165,13 +167,27 @@ final class Accents
             // AND(name) LIKE 'x' has no space before what is now a call.
             $gap = $left[0] === '(' ? ' ' : '';
             $folded = $gap . self::folded($left, $sql, $schema) . $like . $right;
-            if ($m[0][1] < $from) {
+            if (self::isSelected(substr($sql, 0, $at))) {
                 // An item of its own starts after the space.
                 $names += [$folded => $text, ltrim($folded) => $text];
             }
 
             return $folded;
-        }, $sql, flags: PREG_OFFSET_CAPTURE) ?? $sql;
+        }, $sql) ?? $sql;
+    }
+
+    /** Whether what comes next is part of what a query gives, and not of a condition. */
+    private static function isSelected(string $before): bool
+    {
+        do {
+            $before = (string) preg_replace('~\([^()]*+\)~', '', $before, -1, $groups);
+        } while ($groups > 0);
+        // Out of the calls, which may have an ORDER BY of their own.
+        while (($open = strrpos($before, '(')) !== false && stripos($before, 'SELECT', $open) === false) {
+            $before = substr($before, 0, $open);
+        }
+
+        return preg_match('~.*\b(SELECT|FROM|WHERE|ON|HAVING|BY|SET)\b~is', $before, $clause) === 1 && strcasecmp($clause[1], 'SELECT') === 0;
     }
 
     private static function folded(string $operand, string $sql, Schema $schema): string
@@ -238,6 +254,10 @@ final class Accents
     private static function sorted(string $value, string $sql, ?array $query, Schema $schema): string
     {
         $isName = preg_match('~^(?:`[^`]*`|[\w$\x80-\xff]++)$~D', $value) === 1;
+        if ($query !== null && $isName && count(array_keys(array_column($query['items'], 1), strtolower(trim($value, '`')), true)) > 1) {
+            // Two items with that name: it is for SQLite to choose.
+            return $value;
+        }
         $meant = $query === null || !$isName ? null : self::meant($value, $query['items']);
         if ($meant !== null) {
             // The names that the query gives do not count for what it reads.
@@ -286,8 +306,8 @@ final class Accents
                     $start = $end + 1;
                 }
 
-                // Without the last word, a table would be taken for a name that the query gives.
-                return ['items' => $items, 'from' => substr($before, $from) . ' ORDER'];
+                // At the end, a table would be taken for a name that the query gives.
+                return ['items' => $items, 'from' => substr($before, $from) . ';'];
             }
         }
 
@@ -298,9 +318,9 @@ final class Accents
     private static function item(string $text): array
     {
         $text = trim((string) preg_replace('~^\s*(?:(?:ALL|DISTINCT|DISTINCTROW|HIGH_PRIORITY|STRAIGHT_JOIN|SQL_\w+)\s+)+~i', '', $text));
-        // After an operator it is not a name: a AND b.
-        if (preg_match('~^(.*?[\w$`)\x80-\xff])\s+(?:AS\s+)?(`[^`]*`|[\w$\x80-\xff]+)$~Dis', $text, $match) === 1
-            && preg_match('~(?:^|[^\w$\x80-\xff])(?:AND|OR|XOR|NOT|DIV|MOD|LIKE|REGEXP|RLIKE|IS|IN|BINARY|COLLATE)$~Di', $match[1]) !== 1) {
+        // After an operator it is not a name, as in a AND b, nor is the end of a CASE or of an INTERVAL.
+        if (preg_match('~^(.*?[\w$`)\x00\x80-\xff])\s+(?:AS\s+)?(`[^`]*`|[\w$\x80-\xff]+)$~Dis', $text, $match) === 1
+            && preg_match('~(?:^|[^\w$\x80-\xff])(?:AND|OR|XOR|NOT|DIV|MOD|LIKE|REGEXP|RLIKE|IS|IN|BINARY|COLLATE|INTERVAL\s+\S+)$~Di', $match[1]) !== 1 && strcasecmp($match[2], 'END') !== 0) {
             return [$match[1], strtolower(trim($match[2], '`'))];
         }
 
@@ -321,13 +341,15 @@ final class Accents
             return array_filter($before, static fn (string $item): bool => str_ends_with($item, '*')) === [] ? $before[(int) $value - 1] ?? null : null;
         }
 
-        // The first one with that name.
-        return array_column(array_reverse($items), 0, 1)[strtolower(trim($value, '`'))] ?? null;
+        return array_column($items, 0, 1)[strtolower(trim($value, '`'))] ?? null;
     }
 
     /** Whether something to sort by is a column with text, or a function that gives one, without a binary collation. */
     private static function isText(string $item, string $sql, Schema $schema): bool
     {
+        if (preg_match('~^(?:MIN|MAX)\s*\(([^()]+)\)$~Di', $item, $inside) === 1) {
+            return self::isText(trim($inside[1]), $sql, $schema);
+        }
         if (self::givesText($item)) {
             return !$schema->has('binary', Rewriter::names($item));
         }

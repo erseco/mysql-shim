@@ -5774,6 +5774,88 @@
                 ["2", "Álava"]
             ]
         },
+        "done",
+        "done",
+        {
+            "columns": ["id", "name", "name"],
+            "rows": [
+                ["1", "zeta", "a"],
+                ["3", "burgos", "b"],
+                ["2", "Álava", "c"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "name"],
+            "rows": [
+                ["1", "A", "zeta"],
+                ["3", "B", "burgos"],
+                ["2", "C", "Álava"]
+            ]
+        },
+        {
+            "columns": ["id", "order"],
+            "rows": [
+                ["2", "Álava"],
+                ["3", "burgos"],
+                ["1", "zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "CASE id WHEN 1 THEN 2 ELSE id END", "end"],
+            "rows": [
+                ["2", "2", "Álava"],
+                ["3", "3", "burgos"],
+                ["1", "2", "zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "d + INTERVAL 1 DAY", "day"],
+            "rows": [
+                ["2", "2024-01-02", "Álava"],
+                ["3", "2024-01-02", "burgos"],
+                ["1", "2024-01-02", "zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "code", "code"],
+            "rows": [
+                ["2", "0", "cÁlava"],
+                ["3", "0", "bburgos"],
+                ["1", "1", "azeta"]
+            ]
+        },
+        {
+            "columns": ["id", "name"],
+            "rows": [
+                ["3", "1"],
+                ["1", "0"],
+                ["2", "0"]
+            ]
+        },
+        {
+            "columns": ["m"],
+            "rows": [
+                ["Álava"],
+                ["burgos"],
+                ["zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "MIN(name)"],
+            "rows": [
+                ["1", "zeta"],
+                ["3", "burgos"],
+                ["2", "Álava"]
+            ]
+        },
+        {
+            "columns": ["n", "alt LIKE 'b'", "name LIKE 'z%'", "id"],
+            "rows": [
+                ["c", "0", "1", "1"],
+                ["c", "0", "0", "2"],
+                ["c", "1", "0", "3"]
+            ]
+        },
         {
             "columns": ["id", "name", "code", "n"],
             "rows": [
