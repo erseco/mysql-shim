@@ -10,6 +10,11 @@ const [runtime, backend, source, database, trace, ...modules] = process.argv.sli
 const verify = process.env.VERIFY === '1';
 const opcache = process.env.OPCACHE === '1';
 const wasm = runtime !== 'cli';
+const vendor = process.env.DBAL_VENDOR;
+if (vendor && !['library', 'accelerator', 'pdo', 'mysqlnd'].includes(backend)) {
+  throw Error('DBAL requires the portable adapter, accelerator, PDO replacement or mysqlnd via PDO');
+}
+const dbal = vendor ? join(wasm ? '/dbal' : resolve(vendor), 'autoload.php') : null;
 const accelerator = backend === 'accelerator' || process.env.ACCELERATED === '1';
 const driver = ['pdo', 'mysqli', 'mysqlnd', 'mysqlnd-mysqli'].includes(backend);
 if (!trace || !/^\w+$/.test(database) ||
@@ -63,6 +68,7 @@ try {
       }
     }
     install(resolve(source), copy);
+    if (vendor) install(resolve(vendor), '/dbal');
     php.mkdir('/session');
     php.chdir('/session');
     php.writeFile('/session/request.php', readFileSync(entry));
@@ -71,7 +77,7 @@ try {
   const initialBytes = heap?.();
   let current, batch = [], metrics = [];
   async function run(last) {
-    const input = JSON.stringify([backend, copy, database, verify, last, batch, metrics, accelerator]);
+    const input = JSON.stringify([backend, copy, database, verify, last, batch, metrics, accelerator, dbal]);
     if (wasm) php.writeFile('/session/batch.json', input);
     else writeFileSync(join(dir, 'batch.json'), input);
     const start = performance.now();
@@ -126,7 +132,7 @@ try {
   if (binaries.some((file, i) => digest(file) !== moduleSha256[i])) throw Error('Module changed during replay');
   console.log(JSON.stringify({
     runtime, backend, database, verify, accelerator,
-    moduleSha256, manifestSha256: wasm ? modules.map(digest) : undefined,
+    dbal: Boolean(vendor), moduleSha256, manifestSha256: wasm ? modules.map(digest) : undefined,
     cpu: cpus()[0].model, node: process.version,
     sha256: checksum.digest('hex'), runtimeMs, initialBytes, requests,
   }));

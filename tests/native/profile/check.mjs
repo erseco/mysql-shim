@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [runtime, copy, instrumented, cached] = process.argv.slice(2);
+const [runtime, copy, instrumented, cached, dbalVendor] = process.argv.slice(2);
 const here = path => fileURLToPath(new URL(path, import.meta.url));
-function replay(backend, path) {
+function replay(backend, path, extra = {}) {
   const output = execFileSync(process.execPath, [
     here('replay.mjs'), runtime, backend, path, 'sampledb', here('sample.jsonl'),
-  ], { env: { ...process.env, VERIFY: '1' } });
+  ], { env: { ...process.env, VERIFY: '1', ...extra } });
   const { requests } = JSON.parse(output);
   for (const r of requests) {
     assert.equal(r.opcacheShared || r.opcacheFileOnly, process.env.OPCACHE === '1');
@@ -27,6 +27,11 @@ function replay(backend, path) {
   return requests;
 }
 const plain = replay('library', copy);
+if (dbalVendor) {
+  const dbal = replay('library', copy, { DBAL_VENDOR: dbalVendor });
+  assert.equal(dbal[0].dbalDriver, 'MysqlShim\\Doctrine\\Dbal2\\Connection');
+  assert.deepEqual(dbal[1].stored, plain[1].stored);
+}
 const portable = replay('php-mysqli', copy);
 assert.deepEqual(portable[1].stored, plain[1].stored);
 const measured = replay('profile', instrumented);

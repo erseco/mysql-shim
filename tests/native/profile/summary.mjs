@@ -27,7 +27,7 @@ const summaries = [];
 let reference;
 for (const file of files) {
   const { requests, ...run } = JSON.parse(readFileSync(file, 'utf8'));
-  const { php, sqlite, opcache, sapi, opcacheShared, opcacheFileOnly, intBytes, extensionVersion } = requests[0];
+  const { php, sqlite, opcache, sapi, opcacheShared, opcacheFileOnly, intBytes, extensionVersion, dbalDriver } = requests[0];
   const metrics = key => requests.map(r => r[key]);
   const statements = sum(metrics('statements'));
   const queryMs = sum(metrics('queryMs'));
@@ -69,7 +69,7 @@ for (const file of files) {
     }
   }
   summaries.push({
-    ...run, php, sqlite, opcache, sapi, opcacheShared, opcacheFileOnly, intBytes, extensionVersion, requests: requests.length,
+    ...run, php, sqlite, opcache, sapi, opcacheShared, opcacheFileOnly, intBytes, extensionVersion, dbalDriver, requests: requests.length,
     statements, rows: sum(metrics('rows')), errors: totals(metrics('errors')), stats: totals(metrics('stats')),
     autoloadMs: round(sum(metrics('autoloadMs'))), connectMs: round(sum(metrics('connectMs'))),
     queryMs: round(queryMs), statementsPerSecond: round(statements * 1000 / queryMs),

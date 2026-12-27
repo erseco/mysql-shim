@@ -7,7 +7,7 @@ use MysqlShim\QueryException;
 use MysqlShim\Result;
 
 // The runner owns a fresh directory, a database file and one batch of SQL per request.
-[$backend, $copy, $database, $verify, $last, $batch, $metrics, $native] = json_decode(
+[$backend, $copy, $database, $verify, $last, $batch, $metrics, $native, $dbal] = json_decode(
     file_get_contents('batch.json'),
     true,
     512,
@@ -43,6 +43,12 @@ $cpu = static function (): ?float {
 };
 $before = $cpu();
 $started = hrtime(true);
+if ($dbal) {
+    require $dbal;
+    if (Composer\InstalledVersions::getPrettyVersion('doctrine/dbal') !== '2.13.9') {
+        throw new RuntimeException('Use the DBAL 2 version in Omeka S 4.3.0');
+    }
+}
 if (!$sqliteOnly) {
     require $copy . ($wordpress ? '/load.php' : '/autoload.php');
 }
@@ -62,6 +68,7 @@ if ($pdoDriver || $backend === 'mysqli') {
         'mysql_version' => 80400, 'pragmas' => ['journal_mode = WAL', 'synchronous = NORMAL'],
     ]);
 }
+$client = $dbal ? Doctrine\DBAL\Driver\PDO\Connection::class : PDO::class;
 $loaded = hrtime(true);
 if ($sqliteOnly) {
     $driver = $pdo = new PDO('sqlite:' . $path);
@@ -78,11 +85,11 @@ if ($sqliteOnly) {
     $session = ($mysqlnd ? MysqlShim\Tests\Mysqlnd\Session::$last : MysqlShim\Tests\Mysqli\Session::$last)->get();
     $pdo = $session->engine->pdo();
 } elseif ($mysqlnd) {
-    $driver = new PDO("mysql:host=bridge.invalid;dbname=$database");
+    $driver = new $client("mysql:host=bridge.invalid;dbname=$database");
     $session = MysqlShim\Tests\Mysqlnd\Session::$last->get();
     $pdo = $session->engine->pdo();
 } elseif ($pdoDriver) {
-    $driver = new PDO("$scheme:host=localhost;dbname=$database");
+    $driver = new $client("$scheme:host=localhost;dbname=$database");
     $pdo = $driver->getAttribute(10001);
 } else {
     $driver = Engine::open($path, [
@@ -92,6 +99,8 @@ if ($sqliteOnly) {
     $pdo = $driver->pdo();
     if ($mysqli) {
         $driver = new MysqlShim\Mysqli\Connection($driver, '8.4.0');
+    } elseif ($dbal) {
+        $driver = new MysqlShim\Doctrine\Dbal2\Connection($driver);
     }
 }
 $connected = hrtime(true);
@@ -113,6 +122,12 @@ foreach ($batch as $i => $sql) {
             $data = $result === true ? [] : $result->fetch_all(2);
             $affected = $driver->affected_rows;
             $id = $driver->insert_id;
+        } elseif ($dbal) {
+            // The common DBAL 2 driver interface has no getColumnMeta().
+            $columns = $result->columnCount();
+            $data = $columns ? $result->fetchAll(PDO::FETCH_NUM) : [];
+            $affected = $result->rowCount();
+            $id = $driver->lastInsertId();
         } elseif ($result instanceof Result) {
             $data = $result->rows;
             $columns = $result->columns;
@@ -135,7 +150,7 @@ foreach ($batch as $i => $sql) {
             $answers[] = hash('sha256', serialize([$columns, $data, $affected, $id]));
         }
         unset($data, $result);
-    } catch (QueryException|PDOException|mysqli_sql_exception $e) {
+    } catch (QueryException|PDOException|mysqli_sql_exception|Doctrine\DBAL\Driver\Exception $e) {
         if ($metrics) {
             throw $e;
         }
@@ -144,6 +159,10 @@ foreach ($batch as $i => $sql) {
         if ($e instanceof mysqli_sql_exception) {
             $number = $e->getCode();
             $state = $e->getSqlState();
+        }
+        if ($e instanceof Doctrine\DBAL\Driver\Exception) {
+            $number = $e->getErrorCode();
+            $state = $e->getSQLState();
         }
         $key = "$state/$number";
         $errors[$key] = ($errors[$key] ?? 0) + 1;
@@ -155,7 +174,10 @@ foreach ($batch as $i => $sql) {
 $finished = hrtime(true);
 $cpuMs = $before === null ? null : $cpu() - $before;
 $peak = memory_get_peak_usage();
-$engine = $session->engine ?? ($mysqli ? $driver->engine() : $driver);
+if ($dbal && (new ReflectionClass(Engine::class))->getFileName() !== realpath($copy . '/src/Engine.php')) {
+    throw new RuntimeException('Unexpected Engine selected by an autoloader');
+}
+$engine = $session->engine ?? ($mysqli || ($dbal && !$pdoDriver) ? $driver->engine() : $driver);
 $stats = $wordpress || $sqliteOnly ? [] : ($pdoDriver ? $driver->getAttribute(10000) : $engine->stats());
 $profile = class_exists('MysqlShim\\Profile', false) ? MysqlShim\Profile::report() : null;
 if (($backend === 'profile') !== ($profile !== null)) {
@@ -174,6 +196,7 @@ $sync = (int) $pdo->query('PRAGMA synchronous')->fetchColumn();
 if ($journal !== 'wal' || $sync !== 1) {
     throw new RuntimeException('Unexpected SQLite durability');
 }
+$dbalDriver = $dbal ? $driver::class : null;
 $transaction = $engine->inTransaction();
 unset($driver, $pdo, $session, $engine);
 gc_collect_cycles();
@@ -203,7 +226,7 @@ echo json_encode([
     'php' => PHP_VERSION, 'sqlite' => $sqlite, 'intBytes' => PHP_INT_SIZE,
     'opcache' => $op !== false,
     'peakRss' => PHP_SAPI === 'cli' ? (getrusage()['ru_maxrss'] ?? null) : null,
-    'databaseBytes' => $last ? filesize($path) : null,
+    'dbalDriver' => $dbalDriver, 'databaseBytes' => $last ? filesize($path) : null,
     'extensionVersion' => phpversion($pdoDriver ? 'pdo_' . $scheme : ($mysqlnd ? 'mysqlnd_bridge' : ($backend === 'mysqli' ? 'mysqli' : 'mysql_sqlite_bridge'))) ?: null,
     'autoloadMs' => ($loaded - $started) / 1e6, 'connectMs' => ($connected - $loaded) / 1e6,
     'queryMs' => ($finished - $connected) / 1e6, 'peakBytes' => $peak, 'statements' => count($batch),

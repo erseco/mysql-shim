@@ -34,8 +34,10 @@ jobs:
           sh bin/build-dist.sh "$RUNNER_TEMP/plain"
           php tests/native/profile/instrument.php "$RUNNER_TEMP/plain" "$RUNNER_TEMP/measured"
           php tests/native/profile/instrument.php "$RUNNER_TEMP/plain" "$RUNNER_TEMP/cache" cache
+          mkdir "$RUNNER_TEMP/dbal"
+          composer require --working-dir="$RUNNER_TEMP/dbal" --no-plugins --no-scripts --no-progress --no-interaction doctrine/dbal:2.13.9
           for runtime in cli 8.3; do
-            OPCACHE=1 node tests/native/profile/check.mjs "$runtime" "$RUNNER_TEMP/plain" "$RUNNER_TEMP/measured" "$RUNNER_TEMP/cache"
+            OPCACHE=1 node tests/native/profile/check.mjs "$runtime" "$RUNNER_TEMP/plain" "$RUNNER_TEMP/measured" "$RUNNER_TEMP/cache" "$RUNNER_TEMP/dbal/vendor"
           done
           php tests/native/profile/instrument.php "$RUNNER_TEMP/plain" "$RUNNER_TEMP/detail" detail
           OPCACHE=1 node tests/native/profile/check.mjs cli "$RUNNER_TEMP/plain" "$RUNNER_TEMP/detail" "$RUNNER_TEMP/cache"
