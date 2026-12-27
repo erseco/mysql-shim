@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "db98217e32f00130aac05061b30be7a0",
+    "content-hash": "0debb1fd443aac96ca31f97c26d70a52",
     "packages": [],
     "packages-dev": [
         {
@@ -6192,19 +6192,6 @@
             },
             "time": "2025-10-29T15:56:20+00:00",
             "published-time": "2025-10-29T15:56:42+00:00"
-        },
-        {
-            "name": "wordpress/sqlite-database-integration",
-            "version": "3.2.1",
-            "dist": {
-                "type": "zip",
-                "url": "https://github.com/WordPress/sqlite-database-integration/releases/download/v3.2.1/plugin-sqlite-database-integration.zip",
-                "shasum": "ae66e6d609145df30abbbb4648c958f1ec742b63"
-            },
-            "type": "library",
-            "license": [
-                "GPL-2.0-or-later"
-            ]
         }
     ],
     "aliases": [],
@@ -6214,6 +6201,9 @@
     "prefer-lowest": false,
     "platform": {
         "php": ">=8.1",
+        "php-64bit": "*",
+        "ext-ctype": "*",
+        "ext-mbstring": "*",
         "ext-pdo": "*",
         "ext-pdo_sqlite": "*"
     },

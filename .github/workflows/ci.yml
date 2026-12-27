@@ -31,7 +31,7 @@ jobs:
           php-version: ${{ matrix.php }}
           extensions: pdo_sqlite, mbstring
           coverage: none
-      - run: composer validate --strict --no-check-publish
+      - run: composer validate --strict
       # The tools for linting and mutation need a newer PHP than the library.
       - run: composer remove --dev --no-update friendsofphp/php-cs-fixer phpstan/phpstan infection/infection
       - run: composer update --no-interaction --no-progress
@@ -179,5 +179,11 @@ jobs:
           php-version: "8.3"
           extensions: pdo_sqlite, mbstring
           coverage: none
+      # Nobody edits translator/ by hand: the pinned release with our patches gives the same bytes.
+      - name: Build the translator again and compare it
+        run: |
+          sh bin/build-translator.sh
+          git add --all translator
+          git diff --cached --exit-code
       - run: sh bin/build-dist.sh "$RUNNER_TEMP/mysql-shim"
       - run: php tests/smoke.php "$RUNNER_TEMP/mysql-shim"

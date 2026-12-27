@@ -102,6 +102,6 @@ final class TranslatorPatchTest extends TestCase
 
     public function testTheInstalledTranslatorIsPatched(): void
     {
-        self::assertSame([], patch_translator(dirname(MYSQL_SHIM_TRANSLATOR)), 'Run "composer patch-translator".');
+        self::assertSame([], patch_translator(dirname(MYSQL_SHIM_TRANSLATOR)), 'Run bin/build-translator.sh.');
     }
 }

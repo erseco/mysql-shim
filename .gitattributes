@@ -1,4 +1,5 @@
 * text=auto eol=lf
+# What Composer does not install. bin/ is not here: some applications build their copy from the archive of a commit.
 /.github export-ignore
 /tests export-ignore
 /docs export-ignore
@@ -9,3 +10,5 @@
 /infection.json5 export-ignore
 /phpstan.neon.dist export-ignore
 /phpunit.xml.dist export-ignore
+/composer.lock export-ignore
+/translator/** linguist-generated

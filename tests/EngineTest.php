@@ -124,12 +124,12 @@ final class EngineTest extends TestCase
         }
     }
 
-    public function testOpenRequiresTheTranslator(): void
+    public function testTheTranslatorIsThereWithoutAnOption(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('"translator"');
+        $engine = Engine::open(':memory:');
+        $engine->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY)');
 
-        Engine::open(':memory:');
+        self::assertSame(1, $engine->stats()['translated']);
     }
 
     public function testOpenRejectsATranslatorPathThatIsNotAFile(): void

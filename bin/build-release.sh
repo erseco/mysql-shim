@@ -4,7 +4,7 @@
 # Usage: bin/build-release.sh <version> <target directory>
 #
 # The same commit always gives the same bytes: the order of the files, their
-# times (those of the commit) and their modes are fixed. Needs git, zip and PHP.
+# times (those of the commit) and their modes are fixed. Needs git and zip.
 
 set -eu
 

@@ -5,11 +5,21 @@
     "license": "GPL-2.0-or-later",
     "homepage": "https://github.com/erseco/mysql-shim",
     "keywords": ["mysql", "sqlite", "mysqli", "doctrine", "php-wasm"],
+    "authors": [
+        {
+            "name": "Ernesto Serrano",
+            "homepage": "https://github.com/erseco"
+        }
+    ],
     "support": {
-        "issues": "https://github.com/erseco/mysql-shim/issues"
+        "issues": "https://github.com/erseco/mysql-shim/issues",
+        "source": "https://github.com/erseco/mysql-shim"
     },
     "require": {
         "php": ">=8.1",
+        "php-64bit": "*",
+        "ext-ctype": "*",
+        "ext-mbstring": "*",
         "ext-pdo": "*",
         "ext-pdo_sqlite": "*"
     },
@@ -19,24 +29,14 @@
         "infection/infection": "^0.29 || ^0.30 || ^0.31",
         "phpstan/phpstan": "^2.4",
         "phpstan/phpstan-phpunit": "^2.1",
-        "phpunit/phpunit": "^10.5 || ^11.5",
-        "wordpress/sqlite-database-integration": "3.2.1"
+        "phpunit/phpunit": "^10.5 || ^11.5"
     },
-    "repositories": [
-        {
-            "type": "package",
-            "package": {
-                "name": "wordpress/sqlite-database-integration",
-                "version": "3.2.1",
-                "license": "GPL-2.0-or-later",
-                "dist": {
-                    "type": "zip",
-                    "url": "https://github.com/WordPress/sqlite-database-integration/releases/download/v3.2.1/plugin-sqlite-database-integration.zip",
-                    "shasum": "ae66e6d609145df30abbbb4648c958f1ec742b63"
-                }
-            }
-        }
-    ],
+    "conflict": {
+        "wordpress/mysql-on-sqlite": "*"
+    },
+    "suggest": {
+        "doctrine/dbal": "^2.13.9, for MysqlShim\\Doctrine\\Dbal2\\Driver. DBAL 3 and 4 do not work with it."
+    },
     "autoload": {
         "psr-4": {
             "MysqlShim\\": "src/"
@@ -48,9 +48,6 @@
         }
     },
     "scripts": {
-        "post-install-cmd": "@patch-translator",
-        "post-update-cmd": "@patch-translator",
-        "patch-translator": "@php bin/patch-translator.php vendor/wordpress/sqlite-database-integration/wp-includes/database",
         "test": "phpunit",
         "lint": "php-cs-fixer check --diff",
         "fix": "php-cs-fixer fix",
