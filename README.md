@@ -8,20 +8,25 @@
 [![Dependabot](https://img.shields.io/badge/Dependabot-enabled-025e8c?logo=dependabot)](.github/dependabot.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
-The MySQL dialect on a SQLite file, for PHP applications that run in PHP-WASM
-playgrounds where there is no MySQL server and no `mysqli` or `pdo_mysql`
-extension.
+**Run PHP applications written for MySQL on a SQLite file, fast.** No server, no `mysqli`
+or `pdo_mysql` extension, and no changes in their SQL.
 
-The application keeps its MySQL driver and its MySQL SQL. This library sits
-where the connection to the server would be:
+![Time to run the SQL of Moodle, FacturaScripts and Omeka S in PHP-WASM: Moodle, 2.1 s with mysql-shim and 21.4 s with the translator alone; FacturaScripts, 2.2 s and 11.9 s; Omeka S, 1.5 s and 6.0 s](docs/performance.svg)
 
-- statements SQLite reads the same way as MySQL run **directly** on PDO SQLite;
-- everything else — DDL, `information_schema`, MySQL-only syntax, and any direct
-  statement SQLite rejects — goes through the
-  [WordPress MySQL-on-SQLite translator](https://github.com/WordPress/sqlite-database-integration),
-  on the same connection.
+- **Fast.** What SQLite reads like MySQL goes straight to it, without translating it: in
+  PHP-WASM, a `SELECT` by primary key takes 57 µs instead of 981. [All the
+  numbers](#performance), also where it is slower.
+- **The answers of MySQL.** Every pull request compares more than 1,300 statements, in two ways of
+  running them, with what MariaDB 11.8 and MySQL 8.4 answer. The SQL of whole sessions of Moodle,
+  Omeka S and FacturaScripts leaves the same data as on a real server, apart from the ids in one
+  table of statistics.
+- **Everything else works too.** DDL, `information_schema` and the syntax that only MySQL has go
+  through the [WordPress MySQL-on-SQLite translator](https://github.com/WordPress/sqlite-database-integration),
+  on the same connection, with fixes and faster parsing.
 
-It is meant for one user and one connection. It is not a MySQL server.
+It was made for PHP-WASM playgrounds, where PHP runs in the browser. It is meant for one user
+and one connection. It is not a MySQL server: see the
+[known differences](#known-differences-from-mysql).
 
 It is a transitional library: generic fixes go to the translator first, and
 leave this repository when they are released there. See
@@ -88,38 +93,46 @@ of MySQL, and any other when SQLite asks for it.
 
 ## Performance
 
-![Median time per statement in PHP-WASM, for this library and for the translator alone](docs/performance.svg)
+The chart at the top is the SQL that each application sent, run again on an empty database: the
+first 12,000 statements of the installation of Moodle 5.3, and the installation and first use of
+FacturaScripts 2026.85 (10,108 statements) and Omeka S 4.3 (2,478).
 
-Simple statements gain the most, because parsing them takes longer than running
-them. Those that go through the translator anyway, such as `CREATE TABLE`, are a
-little slower.
+The translator alone fails on some of them: 1,685 of FacturaScripts, because it has no
+`LAST_INSERT_ID()`, 24 `SET` of Moodle, and the full-text search of Omeka S.
+
+Simple statements gain the most, because parsing them takes longer than running them. Reading
+many rows takes the same, and **sorting many texts takes longer**: here `Álava` comes before
+`Burgos`, as in MySQL, and the translator alone puts it after `Zamora`.
 
 <details>
-<summary>The numbers, and how they were measured</summary>
+<summary>Each kind of statement, and how it was measured</summary>
 
-| Statement | Translator, WASM | Library, WASM | | Translator, native | Library, native | |
+| Statement | Translator, WASM | mysql-shim, WASM | | Translator, native | mysql-shim, native | |
 |---|--:|--:|--:|--:|--:|--:|
-| SELECT by primary key | 885 µs | 60 µs | 15× | 355 µs | 9 µs | 39× |
-| INSERT of 500 rows | 52.5 ms | 4.7 ms | 11× | 21.6 ms | 779 µs | 28× |
-| SELECT with a join | 750 µs | 89 µs | 8.5× | 305 µs | 15 µs | 20× |
-| UPDATE by primary key | 464 µs | 62 µs | 7.5× | 189 µs | 15 µs | 13× |
-| DELETE by primary key | 184 µs | 46 µs | 4.0× | 79 µs | 16 µs | 5.0× |
-| INSERT of one row | 302 µs | 79 µs | 3.8× | 130 µs | 26 µs | 5.1× |
-| GROUP BY of 5,000 rows | 2.3 ms | 1.5 ms | 1.5× | 814 µs | 493 µs | 1.7× |
-| SELECT of 10,000 rows | 3.3 ms | 2.9 ms | 1.1× | 1.6 ms | 1.4 ms | 1.1× |
-| ORDER BY of 20,000 rows | 7.5 ms | 7.1 ms | 1.1× | 3.0 ms | 2.9 ms | 1.0× |
-| ALTER TABLE | 1.4 ms | 1.5 ms | 0.9× | 600 µs | 636 µs | 0.9× |
-| CREATE TABLE | 1.5 ms | 1.7 ms | 0.9× | 663 µs | 758 µs | 0.9× |
-| information_schema | 933 µs | 1.1 ms | 0.9× | 378 µs | 422 µs | 0.9× |
-| INSERT with a DATETIME | 322 µs | 451 µs | 0.7× | 137 µs | 192 µs | 0.7× |
+| information_schema.columns | 1.5 ms | 24 µs | 64× | 505 µs | 4 µs | 126× |
+| INSERT of 500 rows | 109.7 ms | 4.5 ms | 24× | 37.4 ms | 1.3 ms | 30× |
+| SELECT by primary key | 981 µs | 57 µs | 17× | 321 µs | 14 µs | 23× |
+| UPDATE by primary key | 765 µs | 63 µs | 12× | 257 µs | 20 µs | 13× |
+| SELECT with a join | 1.3 ms | 109 µs | 12× | 432 µs | 29 µs | 15× |
+| SELECT by a text, sorted | 1.7 ms | 167 µs | 10× | 573 µs | 35 µs | 16× |
+| INSERT of one row | 696 µs | 82 µs | 8.5× | 239 µs | 33 µs | 7.3× |
+| DELETE by primary key | 254 µs | 54 µs | 4.7× | 88 µs | 19 µs | 4.7× |
+| INSERT with a DATETIME | 530 µs | 132 µs | 4.0× | 185 µs | 45 µs | 4.1× |
+| GROUP BY of 5,000 rows | 3.2 ms | 1.8 ms | 1.8× | 947 µs | 463 µs | 2.0× |
+| CREATE TABLE | 1.5 ms | 1.1 ms | 1.4× | 557 µs | 400 µs | 1.4× |
+| SELECT of 10,000 rows | 3.8 ms | 3.2 ms | 1.2× | 1.6 ms | 1.5 ms | 1.1× |
+| ORDER BY of 20,000 numbers | 3.7 ms | 3.5 ms | 1.1× | 862 µs | 699 µs | 1.2× |
+| ALTER TABLE | 2.0 ms | 2.0 ms | 1.0× | 673 µs | 672 µs | 1.0× |
+| ORDER BY of 20,000 texts | 3.8 ms | 10.1 ms | 0.4× | 881 µs | 3.6 ms | 0.2× |
 
-v0.1.0 against the translator's trunk at `13cf432`, on a database file with
-5,000 users and 20,000 posts. Median of 16 rounds for each side, each in a new
-process or PHP instance, with the order changed between rounds. Both sides gave
-the same results.
+The median of nine rounds, each in a new process or PHP instance, with the order changed between
+rounds and the same SQLite journal for both. The translator is its release 3.2.1. WASM is PHP
+8.3 with SQLite 3.51 in `@php-wasm/node`, not in a browser. Native is PHP 8.4 CLI with SQLite
+3.55, without opcache. Both on an Apple M4. The answers about the last tables that were asked for
+are remembered until a table changes: that is why `information_schema.columns` is so fast here.
 
-WASM is PHP 8.4 and SQLite 3.51 in `@php-wasm/node`, not in a browser. Native is
-PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
+To repeat it: [`tests/workload/bench.php`](tests/workload/bench.php), and
+[`bench.mjs`](tests/workload/bench.mjs) for PHP-WASM.
 
 </details>
 
