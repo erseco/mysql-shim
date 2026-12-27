@@ -31,6 +31,7 @@ final class Schema
     /** @var array<string, Result> The last answers about the tables, the oldest first. */
     private array $answers = [];
     private int $version = -1;
+    private ?\PDOStatement $askVersion = null;
     /** Whether a value that does not fit its column is an error. The engine keeps it up to date. */
     public bool $strict = true;
     /** Whether a date may have a month or a day that is zero. The engine keeps it up to date too. */
@@ -217,7 +218,11 @@ final class Schema
     public function refresh(): bool
     {
         try {
-            $version = (int) $this->pdo->query('PRAGMA main.schema_version')->fetchColumn();
+            $this->askVersion ??= $this->pdo->prepare('PRAGMA main.schema_version');
+            $this->askVersion->execute();
+            $version = (int) $this->askVersion->fetchColumn();
+            // An open statement does not let SQLite drop a table.
+            $this->askVersion->closeCursor();
         } catch (\PDOException) {
             // The database is locked: the statement itself will say so.
             return false;
