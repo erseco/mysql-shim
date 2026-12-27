@@ -119,6 +119,11 @@ final class Engine
         return new self($pdo, $factory, $options);
     }
 
+    public function __destruct()
+    {
+        Statistics::refresh($this->pdo);
+    }
+
     /**
      * @throws QueryException When the statement fails.
      */

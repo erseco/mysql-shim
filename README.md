@@ -55,6 +55,10 @@ defaults to `translator/load.php` next to `src/`), `database`, `mysql_version`
 through the translator), `sql_mode`, `variables` (answers for `SHOW VARIABLES`
 and `@@name`).
 
+When a connection to a file of 1 MB or more ends, and again each time that the file is twice as
+large, SQLite makes statistics, so that it chooses the right index. It does not wait for another
+connection that is writing.
+
 ## How a statement is handled
 
 1. `SqlScanner` reads it once: string literals, comments, quoted identifiers.
