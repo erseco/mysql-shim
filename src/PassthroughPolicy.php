@@ -43,13 +43,17 @@ final class PassthroughPolicy
         'EXISTS' => true, 'FROM' => true, 'HAVING' => true, 'IN' => true, 'JOIN' => true, 'NOT' => true,
         'ON' => true, 'OR' => true, 'SELECT' => true, 'THEN' => true, 'UNION' => true, 'USING' => true,
         'VALUES' => true, 'WHEN' => true, 'WHERE' => true,
-        'ABS' => true, 'AVG' => true, 'COALESCE' => true, 'COUNT' => true, 'IFNULL' => true,
+        'ABS' => true, 'AVG' => true, 'COALESCE' => true, 'CONCAT' => true, 'COUNT' => true, 'IFNULL' => true,
         'LOWER' => true, 'LTRIM' => true, 'MAX' => true, 'MIN' => true, 'MYSQL_AVG_DOUBLE' => true, 'MYSQL_COMPARE' => true, 'MYSQL_EXACT' => true, 'MYSQL_FOLD' => true, 'MYSQL_SUM_DOUBLE' => true, 'NULLIF' => true,
         'QUOTE' => true, 'REPLACE' => true, 'RTRIM' => true, 'SUBSTR' => true, 'SUBSTRING' => true,
         'SUM' => true, 'TRIM' => true, 'UPPER' => true,
     ];
 
     private const IDENTIFIER = '`?([A-Za-z0-9_$]+)`?';
+
+    /** In the statement for SQLite: a string or a quoted name, and a group that may have them inside. */
+    private const QUOTED = '\'(?:[^\']|\'\')*+\'|`[^`]*+`';
+    private const GROUP = '(\((?:[^()\'`]++|' . self::QUOTED . '|(?1))*+\))';
 
     /**
      * The statement kind when the statement may run on SQLite unchanged, or null.
@@ -77,6 +81,27 @@ final class PassthroughPolicy
         }
 
         return $kind;
+    }
+
+    /**
+     * CONCAT() as the translator writes it, see Calls. SQLite has a function with that name since 3.44, and there NULL
+     * is an empty text.
+     *
+     * @param array<string, string> $names What each call was, by what it is now: a column without an alias has it for a name.
+     */
+    public static function concatenated(string $sqlite, array &$names = []): string
+    {
+        return (string) preg_replace_callback('~' . self::QUOTED . '|\bCONCAT\s*' . self::GROUP . '~i', static function (array $m) use (&$names): string {
+            if (!isset($m[1])) {
+                return $m[0];
+            }
+            preg_match_all('~(?:' . self::QUOTED . '|' . self::GROUP . '|[^()\'`,])++~', substr($m[1], 1, -1), $arguments);
+            // With one, a text: SQLite would call "((a))" like the column.
+            $written = '((' . implode(') || (', array_map(self::concatenated(...), $arguments[0])) . (count($arguments[0]) === 1 ? ") || '')" : '))');
+            $names[$written] = $m[0];
+
+            return $written;
+        }, $sqlite);
     }
 
     /**

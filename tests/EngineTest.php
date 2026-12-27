@@ -322,11 +322,30 @@ final class EngineTest extends TestCase
         $engine->query("INSERT INTO mdl_user (name) VALUES ('ana')");
 
         $ignored = $engine->query("INSERT IGNORE INTO mdl_user (name) VALUES ('ana')");
-        $concat = $engine->query("SELECT CONCAT(name, '-', id) AS label FROM mdl_user");
+        $concat = $engine->query("SELECT CONCAT_WS('-', name, id) AS label FROM mdl_user");
 
         self::assertSame(0, $ignored->affectedRows);
         self::assertSame([['ana-1']], $concat->rows);
         self::assertSame(['direct' => 1, 'translated' => 3, 'canned' => 0], $engine->stats());
+    }
+
+    /** SQLite gets another text than the one that gives its name to a column without an alias. */
+    public function testAColumnWithoutAnAliasIsCalledAsItIsWritten(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (a VARCHAR(9))');
+        $engine->query("INSERT INTO t VALUES ('Q')");
+        $before = $engine->stats()['direct'];
+        foreach (['CONCAT(a, \'x\')' => 'Qx', 'CONCAT(a)' => 'Q', "CONCAT(a,\n 'it''s')" => "Qit's"] as $item => $value) {
+            $result = $engine->query("SELECT $item FROM t");
+            self::assertSame([[$item], [[$value]]], [$result->columns, $result->rows]);
+        }
+        self::assertSame($before + 3, $engine->stats()['direct']);
+        foreach (['LOWER("Q")' => 'q', 'CONCAT(a, "x")' => 'Qx', 'UPPER(a /* c */)' => 'Q'] as $item => $value) {
+            $result = $engine->query("SELECT a, $item FROM t");
+            self::assertSame([['a', $item], [['Q', $value]]], [$result->columns, $result->rows]);
+        }
+        self::assertSame($before + 3, $engine->stats()['direct']);
     }
 
     public function testSqliteErrorsOnTheDirectPathAreReportedByTheTranslator(): void

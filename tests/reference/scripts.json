@@ -6021,6 +6021,129 @@
         },
         "error 1052"
     ],
+    "texts that are joined": [
+        "done",
+        "done",
+        {
+            "columns": ["CONCAT(a, ':', id)"],
+            "rows": [
+                ["Ana:1"],
+                ["bob:2"],
+                ["José:3"]
+            ]
+        },
+        {
+            "columns": ["c", "id"],
+            "rows": [
+                ["Anax, 'y' (z)", "1"],
+                [null, "2"],
+                ["José", "3"]
+            ]
+        },
+        {
+            "columns": ["c"],
+            "rows": [
+                ["CONCAT(1, 2)Ana"],
+                ["CONCAT(1, 2)bob"],
+                ["CONCAT(1, 2)José"]
+            ]
+        },
+        {
+            "columns": ["c"],
+            "rows": [
+                ["Ana-x, 'y' (z)"],
+                ["bob-none, (yet)"],
+                ["José-"]
+            ]
+        },
+        {
+            "columns": ["c"],
+            "rows": [
+                ["2024-01-05"],
+                ["2023-01-05"],
+                [null]
+            ]
+        },
+        {
+            "columns": ["c", "d", "e"],
+            "rows": [
+                [null, "13", "-12"]
+            ]
+        },
+        {
+            "columns": ["CONCAT(a)"],
+            "rows": [
+                ["Ana"],
+                ["bob"],
+                ["José"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["c", "d"],
+            "rows": [
+                ["0x", "1x"],
+                ["1x", "0x"],
+                ["1x", "0x"]
+            ]
+        },
+        {
+            "columns": ["CONCAT(a, 'x')"],
+            "rows": [
+                ["Anax"],
+                ["bobx"],
+                ["Joséx"]
+            ]
+        },
+        {
+            "columns": ["c"],
+            "rows": [
+                ["Anax"],
+                ["bobx"],
+                ["Joséx"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["a"],
+            "rows": [
+                ["Ana!"],
+                ["bob"],
+                ["José"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["3"]
+            ]
+        }
+    ],
     "letters of other languages": [
         "done",
         "done",

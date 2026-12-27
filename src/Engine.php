@@ -186,9 +186,11 @@ final class Engine
             if ($kind !== null && $this->mayRunDirectly($kind, $scan)) {
                 try {
                     $result = $this->runDirectly($kind, $scan, $doubles);
-                    ++$this->stats['direct'];
+                    if (self::hasItsNames($result, $sql)) {
+                        ++$this->stats['direct'];
 
-                    return $result;
+                        return $result;
+                    }
                 } catch (\PDOException $e) {
                     if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
                         return $this->run($original, $originalScan);
@@ -289,13 +291,26 @@ final class Engine
     /** @param list<bool> $doubles See Result::read(). */
     private function runDirectly(string $kind, ScannedSql $scan, array $doubles): Result
     {
-        $statement = $this->pdo->query((string) $scan->sqlite);
+        $names = [];
+        $statement = $this->pdo->query(PassthroughPolicy::concatenated((string) $scan->sqlite, $names));
         if ($kind === PassthroughPolicy::SELECT) {
-            return Result::read($statement, $doubles);
+            return Result::read($statement, $doubles, $names);
         }
         $rows = $statement->rowCount();
 
         return Result::done($rows, $kind === PassthroughPolicy::INSERT ? $this->ids->after($scan->skeleton, $rows) : $this->ids->given());
+    }
+
+    /** Whether the columns without an alias are called as they are written: SQLite got LOWER("a") as LOWER('a'). */
+    private static function hasItsNames(Result $result, string $sql): bool
+    {
+        foreach ($result->computed as $i => $isComputed) {
+            if ($isComputed && !str_contains($sql, $result->columns[$i])) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
