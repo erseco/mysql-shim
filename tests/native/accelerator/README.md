@@ -84,3 +84,9 @@ Three records preserve the initial run, a clean rebuild after the browser locale
 | ASCII phonetic keys | 32562.5 | 2258.5 | 167017.1 | 7998.5 |
 
 Mixed text still crosses the PHP boundary. The last run's wall medians for the mixed collation and folded sort regressed despite small CPU savings. The simple SELECT scan also regressed on wall time in the first run. Keep this as an experiment until repeated application workflows, index compatibility and the maintenance costs of multiple PHP ABIs support a narrower implementation.
+
+## Ubuntu ARM64 dependency failure
+
+On PHP 8.4.29 the [portable control and the extension run](https://github.com/erseco/mysql-shim/actions/runs/52155517548) both terminated in `sqlite3DbStrDup` during `sqlite3SelectPrep`. The unmodified PHP suite also reproduces this failure with Ubuntu's ARM64 `libsqlite3-0 3.45.1-1ubuntu2.12` on Debian. It occurs in `EngineTest::testTheColumnsOfAStarAreInTheOrderOfSqlite` at the nested join `e JOIN (c JOIN (a NATURAL JOIN b) USING (x)) USING (day)`. Run `vendor/bin/phpunit --filter testTheColumnsOfAStarAreInTheOrderOfSqlite` in a disposable process for this check.
+
+The ARM64 job builds the same SQLite release as PHP-WASM, 3.51.0, with column metadata and FTS5. It sets the library search path for both PDO SQLite and the accelerator, checks the version on a live connection, then runs the full portable and accelerated suites. The initial system-library result remains a failure. No installed system library is changed. Debian ARM64 with SQLite 3.46.1 passed all 2,575 tests with the extension.

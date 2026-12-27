@@ -27,7 +27,7 @@ test: build dist
 	mkdir -p $(ROOT)/build/under-test
 	cp -R $(DIST)/src $(ROOT)/build/under-test/
 	if test -f $(ROOT)/translator/load.php; then cp -R $(DIST)/translator $(ROOT)/build/under-test/; fi
-	cd $(ROOT) && $(DEBUGGER) $(RUN) vendor/bin/phpunit --bootstrap tests/native/accelerator/bootstrap.php
+	cd $(ROOT) && $(RUN) vendor/bin/phpunit --bootstrap tests/native/accelerator/bootstrap.php
 
 bench:
 	$(RUN) bench.php "$(EXT)"
