@@ -90,20 +90,20 @@ final class SchemaTest extends TestCase
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
         $engine->query("CREATE TABLE t (id INT, Kind ENUM('it''s','a,b','') NOT NULL, bits SET('x','y'), name VARCHAR(9))");
         $schema = new Schema($engine->pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
-        self::assertSame([["it's", 'a,b', ''], ['x', 'y'], null, null], [$schema->members('T', 'kind'), $schema->members('t', 'BITS'), $schema->members('t', 'name'), $schema->members('t', 'nope')]);
+        self::assertSame(["ei[\"it's\",\"a,b\",\"\"]", 'si["x","y"]', null, null], [$schema->members('T', 'kind'), $schema->members('t', 'BITS'), $schema->members('t', 'name'), $schema->members('t', 'nope')]);
         self::assertSame([true, true, false], [$schema->has('list', ['kind']), $schema->has('list', ['bits', 'x']), $schema->has('list', ['id', 'name'])]);
 
         // An INSERT may only name the table.
         $engine->query('CREATE TABLE plain (id INT)');
         $schema->forget();
         self::assertSame([true, false], [$schema->has('list', ['t']), $schema->has('list', ['plain'])]);
-        self::assertSame(['x', 'y'], $schema->members('t', 'bits'));
+        self::assertSame('si["x","y"]', $schema->members('t', 'bits'));
 
         // The table that hides it.
         $engine->query("CREATE TEMPORARY TABLE t (kind ENUM('other'))");
-        self::assertSame(['x', 'y'], $schema->members('t', 'bits'));
+        self::assertSame('si["x","y"]', $schema->members('t', 'bits'));
         $schema->forget();
-        self::assertSame([['other'], null], [$schema->members('t', 'kind'), $schema->members('t', 'bits')]);
+        self::assertSame(['ei["other"]', null], [$schema->members('t', 'kind'), $schema->members('t', 'bits')]);
     }
 
     public function testTheNamesOfTheDates(): void

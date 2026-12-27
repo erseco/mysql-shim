@@ -52,6 +52,8 @@ final class Functions
         self::define($pdo, 'mysql_compare', [self::class, 'compare'], 2);
         self::define($pdo, 'mysql_compare', [self::class, 'compare'], 3);
         // A text to search and to sort without its accents: see Accents.
+        self::define($pdo, 'mysql_position', [self::class, 'position'], 2);
+        self::define($pdo, 'mysql_member', [self::class, 'member'], 2);
         self::define($pdo, 'mysql_fold', [Accents::class, 'fold'], 1);
         // LIKE pattern ESCAPE 'x', for a pattern that is not a literal: see the rewriter.
         self::define($pdo, 'like_escape', [self::class, 'likeEscape'], 2);
@@ -88,6 +90,72 @@ final class Functions
         } else {
             $pdo->sqliteCreateFunction($name, $function, $arguments, $deterministic ? \PDO::SQLITE_DETERMINISTIC : 0);
         }
+    }
+
+    /**
+     * The number that a value of an ENUM or a SET is for MySQL: its place in the list, from 1, or a bit for each value.
+     *
+     * @param string $list See Schema::members().
+     */
+    public static function position(mixed $value, string $list): ?int
+    {
+        if ($value === null) {
+            return null;
+        }
+        [$isEnum, $isBinary, , $places] = self::places($list);
+        $text = $isBinary ? (string) $value : strtolower((string) $value);
+        $found = array_intersect_key($places, array_flip($isEnum ? [$text] : explode(',', $text)));
+        if ($found === [] || (!$isEnum && count($found) < count(array_unique(explode(',', $text))))) {
+            // It may be a number that was written before they became values.
+            return (int) (float) $text;
+        }
+
+        return $isEnum ? reset($found) + 1 : array_sum(array_map(static fn (int $place): int => 1 << $place, $found));
+    }
+
+    /**
+     * What a number stands for when it is written to an ENUM or a SET: the opposite of position().
+     *
+     * A number that is not in the list is an empty text. MySQL only takes it like that when it is not strict.
+     */
+    public static function member(mixed $number, string $list): ?string
+    {
+        if ($number === null) {
+            return null;
+        }
+        [$isEnum, , $members] = self::places($list);
+        $number = (int) (float) $number;
+
+        return $isEnum ? $members[$number - 1] ?? '' : implode(',', array_filter($members, static fn (int $place): bool => ($number >> $place & 1) === 1, ARRAY_FILTER_USE_KEY));
+    }
+
+    /** What a text is when it is written to one: as the list has it, or what its number stands for. */
+    public static function listed(string $text, string $list): string
+    {
+        [$isEnum, $isBinary, $members, $places] = self::places($list);
+        $parts = $isEnum ? [$text] : explode(',', $text);
+        $found = array_intersect_key($places, array_flip($isBinary ? $parts : array_map(strtolower(...), $parts)));
+        if ($found !== [] && count($found) === count(array_unique($isBinary ? $parts : array_map(strtolower(...), $parts)))) {
+            return implode(',', array_intersect_key($members, array_flip($found)));
+        }
+        $number = preg_match('~^\d{1,18}$~D', $text) === 1 ? (int) $text : 0;
+
+        return $number > 0 && ($isEnum ? isset($members[$number - 1]) : $number >> min(count($members), 63) === 0) ? (string) self::member($number, $list) : $text;
+    }
+
+    /** @return array{bool, bool, list<string>, array<int|string, int>} Whether it is an ENUM, whether "a" is not "A", the values, and the place of each. */
+    private static function places(string $list): array
+    {
+        /** @var array<string, array{bool, bool, list<string>, array<int|string, int>}> $known */
+        static $known = [];
+
+        if (!isset($known[$list])) {
+            $members = json_decode(substr($list, 2), true, 2, JSON_THROW_ON_ERROR);
+            $isBinary = $list[1] === 'b';
+            $known[$list] = [$list[0] === 'e', $isBinary, $members, array_flip($isBinary ? $members : array_map(strtolower(...), $members))];
+        }
+
+        return $known[$list];
     }
 
     private static function aggregate(\PDO $pdo, string $name, callable $step, callable $finalize): void

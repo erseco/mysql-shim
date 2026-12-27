@@ -8491,6 +8491,105 @@
             ]
         }
     ],
+    "an ENUM or a SET that is written and read in the same statement": [
+        "done",
+        "done",
+        {
+            "columns": ["id", "kind"],
+            "rows": [
+                ["1", "b"],
+                ["2", "a"]
+            ]
+        },
+        {
+            "columns": ["id", "kind"],
+            "rows": []
+        },
+        {
+            "columns": ["k"],
+            "rows": [
+                ["b"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        "done",
+        {
+            "columns": ["n", "label", "other"],
+            "rows": [
+                ["1", "yes", "x"],
+                ["2", "no", "y"],
+                ["3", "q", "x"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["kind", "n"],
+            "rows": [
+                ["b", "1"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["bits"],
+            "rows": [
+                ["x,z"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["bits", "n"],
+            "rows": [
+                ["x,y,z", "7"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["kind", "bits"],
+            "rows": [
+                ["a", "y"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["kind", "n"],
+            "rows": [
+                ["a", "9"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["id", "kind", "wide"],
+            "rows": [
+                ["1", "2024-1-5", "m1,m3"],
+                ["2", "2024-1-5", "m63"],
+                ["3", "no", null]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        }
+    ],
     "a date in a UNION of three queries": [
         "done",
         "done",

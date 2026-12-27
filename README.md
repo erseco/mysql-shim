@@ -223,8 +223,8 @@ repository: they have the data of the applications. [`bench.mjs`](tests/workload
   Then `lastInsertId()` of the `PDO` object itself gives -1.
   `VALUES (…) AS new` is an error.
 - An `ENUM` or a `SET` is its position when it is compared with a number, in a calculation and in
-  `CAST(kind AS UNSIGNED)`, and a number that is written to it is the value in that position. Everywhere
-  else it is its text: `ORDER BY kind` sorts by the text, and MySQL by the position, `WHERE kind`,
+  `CAST(kind AS UNSIGNED)`, and a number that is written to it is the value in that position, or an
+  empty text when there is none, which MySQL refuses in strict mode. Everywhere else it is its text: `ORDER BY kind` sorts by the text, and MySQL by the position, `WHERE kind`,
   `SUM(kind)` and other functions read a number in the text, and `kind IN (SELECT n …)` compares the
   text. `ORDER BY kind + 0` sorts by the position.
 - `0x41 = 'A'` is false, and so is a binary column compared with a number. `x'41' = 'A'` is true.

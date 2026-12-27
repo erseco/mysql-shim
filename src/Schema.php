@@ -42,7 +42,7 @@ final class Schema
     private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
-    /** @var array<string, array<string, list<string>|null>> */
+    /** @var array<string, array<string, string|null>> */
     private array $members = [];
     /** @var array<string, array<string, true>>|null The columns of all the tables, by kind: see has(). */
     private ?array $names = null;
@@ -115,26 +115,25 @@ final class Schema
     }
 
     /**
-     * The values that an ENUM or a SET may have, in their order.
-     *
-     * @return list<string>|null Null for any other column.
+     * The values that an ENUM or a SET may have, for the functions of SQLite that need them: "e" or "s", "b" when it tells
+     * "a" from "A", and the values in their order, as JSON. Null for any other column.
      */
-    public function members(string $table, string $column): ?array
+    public function members(string $table, string $column): ?string
     {
         return $this->members[$table][strtolower($column)] ??= $this->listed($table, $column);
     }
 
-    /** @return list<string>|null */
-    private function listed(string $table, string $column): ?array
+    private function listed(string $table, string $column): ?string
     {
-        if (!in_array($this->type($table, $column), ['enum', 'set'], true)) {
+        $type = $this->type($table, $column);
+        if ($type !== 'enum' && $type !== 'set') {
             return null;
         }
         $from = $this->isTemporary($table) ? self::SAVED_TEMPORARY : self::SAVED;
-        $type = $this->pdo->query('SELECT column_type FROM ' . sprintf(self::COLUMNS, $from, $this->pdo->quote($table)) . ' AND column_name = ' . $this->pdo->quote($column) . ' COLLATE NOCASE')->fetchColumn();
-        preg_match_all("~'((?:[^']++|'')*+)'~", (string) $type, $members);
+        $written = $this->pdo->query('SELECT column_type FROM ' . sprintf(self::COLUMNS, $from, $this->pdo->quote($table)) . ' AND column_name = ' . $this->pdo->quote($column) . ' COLLATE NOCASE')->fetchColumn();
+        preg_match_all("~'((?:[^']++|'')*+)'~", (string) $written, $members);
 
-        return str_replace("''", "'", $members[1]);
+        return $type[0] . ($this->isBinary($table, $column) ? 'b' : 'i') . json_encode(str_replace("''", "'", $members[1]), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     /**

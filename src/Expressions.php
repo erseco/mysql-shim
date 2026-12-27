@@ -847,7 +847,7 @@ final class Expressions
             // An integer column gives the next ones what it holds, and not what it was given.
             $isList = $this->schema?->members($table, $name) !== null;
             $this->assigned[$name] = $isList || $this->position($value['operand'] ?? $value) !== null
-                ? self::value('(' . $stored . ')', self::TEXT) + ($isList ? ['list' => ['table' => $table, 'column' => $name]] : [])
+                ? self::value('(' . $stored . ')', in_array($this->schema?->storage($table, $name), ['INTEGER', 'REAL'], true) ? self::NUMERIC : self::TEXT) + ($isList ? ['list' => ['table' => $table, 'column' => $name]] : [])
                 : (isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value) && preg_match('~^-?\d+$~D', $stored) !== 1
                 ? self::value('CAST(ROUND(' . $value['text'] . ', 0) AS SIGNED)', self::NUMERIC)
                 : ['text' => '(' . $stored . ')'] + ($value['operand'] ?? $value));
@@ -2093,66 +2093,24 @@ final class Expressions
         if (count($sources) !== 1 || !isset($sources[0]['table']) || isset($sources[0]['union'])) {
             return null;
         }
-        [$table, $column] = [$sources[0]['table'], $sources[0]['column']];
-        $members = $this->schema?->members($table, $column);
-        if ($members === null) {
-            return null;
-        }
-        $text = $value['text'];
-        $isEnum = $this->schema->type($table, $column) === 'enum';
-        $parts = [];
-        foreach ($members as $i => $member) {
-            $literal = $this->add($member);
-            $literal = $this->protect(['text' => $literal, 'literal' => self::index($literal)], $value);
-            $parts[] = match (true) {
-                $isEnum => ' WHEN ' . $literal . ' THEN ' . ($i + 1),
-                // FIND_IN_SET() does not tell "a" from "A".
-                $this->schema->isBinary($table, $column) => "(REPLACE(CONCAT(',', $text, ','), " . $this->add(',' . $member . ',') . ", '') <> CONCAT(',', $text, ',')) * " . (1 << $i),
-                default => '(FIND_IN_SET(' . $literal . ', ' . $text . ') > 0) * ' . (1 << $i),
-            };
-        }
-        // What is not in the list may be a number that was written to it. Else it is 0, and NULL is NULL.
-        $text = match (true) {
-            $isEnum => 'CASE ' . $text . implode('', $parts) . ' ELSE ' . $text . ' + 0 END',
-            preg_grep('~^\s*[-+.\d]~', $members) === [] => implode(' + ', $parts) . ' + (' . $text . ' + 0)',
-            default => implode(' + ', $parts),
-        };
+        $list = $this->schema?->members($sources[0]['table'], $sources[0]['column']);
 
-        return self::value('(' . $text . ')', self::NUMERIC) + ['scale' => 0, 'position' => true];
+        return $list === null ? null : self::value('mysql_position(' . $value['text'] . ', ' . $this->add($list) . ')', self::NUMERIC) + ['scale' => 0, 'position' => true];
     }
 
-    /**
-     * What is stored in an ENUM or a SET: the value that has a position, for a number or for a text with one.
-     *
-     * @param list<string> $members
-     */
-    private function member(array $value, array $members, bool $isEnum): string
+    /** What is stored in an ENUM or a SET: the value that has a position, for a number or for a text with one. */
+    private function member(array $value, string $list): string
     {
         $operand = $value['operand'] ?? $value;
         $literal = isset($operand['literal']) ? $this->literals[$operand['literal']] : null;
-        if ($literal !== null && in_array(strtolower($literal), array_map(strtolower(...), $members), true)) {
-            return $value['text'];
+        if ($literal === null && !is_numeric($operand['text'])) {
+            // Before PHP 8.4, a function gets a number in 32 bits.
+            return self::isNumber($this->resolved($operand)) ? 'mysql_member(CAST(' . $value['text'] . ' AS CHAR), ' . $this->add($list) . ')' : $value['text'];
         }
-        $number = $literal ?? $operand['text'];
-        if (preg_match('~^\d{1,18}$~D', $number) === 1) {
-            $chosen = $isEnum ? array_slice($members, (int) $number - 1, 1) : array_filter($members, static fn (int $i): bool => ((int) $number >> $i & 1) === 1, ARRAY_FILTER_USE_KEY);
+        $text = $literal === null ? (string) Functions::member($operand['text'], $list) : Functions::listed($literal, $list);
+        $written = $this->add($text);
 
-            // MySQL refuses a number that is not in the list.
-            return (int) $number > ($isEnum ? count($members) : (1 << count($members)) - 1) || ($isEnum && (int) $number === 0) ? $value['text'] : $this->add(implode(',', $chosen));
-        }
-        if ($literal !== null || !self::isNumber($this->resolved($operand))) {
-            return $value['text'];
-        }
-        $text = $value['text'];
-        if ($isEnum) {
-            return "COALESCE(ELT($text, " . implode(', ', array_map($this->add(...), $members)) . "), $text)";
-        }
-        $parts = [];
-        foreach ($members as $i => $member) {
-            $parts[] = "IF(($text) & " . (1 << $i) . ', ' . $this->add($member) . ', NULL)';
-        }
-
-        return "CASE WHEN ($text) IS NULL THEN NULL ELSE CONCAT_WS(',', " . implode(', ', $parts) . ') END';
+        return PassthroughPolicy::changesAsDate($text) ? $this->split(self::index($written)) : $written;
     }
 
     /** A value in an operation with numbers. */
@@ -2344,8 +2302,9 @@ final class Expressions
                     continue;
                 }
                 $columns = $this->columnsOf($from['query']);
+                $mark = count($this->queries[$from['query']]['selects']) > 1 ? ['union' => true] : [];
                 foreach ($columns as [$selected, $values]) {
-                    $found = $selected === $column ? [...$found, ...$values] : $found;
+                    $found = $selected === $column ? [...$found, ...array_map(static fn (array $value): array => $value + $mark, $values)] : $found;
                 }
                 if ($found === [] && $alias !== null) {
                     return [['kind' => self::UNKNOWN]];
@@ -2408,7 +2367,7 @@ final class Expressions
         foreach ($query['selects'] as $select) {
             foreach ($this->items($select) as $i => [$name, $value]) {
                 $columns[$i] ??= [$query['names'][$i] ?? $name, []];
-                $columns[$i][1][] = $value !== null && count($query['selects']) > 1 ? $value + ['union' => true] : $value;
+                $columns[$i][1][] = $value;
             }
         }
 
@@ -2568,9 +2527,9 @@ final class Expressions
         }
         $type = $definition['type'];
         $literal = $value['operand']['literal'] ?? null;
-        $members = $this->schema->members($table, $column);
-        if ($members !== null) {
-            return $this->member($value, $members, $type === 'enum');
+        $list = $this->schema->members($table, $column);
+        if ($list !== null && strcasecmp(trim($text), 'DEFAULT') !== 0) {
+            return $this->member($value, $list);
         }
         if ($type === 'decimal' || isset(self::INTEGER_TYPES[$type])) {
             $position = $this->position($value['operand'] ?? $value);

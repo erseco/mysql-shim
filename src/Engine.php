@@ -257,6 +257,14 @@ final class Engine
         return preg_match('~^(?:\s|(?:\#|--(?=\s))[^\n]*\n|/\*(?!!)(?:[^*]++|\*(?!/))*+\*/)*+/\*!(\d{5,6})?((?:[^*]++|\*(?!/))*+)\*/[\s;]*$~D', $sql, $match) === 1 && (int) $match[1] <= 80400 ? $match[2] : $sql;
     }
 
+    /** Whether a statement names an ENUM or a SET, for which 1 and '1' are not the same. */
+    public function namesList(string $sql): bool
+    {
+        $this->schema->refresh();
+
+        return $this->schema->has('list', Rewriter::names($sql)) && $this->schema->isKnown;
+    }
+
     public function pdo(): \PDO
     {
         return $this->pdo;
