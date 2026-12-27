@@ -465,8 +465,58 @@ final class EngineTest extends TestCase
             self::assertEquals([[20240229]], $rows("SELECT day + 0 FROM a $join WHERE day > 20240106"), $join);
         }
         self::assertEquals([[1]], $rows("SELECT id FROM a JOIN b USING (name) WHERE name LIKE 'ANA'"));
+        self::assertEquals([[1]], $rows("SELECT id FROM (SELECT 1 AS j) p JOIN (a JOIN b USING (day)) USING (j) WHERE day = 20240105 AND CONVERT(day USING utf8mb4) <> 'x'"));
         self::assertEquals([[2, 10]], $rows('WITH q (day, i, j, n, k, z, w) AS (SELECT * FROM (SELECT day, id FROM a) p JOIN (b JOIN c ON j = k) USING (day)) SELECT i, w FROM q WHERE w > 9'));
         self::assertEquals([['Ana'], ['bob']], $rows('SELECT q.name FROM (SELECT a.name FROM a UNION SELECT b.name FROM b) q ORDER BY 1'));
+    }
+
+    public function testTheColumnsOfAStarAreInTheOrderOfSqlite(): void
+    {
+        $engine = self::engine();
+        $types = ['day' => ' DATE', 'k' => ' VARCHAR(9)', 'n' => ' INT', 'v' => ' INT', 'w' => ' INT', 'x' => ' INT', 'y' => ' INT'];
+        $values = ['day' => "'2024-01-05'", 'k' => "'10'"];
+        foreach (['a' => ['x', 'k', 'day'], 'b' => ['k', 'v'], 'c' => ['y', 'x'], 'd' => ['w', 'k', 'x', 'y'], 'e' => ['day', 'v', 'n']] as $table => $columns) {
+            $engine->query("CREATE TABLE $table (" . implode(', ', array_map(static fn (string $column): string => $column . $types[$column], $columns)) . ')');
+            $engine->query("INSERT INTO $table VALUES (" . implode(', ', array_map(static fn (string $column): string => $values[$column] ?? '5', $columns)) . ')');
+        }
+        foreach ([
+            'a JOIN b USING (k)', 'a NATURAL JOIN d', 'b JOIN a USING (k) JOIN d USING (x, k)', '(a JOIN d USING (k)) JOIN c ON 1',
+            'b JOIN (a JOIN d USING (k)) ON 1', 'b JOIN (a NATURAL JOIN d) USING (k)', 'b NATURAL JOIN (e JOIN c ON 1)',
+            'b JOIN ((a JOIN d USING (k, x)) JOIN c USING (x)) ON 1', 'e JOIN (c JOIN (a NATURAL JOIN b) USING (x)) USING (day)',
+            'b JOIN (e NATURAL JOIN a) ON 1', 'c NATURAL JOIN (a JOIN e USING (day) NATURAL JOIN d)', 'b JOIN (a) USING (k)',
+            'b JOIN (c JOIN e ON 1 NATURAL JOIN a) ON 1', 'a NATURAL JOIN (e JOIN b USING (v) NATURAL JOIN d)',
+            '(a JOIN d USING (k))', 'b JOIN (a JOIN c USING (x) JOIN d USING (x)) ON 1', 'd NATURAL JOIN (c JOIN e ON 1 NATURAL JOIN a)',
+        ] as $from) {
+            [$names, $conditions] = [[], []];
+            foreach ($engine->query("SELECT * FROM $from")->columns as $i => $column) {
+                $names[] = "c$i";
+                $conditions[] = "c$i" . match (explode(':', $column)[0]) {
+                    'day' => ' = 20240105',
+                    'k' => ' > 9',
+                    default => ' = 5',
+                };
+            }
+            $sql = 'WITH w (' . implode(', ', $names) . ") AS (SELECT * FROM $from) SELECT 1 FROM w WHERE " . implode(' AND ', $conditions);
+            self::assertEquals([[1]], $engine->query($sql)->rows, $sql);
+        }
+    }
+
+    public function testANameWithADot(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE t (id INT, `the.day` DATE, `a``b` DATE)');
+        $engine->query("INSERT INTO t VALUES (1, '2024-01-05', '2024-01-05'), (2, '2024-02-29', '2024-02-29')");
+        foreach ([
+            'SELECT id FROM t WHERE `the.day` = 20240105', 'SELECT id FROM t WHERE t.`the.day` < 20240106 AND `t`.`a``b` < 20240106',
+            'SELECT id FROM (SELECT * FROM t) q WHERE q.`the.day` = 20240105 AND `a``b` = 20240105',
+            'SELECT id FROM (SELECT t.id, MAX(t.`the.day`) FROM t GROUP BY t.id) q WHERE q.`MAX(t.``the.day``)` = 20240105',
+            "WITH w (i, k) AS (SELECT * FROM (SELECT t.id, COUNT(t.id) FROM t GROUP BY t.id) q) SELECT i FROM w WHERE k > '0' AND i = 1",
+            "SELECT 1 FROM (SELECT CONCAT(t.id, ''), CONCAT(id, 'a.b') FROM t) q WHERE q.`CONCAT(t.id, '')` < 2 AND `CONCAT(id, 'a.b')` = '1A.B'",
+        ] as $sql) {
+            self::assertEquals([[1]], $engine->query($sql)->rows, $sql);
+        }
+        // The alias is "x.id", and not "id".
+        self::assertEquals([[1, '2024-01-05']], $engine->query("SELECT id, `the.day` AS 'x.id' FROM t HAVING id = 1 AND `x.id` = 20240105")->rows);
     }
 
     public function testAQueryThatSqliteCannotReadIsReportedAsSuch(): void

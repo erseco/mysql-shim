@@ -271,6 +271,10 @@ return (static function (): array {
         foreach (["$dates JOIN ($numbers JOIN $texts ON i = j) USING (day)" => 'day, id, j, v, i, w', "$dates JOIN ($texts JOIN $numbers ON i = j) USING (day)" => 'day, id, i, w, j, v', "$dates NATURAL JOIN ($texts JOIN $numbers ON i = j)" => 'day, id, i, w, j, v'] as $from => $names) {
             $shared[] = "WITH z ($names) AS (SELECT * FROM $from) SELECT id, v FROM z WHERE $condition AND v > '900' AND w <> 5";
         }
+        $shared[] = "WITH z (j, v, day, id, i, w) AS (SELECT * FROM $numbers JOIN ($dates NATURAL JOIN $texts) ON id = j) SELECT id, v FROM z WHERE $condition AND v > '900' AND w <> 5";
+        $shared[] = "WITH z (id, day) AS (SELECT * FROM (SELECT u.id, MAX(u.day) FROM u GROUP BY u.id) q) SELECT id FROM z WHERE $condition";
+        $shared[] = 'SELECT id FROM (SELECT u.id, MAX(u.day) FROM u GROUP BY u.id) q WHERE ' . str_replace('day', 'q.`MAX(u.day)`', $condition);
+        $shared[] = 'SELECT id, day AS `the.day` FROM u HAVING ' . str_replace('day', '`the.day`', $condition);
         foreach (['(u.day)', 'u.day', '`u`.`day`', '((day))'] as $written) {
             $shared[] = "SELECT q.day FROM (SELECT $written FROM u UNION SELECT u.ts FROM m u) q WHERE $condition";
             $shared[] = "SELECT q.day FROM (SELECT DISTINCT $written FROM u WHERE $condition) q WHERE $condition";

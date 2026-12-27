@@ -149,6 +149,8 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
   for any limit that is not a date, or a time for a `TIME`.
 - A comparison never fails: MySQL in strict mode refuses an `UPDATE` or a `DELETE`
   with `day < 3000`, because 3000 is not a date.
+- `SELECT *` from `a JOIN b USING (x)`, or from a `NATURAL JOIN`, gives the columns
+  in the order of the tables. MySQL puts first the ones that they share.
 - `VARCHAR` lengths are not enforced.
 - Numbers follow SQLite: 64-bit signed integers, no unsigned types. Decimals
   are stored with the digits of their column but shown without the final zeros

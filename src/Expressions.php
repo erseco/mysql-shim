@@ -147,12 +147,12 @@ final class Expressions
     private string $clause = '';
     /**
      * Each query by the position of its SELECT; 0 is the rest of the statement. "from" has the tables and the
-     * subqueries it reads, by the name it uses for them, the columns that each one shares with the ones before it, by
-     * USING, and the ones with which it shares all that they have, by NATURAL. "items" has the names and the values that
-     * it selects, and "aliases" is what aliases() says of the clause of the outer one where it is. They stay for the
-     * next pass.
+     * subqueries it reads, by the name it uses for them, and the columns that each one shares with the ones before
+     * it, by USING or NATURAL ("*"). "joins" has their names again, with the same columns, and a list like this one
+     * for the ones in parentheses. "items" has the names and the values that it selects, and "aliases" is what
+     * aliases() says of the clause of the outer one where it is. They stay for the next pass.
      *
-     * @var array<int, array{outer: int|null, aliases: string, items: array<int, array{string, array}>, from: array<string, array{table?: string, query?: int, shared: list<string>, natural: list<string>}>}>
+     * @var array<int, array{outer: int|null, aliases: string, items: array<int, array{string, array}>, from: array<string, array{table?: string, query?: int, shared: list<string>}>, joins?: list<array{string|array, list<string>}>}>
      */
     private array $scopes = [0 => ['outer' => null, 'aliases' => '', 'items' => [], 'from' => []]];
     /** Whether there is a subquery where the names that the outer query gives can be used. */
@@ -174,10 +174,10 @@ final class Expressions
     private array $repeated = [];
     /** @var array<int|string, list<array>> What was found for each query, and for each name. */
     private array $found = [];
-    /** @var array<int, list<string>> The names in the FROM of each SELECT, by its position, up to now. */
-    private array $joined = [];
-    /** @var array<int, int> Where the last one starts there, or the first one of the last parentheses. */
-    private array $last = [];
+    /** @var array<int, list<array{string|array, list<string>}>> The "joins" of each SELECT up to now, or the ones of the parentheses that are open. */
+    private array $joins = [];
+    /** @var array<int, true> The SELECTs that have parentheses open in FROM. */
+    private array $open = [];
     /** @var array<int, true> The SELECTs, by position, where NATURAL comes before the next name. */
     private array $natural = [];
     /** The table an INSERT writes to, and its columns. */
@@ -266,7 +266,7 @@ final class Expressions
 
     private function statement(): ?string
     {
-        [$this->at, $this->clause, $this->wrapped, $this->target, $this->targetColumns, $this->joined] = [0, '', 0, '', null, []];
+        [$this->at, $this->clause, $this->wrapped, $this->target, $this->targetColumns, $this->joins] = [0, '', 0, '', null, []];
         $text = $this->level(true)['text'];
 
         return $this->at === $this->count ? $text : null;
@@ -386,14 +386,14 @@ final class Expressions
                         // What a UNION gives, and not the tables of its last query.
                         $this->scope = $this->at;
                         $this->keep($this->queries[$this->at], ['selects' => $selects, 'names' => []]);
-                        $this->scopes[$this->at] ??= ['outer' => $outer[7], 'aliases' => self::aliases($clause), 'items' => [], 'from' => ['' => ['query' => $this->at, 'shared' => [], 'natural' => []]]];
+                        $this->scopes[$this->at] ??= ['outer' => $outer[7], 'aliases' => self::aliases($clause), 'items' => [], 'from' => ['' => ['query' => $this->at, 'shared' => []]]];
                     }
                 }
                 $text .= $this->clause($word);
                 if ($word === 'SELECT') {
                     [$this->unique, $this->named, $this->items] = [$union, [], []];
                     $selects[] = $this->scope = $this->at;
-                    $this->joined[$this->scope] = [];
+                    $this->joins[$this->scope] = [];
                     $this->scopes[$this->scope] ??= ['outer' => $outer[7], 'aliases' => self::aliases($clause), 'items' => [], 'from' => []];
                     $this->isInAliases = $this->isInAliases || self::aliases($clause) !== '';
                     $text .= $this->modifiers();
@@ -494,13 +494,17 @@ final class Expressions
                 break;
             case 'USING':
                 $this->clause = 'USING';
+                $columns = [];
                 for ($i = $this->next(), $close = $this->closing[$i] ?? 0; $i < $close; ++$i) {
-                    foreach ($this->types[$i] === 'word' ? $this->lastJoined() : [] as $name) {
-                        $this->scopes[$this->scope]['from'][$name]['shared'][] = strtolower(self::lastPart($this->tokens[$i]));
+                    if ($this->types[$i] === 'word') {
+                        $columns[] = strtolower(self::lastPart($this->tokens[$i]));
                     }
                 }
-                // A condition inside the parentheses may have read these names.
-                $this->found = [];
+                $joins = $this->joins[$this->scope] ?? [];
+                if ($columns !== [] && $joins !== []) {
+                    [$name] = array_pop($joins);
+                    $this->join($joins, $name, $columns);
+                }
                 break;
             case 'JOIN':
                 $this->clause = 'FROM';
@@ -561,14 +565,15 @@ final class Expressions
                 $this->selected[$index] ??= $isBinary ? '' : $this->collation($value['operand']);
                 $text = $isBinary ? $value['text'] . self::BYTES : ($this->unique ? $this->collate($value) : $value['text']);
                 // MySQL calls it what the statement says, and not what it has become. A column has its own name, also in parentheses.
-                $name = isset($value['operand']['name']) && !str_ends_with($written, '*') ? self::lastPart($value['operand']['name']) : $written;
+                $isColumn = isset($value['operand']['name']) && !str_ends_with($written, '*');
+                $name = $isColumn ? self::lastPart($value['operand']['name']) : $this->nameOf($written);
                 $alias = $this->alias($value, $index, $name);
                 if ($this->target !== '') {
                     return [$this->store(['text' => $text] + $value, $this->target, $this->targetColumn($index)) . $alias, $value];
                 }
-                $isRenamed = $text !== $written || ($name !== $written && str_starts_with($written, '('));
+                $isRenamed = $text !== $written || ($isColumn && str_starts_with($written, '('));
 
-                return [$text . ($alias === '' && $isRenamed ? $this->nameAs($name) : $alias), $value];
+                return [$text . ($alias === '' && $isRenamed && $name !== '' && !str_contains($name, "\0") ? ' AS ' . self::quoted($name) : $alias), $value];
             case 'BY':
             case 'ORDER BY':
                 $value = $this->expression();
@@ -581,7 +586,7 @@ final class Expressions
                         $value['operand']['aliases'] = 'first';
                     } elseif (isset($value['operand']['name'])) {
                         // HAVING reads the column of GROUP BY.
-                        $this->giveName($value['operand']['name'], $value);
+                        $this->giveName(self::lastPart($value['operand']['name']), $value);
                     }
                     $value['operand'] = $this->plain($value['operand']);
                     $value['text'] = $value['operand']['text'];
@@ -604,15 +609,21 @@ final class Expressions
         if ($token === '(' && $this->isJoin($start)) {
             // Tables that are joined first.
             ++$this->at;
-            $before = $this->joined[$this->scope] ?? [];
-            $natural = isset($this->natural[$this->scope]) ? $before : [];
-            unset($this->natural[$this->scope]);
+            $shared = $this->natural();
+            [$joins, $isOpen] = [$this->joins[$this->scope] ?? [], isset($this->open[$this->scope])];
+            [$this->joins[$this->scope], $this->open[$this->scope]] = [[], true];
             $text = $token . $this->level(true)['text'] . $this->tokens[$this->at++];
-            $this->last[$this->scope] = count($before);
-            foreach ($this->lastJoined() as $name) {
-                $this->scopes[$this->scope]['from'][$name]['natural'] = [...$this->scopes[$this->scope]['from'][$name]['natural'], ...$natural];
+            if (!$isOpen) {
+                unset($this->open[$this->scope]);
             }
-            $this->found = [];
+            $group = $this->joins[$this->scope];
+            // SQLite does not see the parentheses at the start, or around one table.
+            if ($joins !== []) {
+                $this->join($joins, count($group) === 1 ? $group[0][0] : $group, $shared);
+            } elseif ($group !== []) {
+                [$name, $shared] = array_pop($group);
+                $this->join($group, $name, $shared);
+            }
 
             return $text;
         }
@@ -656,19 +667,45 @@ final class Expressions
             }
         }
         $alias = strtolower($alias ?? '');
-        $before = $this->joined[$this->scope] ?? [];
-        $this->keep($this->scopes[$this->scope]['from'][$alias], $from + ['shared' => [], 'natural' => isset($this->natural[$this->scope]) ? $before : []]);
-        unset($this->natural[$this->scope]);
-        $this->last[$this->scope] = count($before);
-        $this->joined[$this->scope] = [...$before, $alias];
+        $shared = $this->natural();
+        $this->keep($this->scopes[$this->scope]['from'][$alias], $from + ['shared' => []]);
+        $this->join($this->joins[$this->scope] ?? [], $alias, $shared);
 
         return $text;
     }
 
-    /** @return list<string> The last name in FROM, or the ones in the last parentheses. */
-    private function lastJoined(): array
+    /** @return list<string> What the next table shares with the ones before it: all, after NATURAL. */
+    private function natural(): array
     {
-        return array_slice($this->joined[$this->scope] ?? [], $this->last[$this->scope] ?? 0);
+        $shared = isset($this->natural[$this->scope]) ? ['*'] : [];
+        unset($this->natural[$this->scope]);
+
+        return $shared;
+    }
+
+    /**
+     * Joins a table, or a list of them, with the ones before.
+     *
+     * @param list<string> $shared
+     */
+    private function join(array $before, string|array $name, array $shared): void
+    {
+        $joins = $this->joins[$this->scope] = [...$before, [$name, $shared]];
+        foreach ($shared === [] ? [] : self::names($name) as $alias) {
+            $from = &$this->scopes[$this->scope]['from'][$alias]['shared'];
+            $this->keep($from, array_values(array_unique([...$from, ...$shared])));
+            unset($from);
+        }
+        // In the next passes it only has the first ones for a while.
+        if (!isset($this->open[$this->scope]) && array_slice($this->scopes[$this->scope]['joins'] ?? [], 0, count($joins)) !== $joins) {
+            $this->keep($this->scopes[$this->scope]['joins'], $joins);
+        }
+    }
+
+    /** @return list<string> */
+    private static function names(string|array $name): array
+    {
+        return is_array($name) ? array_merge(...array_map(static fn (array $join): array => self::names($join[0]), $name)) : [$name];
     }
 
     /** Whether a parenthesis in FROM has tables, and not a query: (a JOIN b), ((SELECT ...) a JOIN b). */
@@ -684,21 +721,18 @@ final class Expressions
         return $this->isJoin($i) || !($after === $this->closing[$open] || in_array($this->word($after), ['UNION', 'EXCEPT', 'INTERSECT', 'ORDER', 'LIMIT'], true));
     }
 
-    /**
-     * The name for a value that had none.
-     *
-     * @param string $written What the statement says, with its literals numbered.
-     */
-    private function nameAs(string $written): string
+    /** The name of a value that is given none: what the statement says, where the literals had a number. */
+    private function nameOf(string $written): string
     {
-        $isText = preg_match('~^\x00(\d+)\x00$~D', $written, $literal) === 1;
-        $name = $isText ? $this->literals[(int) $literal[1]] : (string) preg_replace_callback(
+        if (preg_match('~^\x00(\d+)\x00$~D', $written, $literal) === 1) {
+            return $this->literals[(int) $literal[1]];
+        }
+
+        return (string) preg_replace_callback(
             '~\x00(\d+)\x00~',
             fn (array $m): string => SqlScanner::quote($this->literals[(int) $m[1]]),
             $written,
         );
-
-        return $name === '' || str_contains($name, "\0") ? '' : ' AS `' . str_replace('`', '``', $name) . '`';
     }
 
     /** The table and the columns after INSERT INTO. */
@@ -724,7 +758,7 @@ final class Expressions
             return '';
         }
         $this->target = self::lastPart($this->tokens[$this->at]);
-        $this->keep($this->scopes[$this->scope]['from'][strtolower($this->target)], ['table' => $this->target, 'shared' => [], 'natural' => []]);
+        $this->keep($this->scopes[$this->scope]['from'][strtolower($this->target)], ['table' => $this->target, 'shared' => []]);
 
         return $this->tokens[$this->at++];
     }
@@ -831,8 +865,8 @@ final class Expressions
         while ($this->at <= $i) {
             $text .= $this->tokens[$this->at++];
         }
-        $name = $type === 'word' ? $this->tokens[$i] : $this->literals[self::index($this->tokens[$i])];
-        $this->select($index, self::lastPart($name), $value);
+        $name = $type === 'word' ? self::lastPart($this->tokens[$i]) : $this->literals[self::index($this->tokens[$i])];
+        $this->select($index, $name, $value);
         $this->giveName($name, $value);
 
         return $text;
@@ -841,7 +875,7 @@ final class Expressions
     /** What HAVING reads with a name, unless it is a column with just that name. */
     private function giveName(string $name, array $value): void
     {
-        $name = strtolower(self::lastPart($name));
+        $name = strtolower($name);
         unset($this->named[$name]);
         if (strtolower($value['operand']['name'] ?? '') !== $name) {
             $this->named[$name] = $value;
@@ -1228,7 +1262,8 @@ final class Expressions
         }
 
         $column = $this->column($token);
-        if ($this->clause === 'HAVING' && isset($this->named[$name = strtolower(trim($token, '`'))]) && $this->sources(['aliases' => ''] + $column) !== self::NOBODY_KNOWS) {
+        [$table, $name] = self::parts(strtolower($token));
+        if ($this->clause === 'HAVING' && $table === null && isset($this->named[$name]) && $this->sources(['aliases' => ''] + $column) !== self::NOBODY_KNOWS) {
             // The name of a value and of a column too: SQLite would read the column.
             $value = $this->named[$name];
 
@@ -2057,9 +2092,8 @@ final class Expressions
     private function lookUp(array $value): array
     {
         $name = strtolower($value['name']);
-        $column = self::lastPart($name);
-        $dot = strrpos($name, '.');
-        $alias = $dot === false ? null : self::lastPart(substr($name, 0, $dot));
+        [$table, $column] = self::parts($name);
+        $alias = $table === null ? null : self::lastPart($table);
         $aliases = $value['aliases'];
         $found = $alias === null && $aliases === 'first' ? $this->selected($value['scope'], $column) : [];
         // A star is many columns.
@@ -2069,7 +2103,7 @@ final class Expressions
             $this->early = $this->early || ($i > 0 && $scope['from'] === []);
             $isKnown = true;
             foreach ($scope['from'] as $name => $from) {
-                if ($alias === null ? $found !== [] && ($from['natural'] !== [] || in_array($column, $from['shared'], true)) : $alias !== (string) $name) {
+                if ($alias === null ? $found !== [] && array_intersect(['*', $column], $from['shared']) !== [] : $alias !== (string) $name) {
                     // Of a column that they share, SQLite reads the first one.
                     continue;
                 }
@@ -2160,25 +2194,54 @@ final class Expressions
                 $items[] = [$name, $value];
                 continue;
             }
-            $table = $name === '*' ? null : self::lastPart(substr($name, 0, -2));
-            $before = [];
+            $columns = [];
             foreach ($this->scopes[$select]['from'] as $alias => $from) {
-                if ($table !== null && $table !== (string) $alias) {
-                    continue;
-                }
-                $columns = isset($from['table']) ? $this->schema?->stored($from['table']) ?? [] : array_column($this->columnsOf($from['query']), 1, 0);
-                foreach ($columns === [] ? ['*'] : array_keys($columns) as $column) {
-                    if ($table === null && isset($before[$column]) && (in_array((string) $column, $from['shared'], true) || array_intersect($before[$column], $from['natural']) !== [])) {
-                        // It has been listed with the other table.
-                        continue;
-                    }
-                    $before[$column][] = (string) $alias;
-                    $items[] = [(string) $column, ['kind' => self::NAME, 'name' => "`$alias`.`$column`", 'scope' => $select, 'aliases' => '']];
-                }
+                $names = array_keys(isset($from['table']) ? $this->schema?->stored($from['table']) ?? [] : array_column($this->columnsOf($from['query']), 1, 0));
+                $columns[$alias] = array_map(static fn (int|string $column): array => [(string) $alias, (string) $column], $names === [] ? ['*'] : $names);
+            }
+            foreach ($name === '*' ? self::star($this->scopes[$select]['joins'] ?? [], $columns) : $columns[self::lastPart(substr($name, 0, -2))] ?? [] as [$alias, $column]) {
+                $items[] = [$column, ['kind' => self::NAME, 'name' => self::quoted($alias) . '.' . self::quoted($column), 'scope' => $select, 'aliases' => '']];
             }
         }
 
         return $items;
+    }
+
+    /**
+     * The columns that a star stands for, in the order of SQLite. The ones that two tables share are listed with the
+     * first one, but in parentheses they go before the other columns of the table on their left, and only once.
+     *
+     * @param list<array{string|array, list<string>}> $joins
+     * @param array<list<array{string, string}>> $columns The columns of each table, with its name.
+     *
+     * @return list<array{string, string}>
+     */
+    private static function star(array $joins, array $columns, bool $isInside = false): array
+    {
+        $own = $shared = $left = $all = $listed = [];
+        foreach ($joins as $i => [$name, $using]) {
+            $own[$i] = is_array($name) ? self::star($name, $columns, true) : $columns[$name] ?? [];
+            $names = array_column($own[$i], 1);
+            $shared[$i] = $using === ['*'] ? array_unique(array_intersect($names, array_keys($left))) : $using;
+            $left += array_combine($names, $own[$i]);
+        }
+        foreach ($own as $i => $list) {
+            foreach ($isInside ? array_diff($shared[$i + 1] ?? [], $listed) : [] as $column) {
+                $all[] = $left[$column] ?? ['', $column];
+                $listed[] = $column;
+            }
+            $skipped = $isInside ? $listed : $shared[$i];
+            foreach ($list as $item) {
+                $at = array_search($item[1], $skipped, true);
+                if ($at === false) {
+                    $all[] = $item;
+                } else {
+                    unset($skipped[$at]);
+                }
+            }
+        }
+
+        return $all;
     }
 
     private static function isNumber(int $kind): bool
@@ -2337,8 +2400,20 @@ final class Expressions
     /** The last part of a name, without its quotes. */
     private static function lastPart(string $name): string
     {
-        $dot = strrpos($name, '.');
+        return self::parts($name)[1];
+    }
 
-        return trim($dot === false ? $name : substr($name, $dot + 1), '`');
+    /** @return array{string|null, string} What a name has before its last part, and that part without its quotes, which may have dots. */
+    private static function parts(string $name): array
+    {
+        preg_match_all('~`(?:[^`]|``)*`|[^.`]+~', $name, $parts);
+        $last = (string) array_pop($parts[0]);
+
+        return [$parts[0] === [] ? null : implode('.', $parts[0]), $last !== '' && $last[0] === '`' ? str_replace('``', '`', substr($last, 1, -1)) : $last];
+    }
+
+    private static function quoted(string $name): string
+    {
+        return '`' . str_replace('`', '``', $name) . '`';
     }
 }
