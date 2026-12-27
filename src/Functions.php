@@ -19,7 +19,7 @@ final class Functions
     /** INNODB_FT_DEFAULT_STOPWORD, without the ones that are too short for the index anyway. "thé" is not one of them. */
     private const STOP_WORDS = 'about|are|com|for|from|how|that|the|this|was|what|when|where|who|will|with|und|www';
 
-    /** @var array{string, bool, list<array{string, string, bool}>} The last full-text query and its terms: it is the same for every row. */
+    /** @var array{string, bool, list<array{string, list<array{string, bool}>}>} The last full-text query and its terms: it is the same for every row. */
     private static array $search = ['', false, []];
 
     /** The PHP functions Calls may use: they get text, and never a NULL. */
@@ -239,22 +239,33 @@ final class Functions
         $columns = implode("\0", $columns);
         $text = self::foldWords($columns);
         $score = 0.0;
-        foreach (self::searchTerms((string) $query, $mode === 'BOOLEAN') as [$sign, $pattern, $likeStopWord]) {
-            $found = preg_match_all($pattern, $likeStopWord ? self::foldWords(self::withoutStopWords($columns)) : $text);
-            if ($sign === '-' ? $found > 0 : $sign === '+' && $found === 0) {
+        // InnoDB takes the parts of a joined word together and in their turn: "-don't tell" finds what has "tell".
+        $matches = $began = $failed = false;
+        foreach (self::searchTerms((string) $query, $mode === 'BOOLEAN') as [$sign, $patterns]) {
+            $found = [];
+            foreach ($patterns as [$pattern, $likeStopWord]) {
+                $found[] = preg_match_all($pattern, $likeStopWord ? self::foldWords(self::withoutStopWords($columns)) : $text);
+            }
+            $isFound = $sign === '+' ? !in_array(0, $found, true) : array_sum($found) > 0;
+            if (count($found) === 1 && $sign !== '' && $isFound === ($sign === '-')) {
                 return 0.0;
             }
-            if ($sign !== '-') {
-                $score += $found;
+            if ($sign === '-') {
+                $failed = $failed || ($isFound && $began);
+                continue;
             }
+            $began = true;
+            $failed = $sign === '+' ? $failed || !$isFound : $failed && !$isFound;
+            $matches = $matches || $isFound;
+            $score += array_sum($found);
         }
 
-        return $score;
+        return $matches && !$failed ? $score : 0.0;
     }
 
     /**
-     * @return list<array{string, string, bool}> The sign of each word or phrase of a full-text query, the pattern that finds
-     *                                           it, and whether that pattern may find a stop word, which is not in the index.
+     * @return list<array{string, list<array{string, bool}>}> The sign of each word or phrase of a full-text query, and for
+     *         each part of it the pattern that finds it and whether that may find a stop word, which is not in the index.
      */
     private static function searchTerms(string $query, bool $boolean): array
     {
@@ -262,37 +273,40 @@ final class Functions
             return self::$search[2];
         }
         // Up to a space or an operator it is one word for the signs, although the index has the parts of "don't".
-        preg_match_all('~([+\-]?)(?:"([^"]*)"|([^\s"()<>\~@%*+\-]+)(\*?))~u', mb_scrub($query, 'UTF-8'), $found, PREG_SET_ORDER);
-        $terms = [];
-        foreach ($found as $term) {
-            preg_match_all('~' . self::WORD . '+~u', $term[2] . ($term[3] ?? ''), $match);
-            $parts = $match[0];
-            if ($term[2] !== '' || count($parts) < 2) {
-                $terms[] = [$term[1], $term[2], $parts, ($term[4] ?? '') === '*'];
-                continue;
-            }
-            foreach ($parts as $part) {
-                if (self::isIndexed($part, false)) {
-                    $terms[] = [$term[1], '', [$part], $term[4] === '*'];
-                }
-            }
-        }
+        preg_match_all('~([+\-]?)(?:"([^"]*)"|([^\s"()<>\~@%*+\-]+)(\*?))~u', mb_scrub($query, 'UTF-8'), $terms, PREG_SET_ORDER);
         $list = [];
-        foreach ($terms as [$sign, $phrase, $words, $start]) {
-            $start = $boolean && $start;
-            // InnoDB leaves out the first words of a phrase until there is one in the index. The ones after it count.
-            // A word alone is always looked for: "the" finds "thé".
-            while (!$start && $words !== [] && !self::isIndexed($words[0], $phrase !== '')) {
-                array_shift($words);
-            }
-            $words = array_map(self::foldWords(...), $words);
-            $likeStopWord = count($words) === 1 && preg_grep('~^' . $words[0] . ($start ? '' : '$') . '~D', explode('|', self::STOP_WORDS)) !== [];
-            $list[] = [$boolean ? $sign : '', $words === [] ? '~(*FAIL)~' : '~(?<!' . self::WORD . ')'
-                . implode('[^\p{L}\p{M}\p{N}_\0]+', $words) . ($start ? '' : '(?!' . self::WORD . ')') . '~u', $likeStopWord];
+        foreach ($terms as $term) {
+            preg_match_all('~' . self::WORD . '+~u', $term[2] . ($term[3] ?? ''), $match);
+            $words = $match[0];
+            $start = $boolean && ($term[4] ?? '') === '*';
+            $parts = $term[2] === '' && count($words) > 1 ? array_filter($words, static fn (string $word): bool => self::isIndexed($word, false)) : [];
+            $list[] = [$boolean ? $term[1] : '', $parts === []
+                ? [self::searchPattern($words, $start, $term[2] !== '')]
+                : array_map(static fn (string $word): array => self::searchPattern([$word], $start, false), array_values($parts))];
         }
         self::$search = [$query, $boolean, $list];
 
         return $list;
+    }
+
+    /**
+     * @param list<string> $words
+     *
+     * @return array{string, bool} See searchTerms().
+     */
+    private static function searchPattern(array $words, bool $start, bool $isPhrase): array
+    {
+        // InnoDB leaves out the first words of a phrase until there is one in the index. The ones after it count.
+        // A word alone is always looked for: "the" finds "thé".
+        while (!$start && $words !== [] && !self::isIndexed($words[0], $isPhrase)) {
+            array_shift($words);
+        }
+        $words = array_map(self::foldWords(...), $words);
+        $likeStopWord = count($words) === 1 && preg_grep('~^' . $words[0] . ($start ? '' : '$') . '~D', explode('|', self::STOP_WORDS)) !== [];
+
+        // The start of a word only finds the ones that are in the index.
+        return [$words === [] ? '~(*FAIL)~' : '~(?<!' . self::WORD . ')' . ($start && count($words) === 1 ? '(?=' . self::WORD . '{3})' : '')
+            . implode('[^\p{L}\p{M}\p{N}_\0]+', $words) . ($start ? '' : '(?!' . self::WORD . ')') . '~u', $likeStopWord];
     }
 
     /** Whether InnoDB puts a word in a full-text index, with its default settings. The stop words count only in a phrase. */
