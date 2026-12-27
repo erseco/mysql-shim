@@ -264,9 +264,9 @@ final class Rewriter
         );
 
         // A binary collation on the pattern is how MySQL asks for a case-sensitive match.
-        $sql = (string) preg_replace('~\bLIKE\s+(' . self::OPERAND . ')\s+COLLATE\s+[A-Za-z0-9]+_bin\b~i', 'LIKE BINARY $1', $sql);
+        $sql = (string) preg_replace('~\bLIKE\s+(' . self::OPERAND . ')\s+COLLATE\s+\w+_bin\b~i', 'LIKE BINARY $1', $sql);
         $sql = (string) preg_replace_callback(
-            '~\bCOLLATE\s+[A-Za-z0-9]+_bin\s+(NOT\s+)?REGEXP\b~i',
+            '~\bCOLLATE\s+\w+_bin\s+(NOT\s+)?REGEXP\b~i',
             static fn (array $m): string => (isset($m[1]) ? 'NOT ' : '') . 'REGEXP BINARY',
             $sql,
         );

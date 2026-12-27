@@ -200,6 +200,13 @@ final class Engine
         try {
             return $this->translate($sql, $scan, $doubles);
         } catch (QueryException $e) {
+            if (Collations::learn($this->pdo, $e->getMessage())) {
+                // The first time does not count.
+                --$this->stats['translated'];
+                $this->ids->start();
+
+                return $this->run($original, $originalScan);
+            }
             if (!$this->lexical || !str_contains($e->getMessage(), 'cannot store REAL value in INTEGER column')) {
                 throw $e;
             }

@@ -231,8 +231,8 @@ final class Accents
                 $changed = $start . (preg_replace_callback(
                     '~\G(\s*+)((?:[^(),]++|(\((?:[^()]++|(?3))*+\)))++)(,|$)~',
                     static function (array $item) use ($sql, $schema, $query): string {
-                        // A collation that ends in _as_ci minds the accents.
-                        $value = (string) preg_replace('~(?:\s+COLLATE\s+\w+(?<!_as)_ci)?\s*(?:(?<=[\s)`])(?:ASC|DESC)\s*)?$~Di', '', $item[2], 1);
+                        // A collation that ends in _as_ci minds the accents, and for a Spanish one the ñ is a letter.
+                        $value = (string) preg_replace('~(?:\s+COLLATE\s+(?!\w+_(?:spanish|es_))\w+(?<!_as)_ci)?\s*(?:(?<=[\s)`])(?:ASC|DESC)\s*)?$~Di', '', $item[2], 1);
 
                         $sorted = self::sorted($value, $sql, $query, $schema);
                         $end = substr($item[2], strlen($value));
