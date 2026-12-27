@@ -725,11 +725,73 @@ final class EngineTest extends TestCase
         $engine->query('SELECT id FROM mdl_user LIMIT 5, 18446744073709551615');
         self::assertSame([], $schema->plain);
 
+        // Somebody who takes the connection may hide a table with a temporary one.
+        $engine->query('SELECT age FROM mdl_user');
+        self::assertCount(1, $schema->plain);
+        $engine->pdo();
+        self::assertSame([], $schema->plain);
+
+        // Nor one that was looked at when the tables could not be read.
+        $empty = self::engine();
+        $empty->query('SELECT 1 AS name ORDER BY name');
+        self::assertSame([], (fn () => $this->schema)->call($empty)->plain);
+
         $schema->plain = array_fill(0, 999, '');
         $engine->query('SELECT id FROM mdl_user');
         self::assertCount(1000, $schema->plain);
         $engine->query('SELECT age FROM mdl_user');
         self::assertSame(['0SELECT age FROM mdl_user' => 'SELECT'], $schema->plain);
+    }
+
+    /** The translator does not know them, or not all of them. */
+    #[DataProvider('foreignTableProvider')]
+    public function testATableThatSomebodyElseMade(string $change, bool $isBefore, string $table = 'raw'): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'shim');
+        try {
+            $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+            $engine->query('CREATE TABLE p (id INT, name VARCHAR(20), day DATE)');
+            $engine->query('CREATE TABLE q (id INT)');
+            $engine->query("INSERT INTO p VALUES (1, 'zoe', '2024-01-05'), (2, 'Álvaro', '2024-01-06'), (3, 'Ana', '2024-01-07')");
+            $engine->query('INSERT INTO q VALUES (1), (2), (3)');
+            if ($isBefore) {
+                (new \PDO('sqlite:' . $file))->exec($change);
+            } else {
+                $engine->pdo()->exec($change);
+            }
+
+            self::assertEquals([[2], [3], [1]], $engine->query("SELECT id FROM $table ORDER BY name")->rows);
+            self::assertEquals([[2], [3], [1]], $engine->query("SELECT x.id FROM p JOIN $table x ON x.id = p.id ORDER BY x.name")->rows);
+            self::assertEquals([[2]], $engine->query("SELECT id FROM $table WHERE day = '2024-1-6'")->rows);
+            self::assertSame([], $engine->query("SELECT id FROM $table WHERE name > 5")->rows);
+            if (!str_contains($change, 'VIEW')) {
+                self::assertSame(0, $engine->query("DELETE FROM $table WHERE name > 5")->affectedRows);
+            }
+        } finally {
+            unset($engine);
+            gc_collect_cycles();
+            unlink($file);
+        }
+    }
+
+    /** @return iterable<string, array{0: string, 1: bool, 2?: string}> */
+    public static function foreignTableProvider(): iterable
+    {
+        yield 'a copy, in the file' => ['CREATE TABLE raw AS SELECT * FROM p', true];
+        yield 'a view, in the file' => ['CREATE VIEW Raw AS SELECT * FROM p', true];
+        yield 'columns, in the file' => ["ALTER TABLE q ADD name TEXT; ALTER TABLE q ADD day TEXT; UPDATE q SET name = (SELECT name FROM p WHERE p.id = q.id), day = '2024-01-0' || (id + 4)", true, 'q'];
+        yield 'a temporary copy' => ['CREATE TEMP TABLE raw AS SELECT * FROM p', false];
+        yield 'a temporary view' => ['CREATE TEMP VIEW raw AS SELECT * FROM p', false];
+        yield 'an attached copy' => ["ATTACH ':memory:' AS other; CREATE TABLE other.raw AS SELECT * FROM p", false];
+    }
+
+    public function testATableWithANumberForAName(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE `123` (id INT, name VARCHAR(20))');
+        $engine->query("INSERT INTO `123` VALUES (1, 'zoe'), (2, 'Álvaro')");
+
+        self::assertEquals([[2], [1]], $engine->query('SELECT id FROM `123` ORDER BY name')->rows);
     }
 
     /** A column of the same name has another type from then on. */

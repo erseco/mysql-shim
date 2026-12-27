@@ -37,6 +37,12 @@ final class Schema
     private array $saved = [];
     /** @var array<string, int>|null All the tables, by name in lower case. */
     private ?array $tables = null;
+    /** @var array<string, int> What the statement may name and the translator does not know, or not all of it, by name in lower case. */
+    private array $strangers = [];
+    /** Whether others may make tables on this connection. */
+    private bool $isShared = false;
+    /** Whether has() could read what it needed for the last statement. */
+    public bool $isKnown = true;
     /** @var array<string, array<string, array<string, true>>> The columns of a table by kind: see has(). */
     private array $kinds = [];
     /** The statement that has() is asked about. */
@@ -114,6 +120,14 @@ final class Schema
     {
         $this->statement = $skeleton;
         $this->names = null;
+        $this->isKnown = true;
+    }
+
+    /** Somebody else has the connection from now on, and may make tables that the translator does not know. */
+    public function share(): void
+    {
+        $this->isShared = true;
+        $this->plain = [];
     }
 
     /**
@@ -127,7 +141,9 @@ final class Schema
         try {
             $this->names ??= $this->named();
         } catch (\PDOException) {
-            // The translator has not made its tables yet.
+            // The translator has not made its tables yet, or another connection does not let this one read them.
+            $this->isKnown = false;
+
             return true;
         }
 
@@ -136,7 +152,8 @@ final class Schema
 
     /**
      * The columns of the tables that the statement names, by kind. A database may have thousands of columns, and a
-     * request only uses a few tables.
+     * request only uses a few tables. When one of them was not made by the translator, or has a column that was not,
+     * the columns of all the tables count: it is often a copy of one, or a view.
      *
      * @return array<string, array<string, true>>
      */
@@ -145,11 +162,33 @@ final class Schema
         if ($this->tables === null) {
             $this->saved = [self::SAVED, ...($this->isTemporary(substr(self::SAVED_TEMPORARY, 5) . 'columns') ? [self::SAVED_TEMPORARY] : [])];
             $names = array_map(static fn (string $from): string => "SELECT LOWER(table_name) FROM {$from}tables", $this->saved);
-            $this->tables = array_flip($this->pdo->query(implode(' UNION ', $names))->fetchAll(\PDO::FETCH_COLUMN));
+            $tables = array_flip($this->pdo->query(implode(' UNION ', $names))->fetchAll(\PDO::FETCH_COLUMN));
+            $all = $this->pdo->query("SELECT LOWER(name) FROM sqlite_master WHERE type IN ('table', 'view')")->fetchAll(\PDO::FETCH_COLUMN);
+            [$this->tables, $this->strangers] = [$tables, array_diff_key(array_flip($all), $tables)];
         }
         // Any word may be a table.
-        $tables = array_intersect_key(array_flip(Rewriter::names($this->statement)), $this->tables);
-        $new = array_keys(array_diff_key($tables, $this->kinds));
+        $words = array_flip(Rewriter::names($this->statement));
+        $tables = array_intersect_key($words, $this->tables);
+        $this->read($tables);
+        if ($this->isShared || array_intersect_key($words, $this->strangers) !== []) {
+            $tables = $this->tables;
+            $this->read($tables);
+        }
+
+        $names = [];
+        foreach (array_intersect_key($this->kinds, $tables) as $table) {
+            foreach ($table as $kind => $columns) {
+                $names[$kind] = ($names[$kind] ?? []) + $columns;
+            }
+        }
+
+        return $names;
+    }
+
+    /** @param array<string, int> $tables Their names are the keys. */
+    private function read(array $tables): void
+    {
+        $new = array_map(strval(...), array_keys(array_diff_key($tables, $this->kinds)));
         $kinds = array_fill_keys($new, []);
         foreach ($new === [] ? [] : $this->saved as $from) {
             $columns = $this->pdo->query("SELECT LOWER(table_name), LOWER(column_name), CASE WHEN data_type IN ('date', 'datetime', 'timestamp', 'time') THEN 'date'"
@@ -163,16 +202,12 @@ final class Schema
                 }
             }
         }
-        $this->kinds += $kinds;
-
-        $names = [];
-        foreach (array_intersect_key($this->kinds, $tables) as $table) {
-            foreach ($table as $kind => $columns) {
-                $names[$kind] = ($names[$kind] ?? []) + $columns;
+        foreach ($this->isShared ? [] : $new as $table) {
+            if (array_diff_key($this->stored($table), ...array_values($kinds[$table])) !== []) {
+                $this->strangers[$table] = 0;
             }
         }
-
-        return $names;
+        $this->kinds += $kinds;
     }
 
     /**
@@ -310,6 +345,7 @@ final class Schema
         $this->types = [];
         $this->binary = [];
         $this->tables = null;
+        $this->strangers = [];
         $this->kinds = [];
         $this->names = null;
         $this->plain = [];

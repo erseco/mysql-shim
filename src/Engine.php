@@ -192,7 +192,7 @@ final class Engine
                     $scan = SqlScanner::scan($sql);
                 }
                 $kind = $this->passthrough ? PassthroughPolicy::directKind($scan) ?? '' : '';
-                if ($isPlain && $shape !== null) {
+                if ($isPlain && $shape !== null && $this->schema->isKnown) {
                     if (count($this->schema->plain) >= self::STATEMENTS) {
                         // The ones of an import, which do not come back, must not keep the others out.
                         $this->schema->plain = [];
@@ -259,6 +259,8 @@ final class Engine
 
     public function pdo(): \PDO
     {
+        $this->schema->share();
+
         return $this->pdo;
     }
 
