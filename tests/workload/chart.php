@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Draws docs/performance.svg from the results of bench.mjs:
+ * Draws docs/performance.svg from what sessions.php says:
  *
  *     php tests/workload/chart.php results.json > docs/performance.svg
  *
