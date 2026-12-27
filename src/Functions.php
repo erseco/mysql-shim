@@ -13,6 +13,9 @@ final class Functions
     /** What the words of a full-text index are made of. */
     private const WORD = '[\p{L}\p{M}\p{N}_]';
 
+    /** The marks that the collations ignore: accents, and the points of Hebrew and Arabic. In Hindi or Thai they are vowels. */
+    private const IGNORED_MARKS = '~[\x{300}-\x{36F}\x{591}-\x{5C7}\x{610}-\x{61A}\x{64B}-\x{65F}\x{670}\x{6D6}-\x{6DC}\x{6DF}-\x{6E8}\x{6EA}-\x{6ED}]+~u';
+
     /** INNODB_FT_DEFAULT_STOPWORD, without the ones that are too short for the index anyway. "thé" is not one of them. */
     private const STOP_WORDS = 'about|are|com|for|from|how|that|the|this|was|what|when|where|who|will|with|und|www';
 
@@ -258,20 +261,33 @@ final class Functions
         if (self::$search[0] === $query && self::$search[1] === $boolean) {
             return self::$search[2];
         }
-        preg_match_all('~([+\-]?)(?:"([^"]*)"|(' . self::WORD . '+)(\*?))~u', $query, $terms, PREG_SET_ORDER);
-        $list = [];
-        foreach ($terms as $term) {
+        // Up to a space or an operator it is one word for the signs, although the index has the parts of "don't".
+        preg_match_all('~([+\-]?)(?:"([^"]*)"|([^\s"()<>\~@%*+\-]+)(\*?))~u', mb_scrub($query, 'UTF-8'), $found, PREG_SET_ORDER);
+        $terms = [];
+        foreach ($found as $term) {
             preg_match_all('~' . self::WORD . '+~u', $term[2] . ($term[3] ?? ''), $match);
-            $words = $match[0];
-            $start = $boolean && ($term[4] ?? '') === '*';
+            $parts = $match[0];
+            if ($term[2] !== '' || count($parts) < 2) {
+                $terms[] = [$term[1], $term[2], $parts, ($term[4] ?? '') === '*'];
+                continue;
+            }
+            foreach ($parts as $part) {
+                if (self::isIndexed($part, false)) {
+                    $terms[] = [$term[1], '', [$part], $term[4] === '*'];
+                }
+            }
+        }
+        $list = [];
+        foreach ($terms as [$sign, $phrase, $words, $start]) {
+            $start = $boolean && $start;
             // InnoDB leaves out the first words of a phrase until there is one in the index. The ones after it count.
             // A word alone is always looked for: "the" finds "thé".
-            while (!$start && $words !== [] && !self::isIndexed($words[0], $term[2] !== '')) {
+            while (!$start && $words !== [] && !self::isIndexed($words[0], $phrase !== '')) {
                 array_shift($words);
             }
             $words = array_map(self::foldWords(...), $words);
             $likeStopWord = count($words) === 1 && preg_grep('~^' . $words[0] . ($start ? '' : '$') . '~D', explode('|', self::STOP_WORDS)) !== [];
-            $list[] = [$boolean ? $term[1] : '', $words === [] ? '~(*FAIL)~' : '~(?<!' . self::WORD . ')'
+            $list[] = [$boolean ? $sign : '', $words === [] ? '~(*FAIL)~' : '~(?<!' . self::WORD . ')'
                 . implode('[^\p{L}\p{M}\p{N}_\0]+', $words) . ($start ? '' : '(?!' . self::WORD . ')') . '~u', $likeStopWord];
         }
         self::$search = [$query, $boolean, $list];
@@ -306,7 +322,7 @@ final class Functions
         /** @var string $folded */
         $folded = Accents::fold($text);
         /** @var string $plain Most texts have only ASCII by now, and this runs for each row. */
-        $plain = preg_match('~[\x80-\xff]~', $folded) === 1 ? preg_replace('~\p{Mn}+~u', '', $folded) : $folded;
+        $plain = preg_match('~[\x80-\xff]~', $folded) === 1 ? preg_replace(self::IGNORED_MARKS, '', $folded) : $folded;
 
         return $plain;
     }

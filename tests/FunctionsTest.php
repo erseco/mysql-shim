@@ -288,6 +288,9 @@ final class FunctionsTest extends TestCase
         self::assertSame(0.0, $match('+casa -villa', 'BOOLEAN', 'casa, villa'));
         // NULL columns are empty; it is reachable from SQL.
         self::assertSame(1.0, Functions::fulltextMatch('abc', 'NATURAL', null, 'abc'));
+        // An application that cuts the text by bytes.
+        self::assertSame(1.0, Functions::fulltextMatch("casa canci\xC3", 'NATURAL', 'casa cancion'));
+        self::assertSame(1.0, Functions::fulltextMatch('casa', 'NATURAL', "casa canci\xC3"));
         self::assertSame(0.0, Functions::fulltextMatch('abc', 'NATURAL', null));
         self::assertSame(2.0, self::value("fulltext_match('item', 'NATURAL', 'An item', NULL, 'item two')"));
     }
