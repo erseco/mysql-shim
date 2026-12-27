@@ -222,6 +222,8 @@ repository: they have the data of the applications. [`bench.mjs`](tests/workload
   assigns the `AUTO_INCREMENT` column or writes to a temporary table.
   Then `lastInsertId()` of the `PDO` object itself gives -1.
   `VALUES (…) AS new` is an error.
+- An `ENUM` or a `SET` is only its text, and MySQL compares its position with a number: here `kind = 1`
+  finds nothing, and `kind < 1` finds every row, also in a `DELETE`.
 - `0x41 = 'A'` is false, and so is a binary column compared with a number. `x'41' = 'A'` is true.
 - Trailing spaces count: `'a ' = 'a'` is false. It is true in MySQL with the older
   collations, such as `utf8mb4_unicode_ci`.
