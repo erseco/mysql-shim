@@ -4846,6 +4846,96 @@
             ]
         }
     ],
+    "a new column that is never null": [
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id", "name", "remark", "flag", "n", "big", "d", "r", "v", "t", "HEX(b)", "e", "s", "h", "ye", "ts"],
+            "rows": [
+                ["1", "x", null, "0", "0", "0", "0.00", "0", "", "", "", "it's", "", "00:00:00", "0000", "0000-00-00 00:00:00"],
+                ["2", "y", null, "0", "0", "0", "0.00", "0", "", "", "", "it's", "", "00:00:00", "0000", "0000-00-00 00:00:00"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["COLUMN_NAME", "COLUMN_DEFAULT", "IS_NULLABLE"],
+            "rows": [
+                ["e", null, "NO"],
+                ["flag", null, "NO"],
+                ["v", null, "NO"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id", "w", "o", "flag"],
+            "rows": [
+                ["1", "5", null, "0"],
+                ["2", "5", null, "0"]
+            ]
+        },
+        "error 1062",
+        {
+            "columns": ["COUNT(*)"],
+            "rows": [
+                ["2"]
+            ]
+        }
+    ],
+    "a new date that is never null": [
+        "done",
+        "done",
+        "done",
+        "error 1048",
+        "done",
+        "error 1292",
+        "error 1292",
+        {
+            "columns": ["id", "made"],
+            "rows": [
+                ["1", "2024-01-05"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["id", "made", "day", "moment"],
+            "rows": [
+                ["1", "2024-01-05", "0000-00-00", "0000-00-00 00:00:00"]
+            ]
+        }
+    ],
+    "a new column that is never null in an empty table": [
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id", "n", "day", "code"],
+            "rows": [
+                ["1", "2", "2024-01-05", "3"]
+            ]
+        }
+    ],
+    "a column in the place of another": [
+        "done",
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id", "CONCAT('[', fresh, ']')"],
+            "rows": [
+                ["1", "[]"]
+            ]
+        }
+    ],
     "bytes and texts": [
         "done",
         "done",
@@ -5463,6 +5553,83 @@
             "columns": ["ST_AsText(ls)"],
             "rows": [
                 ["LINESTRING(0 0,1 1)"]
+            ]
+        }
+    ],
+    "days in a column that is called like a unit": [
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
             ]
         }
     ],
