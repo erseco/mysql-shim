@@ -205,6 +205,9 @@ final class Expressions
     private array $named = [];
     /** @var array<int, true> The places of the values that it selects, up to now. */
     private array $items = [];
+    /** @var list<bool> Whether each column of the result is a DOUBLE, up to the first star. */
+    private array $doubles = [];
+
     /** Whether a name was used before the FROM that explains it. */
     private bool $early = false;
     private int $wrapped = 0;
@@ -232,8 +235,9 @@ final class Expressions
      * @param list<string> $literals      The string literals, by index.
      * @param bool         $roundIntegers Round what is assigned to an integer column. MySQL always does;
      *                                    SQLite only complains when the value has decimals.
+     * @param list<bool>   $doubles       Gets whether each column of the result is a DOUBLE, up to the first star.
      */
-    public static function rewrite(string $sql, array &$literals, ?Schema $schema = null, bool $roundIntegers = false, array $names = []): string
+    public static function rewrite(string $sql, array &$literals, ?Schema $schema = null, bool $roundIntegers = false, array $names = [], array &$doubles = []): string
     {
         // A string next to a word needs a space if it becomes a number: WHERE'5' < n. Not in _utf8mb4'a' or x'ff'.
         // So does a parenthesis that may become a call: AND(a)^(b).
@@ -254,6 +258,8 @@ final class Expressions
                 break;
             }
         }
+
+        $doubles = $pass->doubles;
 
         return $rewritten ?? $sql;
     }
@@ -277,7 +283,7 @@ final class Expressions
 
     private function statement(): ?string
     {
-        [$this->at, $this->clause, $this->wrapped, $this->target, $this->targetColumns, $this->joins, $this->assigned] = [0, '', 0, '', null, [], []];
+        [$this->at, $this->clause, $this->wrapped, $this->target, $this->targetColumns, $this->joins, $this->assigned, $this->doubles] = [0, '', 0, '', null, [], [], []];
         $text = $this->level(true)['text'];
 
         return $this->at === $this->count ? $text : null;
@@ -580,6 +586,9 @@ final class Expressions
                 // MySQL calls it what the statement says, and not what it has become. A column has its own name, also in parentheses.
                 $isStar = str_ends_with($written, '*');
                 $isColumn = isset($value['operand']['name']) && !$isStar;
+                if (($this->scopes[$this->scope]['outer'] ?? null) === 0 && count($this->doubles) === $index && !$isStar) {
+                    $this->doubles[] = $value['operand'] !== null && $this->scale($value['operand']) === -1;
+                }
                 $name = $isColumn ? self::lastPart($value['operand']['name']) : $this->nameOf($written);
                 $alias = $this->alias($value, $index, $isStar ? self::STAR . $written : $name);
                 if ($this->target !== '') {
@@ -1362,6 +1371,7 @@ final class Expressions
         if ($isDistinct) {
             $text .= $this->space() . $this->tokens[$this->at++] . $this->space();
         }
+        $opening = $text;
         [$named, $assigned] = [$this->named, $this->assigned];
         if ($word === 'VALUES') {
             // The row that an INSERT could not add.
@@ -1417,6 +1427,10 @@ final class Expressions
         };
         $value = self::value($text, $kind);
         $scale = $this->scaleOf($word, $arguments['items']);
+        if ($scale === -1 && ($word === 'SUM' || $word === 'AVG') && !$isDistinct && $text === $opening . $inner . ')') {
+            // The servers add in order. A window needs the function of SQLite.
+            $value = self::value('MYSQL_' . $word . '_DOUBLE(' . $inner . ')', $kind);
+        }
         if ($scale !== null) {
             return ($this->rounded($word, $arguments['items']) ?? $value) + ['scale' => $scale];
         }

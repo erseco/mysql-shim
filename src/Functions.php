@@ -55,6 +55,8 @@ final class Functions
         // As a number: a text would not have all its digits.
         self::define($pdo, 'mysql_round_double', self::roundDouble(...), 2);
         self::define($pdo, 'mysql_exact', self::exact(...), 1);
+        self::aggregate($pdo, 'mysql_sum_double', self::addDouble(...), static fn (?array $total): ?float => $total[0] ?? null);
+        self::aggregate($pdo, 'mysql_avg_double', self::addDouble(...), static fn (?array $total): ?float => $total === null ? null : $total[0] / $total[1]);
         self::define($pdo, 'mysql_uuid', self::uuid(...), 0, false);
         // SQLite's GROUP_CONCAT cannot take DISTINCT and a separator together.
         if ($pdo instanceof \Pdo\Sqlite) {
@@ -72,6 +74,28 @@ final class Functions
         } else {
             $pdo->sqliteCreateFunction($name, $function, $arguments, $deterministic ? \PDO::SQLITE_DETERMINISTIC : 0);
         }
+    }
+
+    private static function aggregate(\PDO $pdo, string $name, callable $step, callable $finalize): void
+    {
+        if ($pdo instanceof \Pdo\Sqlite) {
+            $pdo->createAggregate($name, $step, $finalize, 1);
+        } else {
+            $pdo->sqliteCreateAggregate($name, $step, $finalize, 1);
+        }
+    }
+
+    /**
+     * One more number for SUM() or AVG() of a DOUBLE. The servers add them one after another, and SQLite makes up for
+     * what each addition loses: the last digit is not the same, and it may be the one that rounds a cent.
+     *
+     * @param array{float, int}|null $total The sum, and how many there are.
+     *
+     * @return array{float, int}|null
+     */
+    public static function addDouble(?array $total, int $row, mixed $value): ?array
+    {
+        return $value === null ? $total : [($total[0] ?? 0.0) + (float) $value, ($total[1] ?? 0) + 1];
     }
 
     public static function lower(mixed $value): ?string

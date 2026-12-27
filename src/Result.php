@@ -39,8 +39,10 @@ final class Result
 
     /**
      * Read all the rows of a statement that returns some.
+     *
+     * @param list<bool> $doubles Which columns are a DOUBLE, although they are computed: see Expressions::rewrite().
      */
-    public static function read(\PDOStatement $statement): self
+    public static function read(\PDOStatement $statement, array $doubles = []): self
     {
         $columns = $computed = [];
         for ($i = 0, $count = $statement->columnCount(); $i < $count; ++$i) {
@@ -49,7 +51,7 @@ final class Result
             $columns[] = preg_match('~^\'((?:[^\']|\'\')*)\'$~D', (string) $meta['name'], $literal) === 1
                 ? str_replace("''", "'", $literal[1])
                 : (string) $meta['name'];
-            $computed[] = ($meta['table'] ?? $meta['mysqli:orgtable'] ?? '') === '';
+            $computed[] = ($meta['table'] ?? $meta['mysqli:orgtable'] ?? '') === '' && !($doubles[$i] ?? false);
         }
 
         // An error in the middle of the rows. Before PHP 8.5 it does not throw: fetchAll() returns the ones it had.

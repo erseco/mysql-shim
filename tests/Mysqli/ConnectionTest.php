@@ -254,6 +254,24 @@ final class ConnectionTest extends TestCase
         self::assertSame($engine, (new Connection($engine, 'x'))->engine());
     }
 
+    /** Every digit is what MySQL 8.4 and MariaDB 11.8 give. An application rounds the sum to cents: 992.24, and not 992.25. */
+    public function testDoublesAreAddedInOrderAndHaveEveryDigit(): void
+    {
+        $connection = self::connection();
+        $connection->query('CREATE TABLE l (id INT PRIMARY KEY, x DOUBLE, d DECIMAL(10,3), g INT)');
+        $connection->query('INSERT INTO l VALUES (1, 752.56, 752.56, 1), (2, 239.685, 239.685, 1), (3, 0.1, 0.1, 2), (4, 0.2, 0.2, 2), (5, NULL, NULL, 3)');
+        foreach ([
+            'SELECT SUM(x), AVG(x), SUM(d), SUM(x) * 1, sum(x + 1) FROM l WHERE g = 1' => [['992.2449999999999', '496.12249999999995', '992.245', '992.2449999999999', '994.2449999999999']],
+            'SELECT g, SUM(x), SUM(DISTINCT x), AVG(x) FROM l GROUP BY g ORDER BY SUM(x) DESC' => [['1', '992.2449999999999', '992.2449999999999', '496.12249999999995'], ['2', '0.30000000000000004', '0.30000000000000004', '0.15000000000000002'], ['3', null, null, null]],
+            'SELECT id, SUM(x) OVER (ORDER BY id) AS w FROM l WHERE g = 1' => [['1', '752.56'], ['2', '992.2449999999999']],
+            'SELECT 0.1 + 0.2, 0.1e0 + 0.2e0, SUM(d) + 0.1 FROM l WHERE g = 2' => [['0.3', '0.30000000000000004', '0.4']],
+            'SELECT q.s FROM (SELECT SUM(x) AS s FROM l WHERE g = 1) q' => [['992.2449999999999']],
+            'SELECT SUM(x), ROUND(SUM(x), 2) FROM l WHERE id > 9' => [[null, null]],
+        ] as $sql => $rows) {
+            self::assertSame($rows, $connection->query($sql)->fetch_all(), $sql);
+        }
+    }
+
     public function testNumbersDoNotDependOnThePrecisionOfPhp(): void
     {
         $connection = self::connection();
