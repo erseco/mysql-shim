@@ -209,7 +209,8 @@ To repeat it: [`tests/workload/bench.php`](tests/workload/bench.php), and
   number.
 - The date that `DATE_ADD()` gives is not equal to one without zeros, as `'2024-1-6'`. It and
   `ADDDATE()` take `'2024-02-30'` for the first of March and not for `NULL`, do not read a date in
-  the number `20240105`, and drop the fraction of a second.
+  the number `20240105`, and drop the fraction of a second. `ADDDATE()` rounds 2.5 days to 3, also
+  when it is a `DOUBLE`, which MySQL rounds to 2.
 - The index that a foreign key needs in the child table can be dropped. SQLite does not use it.
 - `INSERT()`, the function, and `XOR` are errors. So is an `UPDATE` that reads a column
   after giving it a random value: `SET a = UUID(), b = a`.

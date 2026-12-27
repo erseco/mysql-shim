@@ -1204,6 +1204,9 @@ return [
         "SELECT id FROM m WHERE ADDDATE(d, INTERVAL hours DAY) = '2024-01-06' ORDER BY id",
         "SELECT id FROM m WHERE ADDDATE(d, INTERVAL hours HOUR) = '2024-01-05 01:00:00' ORDER BY id",
         "SELECT id FROM m WHERE DATE_ADD(d, INTERVAL minute_count MINUTE) = '2024-01-05 00:02:00' ORDER BY id",
+        "SELECT id FROM m WHERE ADDDATE(DATE_ADD(d, INTERVAL 1 DAY), hours) = '2024-01-07' ORDER BY id",
+        "SELECT id FROM m WHERE SUBDATE(DATE_SUB(d, INTERVAL 1 MONTH), hours) = '2023-12-04' ORDER BY id",
+        "SELECT id FROM m WHERE DATE_ADD(DATE_ADD(d, INTERVAL 1 DAY), INTERVAL (hours + 0) HOUR) = '2024-01-06 01:00:00' ORDER BY id",
     ],
     'sorting by what a query gives' => [
         'CREATE TABLE a (id INT PRIMARY KEY, name VARCHAR(20), code VARCHAR(20) COLLATE utf8mb4_bin, n INT) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',

@@ -1495,6 +1495,9 @@ final class Expressions
             ? (preg_match('~^\d{4}-\d{1,2}-\d{1,2}$~D', $this->literals[$date['literal']]) === 1 ? 'date' : null)
             : $this->dateType($date);
 
+        // The INTERVAL of the date itself, as in ADDDATE(DATE_ADD(d, INTERVAL 1 DAY), hours), does not count.
+        $arguments = (string) preg_replace('~\((?:[^()]++|(?R))*+\)~', '', (string) preg_replace('~^\s*\((.*)\)\s*$~s', '$1', $arguments));
+
         return ($type === 'date' || $type === 'mixed') && preg_match('~\bINTERVAL\b.*(?:HOUR|MINUTE|SECOND)\w*\s*$~is', $arguments) === 1 ? 'datetime' : $type;
     }
 
