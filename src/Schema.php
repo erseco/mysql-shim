@@ -12,6 +12,12 @@ namespace MysqlShim;
  */
 final class Schema
 {
+    /** How many answers to keep. An installation asks for the same few again and again. */
+    private const ANSWERS = 32;
+
+    /** The tables of information_schema that only change with the ones they describe. The others count rows. */
+    private const DESCRIPTIONS = '(?:FROM|JOIN)\s+`?information_schema`?\s*\.\s*`?(?:COLUMNS|STATISTICS|KEY_COLUMN_USAGE|TABLE_CONSTRAINTS|REFERENTIAL_CONSTRAINTS)\b';
+
     /** @var array<string, array<string, string>> */
     private array $storage = [];
     /** @var array<string, array<string, array{type: string, scale: int, extra: string}>> */
@@ -22,6 +28,8 @@ final class Schema
     private array $binary = [];
     /** @var array<string, true>|null */
     private ?array $dates = null;
+    /** @var array<string, Result> The last answers about the tables, the oldest first. */
+    private array $answers = [];
     private int $version = -1;
     /** Whether a value that does not fit its column is an error. The engine keeps it up to date. */
     public bool $strict = true;
@@ -161,19 +169,56 @@ final class Schema
         return $this->pdo->query("SELECT 1 FROM sqlite_temp_master WHERE type = 'table' AND name = " . $this->pdo->quote($table) . ' COLLATE NOCASE')->fetchColumn() !== false;
     }
 
-    /** Forget everything if another connection has changed a table. */
-    public function refresh(): void
+    /** Whether a statement asks what the tables are like, and for nothing else. */
+    public static function describes(string $skeleton): bool
+    {
+        if (preg_match('~^\s*(?:SHOW\s+(?:FULL\s+)?(?:COLUMNS|FIELDS|INDEX|INDEXES|KEYS|TABLES)|DESC|DESCRIBE)\b~i', $skeleton) === 1) {
+            return true;
+        }
+
+        return preg_match('~^\s*SELECT\b(?>[^@(]|\((?!\s*SELECT\b)|(?<=IN)\()*+$~i', $skeleton) === 1
+            && ($sources = preg_match_all('~\b' . self::DESCRIPTIONS . '~i', $skeleton)) > 0
+            && $sources === preg_match_all('~\b(?:FROM|JOIN)\b~i', $skeleton)
+            // Another table after a comma, or a function whose value changes.
+            && preg_match('~\bFROM\b(?:(?!\b(?:WHERE|GROUP|HAVING|ORDER|LIMIT)\b)[^,])*+,|\b(?!(?:IN|AND|OR|NOT|WHERE|ON|DATABASE|SCHEMA|COUNT|MIN|MAX|LOWER|UPPER|CONCAT|GROUP_CONCAT|IF|IFNULL|COALESCE)\b)\w+\s*\(~i', $skeleton) !== 1;
+    }
+
+    /**
+     * The answer to a statement that describes tables, which stays the same until one of them changes.
+     *
+     * @param \Closure(): Result $ask
+     */
+    public function remember(string $sql, \Closure $ask): Result
+    {
+        $answer = $this->refresh() ? $this->answers[$sql] ?? null : null;
+        unset($this->answers[$sql]);
+        $answer ??= $ask();
+        if (count($this->answers) >= self::ANSWERS) {
+            unset($this->answers[array_key_first($this->answers)]);
+        }
+
+        return $this->answers[$sql] = $answer;
+    }
+
+    /**
+     * Forget everything if another connection has changed a table.
+     *
+     * @return bool False when it cannot be known.
+     */
+    public function refresh(): bool
     {
         try {
             $version = (int) $this->pdo->query('PRAGMA main.schema_version')->fetchColumn();
         } catch (\PDOException) {
             // The database is locked: the statement itself will say so.
-            return;
+            return false;
         }
         if ($version !== $this->version) {
             $this->forget();
             $this->version = $version;
         }
+
+        return true;
     }
 
     /** Forget everything: a statement may have changed a table. */
@@ -184,5 +229,6 @@ final class Schema
         $this->types = [];
         $this->binary = [];
         $this->dates = null;
+        $this->answers = [];
     }
 }

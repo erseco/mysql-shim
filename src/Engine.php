@@ -19,7 +19,7 @@ final class Engine
         'tinyint' => true, 'smallint' => true, 'mediumint' => true, 'int' => true, 'integer' => true,
         'bigint' => true, 'float' => true, 'double' => true, 'real' => true, 'decimal' => true,
         'char' => true, 'varchar' => true, 'tinytext' => true, 'text' => true, 'mediumtext' => true,
-        'longtext' => true, 'json' => true,
+        'longtext' => true, 'json' => true, 'enum' => true, 'set' => true,
     ];
 
     /** The errors after which SQLite may undo the whole transaction: no memory, interrupted, input or output, full disk. */
@@ -141,11 +141,33 @@ final class Engine
 
             return $answer;
         }
+        if (preg_match('~^\s*SELECT\s+(LAST_INSERT_ID\(\))(?:\s+(?:AS\s+)?`?(\w+)`?)?\s*;?\s*$~iD', $scan->skeleton, $match) === 1) {
+            ++$this->stats['canned'];
+
+            return Result::rows([$match[2] ?? $match[1]], [[$this->ids->last()]]);
+        }
 
         if (!$this->autocommit) {
             $this->beginTransaction($scan->skeleton);
         }
 
+        if (Schema::describes($scan->skeleton)) {
+            $known = true;
+            $answer = $this->schema->remember($sql, function () use ($sql, $scan, &$known): Result {
+                $known = false;
+
+                return $this->run($sql, $scan);
+            });
+            $this->stats['canned'] += (int) $known;
+
+            return $answer;
+        }
+
+        return $this->run($sql, $scan);
+    }
+
+    private function run(string $sql, ScannedSql $scan): Result
+    {
         [$original, $originalScan] = [$sql, $scan];
         if ($this->lexical) {
             $sql = Rewriter::rewrite($original, $scan, $this->schema);
@@ -156,7 +178,7 @@ final class Engine
 
         if ($this->passthrough && $this->lexical && !$this->informationSchema) {
             $kind = PassthroughPolicy::directKind($scan);
-            if ($kind !== null && $this->mayRunDirectly($kind, $scan->skeleton)) {
+            if ($kind !== null && $this->mayRunDirectly($kind, $scan)) {
                 try {
                     $result = $this->runDirectly($kind, $scan);
                     ++$this->stats['direct'];
@@ -217,7 +239,7 @@ final class Engine
         return $this->stats;
     }
 
-    private function mayRunDirectly(string $kind, string $skeleton): bool
+    private function mayRunDirectly(string $kind, ScannedSql $scan): bool
     {
         if ($kind === PassthroughPolicy::SELECT || $kind === PassthroughPolicy::DELETE) {
             return true;
@@ -228,17 +250,25 @@ final class Engine
         if (!$this->strict || !$this->lexical) {
             return false;
         }
-        $target = PassthroughPolicy::writeTarget($kind, $skeleton);
+        $target = PassthroughPolicy::writeTarget($kind, $scan->skeleton);
         // No columns: an unknown table. Let the translator handle it.
         $columns = $target === null ? [] : $this->schema->columns($target['table']);
+        $special = [];
         foreach ($columns as $name => $column) {
-            if (!isset(self::PLAIN_TYPES[$column['type']]) || str_contains($column['extra'], 'on update')
-                || (str_contains($column['extra'], 'auto_increment') && in_array($name, $target['columns'], true))) {
+            if ($kind === PassthroughPolicy::UPDATE && str_contains($column['extra'], 'on update')) {
                 return false;
+            }
+            if ($kind === PassthroughPolicy::INSERT && !in_array($name, $target['columns'], true)) {
+                continue;
+            }
+            if (!isset(self::PLAIN_TYPES[$column['type']])) {
+                $special[$name] = $column['type'];
+            } elseif ($kind === PassthroughPolicy::INSERT && str_contains($column['extra'], 'auto_increment')) {
+                $special[$name] = 'auto_increment';
             }
         }
 
-        return $columns !== [];
+        return $columns !== [] && ($special === [] || PassthroughPolicy::storesAsWritten($kind, $scan, $special));
     }
 
     private function runDirectly(string $kind, ScannedSql $scan): Result
@@ -306,6 +336,9 @@ final class Engine
 
                 return $this->changes->run($translator, $verb, $sql, $skeleton);
             }
+            if (self::changesTransaction($translator, $skeleton)) {
+                return Result::done();
+            }
             $statement = $translator->query($verb === 'INSERT' ? $this->ids->track($sql, $skeleton) : $sql);
         } catch (\PDOException $e) {
             throw QueryException::from($e, $verb);
@@ -317,6 +350,10 @@ final class Engine
                 $this->readModes($translator);
                 $this->readForeignKeyChecks($translator, $skeleton);
                 $this->readAutocommit($translator, $skeleton);
+            }
+            if ($verb === 'SET' || $verb === 'USE') {
+                // The mode and the database count for what a table is said to have.
+                $this->schema->forget();
             }
             // USE may be in a version comment. In these statements it can only be USE INDEX.
             if (!in_array($verb, ['SELECT', 'INSERT', 'REPLACE', 'UPDATE', 'DELETE', 'WITH'], true) && preg_match('~\bUSE\b~i', $skeleton) === 1) {
@@ -332,6 +369,28 @@ final class Engine
         $rows = $statement->rowCount();
 
         return Result::done($rows, $verb === 'INSERT' || $verb === 'REPLACE' ? $this->ids->after($skeleton, $rows) : $this->ids->given());
+    }
+
+    /** Starts or ends a transaction, for which the translator does not need to read the statement. */
+    private static function changesTransaction(\WP_MySQL_On_SQLite $translator, string $skeleton): bool
+    {
+        $statement = strtoupper(trim($skeleton, " \t\r\n;"));
+        if (!in_array($statement, ['START TRANSACTION', 'BEGIN', 'COMMIT', 'ROLLBACK'], true)) {
+            return false;
+        }
+        if ($translator->inTransaction()) {
+            try {
+                $statement === 'ROLLBACK' ? $translator->rollBack() : $translator->commit();
+            } catch (\PDOException) {
+                // The statement also undoes a transaction that cannot be committed.
+                return false;
+            }
+        }
+        if ($statement === 'START TRANSACTION' || $statement === 'BEGIN') {
+            $translator->beginTransaction();
+        }
+
+        return true;
     }
 
     /**

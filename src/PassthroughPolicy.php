@@ -118,6 +118,44 @@ final class PassthroughPolicy
         return ['table' => $match[1], 'columns' => $columns];
     }
 
+    /**
+     * Whether the translator would store what the statement gives to some columns just as it is written.
+     *
+     * @param array<string, string> $types The type of each of those columns, or "auto_increment", by name.
+     */
+    public static function storesAsWritten(string $kind, ScannedSql $scan, array $types): bool
+    {
+        // With parentheses inside a value, it is not a plain list.
+        $pattern = $kind === self::INSERT ? '~\)\s*VALUES\s*((?:\([^()]*\)\s*(?:,\s*(?=\()|;?\s*$))+)$~iD' : '~\bSET\s+([^()]*?)\s*(?:\bWHERE\b.*)?;?\s*$~isD';
+        if (preg_match($pattern, $scan->skeleton, $match) !== 1) {
+            return false;
+        }
+        $names = self::writeTarget($kind, $scan->skeleton)['columns'] ?? [];
+        $literal = 0;
+        foreach ($kind === self::INSERT ? explode(')', rtrim($match[1], "; \t\r\n")) : [$match[1]] as $row) {
+            foreach (explode(',', ltrim($row, " \t\r\n,(")) as $i => $value) {
+                if ($kind === self::UPDATE) {
+                    [$name, $value] = explode('=', $value, 2) + [1 => ''];
+                    $names[$i] = strtolower(trim((string) preg_replace('~^.*\.~s', '', $name), " \t\r\n`"));
+                }
+                $value = trim($value);
+                $type = $types[$names[$i] ?? ''] ?? null;
+                if ($type !== null && strcasecmp($value, 'NULL') !== 0 && $value !== '') {
+                    $text = $value === '?' ? $scan->literals[$literal] : null;
+                    $isKept = $type === 'auto_increment'
+                        ? preg_match('~^[1-9]\d{0,17}$~D', $text ?? $value) === 1
+                        : $text !== null && Dates::toStore($type, $text) === $text;
+                    if (!$isKept) {
+                        return false;
+                    }
+                }
+                $literal += substr_count($value, '?');
+            }
+        }
+
+        return true;
+    }
+
     private static function callsAreKnown(string $kind, string $skeleton): bool
     {
         if ($kind === self::INSERT) {
