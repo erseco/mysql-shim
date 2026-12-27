@@ -7408,5 +7408,151 @@
                 ["6"]
             ]
         }
+    ],
+    "symbols, and stop words with an accent, in a full-text search": [
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["5"],
+                ["10"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["5"],
+                ["10"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["11"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["5"],
+                ["10"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["8"],
+                ["9"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["5"],
+                ["10"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["7"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["6"],
+                ["7"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["6"],
+                ["7"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["4"],
+                ["8"],
+                ["9"]
+            ]
+        }
     ]
 }

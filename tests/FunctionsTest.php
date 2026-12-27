@@ -269,7 +269,7 @@ final class FunctionsTest extends TestCase
         self::assertSame(0.0, $match('"thé vert"', 'BOOLEAN', 'vert the'));
         self::assertSame(1.0, $match('"the vert"', 'BOOLEAN', 'vert the'));
         self::assertSame(1.0, $match('-the whale', 'BOOLEAN', 'the whale'));
-        self::assertSame(0.0, $match('+"" whale', 'BOOLEAN', 'whale'));
+        self::assertSame(1.0, $match('+"" whale', 'BOOLEAN', 'whale'));
         // A phrase: whole words, whatever is between them, in one column.
         self::assertSame(1.0, $match('"casa. grande"', 'BOOLEAN', 'casa, GRANDE'));
         self::assertSame(0.0, $match('"casa grande"', 'BOOLEAN', 'casagrande'));
