@@ -158,9 +158,8 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
 - `VARCHAR` lengths are not enforced.
 - Numbers follow SQLite: 64-bit signed integers, no unsigned types. Decimals
   are stored with the digits of their column but shown without the final zeros
-  (`2.5`, not `2.50000`), a division shows all its digits, and `%` works on
-  whole numbers. `ROUND()` and `CAST(… AS SIGNED)` of a `DOUBLE` round a tie away
-  from zero: 2.5 gives 3, and MySQL gives 2.
+  (`2.5`, not `2.50000`), and a division shows all its digits. What does not fit an
+  integer or decimal column, or is not in an `ENUM`, is stored and not refused.
 - JSON is written without white space, and `->` compares its result as JSON text.
 - `UNION` may keep the last of two texts that are equal except for the case.
 - A string is a number for a comparison only when all of it is one. MySQL also

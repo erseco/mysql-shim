@@ -67,10 +67,26 @@ final class Schema
      */
     public function type(string $table, string $column): ?string
     {
-        $this->types[$table] ??= ($this->isTemporary($table) ? null : $this->records('main._wp_sqlite_mysql_information_schema_columns', $table))
-            ?? $this->columns($table);
+        return $this->described($table)[strtolower($column)]['type'] ?? null;
+    }
 
-        return $this->types[$table][strtolower($column)]['type'] ?? null;
+    /** The digits after the point of a column with exact numbers, -1 for a FLOAT or a DOUBLE, and null for any other type. */
+    public function scale(string $table, string $column): ?int
+    {
+        $definition = $this->described($table)[strtolower($column)] ?? ['type' => '', 'scale' => 0];
+
+        return match ($definition['type']) {
+            'decimal', 'tinyint', 'smallint', 'mediumint', 'int', 'bigint' => $definition['scale'],
+            'float', 'double' => -1,
+            default => null,
+        };
+    }
+
+    /** @return array<string, array{type: string, scale: int, extra: string}> */
+    private function described(string $table): array
+    {
+        return $this->types[$table] ??= ($this->isTemporary($table) ? null : $this->records('main._wp_sqlite_mysql_information_schema_columns', $table))
+            ?? $this->columns($table);
     }
 
     /**

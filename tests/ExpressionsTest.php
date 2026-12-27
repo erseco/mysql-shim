@@ -119,7 +119,7 @@ final class ExpressionsTest extends TestCase
         yield 'stored date in an update of two tables' => ["UPDATE a JOIN b ON b.a_id = a.id SET a.x = '2024-1-5', a.day = '2024-1-5'", "UPDATE a JOIN b ON b.a_id = a.id SET a.x = CONCAT('2024', '-1-5'), a.day = '2024-01-05'"];
         yield 'decimals that fit' => ["INSERT INTO a (d) VALUES (1.5), ('2.125'), (3)", "INSERT INTO a (d) VALUES (1.5), ('2.125'), (3)"];
         yield 'decimals that do not fit' => ["INSERT INTO a (d) VALUES (1.23456), ('-2.0005'), (NULL), (DEFAULT)", "INSERT INTO a (d) VALUES (1.235), ('-2.001'), (NULL), (DEFAULT)"];
-        yield 'expression in a decimal column' => ['UPDATE a SET d = d * 1.1, r = r * 1.1', 'UPDATE a SET d = ROUND(d * 1.1, 3), r = r * 1.1'];
+        yield 'expression in a decimal column' => ['UPDATE a SET d = d * 1.1, r = r * 1.1', 'UPDATE a SET d = ROUND(ROUND(d * 1.1, 4), 3), r = r * 1.1'];
         yield 'column in a decimal column' => ["UPDATE a SET d = r, x = '1.23456'", "UPDATE a SET d = ROUND(r, 3), x = '1.23456'"];
         yield 'text in a decimal column' => ["UPDATE a SET d = 'x', n = 1.5", "UPDATE a SET d = 'x', n = 2"];
         yield 'decimals in an integer column' => ["INSERT INTO a (n, x) VALUES ('1.7', '1.7'), (-2.5, 2.5)", "INSERT INTO a (n, x) VALUES ('2', '1.7'), (-3, 2.5)"];
@@ -132,7 +132,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'on duplicate key' => [
             "INSERT INTO a (id, d) VALUES (1, 2) ON DUPLICATE KEY UPDATE d = d + 0.0001, x = '2024-1-5'",
-            "INSERT INTO a (id, d) VALUES (1, 2) ON DUPLICATE KEY UPDATE d = ROUND(d + 0.0001, 3), x = CONCAT('2024', '-1-5')",
+            "INSERT INTO a (id, d) VALUES (1, 2) ON DUPLICATE KEY UPDATE d = ROUND(ROUND(d + 0.0001, 4), 3), x = CONCAT('2024', '-1-5')",
         ];
         yield 'a table nobody knows' => ["INSERT INTO nope (d) VALUES (1.23456), ('2024-1-5')", "INSERT INTO nope (d) VALUES (1.23456), ('2024-1-5')"];
         yield 'a condition is not an assignment' => ['UPDATE a SET n = 1 WHERE d = 1.23456', 'UPDATE a SET n = 1 WHERE d = 1.23456'];
@@ -200,11 +200,11 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'table in capitals' => [
             "INSERT INTO Mixed (Price) VALUES (1) ON DUPLICATE KEY UPDATE Mixed.Price = Mixed.Price * 1.1, NOTE = '2024-1-5'",
-            "INSERT INTO Mixed (Price) VALUES (1) ON DUPLICATE KEY UPDATE Mixed.Price = ROUND(Mixed.Price * 1.1, 2), NOTE = CONCAT('2024', '-1-5')",
+            "INSERT INTO Mixed (Price) VALUES (1) ON DUPLICATE KEY UPDATE Mixed.Price = ROUND(ROUND(Mixed.Price * 1.1, 3), 2), NOTE = CONCAT('2024', '-1-5')",
         ];
         yield 'update in capitals' => [
             "UPDATE Mixed SET MIXED.PRICE = price * 1.1, Note = '2024-1-5'",
-            "UPDATE Mixed SET MIXED.PRICE = ROUND(price * 1.1, 2), Note = CONCAT('2024', '-1-5')",
+            "UPDATE Mixed SET MIXED.PRICE = ROUND(ROUND(price * 1.1, 3), 2), Note = CONCAT('2024', '-1-5')",
         ];
         yield 'insert without a list in capitals' => [
             "INSERT INTO Mixed VALUES (1.005, '2024-1-5')",
@@ -212,7 +212,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'update without spaces' => [
             "UPDATE a SET d=d*1.1,x='2024-1-5'",
-            "UPDATE a SET d=ROUND(d*1.1, 3),x=CONCAT('2024', '-1-5')",
+            "UPDATE a SET d=ROUND(ROUND(d*1.1, 4), 3),x=CONCAT('2024', '-1-5')",
         ];
         yield 'row with spaces' => [
             "INSERT INTO a ( d , x ) VALUES ( 1.23456 , '2024-1-5' ) , ( DEFAULT , DEFAULT )",
@@ -746,7 +746,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'casts to a number' => [
             "SELECT CAST(num AS SIGNED) k, CAST(num * 1.5 AS SIGNED INTEGER) l, CAST(t AS UNSIGNED) m, CAST('5' AS SIGNED) n, CAST(1.5 AS SIGNED) o, CAST(7 AS SIGNED) p, CAST(1e3 AS SIGNED) q, CAST(t AS DECIMAL(10, 2)) r, CAST(num AS DECIMAL) s, CAST(t AS DOUBLE) u, CAST(num > 1 AND t AS SIGNED) v FROM c",
-            "SELECT CAST(num AS SIGNED) k, CAST(ROUND(num * 1.5) AS SIGNED) l, CAST(t AS UNSIGNED) m, CAST('5' AS SIGNED) n, CAST(ROUND(1.5) AS SIGNED) o, CAST(7 AS SIGNED) p, CAST(ROUND(1e3) AS SIGNED) q, ROUND(t, 2) r, ROUND(num, 0) s, CAST(t AS DOUBLE) u, CAST(ROUND((num > 1 AND t)) AS SIGNED) v FROM c",
+            "SELECT CAST(num AS SIGNED) k, CAST(ROUND(num * 1.5) AS SIGNED) l, CAST(t AS UNSIGNED) m, CAST('5' AS SIGNED) n, CAST(ROUND(1.5) AS SIGNED) o, CAST(7 AS SIGNED) p, CAST(MYSQL_ROUND_DOUBLE(1e3) AS SIGNED) q, ROUND(t, 2) r, ROUND(num, 0) s, CAST(t AS DOUBLE) u, CAST(ROUND((num > 1 AND t)) AS SIGNED) v FROM c",
         ];
         yield 'more bits' => [
             'SELECT 1 | 2 & 3 k, 1 << 2 + 1 l, num ^ 2 * 3 m, (1 | 2) + 3 n, 5 - (3 | num) o, 1 & (2 | 4) p, ~num | 1 q, num | (num >> 1) & 7 r',
@@ -821,8 +821,8 @@ final class ExpressionsTest extends TestCase
     {
         $sql = "UPDATE a SET x = n * 1.3, n = n * 1.3, d = 1, id = '5' WHERE n * 1.3 > 2";
 
-        self::assertSame($sql, self::rewrite($sql));
-        self::assertSame("UPDATE a SET x = n * 1.3, n = ROUND(n * 1.3, 0), d = 1, id = '5' WHERE n * 1.3 > 2", self::rewrite($sql, true));
+        self::assertSame("UPDATE a SET x = n * 1.3, n = n * 1.3, d = 1, id = '5' WHERE ROUND(n * 1.3, 1) > 2", self::rewrite($sql));
+        self::assertSame("UPDATE a SET x = n * 1.3, n = ROUND(ROUND(n * 1.3, 1), 0), d = 1, id = '5' WHERE ROUND(n * 1.3, 1) > 2", self::rewrite($sql, true));
         // Without anything else to rewrite.
         self::assertSame('UPDATE a SET n = ROUND(r, 0)', self::rewrite('UPDATE a SET n = r', true));
         self::assertSame('UPDATE a SET n = r /*!40000 */', self::rewrite('UPDATE a SET n = r /*!40000 */', true));

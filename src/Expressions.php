@@ -134,6 +134,9 @@ final class Expressions
         'tinyint' => true, 'smallint' => true, 'mediumint' => true, 'int' => true, 'integer' => true, 'bigint' => true,
     ];
 
+    /** How many digits a division adds to the ones of the number that is divided. */
+    private const DIVISION = 4;
+
     /** The same comparison with its sides swapped. */
     private const MIRROR = ['<' => '>', '>' => '<', '<=' => '>=', '>=' => '<='];
 
@@ -902,6 +905,9 @@ final class Expressions
     {
         // Two pieces in one place are a value that this class does not know.
         $value = isset($this->items[$index]) ? ['kind' => self::UNKNOWN] : $value['operand'] ?? ['kind' => $value['kind']];
+        if ($value['kind'] === self::NUMBER) {
+            $value['scale'] = $this->scale($value);
+        }
         $this->items[$index] = true;
         $this->keep($this->scopes[$this->scope]['items'][$index], [strtolower($name), array_diff_key($value, ['text' => true, 'plain' => true, 'literal' => true])]);
     }
@@ -1130,7 +1136,13 @@ final class Expressions
                 $this->at = $start;
                 break;
             }
-            $left = self::value($this->arithmetic($left, $gap, $operator, $after, $right), self::NUMERIC) + ['precedence' => $precedence];
+            $scales = [$this->scale($left), $this->scale($right)];
+            $left = self::value($this->arithmetic($left, $gap, $operator, $after, $right), self::NUMERIC) + ['precedence' => $precedence, 'scale' => match ($operator) {
+                '+', '-', '%' => self::commonScale($scales),
+                '*' => in_array(null, $scales, true) || min($scales) < 0 ? self::commonScale($scales) : array_sum($scales),
+                '/' => ($scale = self::commonScale($scales)) === null || $scale < 0 ? $scale : $scales[0] + self::DIVISION,
+                default => null,
+            }];
         }
 
         return $left;
@@ -1168,6 +1180,10 @@ final class Expressions
         if ($operator === 'MOD') {
             $operator = '%';
         }
+        if ($operator === '%' && (($this->scale($left) ?? 0) !== 0 || ($this->scale($right) ?? 0) !== 0)) {
+            // The one of SQLite is for whole numbers.
+            return 'MOD(' . $a . ', ' . $b . ')';
+        }
         // SQLite divides integers without decimals.
         $isDecimal = $left['kind'] === self::NUMBER && str_contains($a, '.');
 
@@ -1196,7 +1212,7 @@ final class Expressions
             }
 
             if ($token === '-' || $token === '+' || $token === '~') {
-                return self::value($token . $gap . $this->asNumber($term)['text'], self::NUMERIC);
+                return self::value($token . $gap . $this->asNumber($term)['text'], self::NUMERIC) + ['scale' => $token === '~' ? null : $this->scale($term)];
             }
 
             return self::value($token . $gap . $term['text'], self::TEXT) + ['collated' => true, 'binary' => true];
@@ -1383,6 +1399,10 @@ final class Expressions
             default => self::UNKNOWN,
         };
         $value = self::value($text, $kind);
+        $scale = $this->scaleOf($word, $arguments['items']);
+        if ($scale !== null) {
+            return ($this->rounded($word, $arguments['items']) ?? $value) + ['scale' => $scale];
+        }
         if ($word === 'JSON_EXTRACT' && count($arguments['items']) === 2) {
             // What it gives is JSON, but it is compared by the value in it.
             return $value + ['plain' => 'mysql_json_value(' . $arguments['text'] . ')', 'collated' => true];
@@ -1469,7 +1489,7 @@ final class Expressions
                     return self::value('CAST(' . $this->asNumber($source)['text'] . ' AS SIGNED)', self::NUMERIC);
                 }
                 if ($isNumber && !$this->isInteger($source)) {
-                    return self::value('CAST(ROUND(' . $source['text'] . ') AS SIGNED)', self::NUMERIC);
+                    return self::value('CAST(' . ($this->scale($source) === -1 ? 'MYSQL_ROUND_DOUBLE(' : 'ROUND(') . $source['text'] . ') AS SIGNED)', self::NUMERIC);
                 }
                 if ($kind === self::UNKNOWN || $kind === self::MIXED) {
                     return self::value('CAST(mysql_signed(quote(' . $source['text'] . ')) AS SIGNED)', self::NUMERIC);
@@ -1479,11 +1499,11 @@ final class Expressions
             case 'DEC':
             case 'DECIMAL':
             case 'NUMERIC':
-                return self::value('ROUND(' . $this->asNumber($source)['text'] . ', ' . ($type[3] ?? '0') . ')', self::NUMERIC);
+                return self::value('ROUND(' . $this->asNumber($source)['text'] . ', ' . ($type[3] ?? '0') . ')', self::NUMERIC) + ['scale' => (int) ($type[3] ?? 0)];
             case 'DOUBLE':
             case 'FLOAT':
             case 'REAL':
-                return self::value($asWritten, self::NUMERIC);
+                return self::value($asWritten, self::NUMERIC) + ['scale' => -1];
             case 'DATE':
             case 'DATETIME':
             case 'TIME':
@@ -1609,7 +1629,7 @@ final class Expressions
             if ($word === 'END') {
                 $date = $this->commonDate($chosen);
 
-                return self::value($differs ? $searched : $simple, self::common($kinds)) + ($date === null ? ['binary' => $binary] : ['date' => $date, 'collated' => true]);
+                return self::value($differs ? $searched : $simple, self::common($kinds)) + ($date === null ? ['binary' => $binary, 'scale' => $this->scaleOf('COALESCE', $chosen)] : ['date' => $date, 'collated' => true]);
             }
         }
     }
@@ -1655,7 +1675,7 @@ final class Expressions
     private function compare(array $left, string $sign, string $operator, array $right): string
     {
         $isRange = isset(self::MIRROR[$operator]);
-        [$left, $right] = $this->matchDates($this->plain($left), $this->plain($right));
+        [$left, $right] = $this->matchScales(...$this->matchDates($this->plain($left), $this->plain($right)));
         [$a, $b] = [$left['text'], $right['text']];
         [$leftNumber, $rightNumber] = [$this->number($left), $this->number($right)];
         $text = null;
@@ -2399,7 +2419,7 @@ final class Expressions
             return $text;
         }
 
-        return 'ROUND(' . $text . ', ' . $definition['scale'] . ')';
+        return 'ROUND(' . $this->exact($value['operand'] ?? $value, $definition['scale'])['text'] . ', ' . $definition['scale'] . ')';
     }
 
     /** A date as the column keeps it. SQLite would take a day that does not exist for the next month. */
@@ -2418,6 +2438,93 @@ final class Expressions
         }
 
         return $date === null || $date === $text ? $value['text'] : $this->add($date);
+    }
+
+    // --------------------------------------------------------------- Numbers
+
+    /**
+     * How many digits a number has after the point when MySQL works it out exactly: an integer, a DECIMAL and what is
+     * computed from them. It is -1 for a DOUBLE, which it rounds in binary, and null when it is not known.
+     */
+    private function scale(?array $value): ?int
+    {
+        if ($value === null || array_key_exists('scale', $value)) {
+            return $value['scale'] ?? null;
+        }
+        if ($value['kind'] === self::NUMBER && isset($value['text'])) {
+            return stripos($value['text'], 'e') !== false ? -1 : strlen(substr((string) strrchr($value['text'], '.'), 1));
+        }
+        if (!isset($value['name']) || $this->schema === null) {
+            return null;
+        }
+
+        return self::commonScale(array_map(
+            fn (array $source): ?int => isset($source['table']) ? $this->schema->scale($source['table'], $source['column']) : (isset($source['name']) ? null : $this->scale($source)),
+            $this->sources($value),
+        ));
+    }
+
+    /** @param list<int|null> $scales */
+    private static function commonScale(array $scales): ?int
+    {
+        return $scales === [] || in_array(null, $scales, true) ? null : (min($scales) < 0 ? -1 : max($scales));
+    }
+
+    /** @param list<array|null> $arguments */
+    private function scaleOf(string $function, array $arguments): ?int
+    {
+        if ($function === 'COUNT') {
+            return 0;
+        }
+        if ($function === 'ROUND' || $function === 'FORMAT') {
+            $arguments = array_slice($arguments, 0, 1);
+        } elseif (isset(self::CHOOSERS[$function])) {
+            $arguments = $function === 'ELT' ? [] : self::chosen($function, $arguments);
+        } elseif (!in_array($function, ['SUM', 'AVG', 'ABS'], true)) {
+            return null;
+        }
+        $scale = self::commonScale(array_map($this->scale(...), array_values(array_filter($arguments, static fn (?array $value): bool => $value === null || $value['kind'] !== self::NULL))));
+
+        return $function === 'AVG' && $scale !== null && $scale >= 0 ? $scale + self::DIVISION : $scale;
+    }
+
+    /**
+     * ROUND() and FORMAT() of a number whose type is known.
+     *
+     * @param list<array|null> $arguments
+     */
+    private function rounded(string $function, array $arguments): ?array
+    {
+        $number = $arguments[0] ?? null;
+        if (($function !== 'ROUND' && $function !== 'FORMAT') || $number === null || count($arguments) > 2 || in_array(null, $arguments, true)) {
+            return null;
+        }
+        $digits = $arguments[1]['text'] ?? '0';
+        $isDouble = $this->scale($number) === -1;
+        $text = $isDouble ? 'MYSQL_ROUND_DOUBLE(' . $number['text'] . ', ' . $digits . ')' : $this->exact($number)['text'];
+        if ($text === $number['text']) {
+            return null;
+        }
+
+        return $function === 'ROUND'
+            ? self::value($isDouble ? $text : 'ROUND(' . $text . ', ' . $digits . ')', self::NUMERIC)
+            : self::value('FORMAT(' . $text . ', ' . $digits . ')', self::TEXT);
+    }
+
+    /** A number without what the binary arithmetic of SQLite adds to it or takes from it, when MySQL gives it exactly. */
+    private function exact(array $value, int $needed = 0): array
+    {
+        $isColumn = isset($value['name']) && array_filter($this->sources($value), static fn (array $source): bool => isset($source['table'])) !== [];
+        $scale = $isColumn || $value['kind'] === self::NUMBER ? 0 : $this->scale($value) ?? 0;
+
+        // More digits than these are not in a REAL.
+        return $scale > $needed && $scale < 13 ? ['text' => 'ROUND(' . $value['text'] . ', ' . $scale . ')'] + $value : $value;
+    }
+
+    /** @return array{array, array} Two values to compare: 0.1 + 0.2 is 0.3 for MySQL. */
+    private function matchScales(array $left, array $right): array
+    {
+        return min($this->scale($left) ?? -1, $this->scale($right) ?? -1) < 0 ? [$left, $right] : [$this->exact($left), $this->exact($right)];
     }
 
     // --------------------------------------------------------------- Helpers
