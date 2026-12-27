@@ -100,23 +100,38 @@ final class Accents
         $changed = [];
         if (stripos($sql, 'LIKE') !== false) {
             $sql = self::like($sql, $literals, $schema, $changed);
+            $names = self::renamed($names, $changed);
         }
+        $changed = [];
         if (stripos($sql, 'ORDER') !== false) {
             $sql = self::order($sql, $schema, $changed);
-        }
-        if ($changed !== []) {
-            // What another change has already written may have one of these inside.
-            // The longest first: ORDER BY name is also the start of ORDER BY name, id.
-            uasort($changed, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
-            foreach ($changed as $new => $old) {
-                $end = preg_match('~[\w$\x80-\xff]$~D', $old) === 1 ? '(?![\w$\x80-\xff])' : '';
-                $keys = array_map(static fn (int|string $key): string => (string) preg_replace_callback('~(?<![\w$\x80-\xff])' . preg_quote($old, '~') . $end . '~', static fn (): string => $new, (string) $key), array_keys($names));
-                $names = array_combine($keys, $names);
-            }
-            $names += $changed;
+            $names = self::renamed($names, $changed);
         }
 
         return $sql;
+    }
+
+    /**
+     * Adds what has changed. The changes of before may have one of these inside.
+     *
+     * @param array<string, string> $names
+     * @param array<string, string> $changed
+     *
+     * @return array<string, string>
+     */
+    private static function renamed(array $names, array $changed): array
+    {
+        $before = $names;
+        // The longest first: ORDER BY name is also the start of ORDER BY name, id.
+        uasort($changed, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+        foreach ($changed as $new => $old) {
+            // Only whole names.
+            $pattern = '~' . (preg_match('~^[\w$\x80-\xff]~', $old) === 1 ? '(?<![\w$\x80-\xff])' : '') . preg_quote($old, '~') . (preg_match('~[\w$\x80-\xff]$~D', $old) === 1 ? '(?![\w$\x80-\xff])' : '') . '~';
+            $keys = array_map(static fn (int|string $key): string => (string) preg_replace_callback($pattern, static fn (): string => $new, (string) $key), array_keys($names));
+            $names = array_combine($keys, $names);
+        }
+
+        return $names + array_map(static fn (string $old): string => strtr($old, $before), $changed);
     }
 
     /**
@@ -147,7 +162,9 @@ final class Accents
             } else {
                 $right = self::folded($right, $sql, $schema);
             }
-            $folded = self::folded($left, $sql, $schema) . $like . $right;
+            // AND(name) LIKE 'x' has no space before what is now a call.
+            $gap = $left[0] === '(' ? ' ' : '';
+            $folded = $gap . self::folded($left, $sql, $schema) . $like . $right;
             if ($m[0][1] < $from) {
                 $names[$folded] = $text;
             }
@@ -181,21 +198,30 @@ final class Accents
             return $sql;
         }
 
+        $offset = 0;
+
         return preg_replace_callback(
             '~(\bORDER\s+BY\s+)((?:[^();FL]++|(?!\b(?:LIMIT|FOR|LOCK)\b)[FL]|(\((?:[^()]++|(?3))*+\)))++)~i',
-            static function (array $m) use ($sql, $schema, &$names): string {
+            static function (array $m) use ($sql, $schema, &$names, &$offset): string {
                 [$text, $start, $list] = $m;
+                $at = (int) strpos($sql, $text, $offset);
+                $offset = $at + strlen($text);
+                $before = substr($sql, 0, $at);
+                $query = self::query($before);
                 $changed = $start . (preg_replace_callback(
                     '~\G(\s*+)((?:[^(),]++|(\((?:[^()]++|(?3))*+\)))++)(,|$)~',
-                    static function (array $item) use ($sql, $schema): string {
+                    static function (array $item) use ($sql, $schema, $query): string {
                         // A collation that ends in _as_ci minds the accents.
                         $value = (string) preg_replace('~(?:\s+COLLATE\s+\w+(?<!_as)_ci)?\s*(?:(?<=[\s)`])(?:ASC|DESC)\s*)?$~Di', '', $item[2], 1);
 
-                        return $item[1] . (self::isText($value, $sql, $schema) ? 'mysql_fold(' . $value . ')' : $value) . substr($item[2], strlen($value)) . $item[4];
+                        $meant = $query === null ? $value : self::meant($value, $query, $schema);
+                        // The names that the query gives do not count for what it reads.
+                        $isText = $meant !== null && self::isText($meant, $query === null || $meant === $value ? $sql : $query['from'], $schema);
+
+                        return $item[1] . ($isText ? 'mysql_fold(' . $meant . ')' : $value) . substr($item[2], strlen($value)) . $item[4];
                     },
                     $list,
                 ) ?? $list);
-                $before = (string) strstr($sql, $text, true);
                 if ($changed !== $text && substr_count($before, '(') > substr_count($before, ')')) {
                     // Inside a call or a subquery, which may be a column without an alias.
                     $names[$changed] = $text;
@@ -205,6 +231,97 @@ final class Accents
             },
             $sql,
         ) ?? $sql;
+    }
+
+    /**
+     * The query that an ORDER BY belongs to.
+     *
+     * @return array{items: list<array{string, string}>, from: string}|null What it selects, each with its name in lower
+     *         case, and the rest. Null for the ORDER BY of a call, an UPDATE or a DELETE.
+     */
+    private static function query(string $before): ?array
+    {
+        preg_match_all('~`[^`]*`|[(),]|\b(?:SELECT|FROM)\b~i', $before, $found, PREG_OFFSET_CAPTURE);
+        $depth = 0;
+        $from = strlen($before);
+        $cuts = [];
+        foreach (array_reverse($found[0]) as [$token, $at]) {
+            $token = strtoupper($token);
+            if ($token === ')') {
+                ++$depth;
+            } elseif ($token === '(') {
+                if (--$depth < 0) {
+                    return null;
+                }
+            } elseif ($depth === 0 && $token === 'FROM') {
+                $from = $at;
+                $cuts = [];
+            } elseif ($depth === 0 && $token === ',') {
+                $cuts[] = $at;
+            } elseif ($depth === 0 && $token === 'SELECT') {
+                $items = [];
+                $start = $at + 6;
+                foreach ([...array_reverse($cuts), $from] as $end) {
+                    $items[] = self::item(substr($before, $start, $end - $start));
+                    $start = $end + 1;
+                }
+
+                return ['items' => $items, 'from' => substr($before, $from)];
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array{string, string} What an item of a SELECT is, and its name in lower case. */
+    private static function item(string $text): array
+    {
+        $text = trim((string) preg_replace('~^\s*(?:(?:ALL|DISTINCT|DISTINCTROW|HIGH_PRIORITY|STRAIGHT_JOIN|SQL_\w+)\s+)+~i', '', $text));
+        if (preg_match('~^(.*?[\w$`)\x80-\xff])\s+(?:AS\s+)?(`[^`]*`|[\w$\x80-\xff]+)$~Dis', $text, $match) === 1) {
+            return [$match[1], strtolower(trim($match[2], '`'))];
+        }
+
+        return [$text, preg_match('~^' . self::NAME . '$~D', $text) === 1 ? (string) array_slice(Rewriter::names($text), -1)[0] : ''];
+    }
+
+    /**
+     * What a position or a name of an ORDER BY stands for. SQLite only looks for it in what is selected when it is
+     * alone, and not inside a call.
+     *
+     * @param array{items: list<array{string, string}>, from: string} $query
+     */
+    private static function meant(string $value, array $query, Schema $schema): ?string
+    {
+        if (ctype_digit($value)) {
+            $items = array_column(array_slice($query['items'], 0, (int) $value), 0);
+
+            return array_filter($items, static fn (string $item): bool => str_ends_with($item, '*')) === [] ? $items[(int) $value - 1] ?? null : null;
+        }
+        if (preg_match('~^(?:`[^`]*`|[\w$\x80-\xff]++)$~D', $value) !== 1) {
+            return $value;
+        }
+        $name = strtolower(trim($value, '`'));
+        foreach ($query['items'] as [$item, $given]) {
+            if ($given === $name) {
+                return $item;
+            }
+        }
+        // A column that a star gives, or that is not selected. Two tables may have it.
+        $from = (string) preg_replace(['~(\((?:[^()]++|(?1))*+\))~', '~\b(?:WHERE|GROUP|HAVING)\b.*~is'], ['()', ''], $query['from']);
+        preg_match_all('~(?:\bFROM|\bJOIN|,)\s+(\(\)|' . self::NAME . ')(?:\s+(?:AS\s+)?(?!(?:ON|USING|JOIN|LEFT|RIGHT|INNER|CROSS|NATURAL|STRAIGHT_JOIN|USE|FORCE|IGNORE)\b)(`[^`]*`|[\w$\x80-\xff]++))?~i', $from, $tables, PREG_SET_ORDER);
+        $holders = [];
+        foreach (count($tables) > 1 ? $tables : [] as $table) {
+            $source = (string) (array_slice(Rewriter::names($table[1]), -1)[0] ?? '');
+            if ($source === '' || isset($schema->columns($source)[$name])) {
+                $holders[] = strtolower(trim($table[2] ?? $source, '`'));
+            }
+        }
+        if (count($holders) < 2) {
+            return $value;
+        }
+        $stars = array_filter($query['items'], static fn (array $item): bool => preg_match('~^(.+)\.\s*\*$~D', $item[0], $star) === 1 && in_array(strtolower(trim($star[1], ' `')), $holders, true));
+
+        return count($stars) === 1 ? substr(array_values($stars)[0][0], 0, -1) . $value : null;
     }
 
     /** Whether something to sort by is a column with text, or a function that gives one, without a binary collation. */

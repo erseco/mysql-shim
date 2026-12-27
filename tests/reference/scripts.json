@@ -5295,6 +5295,13 @@
         {
             "columns": ["id"],
             "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
                 ["1"]
             ]
         },
@@ -5353,6 +5360,24 @@
             "rows": [
                 ["3;2;1", "3;2;1"]
             ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(id ORDER BY name LIKE '%jose%', name SEPARATOR ';')"],
+            "rows": [
+                ["3;2;1"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(IF(id > 0 AND(name) LIKE '%jose%', id, 0) ORDER BY id SEPARATOR ';')"],
+            "rows": [
+                ["1;0;0"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(name LIKE 'ana' ORDER BY name DESC SEPARATOR ';')", "name LIKE 'ana'"],
+            "rows": [
+                ["1", "1"]
+            ]
         }
     ],
     "geometries are compared by their bytes": [
@@ -5396,9 +5421,179 @@
             ]
         },
         {
+            "columns": ["id"],
+            "rows": [
+                ["9"]
+            ]
+        },
+        {
+            "columns": ["(SELECT g FROM m WHERE id = 9) = ST_GeomFromText('POINT(1 2)')", "(SELECT g FROM m WHERE id = 2) = ST_GeomFromText('POINT(1 2)')"],
+            "rows": [
+                ["1", "0"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["9"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
             "columns": ["ST_AsText(ls)"],
             "rows": [
                 ["LINESTRING(0 0,1 1)"]
+            ]
+        }
+    ],
+    "sorting by what a query gives": [
+        "done",
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["name"],
+            "rows": [
+                ["Álava"],
+                ["Burgos"],
+                ["Ñora"],
+                ["zeta"]
+            ]
+        },
+        {
+            "columns": ["name"],
+            "rows": [
+                ["zeta"],
+                ["Ñora"],
+                ["Burgos"]
+            ]
+        },
+        {
+            "columns": ["name", "COUNT(*)"],
+            "rows": [
+                ["Ávila", "1"],
+                ["v", "1"],
+                ["w", "1"],
+                ["x", "1"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "code", "n"],
+            "rows": [
+                ["2", "Álava", "C", "9"],
+                ["3", "Burgos", "a", "8"],
+                ["4", "Ñora", "D", "7"],
+                ["1", "zeta", "b", "10"]
+            ]
+        },
+        {
+            "columns": ["id", "id", "name", "town"],
+            "rows": [
+                ["3", "3", "w", "d"],
+                ["2", "2", "x", "é"],
+                ["4", "4", "v", "f"],
+                ["1", "1", "Ávila", "y"]
+            ]
+        },
+        {
+            "columns": ["id", "name"],
+            "rows": [
+                ["2", "Álava"],
+                ["3", "Burgos"],
+                ["4", "Ñora"],
+                ["1", "zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "name"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"],
+                ["2"],
+                ["4"],
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["code", "description"],
+            "rows": [
+                ["2", "Álava"],
+                ["3", "Burgos"],
+                ["4", "Ñora"],
+                ["1", "zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "description"],
+            "rows": [
+                ["1", "zeta"],
+                ["4", "Ñora"],
+                ["3", "Burgos"],
+                ["2", "Álava"]
+            ]
+        },
+        {
+            "columns": ["id", "d"],
+            "rows": [
+                ["2", "Álava2"],
+                ["3", "Burgos3"],
+                ["4", "Ñora4"],
+                ["1", "zeta1"]
+            ]
+        },
+        {
+            "columns": ["id", "name"],
+            "rows": [
+                ["2", "C"],
+                ["4", "D"],
+                ["3", "a"],
+                ["1", "b"]
+            ]
+        },
+        {
+            "columns": ["id", "name"],
+            "rows": [
+                ["4", "7"],
+                ["3", "8"],
+                ["2", "9"],
+                ["1", "10"]
+            ]
+        },
+        {
+            "columns": ["id", "name"],
+            "rows": [
+                ["4", "7"],
+                ["3", "8"],
+                ["2", "9"],
+                ["1", "10"]
+            ]
+        },
+        {
+            "columns": ["id", "k", "x"],
+            "rows": [
+                ["1", "1", "zeta"],
+                ["2", "0", "Álava"],
+                ["3", "0", "Burgos"],
+                ["4", "0", "Ñora"]
+            ]
+        },
+        {
+            "columns": ["id", "t"],
+            "rows": [
+                ["2", "x"],
+                ["3", "w"],
+                ["4", "v"],
+                ["1", "Ávila"]
             ]
         }
     ],

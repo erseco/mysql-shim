@@ -1431,6 +1431,11 @@ final class Expressions
             return $value + ['date' => $date, 'collated' => true];
         }
 
+        if (preg_match('~^ST_\w*(?:FROMTEXT|ASBINARY|ASWKB)$~D', $word) === 1) {
+            // Bytes: see Calls.
+            return $value + ['collated' => true, 'binary' => true, 'bytes' => true];
+        }
+
         return $value + ['binary' => $arguments['binary'] && !isset(self::DIGESTS[$word])];
     }
 
@@ -2130,7 +2135,7 @@ final class Expressions
         return $computed === [] && $kind !== self::MIXED ? self::NAME : $kind;
     }
 
-    /** The same, with the type of the column when the schema has it: TEXT or NUMERIC, and NAME when nobody knows it. */
+    /** The same, with the type of the column when the schema has it: TEXT or NUMERIC, UNKNOWN for bytes, and NAME when nobody knows it. */
     private function resolved(array $value): int
     {
         $operand = $value['operand'] ?? $value;
@@ -2140,6 +2145,7 @@ final class Expressions
         $kinds = array_map(fn (array $source): int => match (isset($source['table']) ? $this->schema?->storage($source['table'], $source['column']) : null) {
             null => $source['kind'],
             'TEXT' => self::TEXT,
+            'BLOB' => self::UNKNOWN,
             default => self::NUMERIC,
         }, $this->sources($operand));
 
