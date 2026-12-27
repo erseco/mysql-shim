@@ -5509,10 +5509,13 @@ class WP_MySQL_On_SQLite extends PDO {
 				return 'CURRENT_TIMESTAMP';
 			case WP_MySQL_Lexer::DATE_ADD_SYMBOL:
 			case WP_MySQL_Lexer::DATE_SUB_SYMBOL:
+			// mysql-shim: add-date-function.
+			case WP_MySQL_Lexer::ADDDATE_SYMBOL:
+			case WP_MySQL_Lexer::SUBDATE_SYMBOL:
 				$nodes = $node->get_child_nodes();
 				return $this->translate_interval_arithmetic(
 					$this->translate( $nodes[0] ),
-					array( array( WP_MySQL_Lexer::DATE_SUB_SYMBOL === $child->id, $nodes[1], $nodes[2] ) )
+					array( array( in_array( $child->id, array( WP_MySQL_Lexer::DATE_SUB_SYMBOL, WP_MySQL_Lexer::SUBDATE_SYMBOL ), true ), $nodes[1], $nodes[2] ) )
 				);
 			case WP_MySQL_Lexer::LEFT_SYMBOL:
 				$nodes = $node->get_child_nodes();
@@ -6154,6 +6157,28 @@ class WP_MySQL_On_SQLite extends PDO {
 				$value = sprintf( 'CAST(%s AS %s)', $value, $sqlite_type );
 			}
 			$select_list[] = $value;
+		}
+		// mysql-shim: add-column-implicit-default.
+		$shim_known   = array_change_key_case( array_flip( $column_map ) );
+		$shim_columns = $this->execute_sqlite_query(
+			sprintf(
+				'SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE FROM %s WHERE table_schema = ? AND table_name = ?'
+				. " AND IS_NULLABLE = 'NO' AND COLUMN_DEFAULT IS NULL AND EXTRA <> 'auto_increment'",
+				$this->quote_sqlite_identifier( $columns_table )
+			),
+			array( $this->get_saved_db_name( $this->main_db_name ), $table_name )
+		)->fetchAll( PDO::FETCH_NUM );
+		foreach ( $shim_columns as list( $shim_name, $shim_type, $shim_full_type ) ) {
+			$shim_default = 'enum' === $shim_type
+				? str_replace( "''", "'", preg_replace( "~^enum\\('((?:[^']|'')*+)'.*~is", '$1', $shim_full_type ) )
+				: self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ $shim_type ] ?? null;
+			if ( null === $shim_default || isset( $shim_known[ strtolower( $shim_name ) ] ) ) {
+				continue;
+			}
+			$shim_default  = $this->quote_sqlite_value( $shim_default );
+			$column_map[]  = $shim_name;
+			// The SQL mode decides whether a date may be zero. MySQL does not ask it for a TIMESTAMP.
+			$select_list[] = 'timestamp' === $shim_type ? $shim_default : $this->cast_value_for_saving( $shim_type, $shim_default );
 		}
 
 		/*

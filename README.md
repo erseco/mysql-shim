@@ -253,8 +253,8 @@ composer config repositories.mysql-shim vcs https://github.com/erseco/mysql-shim
 composer require erseco/mysql-shim:dev-main
 ```
 
-Not a version: v0.2.0 and the ones before it install without an error, but without the translator, and
-do not work through Composer.
+Not a version: every one before 0.3.0 installs without an error, but without the translator, and does
+not work through Composer.
 
 The translator is in the package, in `translator/`, with the fixes already in place. Nothing is
 downloaded or changed later, and it needs no script, plugin or other package. See [how it is

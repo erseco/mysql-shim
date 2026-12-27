@@ -102,6 +102,10 @@ final class TranslatorPatchTest extends TestCase
 
     public function testTheInstalledTranslatorIsPatched(): void
     {
-        self::assertSame([], patch_translator(dirname(MYSQL_SHIM_TRANSLATOR)), 'Run bin/build-translator.sh.');
+        // On a copy: the patcher writes what is missing, and the next run would find nothing wrong.
+        foreach (['version.php', ...array_unique(array_column(translator_patches(), 'file'))] as $file) {
+            copy(dirname(MYSQL_SHIM_TRANSLATOR) . '/' . $file, $this->directory . '/' . $file);
+        }
+        self::assertSame([], patch_translator($this->directory), 'Run bin/build-translator.sh.');
     }
 }
