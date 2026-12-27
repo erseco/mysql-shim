@@ -10,6 +10,20 @@ namespace MysqlShim;
  */
 final class Functions
 {
+    /** What the words of a full-text index are made of. */
+    private const WORD = '[\p{L}\p{M}\p{N}_]';
+
+    /** The marks that the collations ignore: accents, and the points of Hebrew and Arabic. In Hindi or Thai they are vowels. */
+    private const IGNORED_MARKS = '~[\x{300}-\x{36F}\x{591}-\x{5C7}\x{610}-\x{61A}\x{64B}-\x{65F}\x{670}\x{6D6}-\x{6DC}\x{6DF}-\x{6E8}\x{6EA}-\x{6ED}]+~u';
+
+    /** INNODB_FT_DEFAULT_STOPWORD, without the ones that are too short for the index anyway. "thé" is not one of them. */
+    private const STOP_WORDS = 'about|are|com|for|from|how|that|the|this|was|what|when|where|who|will|with|und|www';
+    private const STOP_WORD = '~(?<!' . self::WORD . ')(?:' . self::STOP_WORDS . ')(?!' . self::WORD . ')~u';
+    private const STOP_MARK = "\x01";
+
+    /** @var array<string, list<array{string, list<string>}>> The terms of the last full-text queries: they are the same for every row. */
+    private static array $searches = [];
+
     /** The PHP functions Calls may use: they get text, and never a NULL. */
     private const TEXT_FUNCTIONS = [
         'md5' => 'md5', 'sha' => 'sha1', 'sha1' => 'sha1', 'sha2' => 'sha2', 'crc32' => 'crc32',
@@ -215,40 +229,103 @@ final class Functions
     }
 
     /**
-     * A stand-in for MySQL full-text search: how many times the words of the query appear
-     * in the columns, as whole words or as the start of one, whatever their case and accents.
+     * A stand-in for the full-text search of InnoDB: how many times the words of the query appear in the columns, whatever
+     * their case and accents.
      *
-     * In boolean mode a word marked "+" must appear and one marked "-" must not; quoted
-     * phrases must appear as written. There are no stop words, no minimum word length and
-     * no relevance weighting: the result only says whether a row matches and roughly how well.
+     * In boolean mode a word marked "+" must appear, one marked "-" must not, and "word*" is the start of any word. The
+     * words of a quoted phrase must appear one after another, in one column. There is no relevance weighting: the result
+     * only says whether a row matches and roughly how well.
      */
     public static function fulltextMatch(mixed $query, mixed $mode, mixed ...$columns): float
     {
-        $text = self::foldWords(implode(' ', $columns));
-        $boolean = $mode === 'BOOLEAN';
-        preg_match_all('~([+\-]?)(?:"([^"]*)"|([\p{L}\p{N}_\x27]+)\*?)~u', self::foldWords((string) $query), $terms, PREG_SET_ORDER);
-
+        $columns = implode("\0", $columns);
+        $terms = self::searchTerms((string) $query, $mode === 'BOOLEAN');
+        // Without its accent, "thé" is a stop word: the real ones get a mark before that.
+        $hasLikeStopWord = array_filter($terms, static fn (array $term): bool => str_contains(implode($term[1]), self::STOP_MARK)) !== [];
+        $text = self::foldWords($hasLikeStopWord ? preg_replace(self::STOP_WORD, self::STOP_MARK . '$0', mb_strtolower($columns, 'UTF-8')) : $columns);
         $score = 0.0;
-        foreach ($terms as $term) {
-            $sign = $boolean ? $term[1] : '';
-            $phrase = ($term[2] ?? '') !== '' ? $term[2] : ($term[3] ?? '');
-            if ($phrase === '') {
-                continue;
-            }
-            $found = preg_match_all('~(?<![\p{L}\p{N}_])' . preg_quote($phrase, '~') . '~u', $text);
-            if ($sign === '-') {
-                if ($found > 0) {
-                    return 0.0;
-                }
-                continue;
-            }
-            if ($sign === '+' && $found === 0) {
+        // InnoDB takes the parts of a joined word together and in their turn: "-don't tell" finds what has "tell".
+        $matches = $began = $failed = false;
+        foreach ($terms as [$sign, $patterns]) {
+            $found = array_map(static fn (string $pattern): int => (int) preg_match_all($pattern, $text), $patterns);
+            $isFound = $sign === '+' ? !in_array(0, $found, true) : array_sum($found) > 0;
+            if (count($found) === 1 && $sign !== '' && $isFound === ($sign === '-')) {
                 return 0.0;
             }
-            $score += $found;
+            if ($sign === '-') {
+                $failed = $failed || ($isFound && $began);
+                continue;
+            }
+            $began = true;
+            $failed = $sign === '+' ? $failed || !$isFound : $failed && !$isFound;
+            $matches = $matches || $isFound;
+            $score += array_sum($found);
         }
 
-        return $score;
+        return $matches && !$failed ? $score : 0.0;
+    }
+
+    /**
+     * @return list<array{string, list<string>}> The sign of each word or phrase of a full-text query, and the pattern that
+     *                                           finds each part of it.
+     */
+    private static function searchTerms(string $query, bool $boolean): array
+    {
+        $key = ($boolean ? '+' : ' ') . $query;
+        if (isset(self::$searches[$key])) {
+            return self::$searches[$key];
+        }
+        // Up to a space or an operator it is one word for the signs, although the index has the parts of "don't".
+        preg_match_all('~([+\-]?)(?:"([^"]*)"|([^\s"()<>\~@%*+\-]+)(\*?))~u', mb_scrub($query, 'UTF-8'), $terms, PREG_SET_ORDER);
+        $list = [];
+        foreach ($terms as $term) {
+            preg_match_all('~' . self::WORD . '+~u', $term[2] . ($term[3] ?? ''), $match);
+            $words = $match[0];
+            if ($words === []) {
+                // Nothing that could be in a text, as the "&" of "+rock +& +roll".
+                continue;
+            }
+            $start = $boolean && ($term[4] ?? '') === '*';
+            $parts = $term[2] === '' && count($words) > 1 ? array_filter($words, static fn (string $word): bool => self::isIndexed($word, false)) : [];
+            $list[] = [$boolean ? $term[1] : '', $parts === []
+                ? [self::searchPattern($words, $start, $term[2] !== '')]
+                : array_map(static fn (string $word): string => self::searchPattern([$word], $start, false), array_values($parts))];
+        }
+        // A statement has few of them, and a long process may see many.
+        self::$searches = [$key => $list] + array_slice(self::$searches, 0, 9, true);
+
+        return $list;
+    }
+
+    /**
+     * @param list<string> $words
+     */
+    private static function searchPattern(array $words, bool $start, bool $isPhrase): string
+    {
+        // InnoDB leaves out the first words of a phrase until there is one in the index. The ones after it count.
+        // A word alone is always looked for: "the" finds "thé".
+        while (!$start && $words !== [] && !self::isIndexed($words[0], $isPhrase)) {
+            array_shift($words);
+        }
+        if ($words === []) {
+            return '~(*FAIL)~';
+        }
+        // In a phrase, a stop word after the first word counts.
+        $isStopWord = static fn (string $word): bool => $isPhrase && preg_match(self::STOP_WORD, mb_strtolower($word, 'UTF-8')) === 1;
+        $isLikeStopWord = static fn (string $word): bool => preg_grep('~^' . $word . ($start ? '' : '$') . '~D', explode('|', self::STOP_WORDS)) !== [];
+        $words = array_map(static fn (string $word): string => (!$isStopWord($word) && $isLikeStopWord(self::foldWords($word)) ? '(?<!' . self::STOP_MARK . ')' : '') . self::foldWords($word), $words);
+
+        // The start of a word only finds the ones that are in the index.
+        return '~(?<!' . self::WORD . ')' . ($start && count($words) === 1 ? '(?=' . self::WORD . '{3})' : '')
+            . implode('[^\p{L}\p{M}\p{N}_\0]+', $words) . ($start ? '' : '(?!' . self::WORD . ')') . '~u';
+    }
+
+    /** Whether InnoDB puts a word in a full-text index, with its default settings. The stop words count only in a phrase. */
+    private static function isIndexed(string $word, bool $inPhrase): bool
+    {
+        $length = mb_strlen($word, 'UTF-8');
+
+        return $length >= 3 && $length <= 84 && (!$inPhrase || preg_match(self::STOP_WORD, mb_strtolower($word, 'UTF-8')) !== 1);
     }
 
     private static function fold(string $text): string
@@ -262,7 +339,7 @@ final class Functions
         /** @var string $folded */
         $folded = Accents::fold($text);
         /** @var string $plain Most texts have only ASCII by now, and this runs for each row. */
-        $plain = preg_match('~[\x80-\xff]~', $folded) === 1 ? preg_replace('~\p{Mn}+~u', '', $folded) : $folded;
+        $plain = preg_match('~[\x80-\xff]~', $folded) === 1 ? preg_replace(self::IGNORED_MARKS, '', $folded) : $folded;
 
         return $plain;
     }
