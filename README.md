@@ -188,7 +188,8 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
 - `GROUP_CONCAT(DISTINCT … ORDER BY …)` sorts text that looks like a number as a
   number.
 - The date that `DATE_ADD()` gives is not equal to one without zeros, as `'2024-1-6'`.
-- `INSERT()`, the function, and `XOR` are errors.
+- `INSERT()`, the function, and `XOR` are errors. So is an `UPDATE` that reads a column
+  after giving it a random value: `SET a = UUID(), b = a`.
 - A full disk undoes the whole transaction, and not only the statement that fails with
   error 1114. When a row references another one twice, once with `ON DELETE CASCADE`,
   which of the two foreign keys counts first may not be the same.

@@ -14,9 +14,11 @@ final class AccentsTest extends TestCase
 {
     public function testATextWithoutAccents(): void
     {
+        // Another test may have built the table of letters.
+        (new \ReflectionProperty(Accents::class, 'map'))->setValue(null, null);
         foreach (['Málaga' => 'malaga', 'ÑOÑO' => 'nono', 'Übergröße' => 'ubergroße', 'Çelik İ' => 'celik i', "Jose\u{301}" => "jose\u{301}", 'ΆΈΉ ΐ' => 'αεη ι', 'Ёлка й' => 'елка й',
-            'Nguyễn' => 'nguyen', '日本語' => '日本語', 'a%_\\\\B' => 'a%_\\\\b', '' => '', "\xff\xfeA" => null] as $text => $expected) {
-            self::assertSame($expected ?? Accents::fold($text), Accents::fold($text));
+            'Nguyễn' => 'nguyen', '日本語' => '日本語', 'a%_\\\\B' => 'a%_\\\\b', '' => '', "\xff\xfeA" => '??a'] as $text => $expected) {
+            self::assertSame($expected, Accents::fold($text));
         }
         foreach ([null, 5, 1.5] as $value) {
             self::assertSame($value, Accents::fold($value));
@@ -69,10 +71,31 @@ final class AccentsTest extends TestCase
         self::assertSame([3, 2, 1], $ids('name ASC, id DESC'));
         self::assertSame([3, 2, 1], $ids("p.name ASC , id, CONCAT(code, ',') LIMIT 5"));
         self::assertSame([3, 2, 1], $ids("CONCAT(name, 'x') ASC, id ASC"));
+        self::assertSame([3, 2, 1], $ids("concat(name, 'x')"));
         self::assertSame([1, 2, 3], $ids('name DESC'));
         self::assertSame([2, 3, 1], $ids('code'), 'A binary collation.');
         // Another table has a text with that name: numbers stay in their order.
         self::assertSame([1, 2, 3], $ids('n'));
+    }
+
+    /** An expression of 8 KB used to be too long for the pattern that splits the list. */
+    public function testALongOrder(): void
+    {
+        $case = implode(' ', array_map(static fn (int $i): string => "WHEN $i THEN " . (3000 - $i), range(1, 2000)));
+
+        self::assertSame([[3], [2], [1]], self::engine()->query("SELECT id FROM p ORDER BY CASE id $case END, name")->rows);
+    }
+
+    public function testAnOrderOfAUnionStays(): void
+    {
+        $rows = self::engine()->query('select name from p where id > 1 union select name from p where id = 1 order by name')->rows;
+
+        self::assertCount(3, $rows);
+    }
+
+    public function testABinaryColumnOnTheRight(): void
+    {
+        self::assertSame([[2]], self::engine()->query("SELECT id FROM p WHERE 'A' LIKE code")->rows);
     }
 
     /** Another table has a binary column with the name of the key. */

@@ -531,6 +531,8 @@ final class Expressions
                     }
                     $text .= $this->at < $this->count ? $this->tokens[$this->at++] : '';
                     $this->clause = 'SET';
+                    // What INSERT ... SET gave to the new row. Now a name is a column of the row that is there.
+                    $this->assigned = [];
                 }
                 break;
             case 'UNION':
@@ -1020,6 +1022,7 @@ final class Expressions
         $operands = 0;
         $last = null;
         $isValue = false;
+        $isPattern = false;
 
         while (($i = $this->next()) < $this->count) {
             $token = $this->tokens[$i];
@@ -1037,7 +1040,11 @@ final class Expressions
             $gap = $this->space();
             $value = $isValue ? null : $this->comparison();
             if ($value !== null) {
+                if ($isPattern && $this->isBinary($value)) {
+                    $text = preg_replace('~RLIKE$~Di', 'REGEXP', $text) . ' BINARY';
+                }
                 $text .= $gap . $value['text'];
+                $isPattern = false;
                 ++$operands;
                 $last = $value;
                 $isValue = true;
@@ -1053,6 +1060,7 @@ final class Expressions
                 $text .= $gap . ($word === 'LIKE' ? 'LIKE' : 'REGEXP') . ' BINARY';
             } else {
                 $text .= $gap . $token;
+                $isPattern = in_array($word, ['LIKE', 'REGEXP', 'RLIKE'], true) && $this->word($this->next()) !== 'BINARY';
             }
             if ($word === 'NOT' || $word === '' || isset(self::CONNECTORS[$word])) {
                 $operands += $word === 'DISTINCT' || $word === 'ALL' ? 0 : 2;
@@ -1281,9 +1289,9 @@ final class Expressions
         ++$this->at;
         if (($this->types[$this->at] ?? '') === 'literal' && preg_match('~^(?:_\w+|[nxb])$~Di', $token) === 1) {
             // _utf8mb4'text', N'text', x'ff'.
-            $isBinary = in_array($word, ['X', 'B'], true);
+            $isBinary = in_array($word, ['X', 'B', '_BINARY'], true);
 
-            return self::value($token . $this->tokens[$this->at++], self::TEXT) + ['collated' => $isBinary, 'binary' => $isBinary] + ($word === 'X' ? ['bytes' => true] : []);
+            return self::value($token . $this->tokens[$this->at++], self::TEXT) + ['collated' => $isBinary, 'binary' => $isBinary] + ($isBinary ? ['bytes' => true] : []);
         }
         if (in_array($word, ['DATE', 'TIME', 'TIMESTAMP'], true) && ($this->types[$this->next()] ?? '') === 'literal') {
             // DATE '2024-01-05'.
@@ -1303,6 +1311,11 @@ final class Expressions
         }
         if ($this->clause === 'SET' && isset($this->assigned[$name]) && ($this->target === '' || $table === null || $table === strtolower($this->target))) {
             // MySQL assigns from left to right, and SQLite reads the row as it was.
+            if (preg_match('~\b(?:RAND|UUID|RANDOM_BYTES)\s*\(~i', $this->assigned[$name]['text']) === 1) {
+                // Written twice it would give two values.
+                throw new QueryException("This version of MySQL on SQLite doesn't yet support 'READING A COLUMN THAT HAS JUST GOT A RANDOM VALUE'", '42000', 1235);
+            }
+
             return $this->assigned[$name];
         }
 
@@ -2538,20 +2551,31 @@ final class Expressions
             : self::value('FORMAT(' . $text . ', ' . $digits . ')', self::TEXT);
     }
 
-    /** A number without what the binary arithmetic of SQLite adds to it or takes from it, when MySQL gives it exactly. */
-    private function exact(array $value, int $needed = 0): array
+    /**
+     * A number without what the binary arithmetic of SQLite adds to it or takes from it, when MySQL gives it exactly.
+     *
+     * @param int $needed The digits that stay without this.
+     * @param int $least  The digits to leave, at least.
+     */
+    private function exact(array $value, int $needed = 0, int $least = 0): array
     {
         $isColumn = isset($value['name']) && array_filter($this->sources($value), static fn (array $source): bool => isset($source['table'])) !== [];
         $scale = $isColumn || $value['kind'] === self::NUMBER ? 0 : $this->scale($value) ?? 0;
 
         // More digits than these are not in a REAL.
-        return $scale > $needed && $scale < 13 ? ['text' => 'ROUND(' . $value['text'] . ', ' . $scale . ')'] + $value : $value;
+        return $scale > $needed && $scale < 13 ? ['text' => 'ROUND(' . $value['text'] . ', ' . max($scale, $least) . ')'] + $value : $value;
     }
 
     /** @return array{array, array} Two values to compare: 0.1 + 0.2 is 0.3 for MySQL. */
     private function matchScales(array $left, array $right): array
     {
-        return min($this->scale($left) ?? -1, $this->scale($right) ?? -1) < 0 ? [$left, $right] : [$this->exact($left), $this->exact($right)];
+        if (min($this->scale($left) ?? -1, $this->scale($right) ?? -1) < 0) {
+            return [$left, $right];
+        }
+        // MySQL compares a quotient with more digits than it shows: 1 / 3 is not 0.3333.
+        $digits = static fn (array $value): int => preg_match('~/|\bAVG\b~i', $value['text']) === 1 ? 9 : 0;
+
+        return [$this->exact($left, 0, $digits($left)), $this->exact($right, 0, $digits($right))];
     }
 
     // --------------------------------------------------------------- Helpers

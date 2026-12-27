@@ -646,15 +646,16 @@ final class Functions
         if ($number === null || $digits === null) {
             return null;
         }
-        $power = 10.0 ** max(-30, min(30, $digits));
-        $scaled = $number * $power;
+        // 0.00001 is not exact, and 100000 is.
+        $power = 10.0 ** min(30, abs($digits));
+        $scaled = $digits < 0 ? $number / $power : $number * $power;
         $whole = floor($scaled);
         $rest = $scaled - $whole;
         if ($rest > 0.5 || ($rest === 0.5 && fmod($whole, 2.0) !== 0.0)) {
             ++$whole;
         }
 
-        return is_finite($scaled) ? $whole / $power : $number;
+        return is_finite($scaled) ? ($digits < 0 ? $whole * $power : $whole / $power) : $number;
     }
 
     /**

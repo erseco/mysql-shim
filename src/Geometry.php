@@ -192,8 +192,9 @@ final class Geometry
         return preg_match('~^SRID=(\d+);(.*)$~Ds', $value, $match) === 1 ? [(int) $match[1], $match[2]] : [0, $value];
     }
 
-    private static function invalid(): \RuntimeException
+    /** What the PDO of SQLite throws, because it may come in the middle of the rows. */
+    private static function invalid(): \PDOException
     {
-        return new \RuntimeException('Invalid GIS data provided to function.');
+        return new \PDOException('Invalid GIS data provided to function.');
     }
 }

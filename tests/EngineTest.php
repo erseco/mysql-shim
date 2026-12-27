@@ -1809,4 +1809,21 @@ final class EngineTest extends TestCase
             self::assertSame(['abc', "it's", 'dq', 'x'], $engine->query("SELECT 'abc', 'it''s', \"dq\", 'abc' AS x")->columns);
         }
     }
+
+    /** Written in both columns, the function would give two values. */
+    public function testAColumnThatHasJustGotARandomValueIsNotRead(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (id INT, a VARCHAR(40), b VARCHAR(40))');
+        $engine->query('INSERT INTO t (id) VALUES (1), (2)');
+        $engine->query('UPDATE t SET a = UUID(), b = id');
+        self::assertSame([[2, '1', '2']], $engine->query('SELECT COUNT(DISTINCT a), MIN(b), MAX(b) FROM t')->rows);
+        try {
+            $engine->query('UPDATE t SET a = UUID(), b = a');
+            self::fail('It should be refused.');
+        } catch (QueryException $e) {
+            self::assertSame(1235, $e->errno);
+        }
+        self::assertSame([['1'], ['2']], $engine->query('SELECT b FROM t ORDER BY b')->rows);
+    }
 }

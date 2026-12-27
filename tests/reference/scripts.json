@@ -4371,6 +4371,48 @@
         },
         {
             "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["3"],
+                ["4"],
+                ["5"],
+                ["6"],
+                ["7"],
+                ["8"],
+                ["9"]
+            ]
+        },
+        {
+            "columns": ["id", "id"],
+            "rows": []
+        },
+        {
+            "columns": ["id", "id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
             "rows": [
                 ["2"]
             ]
@@ -4987,5 +5029,187 @@
                 [null]
             ]
         }
-    ]
+    ],
+    "a new row that meets another one": [
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id", "n", "m"],
+            "rows": [
+                ["1", "10", "1"],
+                ["2", "4", "5"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id", "n", "m"],
+            "rows": [
+                ["1", "11", "11"],
+                ["2", "4", "5"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id", "n", "m"],
+            "rows": [
+                ["1", "16", "12"],
+                ["2", "4", "5"]
+            ]
+        }
+    ],
+    "bytes next to numbers and literals": [
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["6"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["6"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["7"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["6"],
+                ["7"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["8"],
+                ["9"]
+            ]
+        }
+    ],
+    "numbers with many digits": [
+        "done",
+        "done",
+        {
+            "columns": ["ROUND(x, -5)", "ROUND(x, -5) = 123500000", "ROUND(x, -3)", "ROUND(x, -20)"],
+            "rows": [
+                ["-100000", "0", "-99000", "0"],
+                ["200000", "0", "150000", "0"],
+                ["123500000", "1", "123457000", "0"]
+            ]
+        },
+        {
+            "columns": ["d"],
+            "rows": [
+                ["0.30"]
+            ]
+        },
+        {
+            "columns": ["phone"],
+            "rows": [
+                ["34600999999"],
+                ["34600999998"]
+            ]
+        },
+        {
+            "columns": ["phone"],
+            "rows": [
+                ["1"],
+                ["34600999999"]
+            ]
+        }
+    ],
+    "accents in every clause": [
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["5"],
+                ["1"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"],
+                ["1"],
+                ["5"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["3"],
+                ["5"],
+                ["2"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["name LIKE 'jose%'", "COUNT(*)"],
+            "rows": [
+                ["0", "6"],
+                ["1", "2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["4"],
+                ["1"],
+                ["3"],
+                ["5"],
+                ["6"],
+                ["7"],
+                ["8"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["6"],
+                ["7"],
+                ["8"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["7"],
+                ["8"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(name ORDER BY name SEPARATOR ';')"],
+            "rows": [
+                ["álvaro;beto;zoe"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(name ORDER BY name DESC)"],
+            "rows": [
+                ["zoe,beto,álvaro"]
+            ]
+        },
+        {
+            "columns": ["(SELECT name FROM p WHERE id IN (1, 3, 5) ORDER BY name LIMIT 1)"],
+            "rows": [
+                ["álvaro"]
+            ]
+        }
+    ],
+    "a foreign key and its index at once": ["done", "error 1553"]
 }
