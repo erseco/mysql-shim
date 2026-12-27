@@ -344,6 +344,35 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t\\MysqlShim\\Calls::checkValueCounts( array_map( array( \\MysqlShim\\Calls::class, 'countValues' ), \$shim_rows ), count( \$insert_list ) );\n"
             . "\t\t\t}\n",
     ],
+    // Upstream leaves a new column out when it copies the rows of a table that changes. When it is NOT NULL and
+    // has no default, the rows that are already there get the implicit default of its type.
+    'add-column-implicit-default' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$select_list[] = \$value;\n\t\t}\n",
+        'to' => "\t\t\t\$select_list[] = \$value;\n\t\t}\n"
+            . "\t\t// mysql-shim: add-column-implicit-default.\n"
+            . "\t\t\$shim_known   = array_change_key_case( array_flip( \$column_map ) );\n"
+            . "\t\t\$shim_columns = \$this->execute_sqlite_query(\n"
+            . "\t\t\tsprintf(\n"
+            . "\t\t\t\t'SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE FROM %s WHERE table_schema = ? AND table_name = ?'\n"
+            . "\t\t\t\t. \" AND IS_NULLABLE = 'NO' AND COLUMN_DEFAULT IS NULL AND EXTRA <> 'auto_increment'\",\n"
+            . "\t\t\t\t\$this->quote_sqlite_identifier( \$columns_table )\n"
+            . "\t\t\t),\n"
+            . "\t\t\tarray( \$this->get_saved_db_name( \$this->main_db_name ), \$table_name )\n"
+            . "\t\t)->fetchAll( PDO::FETCH_NUM );\n"
+            . "\t\tforeach ( \$shim_columns as list( \$shim_name, \$shim_type, \$shim_full_type ) ) {\n"
+            . "\t\t\t\$shim_default = 'enum' === \$shim_type\n"
+            . "\t\t\t\t? str_replace( \"''\", \"'\", preg_replace( \"~^enum\\\\('((?:[^']|'')*+)'.*~is\", '\$1', \$shim_full_type ) )\n"
+            . "\t\t\t\t: self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$shim_type ] ?? null;\n"
+            . "\t\t\tif ( null === \$shim_default || isset( \$shim_known[ strtolower( \$shim_name ) ] ) ) {\n"
+            . "\t\t\t\tcontinue;\n"
+            . "\t\t\t}\n"
+            . "\t\t\t\$shim_default  = \$this->quote_sqlite_value( \$shim_default );\n"
+            . "\t\t\t\$column_map[]  = \$shim_name;\n"
+            . "\t\t\t// The SQL mode decides whether a date may be zero. MySQL does not ask it for a TIMESTAMP.\n"
+            . "\t\t\t\$select_list[] = 'timestamp' === \$shim_type ? \$shim_default : \$this->cast_value_for_saving( \$shim_type, \$shim_default );\n"
+            . "\t\t}\n",
+    ],
     // Upstream turns the word into AUTOINCREMENT everywhere, so a column with that name, such as the
     // one of information_schema.TABLES, is not found.
     'auto-increment-name' => [
