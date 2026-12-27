@@ -129,6 +129,9 @@ umask 077
 tar cf "$lab/release.tar" -C "$FS_RELEASE" .
 node "$src/wizard.mjs" "$FS_PLAYGROUND" > "$lab/wizard.php"
 sh "$src/facturascripts.sh" "$lab/release.tar" "$dist" "$lab/wizard.php"
+
+# From the host with Docker, use absolute paths. Only synthetic, trusted inputs.
+sh "$src/ledger.sh" "$lab/release.tar" "$lab/wizard.php"
 ```
 
 For the portable Moodle comparison disable both mysqli modules, use the same
@@ -242,7 +245,7 @@ versions. This exercise leaves all browser-specific changes out of scope.
 | 4.5.17+ PHP 8.3.38 native | 494 | 79 | 717.3 | 54.4 | 1,100.2 | 239.6 | 56.5 |
 | 5.3.2+ PHP 8.4.29 native | 499 | 91 | 1,329.2 | 75.6 | 2,099.1 | 407.9 | 60.5 |
 
-FacturaScripts 2026.85 ran its original `MysqlEngine`, unattended installer
+The first FacturaScripts 2026.85 fixture ran its original `MysqlEngine`, unattended installer
 (699 ms), existing Playground wizard with a local filesystem mount (3,704 ms),
 fixture creation and checks (1,402 ms) and reopening (351 ms) on PHP 8.4.29.
 The exercise initialized the company, warehouse and chart of accounts,
@@ -253,12 +256,32 @@ and credit totals were each 2,419. These examples exercise rounding. They
 do not establish general decimal equivalence. The 202-line Playground
 mysqli polyfill was omitted. The original engine already works through
 that polyfill, so this is not an upstream source patch removal.
+The expanded fixture now checks three product references that differ in leading
+zeroes, a 10% discount, three VAT rates, a separate purchase and a full credit
+note. It runs the original application models, including reversal and posting,
+and checks every debit and credit per account both immediately and in a new PHP
+process. The pinned control uses the official driver in a disposable network
+namespace shared only with the temporary server. No database port is published.
+
+**PASS** on MySQL 8.4.13, MariaDB 11.8.10, the replacement on its original
+base and both the replacement and the [mysqlnd plugin](https://github.com/erseco/mysql-shim/pull/38)
+on [optimized PHP](https://github.com/erseco/mysql-shim/pull/33).
+[Posting details](results/ledger.json) use integer cents. The control checks
+financial values at posting precision. Field types and unrounded binary
+floating-point values may still differ.
+
+| Document | Net | VAT | Total |
+| --- | ---: | ---: | ---: |
+| Sale | 9,228 | 1,526 | 10,754 |
+| Purchase | 1,999 | 420 | 2,419 |
+| Credit | −9,228 | −1,526 | −10,754 |
+
 Upgrade, plugin and MultiCompany flows remain **NOT TESTED** here.
 
 ### Cost and recommendation
 
 There are 1,248 maintained C/header lines and 170 runtime PHP lines in the
-prototype. The probes add 947 PHP lines, 106 shell lines and 14 JavaScript
+prototype. The probes add 1,032 PHP lines, 132 shell lines and 14 JavaScript
 lines including build scripts. Counts include comments and blank lines,
 exclude this document, the six-line configure fragment, CI and raw evidence.
 The PHP 8.4 arm64 build took 5.001 seconds for phpize, configure and make.

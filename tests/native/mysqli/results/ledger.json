@@ -1,0 +1,159 @@
+{
+  "currency_unit": "cent",
+  "values": [
+    "net",
+    "vat",
+    "total"
+  ],
+  "ledger": [
+    "account",
+    "debit",
+    "credit"
+  ],
+  "fixture": {
+    "sale": {
+      "values": [
+        9228,
+        1526,
+        10754
+      ],
+      "ledger": [
+        [
+          "4300000001",
+          10754,
+          0
+        ],
+        [
+          "4770000004",
+          0,
+          38
+        ],
+        [
+          "4770000010",
+          0,
+          229
+        ],
+        [
+          "4770000021",
+          0,
+          1259
+        ],
+        [
+          "7000000000",
+          0,
+          9228
+        ]
+      ]
+    },
+    "purchase": {
+      "values": [
+        1999,
+        420,
+        2419
+      ],
+      "ledger": [
+        [
+          "4000000001",
+          0,
+          2419
+        ],
+        [
+          "4720000021",
+          420,
+          0
+        ],
+        [
+          "6000000000",
+          1999,
+          0
+        ]
+      ]
+    },
+    "refund": {
+      "values": [
+        -9228,
+        -1526,
+        -10754
+      ],
+      "ledger": [
+        [
+          "4300000001",
+          0,
+          10754
+        ],
+        [
+          "4770000004",
+          38,
+          0
+        ],
+        [
+          "4770000010",
+          229,
+          0
+        ],
+        [
+          "4770000021",
+          1259,
+          0
+        ],
+        [
+          "7080000000",
+          9228,
+          0
+        ]
+      ]
+    }
+  },
+  "runs": {
+    "mysql": {
+      "php": "8.4.29",
+      "server": "8.4.13",
+      "module": "mysqli",
+      "version": "8.4.29",
+      "tables": 47,
+      "library": null,
+      "init": "PASS",
+      "reopen": "PASS"
+    },
+    "mariadb": {
+      "php": "8.4.29",
+      "server": "11.8.10-MariaDB-ubu2404",
+      "module": "mysqli",
+      "version": "8.4.29",
+      "tables": 47,
+      "library": null,
+      "init": "PASS",
+      "reopen": "PASS"
+    },
+    "replacement": {
+      "php": "8.4.29",
+      "server": null,
+      "module": "mysqli",
+      "version": "0.1.0-sqlite-dev",
+      "tables": 47,
+      "library": "8cd30a2c1415c005b3d67a41f31b0a7ffb540a7c",
+      "init": "PASS",
+      "reopen": "PASS"
+    },
+    "optimized_replacement": {
+      "php": "8.4.29",
+      "server": null,
+      "module": "mysqli",
+      "version": "0.1.0-sqlite-dev",
+      "tables": 47,
+      "library": "537801809b3bfe93355e18c1a58c59bcc882b13c",
+      "init": "PASS",
+      "reopen": "PASS"
+    },
+    "optimized_mysqlnd": {
+      "php": "8.4.29",
+      "server": null,
+      "module": "mysqlnd_bridge",
+      "version": "0.1.0-dev",
+      "tables": 47,
+      "library": "537801809b3bfe93355e18c1a58c59bcc882b13c",
+      "init": "PASS",
+      "reopen": "PASS"
+    }
+  }
+}

@@ -72,7 +72,7 @@ jobs:
           ref: 6c99723e57d2859622ae6ecc010426ee53b34312
           path: playground
           persist-credentials: false
-      - name: Install original FacturaScripts and verify balanced sales and purchase entries after reopening
+      - name: Install original FacturaScripts and verify sale, purchase and credit entries after reopening
         if: matrix.php == '8.4'
         run: |
           src="$PWD/tests/native/mysqli"
@@ -84,3 +84,6 @@ jobs:
           tar cf release.tar -C facturascripts .
           export PHP_INI_SCAN_DIR=":$RUNNER_TEMP/test-ini"
           sh "$src/facturascripts.sh" release.tar "$RUNNER_TEMP/dist" "$RUNNER_TEMP/wizard.php"
+      - name: Check identical posting expectations on disposable MySQL and MariaDB
+        if: matrix.php == '8.4'
+        run: sh tests/native/mysqli/ledger.sh "$RUNNER_TEMP/release.tar" "$RUNNER_TEMP/wizard.php"
