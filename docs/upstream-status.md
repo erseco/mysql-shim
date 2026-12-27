@@ -27,6 +27,7 @@ the `GROUP_CONCAT(x, s)` that `Rewriter` writes as two values: `1/2` becomes `1/
 | `show-create-collation` | `SHOW CREATE TABLE` leaves out `COLLATE utf8mb4_bin`, and a renamed table loses it | Not reported yet |
 | `function-calls`, `keyword-function-calls` | Hooks for `Calls`, the functions that upstream lacks | Partly in open PRs, such as [#583](https://github.com/WordPress/sqlite-database-integration/pull/583) |
 | `empty-information-schema-tables` | Tables such as `VIEWS` do not exist | Not reported yet |
+| `translator-speed.diff` | The same answers, more slowly: parsing takes most of the time of a simple statement | [#667](https://github.com/WordPress/sqlite-database-integration/pull/667), merged after 3.2.1, and three drafts in our fork: [4](https://github.com/erseco/sqlite-database-integration/pull/4), [5](https://github.com/erseco/sqlite-database-integration/pull/5) and [6](https://github.com/erseco/sqlite-database-integration/pull/6) |
 
 Outside the patches:
 

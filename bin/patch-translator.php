@@ -9,7 +9,8 @@ declare(strict_types=1);
  *
  * Each fix replaces one exact piece of the upstream source. The script is
  * safe to run twice, and it fails when the upstream text is not found, so a
- * new translator version cannot silently lose a fix.
+ * new translator version cannot silently lose a fix. Then it does the same with
+ * translator-speed.diff, piece by piece.
  */
 
 const TRANSLATOR_VERSION = '3.2.1';
@@ -352,6 +353,30 @@ const TRANSLATOR_PATCHES = [
     ],
 ];
 
+/** @return array<string, array{file: string, from: string, to: string}> The pieces of a unified diff. */
+function patches_in(string $diff): array
+{
+    $patches = [];
+    $file = '';
+    foreach (preg_split('~^(?=diff --git |@@ )~m', $diff) ?: [] as $part) {
+        if (preg_match('~^\+\+\+ b/(.+)$~m', $part, $name) === 1) {
+            $file = $name[1];
+        } elseif (str_starts_with($part, '@@ ')) {
+            $lines = array_slice(explode("\n", rtrim($part, "\n")), 1);
+            $side = static fn (string $signs): string => implode('', array_map(static fn (string $line): string => substr($line, 1) . "\n", array_filter($lines, static fn (string $line): bool => str_contains($signs, $line[0] ?? ' '))));
+            $patches['speed ' . count($patches) + 1] = ['file' => $file, 'from' => $side(' -'), 'to' => $side(' +')];
+        }
+    }
+
+    return $patches;
+}
+
+/** @return array<string, array{file: string, from: string, to: string}> */
+function translator_patches(): array
+{
+    return TRANSLATOR_PATCHES + patches_in((string) file_get_contents(__DIR__ . '/translator-speed.diff'));
+}
+
 function patch_translator(string $directory): array
 {
     $version = @file_get_contents($directory . '/version.php');
@@ -360,7 +385,7 @@ function patch_translator(string $directory): array
     }
 
     $applied = [];
-    foreach (TRANSLATOR_PATCHES as $name => $patch) {
+    foreach (translator_patches() as $name => $patch) {
         $file = $directory . '/' . $patch['file'];
         $source = (string) file_get_contents($file);
         if (str_contains($source, $patch['to'])) {

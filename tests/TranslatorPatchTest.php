@@ -15,10 +15,12 @@ final class TranslatorPatchTest extends TestCase
     protected function setUp(): void
     {
         $this->directory = sys_get_temp_dir() . '/shim-translator-' . bin2hex(random_bytes(4));
-        mkdir($this->directory . '/sqlite', 0777, true);
+        foreach (['sqlite', 'mysql', 'parser'] as $part) {
+            mkdir($this->directory . '/' . $part, 0777, true);
+        }
         file_put_contents($this->directory . '/version.php', "<?php\ndefine( 'SQLITE_DRIVER_VERSION', '" . TRANSLATOR_VERSION . "' );\n");
         $files = [];
-        foreach (TRANSLATOR_PATCHES as $patch) {
+        foreach (translator_patches() as $patch) {
             $files[$patch['file']] = ($files[$patch['file']] ?? "<?php\n") . $patch['from'];
         }
         foreach ($files as $file => $source) {
@@ -29,15 +31,16 @@ final class TranslatorPatchTest extends TestCase
     protected function tearDown(): void
     {
         unlink($this->directory . '/version.php');
-        unlink($this->directory . '/sqlite/class-wp-mysql-on-sqlite.php');
-        unlink($this->directory . '/sqlite/class-wp-sqlite-information-schema-builder.php');
-        rmdir($this->directory . '/sqlite');
+        foreach (['sqlite', 'mysql', 'parser'] as $part) {
+            array_map(unlink(...), glob($this->directory . '/' . $part . '/*') ?: []);
+            rmdir($this->directory . '/' . $part);
+        }
         rmdir($this->directory);
     }
 
     public function testThePatchesApplyOnceAndOnlyOnce(): void
     {
-        self::assertSame(array_keys(TRANSLATOR_PATCHES), patch_translator($this->directory));
+        self::assertSame(array_keys(translator_patches()), patch_translator($this->directory));
         $patched = file_get_contents($this->directory . '/sqlite/class-wp-mysql-on-sqlite.php');
         self::assertStringContainsString('COLLATE BINARY', $patched);
         foreach (['function-calls', 'keyword-function-calls', 'having-without-group-by', 'month-arithmetic', 'trim-function', 'empty-information-schema-tables', 'update-with-outer-join', 'update-list-value', 'substring-function', 'show-create-collation', 'insert-value-count', 'insert-query-value-count',
@@ -55,6 +58,18 @@ final class TranslatorPatchTest extends TestCase
         self::assertSame([], patch_translator($this->directory));
         self::assertSame($patched, file_get_contents($this->directory . '/sqlite/class-wp-mysql-on-sqlite.php'));
         self::assertSame($builder, file_get_contents($this->directory . '/sqlite/class-wp-sqlite-information-schema-builder.php'));
+    }
+
+    public function testThePiecesOfADiff(): void
+    {
+        $diff = "Where it comes from.\n\ndiff --git a/x/one.php b/x/one.php\nindex 1..2 100644\n--- a/x/one.php\n+++ b/x/one.php\n@@ -1,3 +1,3 @@ class A {\n \ta\n-\tb\n+\tB\n \n"
+            . "@@ -9,2 +9,3 @@\n c\n+--d\n e\ndiff --git a/two.php b/two.php\n--- a/two.php\n+++ b/two.php\n@@ -1 +1 @@\n-f\n+g\n";
+
+        self::assertSame([
+            'speed 1' => ['file' => 'x/one.php', 'from' => "\ta\n\tb\n\n", 'to' => "\ta\n\tB\n\n"],
+            'speed 2' => ['file' => 'x/one.php', 'from' => "c\ne\n", 'to' => "c\n--d\ne\n"],
+            'speed 3' => ['file' => 'two.php', 'from' => "f\n", 'to' => "g\n"],
+        ], patches_in($diff));
     }
 
     public function testAnotherVersionIsRejected(): void
