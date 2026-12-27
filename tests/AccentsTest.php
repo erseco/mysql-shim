@@ -98,6 +98,18 @@ final class AccentsTest extends TestCase
         self::assertSame([[2]], self::engine()->query("SELECT id FROM p WHERE 'A' LIKE code")->rows);
     }
 
+    /** Another table has a number with the name of a text: before PHP 8.4, a function gets one in 32 bits. */
+    public function testATextWithTheNameOfANumber(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE r (name BIGINT, other VARCHAR(20))');
+        $engine->query("INSERT INTO r VALUES (34600999999, 'Ñandú')");
+
+        self::assertSame([[2]], $engine->query("SELECT id FROM p WHERE name LIKE CONCAT('alv', '%')")->rows);
+        self::assertSame([['Ñandú']], $engine->query("SELECT other FROM r WHERE name LIKE CONCAT('%', '999')")->rows);
+        self::assertSame([[1]], $engine->query("SELECT COUNT(*) FROM r WHERE other like 'nan%'")->rows);
+    }
+
     /** Another table has a binary column with the name of the key. */
     public function testRowsAndTheirNumberAgree(): void
     {

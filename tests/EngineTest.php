@@ -1819,7 +1819,7 @@ final class EngineTest extends TestCase
         $engine->query('UPDATE t SET a = UUID(), b = id');
         self::assertSame([[2, '1', '2']], $engine->query('SELECT COUNT(DISTINCT a), MIN(b), MAX(b) FROM t')->rows);
         try {
-            $engine->query('UPDATE t SET a = UUID(), b = a');
+            $engine->query('update t set a = uuid(), b = a');
             self::fail('It should be refused.');
         } catch (QueryException $e) {
             self::assertSame(1235, $e->errno);
