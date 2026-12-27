@@ -53,18 +53,24 @@ final class PassthroughPolicyTest extends TestCase
         yield 'trailing semicolon' => ['SELECT 1;', 'SELECT'];
     }
 
-    /** @return iterable<string, array{string, string}> */
+    /** @return iterable<string, array{string, string|null}> */
     public static function concatenationProvider(): iterable
     {
         yield 'two' => ['SELECT CONCAT(a, b) AS c', 'SELECT ((a) || ( b)) AS c'];
-        yield 'one' => ['SELECT concat (a)', "SELECT ((a) || '')"];
+        yield 'three' => ['SELECT concat (a, 1,`b`)', 'SELECT ((a) || ( 1) || (`b`))'];
+        yield 'only one, which stays a number' => ['SELECT CONCAT(a)', null];
+        yield 'only one inside another' => ['SELECT CONCAT(b, CONCAT(a))', null];
+        yield 'none' => ['SELECT CONCAT()', null];
+        yield 'the first is missing' => ['SELECT CONCAT(,a)', null];
+        yield 'the last is missing' => ['SELECT CONCAT(a, )', null];
+        yield 'one in the middle is missing' => ['SELECT CONCAT(a,,b)', null];
         yield 'a string with all that could confuse it' => ["SELECT CONCAT(a, 'it''s (, `) CONCAT(1, 2)', `b,(`)", "SELECT ((a) || ( 'it''s (, `) CONCAT(1, 2)') || ( `b,(`))"];
         yield 'one inside another' => ["SELECT CONCAT(CONCAT(a, 1), COALESCE(b, ','))", "SELECT ((((a) || ( 1))) || ( COALESCE(b, ',')))"];
         yield 'other functions' => ["SELECT GROUP_CONCAT(a), CONCAT_WS(a, b), 'CONCAT(a, b)', `CONCAT(a, b)`", "SELECT GROUP_CONCAT(a), CONCAT_WS(a, b), 'CONCAT(a, b)', `CONCAT(a, b)`"];
     }
 
     #[DataProvider('concatenationProvider')]
-    public function testConcatIsWrittenForSqlite(string $sql, string $expected): void
+    public function testConcatIsWrittenForSqlite(string $sql, ?string $expected): void
     {
         self::assertSame($expected, PassthroughPolicy::concatenated($sql));
     }

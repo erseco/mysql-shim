@@ -6079,6 +6079,17 @@
             ]
         },
         {
+            "columns": ["CONCAT(id + 0.5)", "CONCAT(MAX(id))"],
+            "rows": [
+                ["1.5", "1"],
+                ["2.5", "2"],
+                ["3.5", "3"]
+            ]
+        },
+        "error 1064",
+        "error 1064",
+        "error 1064",
+        {
             "columns": ["id"],
             "rows": []
         },

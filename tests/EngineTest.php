@@ -336,7 +336,7 @@ final class EngineTest extends TestCase
         $engine->query('CREATE TABLE t (a VARCHAR(9))');
         $engine->query("INSERT INTO t VALUES ('Q')");
         $before = $engine->stats()['direct'];
-        foreach (['CONCAT(a, \'x\')' => 'Qx', 'CONCAT(a)' => 'Q', "CONCAT(a,\n 'it''s')" => "Qit's"] as $item => $value) {
+        foreach (['CONCAT(a, \'x\')' => 'Qx', "CONCAT(a,\n 'it''s')" => "Qit's", 'LOWER(a)' => 'q'] as $item => $value) {
             $result = $engine->query("SELECT $item FROM t");
             self::assertSame([[$item], [[$value]]], [$result->columns, $result->rows]);
         }
@@ -346,6 +346,16 @@ final class EngineTest extends TestCase
             self::assertSame([['a', $item], [['Q', $value]]], [$result->columns, $result->rows]);
         }
         self::assertSame($before + 3, $engine->stats()['direct']);
+    }
+
+    /** In PHP-WASM the regular expressions have no JIT, and a limit that a long text could reach. */
+    public function testALongTextWithoutTheJit(): void
+    {
+        $code = 'require $argv[1]; $e = MysqlShim\Engine::open(":memory:", ["translator" => $argv[2]]); $e->query("CREATE TABLE t (id INT, b LONGTEXT)");'
+            . '$long = str_repeat("a", 3000000); $e->query("INSERT INTO t (id, b) VALUES (1, \'$long\')"); $e->query("UPDATE t SET b = CONCAT(\'$long\', \'z\')");'
+            . 'echo json_encode([$e->query("SELECT LENGTH(b), CONCAT(id, \':\') FROM t")->rows, $e->stats()["direct"]]);';
+        exec(implode(' ', array_map(escapeshellarg(...), [PHP_BINARY, '-d', 'pcre.jit=0', '-r', $code, __DIR__ . '/../autoload.php', MYSQL_SHIM_TRANSLATOR])), $output);
+        self::assertSame('[[[3000001,"1:"]],2]', implode("\n", $output));
     }
 
     public function testSqliteErrorsOnTheDirectPathAreReportedByTheTranslator(): void

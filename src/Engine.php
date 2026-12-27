@@ -185,8 +185,8 @@ final class Engine
             $kind = PassthroughPolicy::directKind($scan);
             if ($kind !== null && $this->mayRunDirectly($kind, $scan)) {
                 try {
-                    $result = $this->runDirectly($kind, $scan, $doubles);
-                    if (self::hasItsNames($result, $sql)) {
+                    $result = $this->runDirectly($kind, $sql, $scan, $doubles);
+                    if ($result !== null) {
                         ++$this->stats['direct'];
 
                         return $result;
@@ -288,12 +288,24 @@ final class Engine
         return $columns !== [] && ($special === [] || PassthroughPolicy::storesAsWritten($kind, $scan, $special));
     }
 
-    /** @param list<bool> $doubles See Result::read(). */
-    private function runDirectly(string $kind, ScannedSql $scan, array $doubles): Result
+    /**
+     * @param list<bool> $doubles See Result::read().
+     *
+     * @return Result|null Null when the translator has to answer.
+     */
+    private function runDirectly(string $kind, string $sql, ScannedSql $scan, array $doubles): ?Result
     {
         $names = [];
-        $statement = $this->pdo->query(PassthroughPolicy::concatenated((string) $scan->sqlite, $names));
+        $sqlite = PassthroughPolicy::concatenated((string) $scan->sqlite, $names);
+        if ($sqlite === null) {
+            return null;
+        }
+        $statement = $this->pdo->query($sqlite);
         if ($kind === PassthroughPolicy::SELECT) {
+            if ($scan->sqlite !== $sql && !self::hasItsNames($statement, $names, $sql)) {
+                return null;
+            }
+
             return Result::read($statement, $doubles, $names);
         }
         $rows = $statement->rowCount();
@@ -301,11 +313,16 @@ final class Engine
         return Result::done($rows, $kind === PassthroughPolicy::INSERT ? $this->ids->after($scan->skeleton, $rows) : $this->ids->given());
     }
 
-    /** Whether the columns without an alias are called as they are written: SQLite got LOWER("a") as LOWER('a'). */
-    private static function hasItsNames(Result $result, string $sql): bool
+    /**
+     * Whether the columns without an alias are called as they are written: SQLite got LOWER("a") as LOWER('a').
+     *
+     * @param array<string, string> $names See Result::read().
+     */
+    private static function hasItsNames(\PDOStatement $statement, array $names, string $sql): bool
     {
-        foreach ($result->computed as $i => $isComputed) {
-            if ($isComputed && !str_contains($sql, $result->columns[$i])) {
+        for ($i = 0, $count = $statement->columnCount(); $i < $count; ++$i) {
+            $meta = $statement->getColumnMeta($i);
+            if (($meta['table'] ?? '') === '' && !str_contains($sql, strtr($meta['name'], $names))) {
                 return false;
             }
         }

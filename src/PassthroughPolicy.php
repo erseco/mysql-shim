@@ -52,7 +52,7 @@ final class PassthroughPolicy
     private const IDENTIFIER = '`?([A-Za-z0-9_$]+)`?';
 
     /** In the statement for SQLite: a string or a quoted name, and a group that may have them inside. */
-    private const QUOTED = '\'(?:[^\']|\'\')*+\'|`[^`]*+`';
+    private const QUOTED = '\'[^\']*+(?:\'\'[^\']*+)*+\'|`[^`]*+`';
     private const GROUP = '(\((?:[^()\'`]++|' . self::QUOTED . '|(?1))*+\))';
 
     /**
@@ -88,20 +88,34 @@ final class PassthroughPolicy
      * is an empty text.
      *
      * @param array<string, string> $names What each call was, by what it is now: a column without an alias has it for a name.
+     *
+     * @return string|null Null for what has to go to the translator: an argument that is missing, which is an error, or
+     *                     only one, which stays the number that it is.
      */
-    public static function concatenated(string $sqlite, array &$names = []): string
+    public static function concatenated(string $sqlite, array &$names = []): ?string
     {
-        return (string) preg_replace_callback('~' . self::QUOTED . '|\bCONCAT\s*' . self::GROUP . '~i', static function (array $m) use (&$names): string {
+        if (stripos($sqlite, 'CONCAT') === false) {
+            return $sqlite;
+        }
+        $isKnown = true;
+        $written = preg_replace_callback('~' . self::QUOTED . '|\bCONCAT\s*' . self::GROUP . '~i', static function (array $m) use (&$names, &$isKnown): string {
             if (!isset($m[1])) {
                 return $m[0];
             }
-            preg_match_all('~(?:' . self::QUOTED . '|' . self::GROUP . '|[^()\'`,])++~', substr($m[1], 1, -1), $arguments);
-            // With one, a text: SQLite would call "((a))" like the column.
-            $written = '((' . implode(') || (', array_map(self::concatenated(...), $arguments[0])) . (count($arguments[0]) === 1 ? ") || '')" : '))');
+            preg_match_all('~(?:^|,)((?:' . self::QUOTED . '|(\((?:[^()\'`]++|' . self::QUOTED . '|(?2))*+\))|[^()\'`,])*+)~', substr($m[1], 1, -1), $found);
+            $arguments = array_map(static fn (string $argument): ?string => trim($argument) === '' ? null : self::concatenated($argument), $found[1]);
+            if (count($arguments) < 2 || in_array(null, $arguments, true)) {
+                $isKnown = false;
+
+                return $m[0];
+            }
+            $written = '((' . implode(') || (', $arguments) . '))';
             $names[$written] = $m[0];
 
             return $written;
         }, $sqlite);
+
+        return $isKnown ? $written : null;
     }
 
     /**
