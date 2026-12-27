@@ -5745,6 +5745,38 @@
         {
             "columns": ["id", "name", "code", "n"],
             "rows": [
+                ["1", "zeta", "b", "10"],
+                ["3", "Burgos", "a", "8"],
+                ["2", "Álava", "C", "9"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["3"],
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id", "role"],
+            "rows": [
+                ["2", "Álava"],
+                ["3", "Burgos"],
+                ["1", "zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "label"],
+            "rows": [
+                ["1", "zeta"],
+                ["3", "Burgos"],
+                ["2", "Álava"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "code", "n"],
+            "rows": [
                 ["3", "Burgos", "a", "8"]
             ]
         }

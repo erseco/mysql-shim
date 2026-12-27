@@ -1194,6 +1194,10 @@ return [
         'CREATE TABLE t (id INT, label VARCHAR(20), body TEXT, FULLTEXT KEY f (body)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
         "INSERT INTO t VALUES (1, 'zeta', 'some words'), (2, 'Álava', 'other words'), (3, 'Burgos', 'nothing')",
         'SELECT id, label AS name FROM t ORDER BY name',
+        'SELECT a.* FROM a JOIN t ON t.id = a.id ORDER BY name COLLATE utf8mb4_unicode_ci DESC',
+        'SELECT a.id FROM a JOIN t ON t.id = a.id ORDER BY label COLLATE utf8mb4_unicode_ci',
+        'SELECT id, role FROM role role ORDER BY role',
+        'SELECT id, label FROM t label ORDER BY label DESC',
         "SELECT a.* FROM a JOIN b ON a.id = b.id JOIN t ON t.id = a.id WHERE MATCH (t.body) AGAINST ('nothing') ORDER BY name",
     ],
     'accents in every clause' => [

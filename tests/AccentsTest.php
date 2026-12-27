@@ -86,6 +86,12 @@ final class AccentsTest extends TestCase
         self::assertSame([[3], [2], [1]], self::engine()->query("SELECT id FROM p ORDER BY CASE id $case END, name")->rows);
     }
 
+    /** The servers do not know which one it is. SQLite takes the first. */
+    public function testTheFirstOfTwoItemsWithTheSameName(): void
+    {
+        self::assertSame([1, 2, 3], array_column(self::engine()->query("SELECT CONCAT(id, 'x') AS k, id, name AS k FROM p ORDER BY k")->rows, 1));
+    }
+
     public function testAnOrderOfAUnionStays(): void
     {
         $rows = self::engine()->query('select name from p where id > 1 union select name from p where id = 1 order by name')->rows;

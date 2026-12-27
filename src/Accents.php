@@ -215,7 +215,11 @@ final class Accents
                         // A collation that ends in _as_ci minds the accents.
                         $value = (string) preg_replace('~(?:\s+COLLATE\s+\w+(?<!_as)_ci)?\s*(?:(?<=[\s)`])(?:ASC|DESC)\s*)?$~Di', '', $item[2], 1);
 
-                        return $item[1] . self::sorted($value, $sql, $query, $schema) . substr($item[2], strlen($value)) . $item[4];
+                        $sorted = self::sorted($value, $sql, $query, $schema);
+                        $end = substr($item[2], strlen($value));
+
+                        // The collation that is written would count, and not the one that ignores the accents.
+                        return $item[1] . $sorted . ($sorted === $value ? $end : preg_replace('~^\s+COLLATE\s+\w+~i', '', $end)) . $item[4];
                     },
                     $list,
                 ) ?? $list);
@@ -282,7 +286,8 @@ final class Accents
                     $start = $end + 1;
                 }
 
-                return ['items' => $items, 'from' => substr($before, $from)];
+                // Without the last word, a table would be taken for a name that the query gives.
+                return ['items' => $items, 'from' => substr($before, $from) . ' ORDER'];
             }
         }
 
@@ -294,7 +299,8 @@ final class Accents
     {
         $text = trim((string) preg_replace('~^\s*(?:(?:ALL|DISTINCT|DISTINCTROW|HIGH_PRIORITY|STRAIGHT_JOIN|SQL_\w+)\s+)+~i', '', $text));
         // After an operator it is not a name: a AND b.
-        if (preg_match('~^(.*?[\w$`)\x80-\xff])(?<!(?<![\w$\x80-\xff])(?:AND|OR|XOR|NOT|DIV|MOD|LIKE|REGEXP|RLIKE|IS|IN|BINARY|COLLATE))\s+(?:AS\s+)?(`[^`]*`|[\w$\x80-\xff]+)$~Dis', $text, $match) === 1) {
+        if (preg_match('~^(.*?[\w$`)\x80-\xff])\s+(?:AS\s+)?(`[^`]*`|[\w$\x80-\xff]+)$~Dis', $text, $match) === 1
+            && preg_match('~(?:^|[^\w$\x80-\xff])(?:AND|OR|XOR|NOT|DIV|MOD|LIKE|REGEXP|RLIKE|IS|IN|BINARY|COLLATE)$~Di', $match[1]) !== 1) {
             return [$match[1], strtolower(trim($match[2], '`'))];
         }
 
@@ -315,7 +321,8 @@ final class Accents
             return array_filter($before, static fn (string $item): bool => str_ends_with($item, '*')) === [] ? $before[(int) $value - 1] ?? null : null;
         }
 
-        return array_column($items, 0, 1)[strtolower(trim($value, '`'))] ?? null;
+        // The first one with that name.
+        return array_column(array_reverse($items), 0, 1)[strtolower(trim($value, '`'))] ?? null;
     }
 
     /** Whether something to sort by is a column with text, or a function that gives one, without a binary collation. */
