@@ -43,6 +43,8 @@ final class Schema
     private string $statement = '';
     /** @var array<string, array<string, true>>|null The columns of all its tables, by kind. */
     private ?array $names = null;
+    /** @var array<string, string> What the engine knows of the statements that it does not have to rewrite: see Rewriter::shape(). */
+    public array $plain = [];
     /** @var array<string, Result> The last answers about the tables, the oldest first. */
     private array $answers = [];
     private int $version = -1;
@@ -310,6 +312,7 @@ final class Schema
         $this->tables = null;
         $this->kinds = [];
         $this->names = null;
+        $this->plain = [];
         $this->answers = [];
     }
 }

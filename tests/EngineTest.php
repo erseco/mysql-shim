@@ -667,6 +667,92 @@ final class EngineTest extends TestCase
         self::assertSame([[null, null, 0, "it's"]], $result->rows);
     }
 
+    /** @return iterable<string, array{string, string}> Two statements that only differ in a value. */
+    public static function alikeProvider(): iterable
+    {
+        yield 'a text' => ["SELECT id FROM p WHERE name = 'zoe' ORDER BY id", "SELECT id FROM p WHERE name = 'Ana' ORDER BY id"];
+        yield 'a text with a NUL' => ["SELECT id FROM p WHERE name = 'zoe'", "SELECT id FROM p WHERE name = 'a\\0b'"];
+        yield 'a pattern' => ["SELECT id FROM p WHERE name LIKE '7%'", "SELECT id FROM p WHERE name LIKE 'alv%'"];
+        yield 'a date' => ["SELECT id FROM p WHERE name = 'x'", "SELECT id FROM p WHERE name = '2024-1-5'"];
+        yield 'a number that is a date' => ['UPDATE p SET n = 5 WHERE day > n', 'UPDATE p SET n = 240104 WHERE day > n'];
+        yield 'decimals' => ["UPDATE p SET n = '5' WHERE id = 1", "UPDATE p SET n = '2.5' WHERE id = 1"];
+        yield 'a position' => ['SELECT id, name FROM p ORDER BY 1', 'SELECT id, name FROM p ORDER BY 2'];
+        yield 'a name' => ['SELECT id FROM p WHERE `c (1` > 3', 'SELECT id FROM p WHERE `c (2` > 3'];
+        yield 'a question mark' => ['SELECT id FROM p WHERE name <> ? ORDER BY name', "SELECT id FROM p WHERE name <> 'x' ORDER BY name"];
+        yield 'the sum of a double' => ['SELECT SUM(x) FROM p WHERE id < 9', 'SELECT SUM(x) FROM p WHERE id < 8'];
+    }
+
+    /** What is known of the first one must not change the answer to the second one. */
+    #[DataProvider('alikeProvider')]
+    public function testAStatementLikeTheOneBefore(string $first, string $second): void
+    {
+        $answers = [];
+        foreach ([true, false] as $passthrough) {
+            foreach ([[$second], [$first, $second], [$first, $first, $second]] as $statements) {
+                $engine = self::engine(['passthrough' => $passthrough]);
+                $engine->query('CREATE TABLE p (id INT PRIMARY KEY, name VARCHAR(20), day DATE, n INT, x DOUBLE, `c (1` INT, `c (2` TEXT)');
+                $engine->query("INSERT INTO p VALUES (1, 'zoe', '2024-01-05', 1, 0.1, 5, '20'), (2, 'Álvaro', '2024-01-06', 2, 0.2, 1, '1'), (3, 'Ana', NULL, 3, NULL, 2, 'x'), (4, 'a\\0b', NULL, 4, NULL, NULL, NULL), (5, '2024-1-5', NULL, 5, NULL, NULL, NULL), (6, '2024-01-05', NULL, 6, NULL, NULL, NULL)");
+                foreach ($statements as $sql) {
+                    $answer = $engine->query($sql);
+                }
+                $answers[] = [$answer, $engine->query('SELECT id, n FROM p')->rows];
+            }
+        }
+
+        self::assertEquals(array_fill(0, 6, $answers[0]), $answers);
+    }
+
+    public function testAStatementIsLookedAtOnce(): void
+    {
+        $engine = self::withUsers();
+        $schema = (fn () => $this->schema)->call($engine);
+        $engine->query("INSERT INTO mdl_user (name, age) VALUES ('ana', 1), ('eva', 2)");
+        self::assertSame([[1]], $engine->query("SELECT id FROM mdl_user WHERE name = 'ana'")->rows);
+        self::assertSame(['1SELECT id FROM mdl_user WHERE name = ?' => 'SELECT'], array_slice($schema->plain, 1));
+
+        // It goes where that says.
+        $schema->plain = ['1SELECT id FROM mdl_user WHERE name = ?' => ''];
+        $before = $engine->stats();
+        self::assertEquals([[2]], $engine->query("SELECT id FROM mdl_user WHERE name = 'eva'")->rows);
+        self::assertSame([$before['direct'], $before['translated'] + 1], [$engine->stats()['direct'], $engine->stats()['translated']]);
+
+        // A statement that is rewritten, or that Expressions reads, is not one of them.
+        $schema->plain = [];
+        $engine->query('SELECT id FROM mdl_user ORDER BY name');
+        $engine->query('SELECT SUM(id) / 2 FROM mdl_user');
+        $engine->query('SELECT id FROM mdl_user HAVING id > 5');
+        $engine->query('SELECT name COLLATE utf8mb4_bin FROM mdl_user');
+        $engine->query('SELECT id FROM mdl_user LIMIT 5, 18446744073709551615');
+        self::assertSame([], $schema->plain);
+
+        $schema->plain = array_fill(0, 999, '');
+        $engine->query('SELECT id FROM mdl_user');
+        $engine->query('SELECT age FROM mdl_user');
+        self::assertCount(1000, $schema->plain);
+    }
+
+    /** A column of the same name has another type from then on. */
+    #[DataProvider('retypingProvider')]
+    public function testAStatementAfterItsTableChanges(string ...$changes): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE t (id INT, a VARCHAR(20), b VARCHAR(20))');
+        $engine->query("INSERT INTO t VALUES (1, '9', '10')");
+        self::assertSame([], $engine->query('SELECT id FROM t WHERE a < b')->rows);
+        foreach ($changes as $sql) {
+            $engine->query($sql);
+        }
+
+        // As a time and a number.
+        self::assertEquals([[1]], $engine->query('SELECT id FROM t WHERE a < b')->rows);
+    }
+
+    public static function retypingProvider(): iterable
+    {
+        yield 'a new table' => ['DROP TABLE t', 'CREATE TABLE t (id INT, a TIME, b INT)', "INSERT INTO t VALUES (1, '00:00:09', 10)"];
+        yield 'a temporary one' => ['CREATE TEMPORARY TABLE t (id INT, a TIME, b INT)', "INSERT INTO t VALUES (1, '00:00:09', 10)"];
+    }
+
     public function testWhatAnotherConnectionChangesIsNoticed(): void
     {
         $path = (string) tempnam(sys_get_temp_dir(), 'shim');

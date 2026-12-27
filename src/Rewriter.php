@@ -69,6 +69,12 @@ final class Rewriter
     /** A string with a number that may need rounding. */
     private const DECIMAL = '~^-?\d*(?:\.\d+(?:e[+-]?\d+)?|\.?e[+-]?\d+)$~Di';
 
+    /** A number that is only a value: no date has less than six digits. ORDER BY 2 and what is in a quoted name do not count. */
+    private const VALUE = '~`[^`]*+`(*SKIP)(*FAIL)|(?:[=<>(]|\bLIMIT|\bOFFSET)\s*+\K[1-9]\d{0,4}(?![\w.$\x80-\xff])~i';
+
+    /** The longest statement that has a shape. The others are a few long lists. */
+    private const LONGEST = 2000;
+
     /** What a statement that writes has when a value may need rounding: decimals or an expression. */
     private const ROUNDED = '~\d\.\d|\.\d|\bSELECT\b|[=,(]\s*(?!VALUES\b)[A-Za-z_]\w*\s*\(|=\s*\(~i';
 
@@ -88,13 +94,15 @@ final class Rewriter
      * @param Schema|null $schema        Tells the type of a column. Without it, only what the statement says is known.
      * @param bool        $roundIntegers See Expressions::rewrite().
      * @param list<bool>  $doubles       See Expressions::rewrite().
+     * @param bool        $isPlain       Gets whether nothing was found to change, so that it is the same for all the statements with this shape().
      */
-    public static function rewrite(string $sql, ScannedSql $scan, ?Schema $schema = null, bool $roundIntegers = false, array &$doubles = []): string
+    public static function rewrite(string $sql, ScannedSql $scan, ?Schema $schema = null, bool $roundIntegers = false, array &$doubles = [], bool &$isPlain = false): string
     {
         $doubles = [];
         $skeleton = $scan->skeleton;
         $constructs = preg_match(self::TRIGGER, $skeleton) === 1;
         $expressions = self::hasExpressions($scan, $schema) || ($roundIntegers && !str_contains($skeleton, '/*!'));
+        $isPlain = !$constructs && !$expressions;
         $hasTexts = $schema !== null && preg_match('~\b(?:LIKE|ORDER\s+BY)\b~i', $skeleton) === 1 && preg_match(self::STATEMENT, $skeleton) === 1 && !str_contains($skeleton, '/*!');
         if ((!$constructs && !$expressions && !$hasTexts) || !$scan->terminated || str_contains($skeleton, "\0")) {
             return $sql;
@@ -123,12 +131,29 @@ final class Rewriter
         if ($rewritten === $numbered) {
             return $sql;
         }
+        $isPlain = false;
 
         return (string) preg_replace_callback(
             '~' . self::LITERAL . '~',
             static fn (array $m): string => SqlScanner::quote($literals[(int) substr($m[0], 1, -1)]),
             $rewritten,
         );
+    }
+
+    /**
+     * What is alike in the statements that only differ in their values, for the ones where a value does not count.
+     *
+     * Null when it may: a date, a number with decimals, a pattern of LIKE, or something that SQLite cannot read.
+     */
+    public static function shape(ScannedSql $scan): ?string
+    {
+        if ($scan->sqlite === null || strlen($scan->skeleton) > self::LONGEST || stripos($scan->skeleton, 'LIKE') !== false
+            || preg_grep(self::DATE, $scan->literals) !== [] || preg_grep(self::DECIMAL, $scan->literals) !== []) {
+            return null;
+        }
+
+        // A "?" that is not a literal is one more.
+        return count($scan->literals) . preg_replace(self::VALUE, '1', $scan->skeleton);
     }
 
     /** Whether a statement may have something for Expressions to change. The schema tells the columns that are dates. */
