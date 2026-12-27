@@ -257,6 +257,17 @@ final class FunctionsTest extends TestCase
         self::assertSame(3.0, $match('+casa plaza', 'BOOLEAN', 'casa plaza casa'));
         // A required word that is not in the index finds nothing, and an excluded one changes nothing.
         self::assertSame(0.0, $match('+the whale', 'BOOLEAN', 'the whale'));
+        // With an accent it is another word, that "the" finds too.
+        self::assertSame(1.0, $match('thé', 'NATURAL', 'the THÉ'));
+        self::assertSame(1.0, $match('the', 'NATURAL', 'the thé'));
+        self::assertSame(2.0, $match('+thé +vert', 'BOOLEAN', 'thé vert'));
+        self::assertSame(0.0, $match('-thé vert', 'BOOLEAN', 'thé vert'));
+        self::assertSame(1.0, $match('-thé vert', 'BOOLEAN', 'vert the'));
+        self::assertSame(1.0, $match('the*', 'BOOLEAN', 'the thé'));
+        self::assertSame(1.0, $match('th*', 'BOOLEAN', 'the thé'));
+        self::assertSame(1.0, $match('"thé vert"', 'BOOLEAN', 'thé vert'));
+        self::assertSame(0.0, $match('"thé vert"', 'BOOLEAN', 'vert the'));
+        self::assertSame(1.0, $match('"the vert"', 'BOOLEAN', 'vert the'));
         self::assertSame(1.0, $match('-the whale', 'BOOLEAN', 'the whale'));
         self::assertSame(0.0, $match('+"" whale', 'BOOLEAN', 'whale'));
         // A phrase: whole words, whatever is between them, in one column.

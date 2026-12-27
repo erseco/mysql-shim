@@ -6613,6 +6613,109 @@
         }
     ],
     "a foreign key and its index at once": ["done", "error 1553"],
+    "a word that is a stop word but for its accent": [
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["4"],
+                ["6"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["4"],
+                ["6"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["4"],
+                ["6"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["4"],
+                ["6"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["5"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["5"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["4"],
+                ["6"],
+                ["7"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["4"],
+                ["6"],
+                ["7"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["4"],
+                ["5"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["5"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["4"],
+                ["6"]
+            ]
+        }
+    ],
     "the words of a full-text index": [
         "done",
         "done",

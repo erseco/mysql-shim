@@ -1331,6 +1331,23 @@ return [
         'CREATE TABLE t (id INT PRIMARY KEY, code INT, parent INT, UNIQUE KEY u (code), CONSTRAINT f FOREIGN KEY (parent) REFERENCES t (code))',
         'ALTER TABLE t DROP FOREIGN KEY f, DROP INDEX u',
     ],
+    'a word that is a stop word but for its accent' => [
+        'CREATE TABLE f (id INT PRIMARY KEY, t TEXT, FULLTEXT KEY (t)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+        "INSERT INTO f VALUES (1, 'thé vert'), (2, 'the green'), (3, 'THE end'), (4, 'casa de thé vert'), (5, 'vert the'), (6, 'THÉ'), (7, 'thence')",
+        "SELECT id FROM f WHERE MATCH (t) AGAINST ('thé') ORDER BY id",
+        "SELECT id FROM f WHERE MATCH (t) AGAINST ('the') ORDER BY id",
+        "SELECT id FROM f WHERE MATCH (t) AGAINST ('the green') ORDER BY id",
+        "SELECT id FROM f WHERE MATCH (t) AGAINST ('+thé +vert' IN BOOLEAN MODE) ORDER BY id",
+        "SELECT id FROM f WHERE MATCH (t) AGAINST ('+the green' IN BOOLEAN MODE) ORDER BY id",
+        "SELECT id FROM f WHERE MATCH (t) AGAINST ('-thé vert' IN BOOLEAN MODE) ORDER BY id",
+        "SELECT id FROM f WHERE MATCH (t) AGAINST ('-the vert' IN BOOLEAN MODE) ORDER BY id",
+        "SELECT id FROM f WHERE MATCH (t) AGAINST ('the*' IN BOOLEAN MODE) ORDER BY id",
+        "SELECT id FROM f WHERE MATCH (t) AGAINST ('th*' IN BOOLEAN MODE) ORDER BY id",
+        "SELECT id FROM f WHERE MATCH (t) AGAINST ('\"thé vert\"' IN BOOLEAN MODE) ORDER BY id",
+        "SELECT id FROM f WHERE MATCH (t) AGAINST ('\"the vert\"' IN BOOLEAN MODE) ORDER BY id",
+        "SELECT id FROM f WHERE MATCH (t) AGAINST ('\"vert the\"' IN BOOLEAN MODE) ORDER BY id",
+        "SELECT id FROM f WHERE MATCH (t) AGAINST ('\"thé\"' IN BOOLEAN MODE) ORDER BY id",
+    ],
     'the words of a full-text index' => [
         'CREATE TABLE f (id INT PRIMARY KEY, title LONGTEXT, text LONGTEXT, FULLTEXT KEY ft (title, text)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
         "INSERT INTO f VALUES (1, 'Casa de la Cultura', 'Edificio de la plaza mayor de Málaga'), (2, 'Canción', 'Una canción de cuna'), (3, 'Cancionero', 'canciones del siglo XV'), (4, 'La cancion', NULL),"

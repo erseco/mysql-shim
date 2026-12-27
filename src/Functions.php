@@ -13,10 +13,10 @@ final class Functions
     /** What the words of a full-text index are made of. */
     private const WORD = '[\p{L}\p{M}\p{N}_]';
 
-    /** INNODB_FT_DEFAULT_STOPWORD, without the ones that are too short for the index anyway. */
-    private const STOP_WORDS = ['about', 'are', 'com', 'for', 'from', 'how', 'that', 'the', 'this', 'was', 'what', 'when', 'where', 'who', 'will', 'with', 'und', 'www'];
+    /** INNODB_FT_DEFAULT_STOPWORD, without the ones that are too short for the index anyway. "thé" is not one of them. */
+    private const STOP_WORDS = 'about|are|com|for|from|how|that|the|this|was|what|when|where|who|will|with|und|www';
 
-    /** @var array{string, bool, list<array{string, string}>} The last full-text query and its terms: it is the same for every row. */
+    /** @var array{string, bool, list<array{string, string, bool}>} The last full-text query and its terms: it is the same for every row. */
     private static array $search = ['', false, []];
 
     /** The PHP functions Calls may use: they get text, and never a NULL. */
@@ -233,10 +233,11 @@ final class Functions
      */
     public static function fulltextMatch(mixed $query, mixed $mode, mixed ...$columns): float
     {
-        $text = self::foldWords(implode("\0", $columns));
+        $columns = implode("\0", $columns);
+        $text = self::foldWords($columns);
         $score = 0.0;
-        foreach (self::searchTerms((string) $query, $mode === 'BOOLEAN') as [$sign, $pattern]) {
-            $found = preg_match_all($pattern, $text);
+        foreach (self::searchTerms((string) $query, $mode === 'BOOLEAN') as [$sign, $pattern, $likeStopWord]) {
+            $found = preg_match_all($pattern, $likeStopWord ? self::foldWords(self::withoutStopWords($columns)) : $text);
             if ($sign === '-' ? $found > 0 : $sign === '+' && $found === 0) {
                 return 0.0;
             }
@@ -248,7 +249,10 @@ final class Functions
         return $score;
     }
 
-    /** @return list<array{string, string}> The sign of each word or phrase of a full-text query, and the pattern that finds it. */
+    /**
+     * @return list<array{string, string, bool}> The sign of each word or phrase of a full-text query, the pattern that finds
+     *                                           it, and whether that pattern may find a stop word, which is not in the index.
+     */
     private static function searchTerms(string $query, bool $boolean): array
     {
         if (self::$search[0] === $query && self::$search[1] === $boolean) {
@@ -261,23 +265,34 @@ final class Functions
             $words = $match[0];
             $start = $boolean && ($term[4] ?? '') === '*';
             // InnoDB leaves out the first words of a phrase until there is one in the index. The ones after it count.
-            while (!$start && $words !== [] && !self::isIndexed($words[0])) {
+            // A word alone is always looked for: "the" finds "thé".
+            while (!$start && $words !== [] && !self::isIndexed($words[0], $term[2] !== '')) {
                 array_shift($words);
             }
+            $words = array_map(self::foldWords(...), $words);
+            $likeStopWord = count($words) === 1 && preg_grep('~^' . $words[0] . ($start ? '' : '$') . '~D', explode('|', self::STOP_WORDS)) !== [];
             $list[] = [$boolean ? $term[1] : '', $words === [] ? '~(*FAIL)~' : '~(?<!' . self::WORD . ')'
-                . implode('[^\p{L}\p{M}\p{N}_\0]+', array_map(self::foldWords(...), $words)) . ($start ? '' : '(?!' . self::WORD . ')') . '~u'];
+                . implode('[^\p{L}\p{M}\p{N}_\0]+', $words) . ($start ? '' : '(?!' . self::WORD . ')') . '~u', $likeStopWord];
         }
         self::$search = [$query, $boolean, $list];
 
         return $list;
     }
 
-    /** Whether InnoDB puts a word in a full-text index, with its default settings. */
-    private static function isIndexed(string $word): bool
+    /** Whether InnoDB puts a word in a full-text index, with its default settings. The stop words count only in a phrase. */
+    private static function isIndexed(string $word, bool $inPhrase): bool
     {
         $length = mb_strlen($word, 'UTF-8');
 
-        return $length >= 3 && $length <= 84 && !in_array(self::foldWords($word), self::STOP_WORDS, true);
+        return $length >= 3 && $length <= 84 && (!$inPhrase || self::withoutStopWords($word) !== '');
+    }
+
+    private static function withoutStopWords(string $text): string
+    {
+        /** @var string $rest */
+        $rest = preg_replace('~(?<!' . self::WORD . ')(?:' . self::STOP_WORDS . ')(?!' . self::WORD . ')~u', '', mb_strtolower($text, 'UTF-8'));
+
+        return $rest;
     }
 
     private static function fold(string $text): string
