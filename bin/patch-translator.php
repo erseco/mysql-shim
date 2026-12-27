@@ -151,6 +151,16 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t}\n"
             . "\t\t}\n",
     ],
+    // Upstream says UNI for the first column of any unique key. With several columns, its values can repeat: it is MUL.
+    'column-key' => [
+        'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
+        'from' => "\t\t\t\t\t\t\tWHEN MAX(s.non_unique = 0 AND s.seq_in_index = 1) THEN 'UNI'\n",
+        'to' => "\t\t\t\t\t\t\t-- mysql-shim: column-key.\n"
+            . "\t\t\t\t\t\t\tWHEN MAX(s.non_unique = 0 AND s.seq_in_index = 1 AND NOT EXISTS (\n"
+            . "\t\t\t\t\t\t\t\tSELECT 1 FROM \" . \$this->connection->quote_identifier( \$statistics_table_name ) . \" AS o\n"
+            . "\t\t\t\t\t\t\t\tWHERE o.table_schema = s.table_schema AND o.table_name = s.table_name AND o.index_name = s.index_name AND o.seq_in_index = 2\n"
+            . "\t\t\t\t\t\t\t)) THEN 'UNI'\n",
+    ],
     // Upstream turns UPDATE with joins into UPDATE ... FROM with every join condition in WHERE.
     // That leaves out the rows an outer join would add, and a condition written with USING.
     // Here each value comes from the joined tables as they are written.
