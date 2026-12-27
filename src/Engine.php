@@ -185,10 +185,12 @@ final class Engine
             $kind = PassthroughPolicy::directKind($scan);
             if ($kind !== null && $this->mayRunDirectly($kind, $scan)) {
                 try {
-                    $result = $this->runDirectly($kind, $scan, $doubles);
-                    ++$this->stats['direct'];
+                    $result = $this->runDirectly($kind, $sql, $scan, $doubles);
+                    if ($result !== null) {
+                        ++$this->stats['direct'];
 
-                    return $result;
+                        return $result;
+                    }
                 } catch (\PDOException $e) {
                     if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
                         return $this->run($original, $originalScan);
@@ -286,16 +288,47 @@ final class Engine
         return $columns !== [] && ($special === [] || PassthroughPolicy::storesAsWritten($kind, $scan, $special));
     }
 
-    /** @param list<bool> $doubles See Result::read(). */
-    private function runDirectly(string $kind, ScannedSql $scan, array $doubles): Result
+    /**
+     * @param list<bool> $doubles See Result::read().
+     *
+     * @return Result|null Null when the translator has to answer.
+     */
+    private function runDirectly(string $kind, string $sql, ScannedSql $scan, array $doubles): ?Result
     {
-        $statement = $this->pdo->query((string) $scan->sqlite);
+        $names = [];
+        $sqlite = PassthroughPolicy::concatenated((string) $scan->sqlite, $names);
+        if ($sqlite === null) {
+            return null;
+        }
+        $statement = $this->pdo->query($sqlite);
         if ($kind === PassthroughPolicy::SELECT) {
-            return Result::read($statement, $doubles);
+            if ($scan->sqlite !== $sql && !self::hasItsNames($statement, $names, $sql)) {
+                return null;
+            }
+
+            return Result::read($statement, $doubles, $names);
         }
         $rows = $statement->rowCount();
 
         return Result::done($rows, $kind === PassthroughPolicy::INSERT ? $this->ids->after($scan->skeleton, $rows) : $this->ids->given());
+    }
+
+    /**
+     * Whether the columns without an alias are called as they are written: SQLite got LOWER("a") as LOWER('a').
+     *
+     * @param array<string, string> $names See Result::read().
+     */
+    private static function hasItsNames(\PDOStatement $statement, array $names, string $sql): bool
+    {
+        for ($i = 0, $count = $statement->columnCount(); $i < $count; ++$i) {
+            $meta = $statement->getColumnMeta($i);
+            // Result::read() takes the quotes of a string off.
+            if (($meta['table'] ?? '') === '' && !str_starts_with($meta['name'], "'") && !str_contains($sql, strtr($meta['name'], $names))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

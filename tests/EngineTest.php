@@ -322,11 +322,48 @@ final class EngineTest extends TestCase
         $engine->query("INSERT INTO mdl_user (name) VALUES ('ana')");
 
         $ignored = $engine->query("INSERT IGNORE INTO mdl_user (name) VALUES ('ana')");
-        $concat = $engine->query("SELECT CONCAT(name, '-', id) AS label FROM mdl_user");
+        $concat = $engine->query("SELECT CONCAT_WS('-', name, id) AS label FROM mdl_user");
 
         self::assertSame(0, $ignored->affectedRows);
         self::assertSame([['ana-1']], $concat->rows);
         self::assertSame(['direct' => 1, 'translated' => 3, 'canned' => 0], $engine->stats());
+    }
+
+    /** SQLite gets another text than the one that gives its name to a column without an alias. */
+    public function testAColumnWithoutAnAliasIsCalledAsItIsWritten(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (a VARCHAR(9))');
+        $engine->query("INSERT INTO t VALUES ('Q')");
+        $before = $engine->stats()['direct'];
+        foreach (['CONCAT(a, \'x\')' => 'Qx', "CONCAT(a,\n 'it''s')" => "Qit's", 'LOWER(a)' => 'q'] as $item => $value) {
+            $result = $engine->query("SELECT $item FROM t");
+            self::assertSame([[$item], [[$value]]], [$result->columns, $result->rows]);
+        }
+        self::assertSame($before + 3, $engine->stats()['direct']);
+        // A string in double quotes that gives no name.
+        $engine->query('ALTER TABLE t ADD other INT');
+        self::assertSame([['a', 'other'], [['Q', null]]], [($result = $engine->query('SELECT * FROM t WHERE a = "Q"'))->columns, $result->rows]);
+        self::assertSame([['LOWER(a)', 'a'], [['q', 'Q']]], [($result = $engine->query('SELECT LOWER(a), a FROM t WHERE a = "Q"'))->columns, $result->rows]);
+        self::assertSame([["it's", 'a'], [["it's", 'Q']]], [($result = $engine->query('SELECT "it\'s", a FROM t'))->columns, $result->rows]);
+        self::assertSame([['', 'a'], [['q', 'Q']]], [($result = $engine->query('SELECT LOWER("Q") AS `` , a FROM t'))->columns, $result->rows]);
+        $before += 4;
+        self::assertSame($before + 3, $engine->stats()['direct']);
+        foreach (['LOWER("Q")' => 'q', 'CONCAT(a, "x")' => 'Qx', 'UPPER(a /* c */)' => 'Q'] as $item => $value) {
+            $result = $engine->query("SELECT a, $item FROM t");
+            self::assertSame([['a', $item], [['Q', $value]]], [$result->columns, $result->rows]);
+        }
+        self::assertSame($before + 3, $engine->stats()['direct']);
+    }
+
+    /** In PHP-WASM the regular expressions have no JIT, and a limit that a long text could reach. */
+    public function testALongTextWithoutTheJit(): void
+    {
+        $code = 'require $argv[1]; $e = MysqlShim\Engine::open(":memory:", ["translator" => $argv[2]]); $e->query("CREATE TABLE t (id INT, b LONGTEXT)");'
+            . '$long = str_repeat("a", 3000000); $e->query("INSERT INTO t (id, b) VALUES (1, \'$long\')"); $e->query("UPDATE t SET b = CONCAT(\'$long\', \'z\')");'
+            . 'echo json_encode([$e->query("SELECT LENGTH(b), CONCAT(id, \':\') FROM t")->rows, $e->stats()["direct"]]);';
+        exec(implode(' ', array_map(escapeshellarg(...), [PHP_BINARY, '-d', 'pcre.jit=0', '-r', $code, __DIR__ . '/../autoload.php', MYSQL_SHIM_TRANSLATOR])), $output);
+        self::assertSame('[[[3000001,"1:"]],2]', implode("\n", $output));
     }
 
     public function testSqliteErrorsOnTheDirectPathAreReportedByTheTranslator(): void
