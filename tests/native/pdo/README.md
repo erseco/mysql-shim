@@ -59,7 +59,7 @@ The explicit session bootstrap is mandatory. `MYSQL_SQLITE_BRIDGE_PATH` must be 
 
 ## Official Omeka S
 
-Use an isolated PHP 8.4 build with the extension above plus curl, DOM, fileinfo and the usual Omeka extensions. The Linux run included ImageMagick. Use a fresh release with no local data, modules or settings. The script copies the release into a new temporary directory and runs only on loopback with a generated synthetic administrator password.
+Use an isolated PHP 8.4 build with the extension above plus curl, DOM, fileinfo and the usual Omeka extensions. Install the ImageMagick command-line tools for the media upload. The default thumbnailer checks the executable even for a text file. Use a fresh release with no local data, modules or settings. The script copies the release into a new temporary directory and runs only on loopback with a generated synthetic administrator password.
 
 ```sh
 curl -fsSL https://github.com/omeka/omeka-s/releases/download/v4.3.0/omeka-s-4.3.0.zip -o "$out/omeka.zip"

@@ -52,6 +52,10 @@ jobs:
       - name: Install and reopen official Omeka S with its original driver
         if: matrix.php == '8.4'
         run: |
+          if ! command -v convert; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends imagemagick
+          fi
           cd "$RUNNER_TEMP/bridge"
           curl -fsSL https://github.com/omeka/omeka-s/releases/download/v4.3.0/omeka-s-4.3.0.zip -o omeka.zip
           echo 'b2412ba666acd5de9f6e85508878dfc819e4c202d986b16ea1ca0f8de09a2815  omeka.zip' | sha256sum --check
