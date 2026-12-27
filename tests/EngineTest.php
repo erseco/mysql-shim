@@ -285,13 +285,28 @@ final class EngineTest extends TestCase
 
         $engine->query('SELECT COUNT(*) FROM mdl_user');
         $engine->query('DELETE FROM mdl_user WHERE id = 99');
+        // It asks for the type of the column.
+        $engine->query("SELECT id FROM mdl_user WHERE name <> 'x' AND name > 5 AND id > 0");
         self::assertSame(0, $created);
 
         $engine->query("INSERT INTO mdl_user (name) VALUES ('ana')");
         $engine->query("INSERT INTO mdl_user (name) VALUES ('luis')");
         $engine->query('SHOW TABLES');
         self::assertSame(1, $created);
-        self::assertSame(['direct' => 4, 'translated' => 1, 'canned' => 0], $engine->stats());
+        self::assertSame(['direct' => 5, 'translated' => 1, 'canned' => 0], $engine->stats());
+    }
+
+    public function testTheSqlModeCountsBeforeTheTranslatorIsLoaded(): void
+    {
+        $first = self::engine();
+        $first->query('CREATE TABLE z (id INT, made DATETIME)');
+        $first->query("INSERT INTO z VALUES (1, '2023-12-31 00:00:00'), (2, '2024-01-05 00:00:00')");
+        foreach (['' => [[2]], 'STRICT_ALL_TABLES' => [[2]], 'STRICT_TRANS_TABLES,NO_ZERO_IN_DATE' => [[1], [2]]] as $mode => $rows) {
+            $engine = new Engine($first->pdo(), static fn (\PDO $pdo): \WP_MySQL_On_SQLite => new \WP_MySQL_On_SQLite('mysql-on-sqlite:path=:memory:;dbname=moodle', null, null, ['sqlite_pdo' => $pdo]), ['sql_mode' => $mode]);
+            self::assertSame($rows, $engine->query('SELECT id FROM z WHERE made >= 20240100 ORDER BY id')->rows, $mode);
+            $engine->query('SHOW TABLES');
+            self::assertSame($rows, $engine->query('SELECT id FROM z WHERE made >= 20240100 ORDER BY id')->rows, $mode);
+        }
     }
 
     public function testStatementsSqliteCannotRunFallBackToTheTranslator(): void
@@ -393,7 +408,7 @@ final class EngineTest extends TestCase
         self::assertSame(['direct' => 0, 'translated' => 2, 'canned' => 0], $engine->stats());
     }
 
-    public function testTemporaryTablesAreWrittenThroughTheTranslator(): void
+    public function testTemporaryTablesAreWrittenDirectly(): void
     {
         $engine = self::engine();
         $engine->query('CREATE TEMPORARY TABLE tmp (id BIGINT NOT NULL auto_increment, n VARCHAR(10), PRIMARY KEY (id))');
@@ -401,7 +416,216 @@ final class EngineTest extends TestCase
         $engine->query("INSERT INTO tmp (n) VALUES ('a')");
 
         self::assertSame([['a']], $engine->query('SELECT n FROM tmp')->rows);
-        self::assertSame(['direct' => 1, 'translated' => 2, 'canned' => 0], $engine->stats());
+        self::assertSame(['direct' => 2, 'translated' => 1, 'canned' => 0], $engine->stats());
+    }
+
+    public function testAUnionWithABinaryColumnTellsCaseApart(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE u (id INT, n INT, name VARCHAR(20)) COLLATE=utf8mb4_general_ci');
+        $engine->query('CREATE TABLE m (id INT, n INT, name VARCHAR(20) COLLATE utf8mb4_bin) COLLATE=utf8mb4_general_ci');
+        $engine->query("INSERT INTO u VALUES (1, 5, 'Ana'), (2, 6, 'ana'), (3, 7, 'bob')");
+        $engine->query("INSERT INTO m VALUES (1, 50, 'ANA'), (2, 60, 'ana'), (3, 70, 'Bob')");
+        $count = static fn (string $sql): int => count($engine->query($sql)->rows);
+
+        foreach (['name', "CONCAT(name, '')"] as $a) {
+            self::assertSame(2, $count("SELECT $a FROM u UNION SELECT $a FROM u"));
+            foreach (['name', "CONCAT(name, '')"] as $b) {
+                self::assertSame(5, $count("SELECT $a AS k FROM u UNION SELECT $b FROM m"), "$a, $b");
+                self::assertSame(5, $count("SELECT $b AS k FROM m UNION SELECT $a FROM u ORDER BY 1"), "$b, $a");
+                self::assertSame(
+                    ['ANA', 'Ana', 'Bob', 'ana', 'bob'],
+                    array_column($engine->query("SELECT $a AS k FROM u UNION SELECT $b FROM m ORDER BY k")->rows, 0),
+                );
+                self::assertSame(2, $count("(SELECT $a AS k FROM u) EXCEPT (SELECT $b FROM m)"), "$a, $b");
+            }
+        }
+        self::assertSame(2, $count('SELECT DISTINCT q.* FROM (SELECT name FROM u) q'));
+        // The second query gives "Eva" or "eva", but not both. SQLite 3.46 gives both with DISTINCT, which it ignores in a UNION.
+        $engine->query("INSERT INTO u VALUES (4, 8, 'Eva'), (5, 9, 'eva')");
+        foreach (['SELECT name AS k FROM u GROUP BY k', 'SELECT name FROM u GROUP BY 1'] as $second) {
+            self::assertSame(6, $count("SELECT name FROM m UNION $second"), $second);
+        }
+        self::assertEquals([[3], [4]], $engine->query('SELECT u.id + 1 AS n FROM u JOIN m ON m.id = u.id GROUP BY u.id, m.n HAVING n > 50 ORDER BY 1')->rows);
+    }
+
+    public function testAColumnThatTwoTablesShareIsTheOneOfTheFirst(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE a (id INT, day DATE, name VARCHAR(20)) COLLATE=utf8mb4_general_ci');
+        $engine->query('CREATE TABLE b (j INT, day VARCHAR(20), name VARCHAR(20) COLLATE utf8mb4_bin) COLLATE=utf8mb4_general_ci');
+        $engine->query('CREATE TABLE c (k INT, z DATE, w VARCHAR(20))');
+        $engine->query("INSERT INTO a VALUES (1, '2024-01-05', 'Ana'), (2, '2024-02-29', 'bob')");
+        $engine->query("INSERT INTO b VALUES (1, '2024-01-05', 'Ana'), (2, '2024-02-29', 'bob')");
+        $engine->query("INSERT INTO c VALUES (1, '2024-01-05', '-10'), (2, '2024-02-29', '10')");
+        $rows = static fn (string $sql): array => $engine->query($sql)->rows;
+
+        foreach (['JOIN b USING (day)', 'NATURAL JOIN b', "JOIN (b JOIN c ON j = k AND day <> 'x') USING (day)", "NATURAL JOIN (b JOIN c ON j = k AND day <> 'x')"] as $join) {
+            self::assertEquals([[1]], $rows("SELECT id FROM a $join WHERE day = 20240105"), $join);
+            self::assertEquals([[20240229]], $rows("SELECT day + 0 FROM a $join WHERE day > 20240106"), $join);
+        }
+        self::assertEquals([[1]], $rows("SELECT id FROM a JOIN b USING (name) WHERE name LIKE 'ANA'"));
+        self::assertEquals([[1]], $rows("SELECT id FROM (SELECT 1 AS j) p JOIN (a JOIN b USING (day)) USING (j) WHERE day = 20240105 AND CONVERT(day USING utf8mb4) <> 'x'"));
+        self::assertEquals([[2, 10]], $rows('WITH q (day, i, j, n, k, z, w) AS (SELECT * FROM (SELECT day, id FROM a) p JOIN (b JOIN c ON j = k) USING (day)) SELECT i, w FROM q WHERE w > 9'));
+        self::assertEquals([['Ana'], ['bob']], $rows('SELECT q.name FROM (SELECT a.name FROM a UNION SELECT b.name FROM b) q ORDER BY 1'));
+    }
+
+    public function testTheColumnsOfAStarAreInTheOrderOfSqlite(): void
+    {
+        $engine = self::engine();
+        $types = ['day' => ' DATE', 'k' => ' VARCHAR(9)', 'n' => ' INT', 'v' => ' INT', 'w' => ' INT', 'x' => ' INT', 'y' => ' INT'];
+        $values = ['day' => "'2024-01-05'", 'k' => "'10'"];
+        foreach (['a' => ['x', 'k', 'day'], 'b' => ['k', 'v'], 'c' => ['y', 'x'], 'd' => ['w', 'k', 'x', 'y'], 'e' => ['day', 'v', 'n']] as $table => $columns) {
+            $engine->query("CREATE TABLE $table (" . implode(', ', array_map(static fn (string $column): string => $column . $types[$column], $columns)) . ')');
+            $engine->query("INSERT INTO $table VALUES (" . implode(', ', array_map(static fn (string $column): string => $values[$column] ?? '5', $columns)) . ')');
+        }
+        foreach ([
+            'a JOIN b USING (k)', 'a NATURAL JOIN d', 'b JOIN a USING (k) JOIN d USING (x, k)', '(a JOIN d USING (k)) JOIN c ON 1',
+            'b JOIN (a JOIN d USING (k)) ON 1', 'b JOIN (a NATURAL JOIN d) USING (k)', 'b NATURAL JOIN (e JOIN c ON 1)',
+            'b JOIN ((a JOIN d USING (k, x)) JOIN c USING (x)) ON 1', 'e JOIN (c JOIN (a NATURAL JOIN b) USING (x)) USING (day)',
+            'b JOIN (e NATURAL JOIN a) ON 1', 'c NATURAL JOIN (a JOIN e USING (day) NATURAL JOIN d)', 'b JOIN (a) USING (k)',
+            'b JOIN (c JOIN e ON 1 NATURAL JOIN a) ON 1', 'a NATURAL JOIN (e JOIN b USING (v) NATURAL JOIN d)',
+            '(a JOIN d USING (k))', 'b JOIN (a JOIN c USING (x) JOIN d USING (x)) ON 1', 'd NATURAL JOIN (c JOIN e ON 1 NATURAL JOIN a)',
+        ] as $from) {
+            [$names, $conditions] = [[], []];
+            foreach ($engine->query("SELECT * FROM $from")->columns as $i => $column) {
+                $names[] = "c$i";
+                $conditions[] = "c$i" . match (explode(':', $column)[0]) {
+                    'day' => ' = 20240105',
+                    'k' => ' > 9',
+                    default => ' = 5',
+                };
+            }
+            $sql = 'WITH w (' . implode(', ', $names) . ") AS (SELECT * FROM $from) SELECT 1 FROM w WHERE " . implode(' AND ', $conditions);
+            self::assertEquals([[1]], $engine->query($sql)->rows, $sql);
+        }
+    }
+
+    public function testANameWithADot(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE t (id INT, `the.day` DATE, `a``b` DATE)');
+        $engine->query("INSERT INTO t VALUES (1, '2024-01-05', '2024-01-05'), (2, '2024-02-29', '2024-02-29')");
+        foreach ([
+            'SELECT id FROM t WHERE `the.day` = 20240105', 'SELECT id FROM t WHERE t.`the.day` < 20240106 AND `t`.`a``b` < 20240106',
+            'SELECT id FROM (SELECT * FROM t) q WHERE q.`the.day` = 20240105 AND `a``b` = 20240105',
+            'SELECT id FROM (SELECT t.id, MAX(t.`the.day`) FROM t GROUP BY t.id) q WHERE q.`MAX(t.``the.day``)` = 20240105',
+            "WITH w (i, k) AS (SELECT * FROM (SELECT t.id, COUNT(t.id) FROM t GROUP BY t.id) q) SELECT i FROM w WHERE k > '0' AND i = 1",
+            "SELECT 1 FROM (SELECT CONCAT(t.id, ''), CONCAT(id, 'a.b') FROM t) q WHERE q.`CONCAT(t.id, '')` < 2 AND `CONCAT(id, 'a.b')` = '1A.B'",
+        ] as $sql) {
+            self::assertEquals([[1]], $engine->query($sql)->rows, $sql);
+        }
+        foreach (['t.*', '*', 'day', '1', 'a`.`*'] as $alias) {
+            $name = '`' . str_replace('`', '``', $alias) . '`';
+            $sql = "SELECT id, `the.day` AS $name FROM t";
+            self::assertEquals([[1]], $engine->query("SELECT id FROM ($sql) q WHERE $name = 20240105 AND q.$name < 20240106")->rows, $alias);
+            self::assertEquals([[1]], $engine->query("WITH w (x, i, d) AS (SELECT '*', q.* FROM ($sql) q UNION SELECT 'q.*', 3, NULL) SELECT i FROM w WHERE d = 20240105")->rows, $alias);
+        }
+        // The alias is "x.id", and not "id".
+        self::assertEquals([[1, '2024-01-05']], $engine->query("SELECT id, `the.day` AS 'x.id' FROM t HAVING id = 1 AND `x.id` = 20240105")->rows);
+    }
+
+    public function testAQueryThatSqliteCannotReadIsReportedAsSuch(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE u (id INT, title INT)');
+        $this->expectException(QueryException::class);
+        $engine->query('SELECT u.id FROM u JOIN LATERAL (SELECT id FROM u) USING (id) WHERE title > 5');
+    }
+
+    public function testDatesWithAndWithoutATime(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE u (id INT, day DATE, made DATETIME)');
+        $engine->query("INSERT INTO u VALUES (1, '2024-01-05', '2024-01-05 10:20:30'), (2, NULL, '2024-01-05 00:00:00'), (3, '2024-02-29', NULL)");
+        $ids = static fn (string $sql): array => array_map(intval(...), array_column($engine->query($sql)->rows, 0));
+        $both = '(SELECT id, day AS k FROM u UNION ALL SELECT id + 10, made FROM u) q';
+
+        self::assertSame([1, 12], $ids("SELECT id FROM $both WHERE k = 20240105 ORDER BY id"));
+        self::assertSame([3, 11], $ids("SELECT id FROM $both WHERE k > '2024-01-05' ORDER BY id"));
+        self::assertSame([1, 12], $ids("SELECT id FROM $both WHERE k IN (20240105, 5) ORDER BY id"));
+        self::assertSame([20240105000000, 20240229000000], $ids("SELECT k + 0 FROM $both WHERE id < 10 AND k > 0 ORDER BY id"));
+        self::assertSame([1, 2], $ids('SELECT id FROM u WHERE COALESCE(day, made) = 20240105 ORDER BY id'));
+    }
+
+    public function testTwoColumnsWithADate(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine(['passthrough' => $passthrough]);
+            $engine->query('CREATE TABLE t (id INT, day DATE, made DATETIME, tm TIME, n BIGINT)');
+            $engine->query("INSERT INTO t VALUES (1, '2024-01-05', '2024-01-05 10:20:30', '10:20:30', 20240105), (2, '2024-02-29', '2024-02-29 00:00:00', '00:00:05', 5), (3, NULL, NULL, NULL, NULL)");
+            foreach ([
+                'day = n' => [1], 'n = day' => [1], 't . day = `n`' => [1], 'day != n' => [2], 'NOT day = n' => [2], 'day = made' => [2], 'tm = n' => [2], 'tm = 5' => [2], 'tm IN (5)' => [2],
+                'day IN (n)' => [1], 'day IN (5, n)' => [1], 'day IN (made, n)' => [1, 2], 'day NOT IN (n)' => [2], 'day NOT IN (n, made)' => [], 'day NOT IN (n, NULL)' => [], 'NOT day IN (n)' => [2], 'day IN (n) IS NULL' => [3], 'n IN (day, tm)' => [1, 2],
+                't . day > 20240105' => [2], 't. day + 1 > 20240106' => [2], '`t` . `day` IN (n)' => [1],
+            ] as $condition => $ids) {
+                // The same by itself and with something else that is rewritten.
+                foreach (["SELECT id FROM t WHERE $condition ORDER BY id", "SELECT id FROM t WHERE ($condition) AND 1 + 1 = 2 ORDER BY id", "SELECT id FROM t WHERE id IN (SELECT id FROM t WHERE $condition) ORDER BY id"] as $sql) {
+                    self::assertEquals($ids, array_column($engine->query($sql)->rows, 0), $sql);
+                }
+            }
+            self::assertEquals([[1, 1]], $engine->query('SELECT t.id, u.id FROM t JOIN t u ON t.day = u.n')->rows);
+            // SQLite has a limit of 1000 levels in an expression.
+            $many = implode(', ', range(1300, 3300));
+            self::assertEquals([[1]], $engine->query("SELECT id FROM t WHERE day IN ($many, n)")->rows);
+            self::assertEquals([[1]], $engine->query("SELECT id FROM t WHERE tm NOT IN ($many, n)")->rows);
+            $engine->query('DELETE FROM t WHERE day = n');
+            self::assertEquals([[2], [3]], $engine->query('SELECT id FROM t ORDER BY id')->rows);
+        }
+    }
+
+    public function testAConstantInAListOfDates(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE t (id INT, day DATE, made DATETIME, `a``b` DATE, n BIGINT)');
+        $engine->query("INSERT INTO t VALUES (1, '2024-02-10', '2024-02-10 12:00:00', '2024-01-05', 20240105)");
+        foreach (['20240210 IN (day, made)', '20240210 IN (made, day)', "'2024-2-10' IN (day, made)", 'NOT 20240210 NOT IN (day, made)', '20240210120000 IN (day, made)', '`a``b` = n', 'n = t.`a``b`', 'n IN (`a``b`)'] as $condition) {
+            self::assertEquals([[1]], $engine->query("SELECT id FROM t WHERE $condition")->rows, $condition);
+        }
+    }
+
+    public function testATableMadeFromAQueryIsWrittenWithItsOwnTypes(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE x (price DECIMAL(8,1), day DATE)');
+        $engine->query("INSERT INTO x VALUES (1.25, '2024-01-01')");
+        $engine->query('CREATE TEMPORARY TABLE x SELECT 1.2645 AS price, 240105 AS day');
+        self::assertEquals([[1.2645, 240105]], $engine->query('SELECT price, day FROM x')->rows);
+    }
+
+    public function testATimeIsStoredWithoutTheFractionOfASecond(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE t (id INT, made DATETIME(3))');
+        $engine->query("INSERT INTO t VALUES (1, 20240105102030.75), (2, '2024-01-05 10:20:30.75')");
+        self::assertEquals([['2024-01-05 10:20:30', 2]], $engine->query('SELECT made, COUNT(*) FROM t GROUP BY made')->rows);
+    }
+
+    public function testADateWrittenWithDecimals(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE u (id INT, day DATE, made DATETIME)');
+        $engine->query("INSERT INTO u VALUES (1, '1999-06-01', '1999-06-01 08:00:00'), (2, '2024-01-05', '2024-01-05 10:20:30'), (3, 20240229.0, 20240229.5)");
+        foreach (['made >= 20240106.0', 'day > 240105.0', 'made > 2.0240106e7', "day = '2024-02-29'", "made = '2024-02-29'"] as $condition) {
+            self::assertEquals([[3]], $engine->query("SELECT id FROM u WHERE $condition")->rows, $condition);
+        }
+    }
+
+    public function testATemporaryTableIsForgottenWithItsTransaction(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE t (id INT, price DECIMAL(8,1), day DATE)');
+        foreach (['ROLLBACK', 'ROLLBACK TO SAVEPOINT s'] as $i => $rollback) {
+            $engine->query('START TRANSACTION');
+            $engine->query('SAVEPOINT s');
+            $engine->query('CREATE TEMPORARY TABLE t (id INT, price DECIMAL(8,3), day VARCHAR(9))');
+            $engine->query("INSERT INTO t VALUES ($i, 1.2645, 20240105)");
+            self::assertEquals([[$i, 1.265, '20240105']], $engine->query('SELECT * FROM t WHERE day > 5')->rows);
+            $engine->query($rollback);
+
+            $engine->query("INSERT INTO t (id, price, day) VALUES ($i, 1.2645, 20240105)");
+            self::assertEquals([[$i, 1.3, '2024-01-05']], $engine->query("SELECT * FROM t WHERE id = $i AND day = 20240105")->rows);
+        }
     }
 
     public function testSchemaChangesAreNoticed(): void
@@ -1059,7 +1283,7 @@ final class EngineTest extends TestCase
         }
     }
 
-    /** MySQL reports the id of the row in the first two. Here it is not known, but it is never the one of another row. */
+    /** MySQL reports the id of the row. Here it is not known when it changes, but it is never the one of another row. */
     public function testAnUpsertThatCannotReportItsRow(): void
     {
         $engine = self::engine();
@@ -1069,7 +1293,7 @@ final class EngineTest extends TestCase
             $engine->query("INSERT INTO $table (k, n) VALUES ('x', 1), ('y', 2)");
         }
         self::assertSame(0, $engine->query("INSERT INTO b (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE id = id + 100, n = 9")->insertId);
-        self::assertSame(0, $engine->query("INSERT INTO c (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE n = 9")->insertId);
+        self::assertSame(1, $engine->query("INSERT INTO c (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE n = 9")->insertId);
         self::assertSame([[2, 'y', 2], [101, 'x', 9]], $engine->query('SELECT * FROM b ORDER BY id')->rows);
     }
 

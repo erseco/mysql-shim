@@ -54,6 +54,66 @@ final class DatesTest extends TestCase
         self::assertSame(is_array($expected) ? array_combine(['date', 'time'], $expected) : $expected, Dates::read($text));
     }
 
+    public function testReadWithZeros(): void
+    {
+        foreach (['0000-00-00' => '0000-00-00', '2024-1-0' => '2024-01-00', '2024-00-31' => '2024-00-31', '20240000' => '2024-00-00', '2024-12-00' => '2024-12-00', '2024-1-5' => '2024-01-05'] as $text => $date) {
+            self::assertSame(['date' => $date, 'time' => '00:00:00'], Dates::read((string) $text, true));
+            self::assertSame($date . ' 00:00:00', Dates::toStore('datetime', (string) $text, true));
+        }
+        foreach (['2024-13-00', '2024-00-32', '2024-02-30', '20240100240000'] as $text) {
+            self::assertFalse(Dates::read((string) $text, true));
+        }
+        self::assertNull(Dates::toStore('date', '2024-01-00'));
+    }
+
+    /** @return iterable<string, array{string, bool, array{string, string}|null}> */
+    public static function numberProvider(): iterable
+    {
+        yield 'eight digits' => ['20240105', false, ['2024-01-05', '00:00:00']];
+        yield 'fourteen digits' => ['20240105102030', false, ['2024-01-05', '10:20:30']];
+        yield 'six digits' => ['240105', false, ['2024-01-05', '00:00:00']];
+        yield 'twelve digits' => ['240105102030', false, ['2024-01-05', '10:20:30']];
+        yield 'the last year of this century' => ['691231', false, ['2069-12-31', '00:00:00']];
+        yield 'the first year of the last one' => ['700101', false, ['1970-01-01', '00:00:00']];
+        yield 'the first number that is a date' => ['101', false, ['2000-01-01', '00:00:00']];
+        yield 'the same with a time' => ['101000000', false, ['2000-01-01', '00:00:00']];
+        yield 'zeros before' => ['000240105', false, ['2024-01-05', '00:00:00']];
+        yield 'a day that the month does not have' => ['20240230', false, ['2024-02-30', '00:00:00']];
+        yield 'zero' => ['0', false, ['0000-00-00', '00:00:00']];
+        yield 'zero day' => ['20240100', false, null];
+        yield 'zero day, allowed' => ['20240100', true, ['2024-01-00', '00:00:00']];
+        yield 'zero month, allowed' => ['20240001', true, ['2024-00-01', '00:00:00']];
+        yield 'a hundred' => ['100', true, null];
+        yield 'too small' => ['99', true, null];
+        yield 'seven digits' => ['1000101', false, null];
+        yield 'fifteen digits' => ['202401051020301', false, null];
+        yield 'month' => ['20241301', true, null];
+        yield 'day' => ['20240132', true, null];
+        yield 'hour' => ['20240105240000', false, null];
+        yield 'minute' => ['20240105106000', false, null];
+        yield 'second' => ['20240105101060', false, null];
+        yield 'negative' => ['-240105', false, null];
+        yield 'decimals' => ['240105.5', false, ['2024-01-05', '00:00:00']];
+        yield 'a part of a second' => ['20240105102030.250', false, ['2024-01-05', '10:20:30.25']];
+        yield 'no part of a second' => ['240105102030.0', false, ['2024-01-05', '10:20:30']];
+        yield 'less than one' => ['0.5', true, null];
+        yield 'zero with decimals' => ['0.0', false, ['0000-00-00', '00:00:00']];
+        yield 'only decimals' => ['.5', false, null];
+        yield 'exponent' => ['2.0240105e7', false, ['2024-01-05', '00:00:00']];
+        yield 'exponent with a sign' => ['20240105E+0', false, ['2024-01-05', '00:00:00']];
+        yield 'too big' => ['1e400', false, null];
+        yield 'hexadecimal' => ['0x13E', false, null];
+        yield 'more' => ['+20240105', false, ['2024-01-05', '00:00:00']];
+        yield 'in parentheses' => ['( 20240105 )', false, ['2024-01-05', '00:00:00']];
+    }
+
+    /** @param array{string, string}|null $expected */
+    #[DataProvider('numberProvider')]
+    public function testFromNumber(string $number, bool $zeros, ?array $expected): void
+    {
+        self::assertSame($expected === null ? null : array_combine(['date', 'time'], $expected), Dates::fromNumber($number, $zeros));
+    }
+
     public function testWhatAColumnStores(): void
     {
         self::assertSame('2024-01-05', Dates::toStore('date', '2024-1-5 10:20:30'));
@@ -67,23 +127,11 @@ final class DatesTest extends TestCase
 
     public function testWhatAColumnIsComparedWith(): void
     {
-        self::assertSame('2024-01-05', Dates::toCompare('date', '2024-1-5'));
-        self::assertSame('2024-01-05', Dates::toCompare('date', '2024-01-05 00:00:00'));
+        self::assertSame('2024-01-05', Dates::compared('date', ['date' => '2024-01-05', 'time' => '00:00:00']));
         // Later than the day itself.
-        self::assertSame('2024-01-05 10:20:30', Dates::toCompare('date', '2024-01-05 10:20:30'));
-        self::assertSame('2024-01-05 00:00:00', Dates::toCompare('datetime', '2024-01-05'));
-        self::assertSame('2024-01-05 00:00:00.5', Dates::toCompare('timestamp', '2024-01-05 00:00:00.5'));
-        self::assertNull(Dates::toCompare('time', '2024-01-05'));
-        self::assertNull(Dates::toCompare('date', '2024-02-30'));
-        self::assertNull(Dates::toCompare('date', 'nonsense'));
-    }
-
-    public function testTheNumberOfADate(): void
-    {
-        self::assertSame('%Y%m%d', Dates::asNumber('date'));
-        self::assertSame('%Y%m%d%H%i%s', Dates::asNumber('datetime'));
-        self::assertSame('%Y%m%d%H%i%s', Dates::asNumber('timestamp'));
-        self::assertSame('%H%i%s', Dates::asNumber('time'));
-        self::assertNull(Dates::asNumber('varchar'));
+        self::assertSame('2024-01-05 10:20:30', Dates::compared('date', ['date' => '2024-01-05', 'time' => '10:20:30']));
+        self::assertSame('2024-01-05 00:00:00', Dates::compared('datetime', ['date' => '2024-01-05', 'time' => '00:00:00']));
+        self::assertSame('2024-01-05 00:00:00.5', Dates::compared('timestamp', ['date' => '2024-01-05', 'time' => '00:00:00.5']));
+        self::assertNull(Dates::compared('time', ['date' => '2024-01-05', 'time' => '00:00:00']));
     }
 }

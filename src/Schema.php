@@ -16,10 +16,17 @@ final class Schema
     private array $storage = [];
     /** @var array<string, array<string, array{type: string, scale: int, extra: string}>> */
     private array $columns = [];
+    /** @var array<string, array<string, array{type: string, scale: int, extra: string}>> */
+    private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
+    /** @var array<string, true>|null */
+    private ?array $dates = null;
+    private int $version = -1;
     /** Whether a value that does not fit its column is an error. The engine keeps it up to date. */
     public bool $strict = true;
+    /** Whether a date may have a month or a day that is zero. The engine keeps it up to date too. */
+    public bool $zeroInDate = false;
 
     /**
      * @param \Closure(string): list<array{0: mixed, 1: mixed, 2: mixed, 3: mixed}> $describe
@@ -30,12 +37,92 @@ final class Schema
     /** How SQLite stores a column: TEXT, INTEGER, REAL or BLOB. Null when there is no such column. */
     public function storage(string $table, string $column): ?string
     {
+        return $this->stored($table)[strtolower($column)] ?? null;
+    }
+
+    /** @return array<string, string> The same for all the columns of a table, in their order. */
+    public function stored(string $table): array
+    {
         if (!isset($this->storage[$table])) {
             $types = $this->pdo->query('PRAGMA table_info("' . str_replace('"', '""', $table) . '")')->fetchAll(\PDO::FETCH_NUM);
             $this->storage[$table] = array_change_key_case(array_column($types, 2, 1));
         }
 
-        return $this->storage[$table][strtolower($column)] ?? null;
+        return $this->storage[$table];
+    }
+
+    /**
+     * The MySQL type of a column, in lower case, also of a temporary table. Null when there is no such column.
+     *
+     * It reads the translator's own tables without loading it, because a comparison may need it.
+     */
+    public function type(string $table, string $column): ?string
+    {
+        $this->types[$table] ??= ($this->isTemporary($table) ? null : $this->records('main._wp_sqlite_mysql_information_schema_columns', $table))
+            ?? $this->columns($table);
+
+        return $this->types[$table][strtolower($column)]['type'] ?? null;
+    }
+
+    /**
+     * Whether some table has a date or a time with one of these names. True when it is not known.
+     *
+     * @param list<string> $names In lower case.
+     */
+    public function hasDate(array $names): bool
+    {
+        $this->refresh();
+        if ($this->dates === null) {
+            $dates = [];
+            foreach (['main._wp_sqlite_mysql_information_schema_columns', 'temp._wp_sqlite_mysql_information_schema_tmp_columns'] as $i => $from) {
+                try {
+                    array_push($dates, ...$this->pdo->query("SELECT LOWER(column_name) FROM $from WHERE data_type IN ('date', 'datetime', 'timestamp', 'time')")->fetchAll(\PDO::FETCH_COLUMN));
+                } catch (\PDOException) {
+                    if ($i === 0) {
+                        // The translator has not made its tables yet.
+                        return true;
+                    }
+                }
+            }
+            $this->dates = array_fill_keys($dates, true);
+        }
+
+        return array_intersect_key(array_flip($names), $this->dates) !== [];
+    }
+
+    /**
+     * What the translator wrote about the columns of a table.
+     *
+     * @return array<string, array{type: string, scale: int, extra: string}>|null Null when it has not made its tables yet.
+     */
+    private function records(string $from, string $table): ?array
+    {
+        try {
+            return self::byName($this->pdo->query(
+                "SELECT column_name, data_type, numeric_scale, extra FROM $from WHERE table_name = " . $this->pdo->quote($table) . ' COLLATE NOCASE ORDER BY ordinal_position',
+            )->fetchAll(\PDO::FETCH_NUM));
+        } catch (\PDOException) {
+            return null;
+        }
+    }
+
+    /**
+     * @param list<array{0: mixed, 1: mixed, 2: mixed, 3: mixed}> $columns
+     *
+     * @return array<string, array{type: string, scale: int, extra: string}>
+     */
+    private static function byName(array $columns): array
+    {
+        $byName = [];
+        foreach ($columns as [$name, $type, $scale, $extra]) {
+            $byName[strtolower((string) $name)] = [
+                'type' => strtolower((string) $type),
+                'scale' => (int) $scale,
+                'extra' => strtolower((string) $extra),
+            ];
+        }
+
+        return $byName;
     }
 
     /**
@@ -59,22 +146,34 @@ final class Schema
     /**
      * The columns of a table in their order, by name in lower case.
      *
-     * @return array<string, array{type: string, scale: int, extra: string}> Empty for a table that is unknown or temporary.
+     * @return array<string, array{type: string, scale: int, extra: string}> Empty for a table that is unknown.
      */
     public function columns(string $table): array
     {
-        if (!isset($this->columns[$table])) {
-            $this->columns[$table] = [];
-            foreach (($this->describe)($table) as [$name, $type, $scale, $extra]) {
-                $this->columns[$table][strtolower((string) $name)] = [
-                    'type' => strtolower((string) $type),
-                    'scale' => (int) $scale,
-                    'extra' => strtolower((string) $extra),
-                ];
-            }
-        }
+        // What describes a table does not know the temporary one that hides it.
+        return $this->columns[$table] ??= $this->isTemporary($table)
+            ? $this->records('temp._wp_sqlite_mysql_information_schema_tmp_columns', $table) ?? []
+            : self::byName(($this->describe)($table));
+    }
 
-        return $this->columns[$table];
+    private function isTemporary(string $table): bool
+    {
+        return $this->pdo->query("SELECT 1 FROM sqlite_temp_master WHERE type = 'table' AND name = " . $this->pdo->quote($table) . ' COLLATE NOCASE')->fetchColumn() !== false;
+    }
+
+    /** Forget everything if another connection has changed a table. */
+    public function refresh(): void
+    {
+        try {
+            $version = (int) $this->pdo->query('PRAGMA main.schema_version')->fetchColumn();
+        } catch (\PDOException) {
+            // The database is locked: the statement itself will say so.
+            return;
+        }
+        if ($version !== $this->version) {
+            $this->forget();
+            $this->version = $version;
+        }
     }
 
     /** Forget everything: a statement may have changed a table. */
@@ -82,6 +181,8 @@ final class Schema
     {
         $this->storage = [];
         $this->columns = [];
+        $this->types = [];
         $this->binary = [];
+        $this->dates = null;
     }
 }

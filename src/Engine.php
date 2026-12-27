@@ -55,9 +55,11 @@ final class Engine
             'SELECT COLUMN_NAME, DATA_TYPE, NUMERIC_SCALE, EXTRA FROM information_schema.columns'
             . ' WHERE table_schema = DATABASE() AND table_name = ' . $this->pdo->quote($table) . ' ORDER BY ORDINAL_POSITION',
         )->fetchAll(\PDO::FETCH_NUM));
+        // Until the translator is loaded and tells.
+        $this->schema->zeroInDate = $this->sqlMode !== null && preg_match('~\b(?:NO_ZERO_IN_DATE|TRADITIONAL|DEFAULT)\b~i', $this->sqlMode) !== 1;
         $this->changes = new SchemaChanges(
             $pdo,
-            $this->query(...),
+            $this->fill(...),
             fn (string $sql): string => $this->lexical ? Rewriter::rewrite($sql, SqlScanner::scan($sql), $this->schema) : $sql,
         );
         $this->ids = new InsertIds($pdo, $this->schema);
@@ -167,6 +169,14 @@ final class Engine
         }
     }
 
+    /** Writes the rows of a table that has just been made, and may hide another one. */
+    private function fill(string $sql): Result
+    {
+        $this->schema->forget();
+
+        return $this->query($sql);
+    }
+
     /** A statement that is only for some versions of MySQL, as mysqldump writes them: /*!40101 SET … *\/. */
     private static function withoutVersion(string $sql): string
     {
@@ -202,7 +212,7 @@ final class Engine
             return false;
         }
         $target = PassthroughPolicy::writeTarget($kind, $skeleton);
-        // No columns: an unknown or temporary table. Let the translator handle it.
+        // No columns: an unknown table. Let the translator handle it.
         $columns = $target === null ? [] : $this->schema->columns($target['table']);
         foreach ($columns as $name => $column) {
             if (!isset(self::PLAIN_TYPES[$column['type']]) || str_contains($column['extra'], 'on update')
@@ -271,7 +281,8 @@ final class Engine
         } catch (\PDOException $e) {
             throw QueryException::from($e, $verb);
         } finally {
-            if (SchemaChanges::handles($verb)) {
+            if (SchemaChanges::handles($verb) || $verb === 'ROLLBACK') {
+                // SQLite undoes a temporary table too.
                 $this->schema->forget();
             } elseif ($verb === 'SET') {
                 $this->readModes($translator);
@@ -346,6 +357,7 @@ final class Engine
         $this->strict = $translator->is_sql_mode_active('STRICT_TRANS_TABLES')
             || $translator->is_sql_mode_active('STRICT_ALL_TABLES');
         $this->schema->strict = $this->strict;
+        $this->schema->zeroInDate = !$translator->is_sql_mode_active('NO_ZERO_IN_DATE');
         // With ANSI_QUOTES a double quote delimits an identifier, which the scanner reads as a string.
         // With PIPES_AS_CONCAT, "||" is not OR.
         $this->lexical = !$translator->is_sql_mode_active('ANSI_QUOTES') && !$translator->is_sql_mode_active('PIPES_AS_CONCAT');

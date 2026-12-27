@@ -130,12 +130,31 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
   accent-insensitive. Columns declared with a `_bin` collation, and what is
   computed from them, are case-sensitive. When such a column is compared with an
   ordinary one with `=` or `IN`, and nothing is computed, the one on the left
-  decides. Rows, as in `(a, b) = (1, 'x')`, are compared byte by byte.
-- `=` between a `DATE` column and a `DATETIME` column is never true, not even at
-  midnight. A function that chooses between the two, such as `COALESCE()`, gives
-  the `DATE` without a time.
-- A date column is compared as text with a plain number that is not a date of 8 or
-  14 digits: `day < 3000` and `day < 240101` are true for every row.
+  decides. Rows, as in `(a, b) = (1, 'x')`, are compared byte by byte. A `UNION`
+  whose first query has `DISTINCT`, `GROUP BY`, `HAVING` or `LIMIT` compares the
+  texts like that query, although another one has a `_bin` column. Older versions
+  of SQLite, such as 3.46, ignore the `DISTINCT` of the other queries.
+- What gives values of a `DATE` and a `DATETIME`, such as `UNION` or `COALESCE()`,
+  shows the `DATE` without a time, and `DISTINCT` takes it for another value.
+- A date in a row, or next to `IN (SELECT …)`, is only equal to a value of its own
+  type: `day IN (SELECT n FROM t)` does not find the number 20240105.
+- A `TIME` is compared with a `DATE` or a `DATETIME` as text. For MySQL it is a time
+  of today.
+- `DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second,
+  not even as `DATETIME(3)`. It is dropped and not rounded.
+- A date is compared as text with a text that is not a constant, such as a
+  `VARCHAR` column, or whose year has two digits, as in `'240101'`. MySQL reads a
+  date in that text.
+- `=` between a date and a number of less than six digits is never true, and MySQL
+  reads `0` as `0000-00-00` and `101` as `2000-01-01`. The other comparisons do.
+- A number that is computed, as in `made > 20240100 + 5`, or that is in a column,
+  is compared with a `DATETIME` as a number, and MySQL reads a date in some of them.
+- `day BETWEEN 20240101 AND 99999999` gives the later days. MySQL gives none, as
+  for any limit that is not a date, or a time for a `TIME`.
+- A comparison never fails: MySQL in strict mode refuses an `UPDATE` or a `DELETE`
+  with `day < 3000`, because 3000 is not a date.
+- `SELECT *` from `a JOIN b USING (x)`, or from a `NATURAL JOIN`, gives the columns
+  in the order of the tables. MySQL puts first the ones that they share.
 - `VARCHAR` lengths are not enforced.
 - Numbers follow SQLite: 64-bit signed integers, no unsigned types. Decimals
   are stored with the digits of their column but shown without the final zeros
@@ -146,7 +165,7 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
 - `UNION` may keep the last of two texts that are equal except for the case.
 - A string is a number for a comparison only when all of it is one. MySQL also
   reads `'12abc'` as 12 and `'abc'` as 0.
-- Two columns of different types, and a text column with `=` or `IN` and a
+- Two columns of different types that are not dates, and a text column with `=` or `IN` and a
   number (`code = 5` does not find `'05'`), are compared by SQLite's rules, so
   that indexes can be used.
 - `GROUP BY … WITH ROLLUP` is refused. So is a function that is in neither
@@ -226,6 +245,14 @@ of its own. After adding one, record the answers again:
 docker run --rm -d --name shim-reference -e MARIADB_ROOT_PASSWORD=x -e MARIADB_DATABASE=shim \
   -p 127.0.0.1:33999:3306 mariadb:11.8
 php tests/reference/record.php 'mysql:host=127.0.0.1;port=33999;dbname=shim' root x
+```
+
+`dates.php` makes thousands of statements that compare dates, in every place where
+a column may be. Only what MariaDB and MySQL answer alike counts, so it needs both:
+
+```sh
+docker run --rm -d --name shim-reference-mysql -e MYSQL_ROOT_PASSWORD=x -p 127.0.0.1:33998:3306 mysql:8.4
+php tests/reference/record-dates.php 'mysql:host=127.0.0.1;port=33999' 'mysql:host=127.0.0.1;port=33998' root x
 ```
 
 ## Licence

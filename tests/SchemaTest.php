@@ -70,4 +70,82 @@ final class SchemaTest extends TestCase
         self::assertFalse($schema->isBinary('t', 'b'));
         self::assertTrue($schema->isBinary('t', 'a'));
     }
+
+    public function testTheTypeOfAColumnIsReadWithoutTheTranslator(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE T (Id INT, Day DATE)');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
+        self::assertSame(['date', 'int', null, null], [$schema->type('t', 'DAY'), $schema->type('T', 'id'), $schema->type('t', 'nope'), $schema->type('nope', 'id')]);
+
+        // The table that hides it.
+        $engine->query('CREATE TEMPORARY TABLE t (day VARCHAR(9))');
+        self::assertSame('date', $schema->type('t', 'day'));
+        $schema->forget();
+        self::assertSame(['varchar', null], [$schema->type('t', 'day'), $schema->type('t', 'id')]);
+    }
+
+    public function testTheNamesOfTheDates(): void
+    {
+        $schema = new Schema(mysql_shim_test_pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
+        self::assertTrue($schema->hasDate(['id']), 'The translator has not made its tables: it is not known.');
+
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (id INT, Day DATE, made DATETIME, ts TIMESTAMP NULL, at TIME, y YEAR, name TEXT)');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
+        $dates = static fn (): array => array_values(array_filter(['id', 'day', 'made', 'ts', 'at', 'y', 'name', 'other'], static fn (string $name): bool => $schema->hasDate(['x', $name])));
+        self::assertSame(['day', 'made', 'ts', 'at'], $dates());
+        self::assertFalse($schema->hasDate([]));
+
+        $engine->query('CREATE TEMPORARY TABLE u (other DATE)');
+        self::assertSame(['day', 'made', 'ts', 'at'], $dates());
+        $schema->forget();
+        self::assertSame(['day', 'made', 'ts', 'at', 'other'], $dates());
+    }
+
+    public function testWhatAnotherConnectionChanges(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'shim');
+        [$here, $there] = [Engine::open($path, ['translator' => MYSQL_SHIM_TRANSLATOR]), Engine::open($path, ['translator' => MYSQL_SHIM_TRANSLATOR])];
+        try {
+            $here->query('CREATE TABLE one (id INT, fresh INT, n INT)');
+            self::assertSame([], $here->query('SELECT id FROM one WHERE fresh = n')->rows);
+            $there->query('CREATE TABLE two (id INT, fresh DATE, n INT)');
+            $there->query("INSERT INTO two VALUES (1, '2024-01-05', 20240105)");
+            self::assertEquals([[1]], $here->query('SELECT id FROM two WHERE fresh = n')->rows);
+            self::assertSame([], $here->query('SELECT id FROM two WHERE fresh < 3000')->rows);
+            $there->query('DROP TABLE two');
+            $there->query('CREATE TABLE two (id INT, fresh VARCHAR(20), n INT)');
+            $there->query("INSERT INTO two VALUES (1, '2024-01-05', 20240105)");
+            self::assertEquals([[1]], $here->query('SELECT id FROM two WHERE fresh < 3000')->rows);
+        } finally {
+            unset($here, $there);
+            array_map(unlink(...), glob($path . '*') ?: []);
+        }
+    }
+
+    public function testTheColumnsOfATemporaryTable(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (id INT)');
+        $engine->query('CREATE TEMPORARY TABLE T (Id INT AUTO_INCREMENT PRIMARY KEY, price DECIMAL(8,3), day DATE)');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
+
+        self::assertSame([
+            'id' => ['type' => 'int', 'scale' => 0, 'extra' => 'auto_increment'],
+            'price' => ['type' => 'decimal', 'scale' => 3, 'extra' => ''],
+            'day' => ['type' => 'date', 'scale' => 0, 'extra' => ''],
+        ], $schema->columns('t'));
+        self::assertSame(['id' => 'INTEGER', 'price' => 'REAL', 'day' => 'TEXT'], $schema->stored('t'));
+
+        // One that the translator did not make.
+        $engine->pdo()->exec('CREATE TEMPORARY TABLE own (id INTEGER)');
+        self::assertSame([[], null], [$schema->columns('own'), $schema->type('own', 'id')]);
+    }
+
+    public function testTheTypeOfAColumnBeforeTheTranslatorHasItsTables(): void
+    {
+        $schema = new Schema(mysql_shim_test_pdo(), static fn (string $table): array => [['Day', 'DATE', null, null]]);
+        self::assertSame('date', $schema->type('t', 'day'));
+    }
 }

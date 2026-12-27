@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace MysqlShim\Tests;
 
+use MysqlShim\Engine;
+use MysqlShim\Expressions;
 use MysqlShim\Rewriter;
+use MysqlShim\ScannedSql;
 use MysqlShim\Schema;
 use MysqlShim\SqlScanner;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -65,7 +68,7 @@ final class ExpressionsTest extends TestCase
         yield 'a column nobody knows' => ['SELECT 1 FROM a WHERE nope > 1 AND c.x > 1', 'SELECT 1 FROM a WHERE nope > 1 AND c.x > 1'];
         yield 'before the table is known' => ['SELECT x > 18 FROM a', 'SELECT x + 0 > 18 AS `x > 18` FROM a'];
         yield 'another name for the column' => ['SELECT x AS k, n AS m FROM a HAVING k > 18 AND m > 18', 'SELECT x AS k, n AS m FROM a HAVING k + 0 > 18 AND m > 18'];
-        yield 'the name of another column' => ['SELECT n AS x FROM a HAVING x > 18', 'SELECT n AS x FROM a HAVING x > 18'];
+        yield 'the name of another column' => ['SELECT n AS x FROM a HAVING x > 18', 'SELECT n AS x FROM a HAVING (n) > 18'];
         yield 'a column of a subquery' => ['SELECT 1 FROM (SELECT x AS k, n AS m FROM a) q WHERE q.k > 18 AND q.m > 18', 'SELECT 1 FROM (SELECT x AS k, n AS m FROM a) q WHERE q.k + 0 > 18 AND q.m > 18'];
         yield 'one name for two columns' => ['SELECT 1 FROM (SELECT x AS k FROM a) p, (SELECT n AS k FROM a) q WHERE q.k > 18', 'SELECT 1 FROM (SELECT x AS k FROM a) p, (SELECT n AS k FROM a) q WHERE q.k > 18'];
 
@@ -76,7 +79,7 @@ final class ExpressionsTest extends TestCase
         yield 'coalesce of both, string first' => ["SELECT 1 FROM a WHERE '5' <= IFNULL(n, x)", "SELECT 1 FROM a WHERE '5' <= CAST(IFNULL(n, x) AS CHAR)"];
         yield 'coalesce of both, equality' => ["SELECT 1 FROM a WHERE IFNULL(n, x) = '5'", "SELECT 1 FROM a WHERE IFNULL(n, x) IN ('5', 5)"];
         yield 'coalesce of both, in a list' => ["SELECT 1 FROM a WHERE IFNULL(n, x) IN ('5', 6)", "SELECT 1 FROM a WHERE IFNULL(n, x) COLLATE NOCASE IN ('5', 5, 6, '6')"];
-        yield 'coalesce of both, in a range' => ["SELECT 1 FROM a WHERE IFNULL(n, x) BETWEEN '5' AND '7'", "SELECT 1 FROM a WHERE CAST(IFNULL(n, x) AS CHAR) BETWEEN '5' AND '7'"];
+        yield 'coalesce of both, in a range' => ["SELECT 1 FROM a WHERE IFNULL(n, x) BETWEEN '5' AND '7'", "SELECT 1 FROM a WHERE CAST(IFNULL(n, x) AS CHAR) COLLATE NOCASE BETWEEN '5' AND '7'"];
         yield 'coalesce of both, in a range of numbers' => ['SELECT 1 FROM a WHERE IFNULL(n, x) BETWEEN 5 AND 7', 'SELECT 1 FROM a WHERE IFNULL(n, x) + 0 BETWEEN 5 AND 7'];
         yield 'coalesce of both with a text column' => ['SELECT 1 FROM a WHERE IFNULL(n, x) = lt', 'SELECT 1 FROM a WHERE CAST(IFNULL(n, x) AS CHAR) = lt'];
         yield 'a text column with a coalesce of both' => ['SELECT 1 FROM a WHERE lt = IFNULL(n, x)', 'SELECT 1 FROM a WHERE lt = CAST(IFNULL(n, x) AS CHAR)'];
@@ -181,11 +184,11 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'cte with names' => [
             "WITH q (name, c) AS (SELECT x, COUNT(*) FROM a GROUP BY x) SELECT name FROM q WHERE c > '1' AND name > '1' AND q.name > 1",
-            "WITH q (name, c) AS (SELECT x, COUNT(*) FROM a GROUP BY x) SELECT name FROM q WHERE c > 1 AND mysql_compare(quote(name), '1') > 0 AND q.name + 0 > 1",
+            "WITH q (name, c) AS (SELECT x, COUNT(*) FROM a GROUP BY x) SELECT name FROM q WHERE c > 1 AND name > '1' AND q.name + 0 > 1",
         ];
         yield 'recursive cte' => [
             "WITH RECURSIVE r (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < '5') SELECT n FROM r WHERE r.n > '3'",
-            "WITH RECURSIVE r (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE mysql_compare(quote(n), '5') < 0) SELECT n FROM r WHERE mysql_compare(quote(r.n), '3') > 0",
+            'WITH RECURSIVE r (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 5) SELECT n FROM r WHERE r.n > 3',
         ];
         yield 'two ctes' => [
             "WITH p AS (SELECT n + 1 AS k FROM a), q AS (SELECT x AS k2 FROM a) SELECT 1 FROM p, q WHERE p.k > '1' AND q.k2 > 1",
@@ -261,15 +264,117 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'one name, two types' => [
             "SELECT 1 FROM (SELECT n + 1 AS k FROM a) p, (SELECT CONCAT(x) AS k FROM a) q WHERE p.k > '18'",
-            "SELECT 1 FROM (SELECT n + 1 AS k FROM a) p, (SELECT CONCAT(x) AS k FROM a) q WHERE mysql_compare(quote(p.k), '18') > 0",
+            'SELECT 1 FROM (SELECT n + 1 AS k FROM a) p, (SELECT CONCAT(x) AS k FROM a) q WHERE p.k > 18',
         ];
         yield 'column of a subquery in capitals' => [
             "SELECT 1 FROM (SELECT n + 1 AS k FROM a) Q WHERE Q.K > '18' AND q.k < '20'",
             'SELECT 1 FROM (SELECT n + 1 AS k FROM a) Q WHERE Q.K > 18 AND q.k < 20',
         ];
         yield 'unknown column of a subquery' => [
-            "SELECT 1 FROM (SELECT * FROM a) q WHERE q.k > '18' AND q.k > 18",
-            "SELECT 1 FROM (SELECT * FROM a) q WHERE mysql_compare(quote(q.k), '18') > 0 AND q.k + 0 > 18",
+            "SELECT 1 FROM (SELECT * FROM (SELECT z.* FROM nobody_knows z) p) q WHERE q.k > '18' AND q.k > 18 AND k > 18",
+            "SELECT 1 FROM (SELECT * FROM (SELECT z.* FROM nobody_knows z) p) q WHERE mysql_compare(quote(q.k), '18') > 0 AND q.k + 0 > 18 AND k > 18",
+        ];
+        yield 'column of a star' => [
+            "SELECT 1 FROM (SELECT y.*, 'a' AS lit FROM (SELECT a.*, n + 1 AS k FROM a) y) q WHERE q.k > '18' AND n > '5' AND q.x > 5 AND q.lit > 5 AND lt > 5",
+            "SELECT 1 FROM (SELECT y.*, 'a' AS lit FROM (SELECT a.*, n + 1 AS k FROM a) y) q WHERE q.k > 18 AND n > '5' AND q.x + 0 > 5 AND q.lit + 0 > 5 AND lt + 0 > 5",
+        ];
+        yield 'column without an alias' => [
+            "SELECT 1 FROM (SELECT COUNT(*), n + 1, CONCAT(x, 'a'), MAX(day) FROM a) q WHERE q.`COUNT(*)` > '3' AND `n + 1` = '3' AND q.`CONCAT(x, 'a')` > 3 AND q.`MAX(day)` = '2024-1-5'",
+            "SELECT 1 FROM (SELECT COUNT(*), n + 1, CONCAT(x, 'a'), MAX(day) FROM a) q WHERE q.`COUNT(*)` > 3 AND `n + 1` = 3 AND q.`CONCAT(x, 'a')` + 0 > 3 AND q.`MAX(day)` = '2024-01-05'",
+        ];
+        yield 'query in more parentheses' => [
+            "WITH p AS (((SELECT COUNT(*) AS c FROM a))) SELECT 1 FROM ((SELECT day, n + 1 AS k FROM a)) q, p WHERE q.day = 20240105 AND k > '5' AND p.c > '3'",
+            "WITH p AS (((SELECT COUNT(*) AS c FROM a))) SELECT 1 FROM ((SELECT day, n + 1 AS k FROM a)) q, p WHERE q.day = '2024-01-05' AND k > 5 AND p.c > 3",
+        ];
+        yield 'star with the name of the database' => [
+            "SELECT 1 FROM (SELECT Moodle.`A`.*, b.* FROM a, b) q WHERE q.lt > 5 AND q.name > 5 AND q.d > '5'",
+            "SELECT 1 FROM (SELECT Moodle.`A`.*, b.* FROM a, b) q WHERE q.lt + 0 > 5 AND q.name + 0 > 5 AND q.d > '5'",
+        ];
+        yield 'the name of another column, by clause' => [
+            "SELECT n AS x, x AS n FROM a WHERE x > 5 GROUP BY day HAVING x > 5 AND MAX(x) > 5 AND n > 5 ORDER BY x > 5, MAX(n) > '5', x",
+            'SELECT n AS x, x AS n FROM a WHERE x + 0 > 5 GROUP BY day HAVING (n) > 5 AND MAX(x) + 0 > 5 AND (x) + 0 > 5 ORDER BY x + 0 > 5, MAX(n) > 5, x',
+        ];
+        yield 'the name of a column of GROUP BY' => [
+            'SELECT n + 1 AS x, a.id AS id FROM a GROUP BY a.x, id HAVING x > 5 AND id > 5 AND GROUP_CONCAT(x ORDER BY x) > 5',
+            'SELECT n + 1 AS x, a.id AS id FROM a GROUP BY a.x, id HAVING (a.x) + 0 > 5 AND id > 5 AND GROUP_CONCAT(x ORDER BY x) + 0 > 5',
+        ];
+        yield 'the name of a column of GROUP BY that two tables have' => [
+            "SELECT a.id + 1 AS x, a.x AS name FROM a JOIN b ON b.id = a.id GROUP BY a.id, b.x HAVING x > '5' AND name > 5",
+            "SELECT a.id + 1 AS x, a.x AS name FROM a JOIN b ON b.id = a.id GROUP BY a.id, b.x HAVING (b.x) > '5' AND (a.x) + 0 > 5",
+        ];
+        yield 'a binary column in one query of a union' => [
+            "SELECT CONCAT(t, '') k, num, t FROM c UNION SELECT CONCAT(bin, ''), num, bin FROM c ORDER BY 1, k, 2",
+            "SELECT CONCAT(t, '') COLLATE `BINARY` k, num, t COLLATE `BINARY` AS `t` FROM c UNION SELECT CONCAT(bin, ''), num, bin FROM c ORDER BY 1, k COLLATE `BINARY`, 2",
+        ];
+        yield 'a binary column after a star of a union' => [
+            "(SELECT q.*, CONCAT(t, '') k FROM (SELECT num, day FROM c) q, c) EXCEPT (SELECT 1, 2, bin FROM c)",
+            "SELECT q.*, CONCAT(t, '') COLLATE `BINARY` k FROM (SELECT num, day FROM c) q, c EXCEPT SELECT 1, 2, bin FROM c",
+        ];
+        yield 'a star of a subquery without repeated rows' => [
+            "SELECT DISTINCT q.*, CONCAT(t, '') k FROM (SELECT t FROM c) q UNION SELECT q.*, t FROM (SELECT t FROM c) q",
+            "SELECT DISTINCT q.*, CONCAT(t, '') COLLATE NOCASE k FROM (SELECT t FROM c) q UNION SELECT q.*, t FROM (SELECT t FROM c) q",
+        ];
+        yield 'a computed column of a subquery with a binary one' => [
+            "SELECT 1 FROM (SELECT DISTINCT CONCAT(t, '') AS k FROM c) q JOIN c ON q.k = c.bin AND q.k = c.t",
+            "SELECT 1 FROM (SELECT DISTINCT CONCAT(t, '') COLLATE NOCASE AS k FROM c) q JOIN c ON q.k COLLATE `BINARY` = c.bin AND q.k = c.t",
+        ];
+        yield 'a union that may start with the query that is not binary' => [
+            'SELECT MAX(k), COUNT(DISTINCT q.k) FROM (SELECT t AS k, bin AS l FROM c UNION ALL SELECT bin, bin FROM c) q WHERE k = l AND l = k GROUP BY k, l ORDER BY k',
+            'SELECT MAX(k COLLATE `BINARY`) AS `MAX(k)`, COUNT(DISTINCT q.k COLLATE `BINARY`) AS `COUNT(DISTINCT q.k)` FROM (SELECT t AS k, bin AS l FROM c UNION ALL SELECT bin, bin FROM c) q WHERE k COLLATE `BINARY` = l AND l = k GROUP BY k COLLATE `BINARY`, l ORDER BY k COLLATE `BINARY`',
+        ];
+        yield 'numbers and strings in a union' => [
+            "SELECT 1 FROM (SELECT num AS k FROM c UNION ALL SELECT CONCAT(t, '') FROM c) q, c WHERE k = c.t AND CONCAT(k, '') = k",
+            "SELECT 1 FROM (SELECT num AS k FROM c UNION ALL SELECT CONCAT(t, '') FROM c) q, c WHERE CAST(k AS CHAR) = c.t AND CONCAT(k, '') COLLATE NOCASE = CAST(k AS CHAR)",
+        ];
+        yield 'the repeated rows of another query are not of the union' => [
+            "SELECT DISTINCT CONCAT(t, '') FROM c WHERE t IN (SELECT bin FROM c UNION ALL SELECT CONCAT(t, '') FROM c)",
+            "SELECT DISTINCT CONCAT(t, '') COLLATE NOCASE AS `CONCAT(t, '')` FROM c WHERE t IN (SELECT bin FROM c UNION ALL SELECT CONCAT(t, '') FROM c)",
+        ];
+        foreach (['JOIN %s USING (`ID`)', 'NATURAL JOIN %s', 'NATURAL LEFT JOIN %s'] as $join) {
+            $from = '(SELECT id, x AS k FROM a) p ' . sprintf($join, '(SELECT id, day, n FROM a) r');
+            yield "star with a shared column: $join" => [
+                "WITH q (i, k, d, m) AS (SELECT * FROM $from) SELECT 1 FROM q WHERE k > 5 AND d > 3000 AND m > '5'",
+                "WITH q (i, k, d, m) AS (SELECT * FROM $from) SELECT 1 FROM q WHERE k + 0 > 5 AND (REPLACE(d, '-', '') + 0) > 3000 AND m > '5'",
+            ];
+        }
+        foreach (["JOIN (b JOIN c ON b.name = c.t AND day <> 'x') USING (day)", "NATURAL JOIN (b JOIN c ON b.name = c.t AND day <> 'x')", 'JOIN b USING (day)', 'NATURAL LEFT JOIN b'] as $join) {
+            $from = "(SELECT x, CONCAT(day, '') AS day FROM a) p $join";
+            yield "a column with two types that two tables share is the one of the first: $join" => [
+                "SELECT 1 FROM $from WHERE day > 5",
+                str_replace("day <> 'x'", "day COLLATE NOCASE <> 'x'", "SELECT 1 FROM $from WHERE day + 0 > 5"),
+            ];
+        }
+        yield 'a column of a union keeps its name' => [
+            'SELECT c.t, (c.t), `c`.`t`, ((t)) FROM c UNION SELECT bin, bin, bin, bin FROM c',
+            'SELECT c.t COLLATE `BINARY` AS `t`, (c.t) COLLATE `BINARY` AS `t`, `c`.`t` COLLATE `BINARY` AS `t`, ((t)) COLLATE `BINARY` AS `t` FROM c UNION SELECT bin, bin, bin, bin FROM c',
+        ];
+        yield 'the second query of a union reads the names outside' => [
+            'SELECT 1 FROM a WHERE EXISTS (SELECT 1 FROM (SELECT x AS day FROM a) q WHERE day > 5 UNION (SELECT 1 FROM b WHERE day = 20240105))',
+            "SELECT 1 FROM a WHERE EXISTS (SELECT 1 FROM (SELECT x AS day FROM a) q WHERE day + 0 > 5 UNION SELECT 1 FROM b WHERE day = '2024-01-05')",
+        ];
+        yield 'a column with two types in a union' => [
+            "SELECT 1 FROM (SELECT x FROM a UNION ALL SELECT num FROM c) q WHERE x > 5 AND x > '5'",
+            "SELECT 1 FROM (SELECT x FROM a UNION ALL SELECT num FROM c) q WHERE x + 0 > 5 AND CAST(x AS CHAR) > '5'",
+        ];
+        yield 'order of a union' => [
+            "SELECT x FROM a UNION SELECT CONCAT(name, '') FROM b ORDER BY x",
+            "SELECT x FROM a UNION SELECT CONCAT(name, '') COLLATE NOCASE AS `CONCAT(name, '')` FROM b ORDER BY x COLLATE NOCASE",
+        ];
+        yield 'a name of WITH, only in its query' => [
+            'SELECT 1 FROM (WITH a AS (SELECT num AS x FROM c) SELECT x FROM a WHERE x > 5) q JOIN a ON a.x > 5 AND q.x > 5',
+            'SELECT 1 FROM (WITH a AS (SELECT num AS x FROM c) SELECT x FROM a WHERE x > 5) q JOIN a ON a.x + 0 > 5 AND q.x > 5',
+        ];
+        yield 'index hints' => [
+            'UPDATE a USE INDEX FOR ORDER BY (b, c) IGNORE KEY (mixed) SET d = 1.26666, day = 20240105 WHERE x > 5 AND id IN (1, 2)',
+            "UPDATE a USE INDEX FOR ORDER BY (b, c) IGNORE KEY (mixed) SET d = 1.267, day = '2024-01-05' WHERE x + 0 > 5 AND id IN (1, 2)",
+        ];
+        yield 'not an index hint' => [
+            'UPDATE IGNORE a SET d = 1.26666, n = (1 + 2) WHERE day = 20240105',
+            "UPDATE IGNORE a SET d = 1.267, n = (1 + 2) WHERE day = '2024-01-05'",
+        ];
+        yield 'partitions' => [
+            'SELECT 1 FROM a PARTITION (b, c) WHERE x > 5 AND day = 20240105',
+            "SELECT 1 FROM a PARTITION (b, c) WHERE x + 0 > 5 AND day = '2024-01-05'",
         ];
         yield 'union without spaces' => [
             '(SELECT 1)UNION ALL(SELECT 2)',
@@ -554,8 +659,15 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'union of a binary column' => [
             "SELECT CONCAT(bin, '') k FROM c UNION SELECT bin FROM c",
-            "SELECT CONCAT(bin, '') k FROM c UNION SELECT bin FROM c",
+            "SELECT CONCAT(bin, '') COLLATE `BINARY` k FROM c UNION SELECT bin FROM c",
         ];
+        yield 'union of a binary column, and a query that compares before' => [
+            "SELECT bin k FROM c UNION SELECT DISTINCT CONCAT(t, '') FROM c UNION SELECT t k FROM c GROUP BY k",
+            "SELECT bin k FROM c UNION SELECT DISTINCT CONCAT(t, '') COLLATE NOCASE AS `CONCAT(t, '')` FROM c UNION SELECT t k FROM c GROUP BY k",
+        ];
+        foreach (['SELECT DISTINCT t k FROM c', 'SELECT t k FROM c GROUP BY k', "SELECT t k FROM c HAVING k = 'x'"] as $first) {
+            yield "union with a binary column after: $first" => ["$first UNION SELECT bin FROM c GROUP BY 1", "$first UNION SELECT bin FROM c GROUP BY 1"];
+        }
         yield 'distinct keeps its place' => [
             "SELECT DISTINCT SQL_NO_CACHE CONCAT(t, '') k, num FROM c WHERE t IN (SELECT CONCAT(t, '') FROM c)",
             "SELECT DISTINCT CONCAT(t, '') COLLATE NOCASE k, num FROM c WHERE t IN (SELECT CONCAT(t, '') FROM c)",
@@ -610,7 +722,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'columns that hold dates' => [
             'SELECT 1 FROM c WHERE day < made AND made > day AND day < stamp AND made < stamp AND day <= day AND made < num',
-            "SELECT 1 FROM c WHERE CONCAT(day, ' 00:00:00') < made AND made > CONCAT(day, ' 00:00:00') AND CONCAT(day, ' 00:00:00') < stamp AND made < stamp AND day <= day AND made < num",
+            "SELECT 1 FROM c WHERE CONCAT(day, ' 00:00:00') < made AND made > CONCAT(day, ' 00:00:00') AND CONCAT(day, ' 00:00:00') < stamp AND made < stamp AND day <= day AND (REPLACE(REPLACE(REPLACE(made, '-', ''), ':', ''), ' ', '') + 0) < num",
         ];
         yield 'dates that are computed' => [
             "SELECT 1 FROM c WHERE DATE(made) = '2024-1-5' AND made = DATE(stamp) AND NOW() > '2024-1-5' AND LAST_DAY(day) < 20240105 AND CAST(stamp AS DATETIME) = '2024-1-5'",
@@ -626,7 +738,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'dates as numbers' => [
             'SELECT day + 0 k, made * 1 l, CAST(day AS SIGNED) m, made - day n, -day o FROM c WHERE day + 1 > 20240105',
-            "SELECT (DATE_FORMAT(day, '%Y%m%d') + 0) + 0 k, (DATE_FORMAT(made, '%Y%m%d%H%i%s') + 0) * 1 l, CAST((DATE_FORMAT(day, '%Y%m%d') + 0) AS SIGNED) m, (DATE_FORMAT(made, '%Y%m%d%H%i%s') + 0) - (DATE_FORMAT(day, '%Y%m%d') + 0) n, -(DATE_FORMAT(day, '%Y%m%d') + 0) o FROM c WHERE (DATE_FORMAT(day, '%Y%m%d') + 0) + 1 > 20240105",
+            "SELECT (REPLACE(day, '-', '') + 0) + 0 k, (REPLACE(REPLACE(REPLACE(made, '-', ''), ':', ''), ' ', '') + 0) * 1 l, CAST((REPLACE(day, '-', '') + 0) AS SIGNED) m, (REPLACE(REPLACE(REPLACE(made, '-', ''), ':', ''), ' ', '') + 0) - (REPLACE(day, '-', '') + 0) n, -(REPLACE(day, '-', '') + 0) o FROM c WHERE (REPLACE(day, '-', '') + 0) + 1 > 20240105",
         ];
         yield 'casts of dates' => [
             "SELECT CAST('2024-1-5' AS DATE) k, CAST(20240105 AS DATETIME) l, CAST('x' AS DATE) m, CAST(made AS TIME) n, CAST(day AS DATE) o, CAST(t AS DATETIME) p, CONVERT(made, DATE) q FROM c",
@@ -646,7 +758,23 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'dates that are chosen' => [
             "SELECT 1 FROM c WHERE MAX(made) = '2024-1-5' AND COALESCE(day, NULL) = '2024-1-5' AND IF(num, day, day) = '2024-1-5' AND NULLIF(day, t) = '2024-1-5' AND GREATEST(day, made) = '2024-1-5' AND ELT(num, day) = '2024-1-5' AND IFNULL(t, day) = '2024-1-5'",
-            "SELECT 1 FROM c WHERE MAX(made) = '2024-01-05 00:00:00' AND COALESCE(day, NULL) = '2024-01-05' AND IF(num, day, day) = '2024-01-05' AND NULLIF(day, t) = '2024-01-05' AND GREATEST(day, made) COLLATE NOCASE = CONCAT('2024', '-1-5') AND ELT(num, day) COLLATE NOCASE = CONCAT('2024', '-1-5') AND IFNULL(t, day) COLLATE NOCASE = CONCAT('2024', '-1-5')",
+            "SELECT 1 FROM c WHERE MAX(made) = '2024-01-05 00:00:00' AND COALESCE(day, NULL) = '2024-01-05' AND IF(num, day, day) = '2024-01-05' AND NULLIF(day, t) = '2024-01-05' AND CONCAT(GREATEST(day, made), SUBSTRING(' 00:00:00', LENGTH(GREATEST(day, made)) - 9)) = '2024-01-05 00:00:00' AND ELT(num, day) COLLATE NOCASE = CONCAT('2024', '-1-5') AND IFNULL(t, day) COLLATE NOCASE = CONCAT('2024', '-1-5')",
+        ];
+        yield 'dates with and without a time' => [
+            'SELECT 1 FROM (SELECT day AS d FROM c UNION ALL SELECT made FROM c) q WHERE d > 20240105 AND d + 0 > 5 AND d IN (20240105) AND CAST(d AS SIGNED) > 5 AND DATE_ADD(d, INTERVAL 1 HOUR) = 20240105',
+            "SELECT 1 FROM (SELECT day AS d FROM c UNION ALL SELECT made FROM c) q WHERE CONCAT(d, SUBSTRING(' 00:00:00', LENGTH(d) - 9)) > '2024-01-05 00:00:00' AND (REPLACE(REPLACE(REPLACE(CONCAT(d, SUBSTRING(' 00:00:00', LENGTH(d) - 9)), '-', ''), ':', ''), ' ', '') + 0) + 0 > 5 AND CONCAT(d, SUBSTRING(' 00:00:00', LENGTH(d) - 9)) IN ('2024-01-05 00:00:00') AND CAST((REPLACE(REPLACE(REPLACE(CONCAT(d, SUBSTRING(' 00:00:00', LENGTH(d) - 9)), '-', ''), ':', ''), ' ', '') + 0) AS SIGNED) > 5 AND DATE_ADD(d, INTERVAL 1 HOUR) = '2024-01-05 00:00:00'",
+        ];
+        yield 'names given to a subquery of HAVING' => [
+            "SELECT num + 0 AS k FROM c HAVING EXISTS (SELECT 1 FROM a WHERE k > '5' AND id IN (SELECT id FROM a WHERE k > '6')) AND EXISTS ((SELECT 1 FROM a WHERE k > '7') UNION (SELECT 1 FROM a WHERE k > '8'))",
+            'SELECT num + 0 AS k FROM c HAVING EXISTS (SELECT 1 FROM a WHERE k > 5 AND id IN (SELECT id FROM a WHERE k > 6)) AND EXISTS (SELECT 1 FROM a WHERE k > 7 UNION SELECT 1 FROM a WHERE k > 8)',
+        ];
+        yield 'names given to a subquery of ORDER BY' => [
+            "SELECT num + 0 AS k FROM c ORDER BY (SELECT k > '5'), (SELECT 1 FROM a WHERE k > '6')",
+            "SELECT num + 0 AS k FROM c ORDER BY (SELECT k > 5 AS `k > '5'`), (SELECT 1 FROM a WHERE k > 6)",
+        ];
+        yield 'names not given to a subquery of WHERE' => [
+            "SELECT num + 0 AS k FROM c WHERE EXISTS (SELECT 1 FROM a WHERE k > '5')",
+            "SELECT num + 0 AS k FROM c WHERE EXISTS (SELECT 1 FROM a WHERE k > '5')",
         ];
         yield 'dates of a case' => [
             "SELECT 1 FROM c WHERE CASE WHEN num THEN day ELSE NULL END = '2024-1-5' AND CASE WHEN num THEN day ELSE t END = '2024-1-5' AND CASE num WHEN 1 THEN made END = '2024-1-5'",
@@ -654,12 +782,33 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'dates of a query' => [
             "SELECT 1 FROM c WHERE (SELECT MAX(day) FROM c) = '2024-1-5' AND made > (SELECT day FROM c LIMIT 1) AND (SELECT t FROM c LIMIT 1) = '2024-1-5' AND (SELECT CONCAT(t, '') FROM c LIMIT 1) = '2024-1-5' AND (SELECT day FROM c UNION SELECT day FROM c) = '2024-1-5'",
-            "SELECT 1 FROM c WHERE (SELECT MAX(day) FROM c) = '2024-01-05' AND made > CONCAT((SELECT day FROM c LIMIT 1), ' 00:00:00') AND (SELECT t FROM c LIMIT 1) COLLATE NOCASE = CONCAT('2024', '-1-5') AND (SELECT CONCAT(t, '') FROM c LIMIT 1) COLLATE NOCASE = CONCAT('2024', '-1-5') AND (SELECT day FROM c UNION SELECT day FROM c) COLLATE NOCASE = '2024-1-5'",
+            "SELECT 1 FROM c WHERE (SELECT MAX(day) FROM c) = '2024-01-05' AND made > CONCAT((SELECT day FROM c LIMIT 1), ' 00:00:00') AND (SELECT t FROM c LIMIT 1) COLLATE NOCASE = CONCAT('2024', '-1-5') AND (SELECT CONCAT(t, '') FROM c LIMIT 1) COLLATE NOCASE = CONCAT('2024', '-1-5') AND (SELECT day FROM c UNION SELECT day FROM c) = '2024-01-05'",
         ];
         yield 'a date next to a computed text' => [
             "SELECT 1 FROM c WHERE CONCAT(day, '') = '2024-1-5' AND '2024-1-5' <> LOWER(t) AND CONCAT(day, '') IN ('2024-1-5', 'a') AND CONCAT(day, '') BETWEEN '2024-1-5' AND '2024-1-6' AND own(day) = '2024-1-5'",
             "SELECT 1 FROM c WHERE CONCAT(day, '') COLLATE NOCASE = CONCAT('2024', '-1-5') AND CONCAT('2024', '-1-5') COLLATE NOCASE <> LOWER(t) AND CONCAT(day, '') COLLATE NOCASE IN (CONCAT('2024', '-1-5'), 'a') AND CONCAT(day, '') COLLATE NOCASE BETWEEN CONCAT('2024', '-1-5') AND CONCAT('2024', '-1-6') AND own(day) COLLATE NOCASE = '2024-1-5'",
         ];
+    }
+
+    /** Each one reads the previous one twice, so this only ends if every name is looked up once. */
+    public function testManyQueriesThatReadTheSame(): void
+    {
+        $sql = 'WITH c0 AS (SELECT CONCAT(x) AS k FROM a)';
+        for ($i = 1; $i <= 40; ++$i) {
+            $sql .= ", c$i AS (SELECT k FROM c" . ($i - 1) . ' UNION ALL SELECT * FROM c' . ($i - 1) . ')';
+        }
+        self::assertSame("$sql SELECT 1 FROM c40 WHERE k + 0 > 5", self::rewrite("$sql SELECT 1 FROM c40 WHERE k > 5"));
+    }
+
+    /** Each query changes the place of every column, so that each name depends on all the others. */
+    public function testARecursiveQueryThatMovesItsColumns(): void
+    {
+        $columns = static fn (int $first): string => implode(', ', array_map(static fn (int $i): string => 'c' . (($i + $first) % 20), range(0, 19)));
+        $sql = "WITH RECURSIVE t ({$columns(0)}) AS (SELECT " . implode(', ', range(1, 20));
+        foreach ([1, 2, 3] as $first) {
+            $sql .= " UNION ALL SELECT {$columns($first)} FROM t";
+        }
+        self::assertSame("$sql) SELECT c0 FROM t WHERE c0 > 3 AND c1 > 3", self::rewrite("$sql) SELECT c0 FROM t WHERE c0 > '3' AND c1 > '3'"));
     }
 
     #[DataProvider('typedProvider')]
@@ -693,6 +842,37 @@ final class ExpressionsTest extends TestCase
         }
     }
 
+    /** A date and any other value, in any order and place, so that the answer does not depend on the rest of the statement. */
+    public function testTheQuickTestSeesEveryComparisonOfADate(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (id INT, `the day` DATE, made DATETIME, at TIME, n INT, s TEXT)');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
+        $dates = ['`the day`', 't.made', 'at', 't . made', '`t` . `the day`', '(made)', 'DATE(made)', 'NOW()'];
+        $others = ['n', 't.n', '`n`', '(n)', 's', 'id', '0', '5', '-5', '1.5', '20240105', "'5'", "'2024-1-5'", 'NULL', 'TRUE', 'n + 1', ...$dates];
+        $wrong = [];
+        foreach ($dates as $date) {
+            foreach ($others as $other) {
+                foreach ([[$date, $other], [$other, $date]] as [$a, $b]) {
+                    foreach (["$a = $b", "$a=$b", "$a != $b", "$a<>$b", "$a < $b", "$a <=> $b", "$a IN ($b)", "$a NOT IN(7, $b)", "$a IN ($b, 'x')", "$a BETWEEN $b AND 9", "$a NOT BETWEEN 'a' AND $b"] as $condition) {
+                        foreach (["SELECT s FROM t WHERE $condition", "DELETE FROM t WHERE id > 1 AND $condition", "SELECT s FROM t ORDER BY $condition", 'SELECT `the day` AS d, n AS k FROM t ORDER BY ' . str_replace(['`the day`', 't.n'], ['d', 'k'], $condition)] as $sql) {
+                            $scan = SqlScanner::scan($sql);
+                            if (!Rewriter::hasExpressions($scan, $schema) && self::numbered($scan) !== self::expressions($scan, $schema)) {
+                                $wrong[] = $sql;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self::assertSame([], $wrong);
+
+        // It has to say no to a search without dates, which is most of them.
+        foreach (['SELECT made FROM t WHERE id = 5 ORDER BY made', "SELECT * FROM t JOIN t u ON t.id = u.n WHERE t.s = 'x' AND u.id IN (1, 2)", 'SELECT `the day` FROM t WHERE n IN (id, 5) AND s IS NULL'] as $sql) {
+            self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan($sql), $schema), $sql);
+        }
+    }
+
     /** The quick test may only say no to a statement that would come out as it went in. */
     #[DataProvider('statementProvider')]
     public function testTheQuickTestMissesNothing(string $sql): void
@@ -704,12 +884,24 @@ final class ExpressionsTest extends TestCase
             return;
         }
 
+        self::assertSame(self::numbered($scan), self::expressions($scan, self::schema()));
+    }
+
+    private static function numbered(ScannedSql $scan): string
+    {
         $parts = explode('?', $scan->skeleton);
         $numbered = array_shift($parts);
         foreach ($parts as $i => $part) {
             $numbered .= "\0" . $i . "\0" . $part;
         }
+
+        return $numbered;
+    }
+
+    private static function expressions(ScannedSql $scan, Schema $schema): string
+    {
         $literals = $scan->literals;
-        self::assertSame($numbered, \MysqlShim\Expressions::rewrite($numbered, $literals, self::schema()));
+
+        return Expressions::rewrite(self::numbered($scan), $literals, $schema);
     }
 }

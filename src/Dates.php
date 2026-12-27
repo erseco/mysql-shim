@@ -13,10 +13,13 @@ namespace MysqlShim;
 final class Dates
 {
     /**
-     * @return array{date: string, time: string}|false|null Null for a text that is not written as a date,
-     *                                                      and false for a date or a time that does not exist.
+     * @param bool $zeros Whether the month and the day may be zero, which depends on the SQL mode.
+     *
+     * @return array{date: string, time: string}|false|null Null for a text that is not written as a date, or has
+     *                                                      zeros that the mode does not allow, and false for a
+     *                                                      date or a time that does not exist.
      */
-    public static function read(string $text): array|false|null
+    public static function read(string $text, bool $zeros = false): array|false|null
     {
         if (preg_match('~^(\d{4})(\d\d)(\d\d)(?:(\d\d)(\d\d)(\d\d))?$~D', $text, $match) !== 1
             && preg_match('~^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2})(\.\d+)?)?)?$~D', $text, $match) !== 1) {
@@ -27,11 +30,12 @@ final class Dates
         if ($hour > 23 || $minute > 59 || $second > 59) {
             return false;
         }
-        if ((int) $month === 0 || (int) $day === 0) {
-            // Whether a date may have zeros depends on the SQL mode: the translator knows.
+        $hasZeros = (int) $month === 0 || (int) $day === 0;
+        if ($hasZeros && !$zeros) {
+            // The translator knows what to do with it.
             return null;
         }
-        if (!checkdate((int) $month, (int) $day, max(1, (int) $year))) {
+        if ($hasZeros ? $month > 12 || $day > 31 : !checkdate((int) $month, (int) $day, max(1, (int) $year))) {
             return false;
         }
 
@@ -46,9 +50,9 @@ final class Dates
      *
      * @return string|false|null As read(): null leaves the text as it is.
      */
-    public static function toStore(string $type, string $text): string|false|null
+    public static function toStore(string $type, string $text, bool $zeros = false): string|false|null
     {
-        $date = self::read($text);
+        $date = self::read($text, $zeros);
         if (!is_array($date)) {
             return $date;
         }
@@ -63,14 +67,11 @@ final class Dates
     /**
      * A date to compare as text with a column: a DATE has no time, and any other time than
      * midnight comes after it.
+     *
+     * @param array{date: string, time: string} $date
      */
-    public static function toCompare(string $type, string $text): ?string
+    public static function compared(string $type, array $date): ?string
     {
-        $date = self::read($text);
-        if (!is_array($date)) {
-            return null;
-        }
-
         return match ($type) {
             'date' => $date['date'] . ($date['time'] === '00:00:00' ? '' : ' ' . $date['time']),
             'datetime', 'timestamp' => $date['date'] . ' ' . $date['time'],
@@ -78,9 +79,48 @@ final class Dates
         };
     }
 
-    /** The DATE_FORMAT() that writes a column as the number MySQL reads in it. */
-    public static function asNumber(string $type): ?string
+    /**
+     * The date that a number is for MySQL: 20240105 and 240105, maybe with a time in six more digits.
+     * To compare it, a month may have 31 days: 20240230 comes after 20240229. Decimals are a part of a second, or nothing
+     * without a time.
+     *
+     * @param string $number As it is written: +20240105, (20240105.0) or 2.0240105e7.
+     * @param bool   $zeros  Whether the month and the day may be zero, which depends on the SQL mode.
+     *
+     * @return array{date: string, time: string}|null
+     */
+    public static function fromNumber(string $number, bool $zeros): ?array
     {
-        return ['date' => '%Y%m%d', 'datetime' => '%Y%m%d%H%i%s', 'timestamp' => '%Y%m%d%H%i%s', 'time' => '%H%i%s'][$type] ?? null;
+        $number = trim($number, "+() \t\r\n");
+        if (preg_match('~^(?:\d+\.?\d*|\.\d+)e[+-]?\d+$~Di', $number) === 1) {
+            $number = sprintf('%.6F', (float) $number);
+        }
+        if (preg_match('~^(\d+)(?:\.(\d*))?$~D', $number, $match) !== 1) {
+            return null;
+        }
+        $digits = ltrim($match[1], '0');
+        $fraction = rtrim($match[2] ?? '', '0');
+        if ($digits === '') {
+            return $fraction === '' ? ['date' => '0000-00-00', 'time' => '00:00:00'] : null;
+        }
+        $length = strlen($digits);
+        if ($length < 3 || $digits === '100') {
+            return null;
+        }
+        if ($length <= 6 || ($length >= 9 && $length <= 12)) {
+            // Two digits for the year, from 1970 to 2069.
+            $digits = str_pad($digits, $length <= 6 ? 6 : 12, '0', STR_PAD_LEFT);
+            $digits = ((int) substr($digits, 0, 2) < 70 ? '20' : '19') . $digits;
+        }
+        if (preg_match('~^(\d{4})(\d\d)(\d\d)(?:(\d\d)(\d\d)(\d\d))?$~D', $digits, $match) !== 1) {
+            return null;
+        }
+        [, $year, $month, $day] = $match;
+        [$hour, $minute, $second] = [$match[4] ?? '00', $match[5] ?? '00', $match[6] ?? '00'];
+        if ($month > 12 || $day > 31 || $hour > 23 || $minute > 59 || $second > 59 || (!$zeros && ((int) $month === 0 || (int) $day === 0))) {
+            return null;
+        }
+
+        return ['date' => "$year-$month-$day", 'time' => "$hour:$minute:$second" . (isset($match[4]) && $fraction !== '' ? '.' . $fraction : '')];
     }
 }

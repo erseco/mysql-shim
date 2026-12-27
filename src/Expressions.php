@@ -40,10 +40,16 @@ final class Expressions
     private const NULL = 8;
     private const ROW = 9;
 
+    /** What comes before "*" or "t.*" in the name of an item that is a star, and not a text or an alias like that. */
+    private const STAR = "\0";
+
+    /** What sources() gives for a column that is in no table of the schema. */
+    private const NOBODY_KNOWS = [['kind' => self::NAME]];
+
     private const TOKENS = '~\s+(*MARK:space)'
         . '|\x00\d+\x00(*MARK:literal)'
         . '|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w$\x80-\xff])(*MARK:number)'
-        . '|@{0,2}(?:`(?:[^`]|``)*`|[\w$\x80-\xff]+)(?:\.(?:`(?:[^`]|``)*`|[\w$\x80-\xff]+|\*))*(*MARK:word)'
+        . '|@{0,2}(?:`(?:[^`]|``)*`|[\w$\x80-\xff]+)(?:\.(?:`(?:[^`]|``)*`|[\w$\x80-\xff]+|\*)|\s*\.\s*(?:`(?:[^`]|``)*`|[A-Za-z_$\x80-\xff][\w$\x80-\xff]*|\*))*(*MARK:word)'
         . '|(?:<=>|<>|!=|<=|>=|(?<![<>])=|<(?!<)|>(?!>))(*MARK:comparator)'
         . '|(?:<<|>>|\|\||&&|:=|.)(*MARK:sign)~s';
 
@@ -122,6 +128,8 @@ final class Expressions
     private const LAST_BITWISE = 3;
 
     private const DATE_TYPES = ['date' => true, 'datetime' => true, 'timestamp' => true, 'time' => true, 'year' => true];
+    /** What a date has between its digits. Without it, it is the number that MySQL reads. */
+    private const SEPARATORS = ['date' => ['-'], 'datetime' => ['-', ':', ' '], 'time' => [':']];
     private const INTEGER_TYPES = [
         'tinyint' => true, 'smallint' => true, 'mediumint' => true, 'int' => true, 'integer' => true, 'bigint' => true,
     ];
@@ -140,30 +148,55 @@ final class Expressions
 
     /** The part of the query being read. */
     private string $clause = '';
-    /** @var array<string, int> What the names given to expressions stand for. */
-    private array $aliases = [];
-    /** @var array<string, int> The same, as the previous pass found it. */
-    private array $known = [];
-    /** @var array<string, string> The columns that got another name. Empty when it stands for several. */
-    private array $sources = [];
-    /** @var array<string, true> Names of the subqueries in FROM and WITH. */
-    private array $subqueries = [];
-    /** @var array<string, string> Tables, by the name the statement uses for them. */
-    private array $tables = [];
+    /**
+     * Each query by the position of its SELECT; 0 is the rest of the statement. "from" has the tables and the
+     * subqueries it reads, by the name it uses for them, and the columns that each one shares with the ones before
+     * it, by USING or NATURAL ("*"). "joins" has their names again, with the same columns, and a list like this one
+     * for the ones in parentheses. "items" has the names and the values that it selects, and "aliases" is what
+     * aliases() says of the clause of the outer one where it is. They stay for the next pass.
+     *
+     * @var array<int, array{outer: int|null, aliases: string, items: array<int, array{string, array}>, from: array<string, array{table?: string, query?: int, shared: list<string>}>, joins?: list<array{string|array, list<string>}>}>
+     */
+    private array $scopes = [0 => ['outer' => null, 'aliases' => '', 'items' => [], 'from' => []]];
+    /** Whether there is a subquery where the names that the outer query gives can be used. */
+    private bool $isInAliases = false;
+    /** The query being read. */
+    private int $scope = 0;
+    /**
+     * The subqueries of FROM and WITH, by their position: the SELECTs that each one has, and the names that WITH gives
+     * to its columns.
+     *
+     * @var array<int, array{selects: list<int>, names: list<string>}>
+     */
+    private array $queries = [];
+    /** @var array<string, int> The ones that WITH gives a name to, where they can be used. */
+    private array $with = [];
+    /** @var array<int, true> The queries whose columns are being looked up. WITH RECURSIVE reads from itself. */
+    private array $following = [];
+    /** @var array<int, true> The ones that were found again meanwhile: what depends on them is not complete. */
+    private array $repeated = [];
+    /** @var array<int|string, list<array>> What was found for each query, and for each name. */
+    private array $found = [];
+    /** @var array<int, list<array{string|array, list<string>}>> The "joins" of each SELECT up to now, or the ones of the parentheses that are open. */
+    private array $joins = [];
+    /** @var array<int, true> The SELECTs that have parentheses open in FROM. */
+    private array $open = [];
+    /** @var array<int, true> The SELECTs, by position, where NATURAL comes before the next name. */
+    private array $natural = [];
     /** The table an INSERT writes to, and its columns. */
     private string $target = '';
     /** @var list<string>|null */
     private ?array $targetColumns = null;
     /** Whether the rows of the query being read are compared with each other: DISTINCT or UNION. */
     private bool $unique = false;
-    /** @var array<int, bool> Which values it selects are text that needs a collation. */
+    /** Where the UNION that removes repeated rows starts, whose queries are in $queries, or null outside one. */
+    private ?int $union = null;
+    /** @var array<int, string> The collations that the values it selects need. */
     private array $selected = [];
     /** @var array<string, array> The expressions it gives a name to, by that name. */
     private array $named = [];
-    /** @var array<string, true> Names of expressions that have a collation of their own. */
-    private array $collated = [];
-    /** @var array<string, true> Names of expressions that are compared byte by byte. */
-    private array $binary = [];
+    /** @var array<int, true> The places of the values that it selects, up to now. */
+    private array $items = [];
     /** Whether a name was used before the FROM that explains it. */
     private bool $early = false;
     private int $wrapped = 0;
@@ -205,12 +238,11 @@ final class Expressions
         if (!$pass->matchParentheses()) {
             return $sql;
         }
-        // A name may be used before the FROM that explains it. Once the tables are known, so
-        // are the names that depend on them.
-        for ($i = 0; $i < 3; ++$i) {
-            [$pass->known, $pass->aliases, $pass->sources] = [$pass->aliases, [], []];
+        // A name may be used before the FROM that explains it, and that may be a subquery with names of its own.
+        for ($i = 0; $i < 9; ++$i) {
+            $known = [$pass->scopes, $pass->queries];
             $rewritten = $pass->statement();
-            if ($rewritten === null || !$pass->early || ($i > 0 && $pass->aliases === $pass->known)) {
+            if ($rewritten === null || !$pass->early || [$pass->scopes, $pass->queries] === $known) {
                 break;
             }
         }
@@ -237,7 +269,7 @@ final class Expressions
 
     private function statement(): ?string
     {
-        [$this->at, $this->clause, $this->wrapped, $this->target, $this->targetColumns] = [0, '', 0, '', null];
+        [$this->at, $this->clause, $this->wrapped, $this->target, $this->targetColumns, $this->joins] = [0, '', 0, '', null, []];
         $text = $this->level(true)['text'];
 
         return $this->at === $this->count ? $text : null;
@@ -289,19 +321,25 @@ final class Expressions
      * @param bool $writes Whether an INSERT writes the rows of this query.
      * @param bool $window Whether it is what follows OVER.
      *
-     * @return array{text: string, kinds: list<int>, items: list<array|null>, query: bool, tail: bool, binary: bool}
-     *         "items" are the values it lists, null for one that is not a plain value; "tail" says that the query cannot be a part of a UNION as it is;
-     *         "binary" says that some value is compared byte by byte.
+     * @return array{text: string, kinds: list<int>, items: list<array|null>, selects: list<int>, query: bool, tail: bool, binary: bool}
+     *         "items" are the values it lists, null for one that is not a plain value; "selects" are the queries of a UNION, or the only one;
+     *         "tail" says that the query cannot be a part of a UNION as it is; "binary" says that some value is compared byte by byte.
      */
-    private function level(bool $top = false, bool $union = false, bool $writes = false, bool $window = false): array
+    private function level(bool $top = false, bool $union = false, bool $writes = false, bool $window = false, ?string $clause = null): array
     {
-        $outer = [$this->clause, $this->target, $this->targetColumns, $this->unique, $this->selected, $this->named];
+        $clause ??= $this->clause;
+        $outer = [$this->clause, $this->target, $this->targetColumns, $this->unique, $this->selected, $this->named, $this->items, $this->scope, $this->with, $this->union];
         $query = false;
         $tail = false;
         $binary = false;
-        $union = $union || $this->isUnion();
+        $start = $this->at;
+        if (!$union) {
+            $union = $this->isUnion();
+            $this->union = $union ? $start : null;
+        }
         $kinds = [];
         $items = [];
+        $selects = [];
         $item = 0;
         $text = $this->space();
         // Only at the start of a level, or after UNION, can a parenthesis hold a whole query of a UNION.
@@ -310,15 +348,17 @@ final class Expressions
         while ($this->at < $this->count && $this->tokens[$this->at] !== ')') {
             $token = $this->tokens[$this->at];
             if (($operand || $this->clause === 'INTO') && $token === '(' && $this->startsQuery($this->at) && $this->isOperand($top)) {
-                $text .= $this->unionOperand($this->clause === 'INTO' || $writes);
+                $part = $this->unionOperand($this->clause === 'INTO' || $writes, $clause);
                 [$query, $tail, $operand] = [true, true, false];
-                $text .= $this->space();
+                $selects = [...$selects, ...$part['selects']];
+                $text .= $part['text'] . $this->space();
                 continue;
             }
             $operand = false;
             $word = $this->word($this->at);
             if ($window && ($word === 'PARTITION' || $word === 'ORDER') && $this->word($this->at + 2) === 'BY') {
-                $text .= $this->clause('ORDER') . $this->space();
+                // The names that the query gives are not known here.
+                $text .= $this->clause('GROUP') . $this->space();
                 continue;
             }
             if (isset(self::CLAUSES[$word]) && !$this->isCall($word)) {
@@ -342,12 +382,23 @@ final class Expressions
                 $item = 0;
                 if ($word === 'UNION' || $word === 'EXCEPT' || $word === 'INTERSECT') {
                     $operand = $tail = true;
+                    $this->scope = $outer[7];
                 } elseif ($word === 'ORDER' || $word === 'LIMIT') {
                     $tail = true;
+                    if ($selects !== [] && $selects !== [$this->scope]) {
+                        // What a UNION gives, and not the tables of its last query.
+                        $this->scope = $this->at;
+                        $this->keep($this->queries[$this->at], ['selects' => $selects, 'names' => []]);
+                        $this->scopes[$this->at] ??= ['outer' => $outer[7], 'aliases' => self::aliases($clause), 'items' => [], 'from' => ['' => ['query' => $this->at, 'shared' => []]]];
+                    }
                 }
                 $text .= $this->clause($word);
                 if ($word === 'SELECT') {
-                    [$this->unique, $this->named] = [$union, []];
+                    [$this->unique, $this->named, $this->items] = [$union, [], []];
+                    $selects[] = $this->scope = $this->at;
+                    $this->joins[$this->scope] = [];
+                    $this->scopes[$this->scope] ??= ['outer' => $outer[7], 'aliases' => self::aliases($clause), 'items' => [], 'from' => []];
+                    $this->isInAliases = $this->isInAliases || self::aliases($clause) !== '';
                     $text .= $this->modifiers();
                 }
                 if ($operand && in_array($this->word($this->next()), ['ALL', 'DISTINCT'], true)) {
@@ -386,10 +437,17 @@ final class Expressions
             }
             $text .= $piece . $this->space();
         }
-        [$this->clause, $this->target, $this->targetColumns, $this->unique, $this->selected, $this->named] = $outer;
+        if ($this->union === $start) {
+            $this->keep($this->queries[$start], ['selects' => $selects, 'names' => []]);
+        }
+        [$this->clause, $this->target, $this->targetColumns, $this->unique, $this->selected, $this->named, $this->items, $this->scope, $this->with, $this->union] = $outer;
+        if (!$query && count($items) === 1) {
+            // A query in more parentheses.
+            $selects = $items[0]['selects'] ?? [];
+        }
 
         return [
-            'text' => $text, 'kinds' => array_values($kinds), 'items' => array_values($items),
+            'text' => $text, 'kinds' => array_values($kinds), 'items' => array_values($items), 'selects' => $selects,
             'query' => $query, 'tail' => $tail, 'binary' => $binary,
         ];
     }
@@ -429,9 +487,26 @@ final class Expressions
         switch ($word) {
             case 'GROUP':
             case 'ORDER':
-                $this->clause = 'BY';
+                $this->clause = $word === 'ORDER' ? 'ORDER BY' : 'BY';
                 if ($this->word($this->next()) === 'BY') {
                     $text .= $this->space() . $this->tokens[$this->at++];
+                }
+                break;
+            case 'NATURAL':
+                $this->natural[$this->scope] = true;
+                break;
+            case 'USING':
+                $this->clause = 'USING';
+                $columns = [];
+                for ($i = $this->next(), $close = $this->closing[$i] ?? 0; $i < $close; ++$i) {
+                    if ($this->types[$i] === 'word') {
+                        $columns[] = strtolower(self::lastPart($this->tokens[$i]));
+                    }
+                }
+                $joins = $this->joins[$this->scope] ?? [];
+                if ($columns !== [] && $joins !== []) {
+                    [$name] = array_pop($joins);
+                    $this->join($joins, $name, $columns);
                 }
                 break;
             case 'JOIN':
@@ -489,22 +564,34 @@ final class Expressions
                 $start = $this->at;
                 $value = $this->expression();
                 $written = strtr(implode('', array_slice($this->tokens, $start, $this->at - $start)), $this->names);
-                $this->selected[$index] ??= $this->needsCollation($value['operand']);
-                $text = $this->unique ? $this->collate($value) : $value['text'];
+                $isBinary = $this->isBinaryInUnion($value['operand'], $index);
+                $this->selected[$index] ??= $isBinary ? '' : $this->collation($value['operand']);
+                $text = $isBinary ? $value['text'] . self::BYTES : ($this->unique ? $this->collate($value) : $value['text']);
+                // MySQL calls it what the statement says, and not what it has become. A column has its own name, also in parentheses.
+                $isStar = str_ends_with($written, '*');
+                $isColumn = isset($value['operand']['name']) && !$isStar;
+                $name = $isColumn ? self::lastPart($value['operand']['name']) : $this->nameOf($written);
+                $alias = $this->alias($value, $index, $isStar ? self::STAR . $written : $name);
                 if ($this->target !== '') {
-                    return [$this->store(['text' => $text] + $value, $this->target, $this->column($index)) . $this->alias($value), $value];
+                    return [$this->store(['text' => $text] + $value, $this->target, $this->targetColumn($index)) . $alias, $value];
                 }
-                $alias = $this->alias($value);
+                $isRenamed = $text !== $written || ($isColumn && str_starts_with($written, '('));
 
-                // MySQL calls it what the statement says, and not what it has become.
-                return [$text . ($alias === '' && $text !== $written ? $this->nameAs($written) : $alias), $value];
+                return [$text . ($alias === '' && $isRenamed && $name !== '' && !str_contains($name, "\0") ? ' AS ' . self::quoted($name) : $alias), $value];
             case 'BY':
+            case 'ORDER BY':
                 $value = $this->expression();
                 if (preg_match('~^\d+$~D', $value['text']) === 1) {
                     // The position of a value that is selected.
-                    return [$value['text'] . ($this->selected[(int) $value['text'] - 1] ?? false ? ' COLLATE NOCASE' : ''), $value];
+                    return [$value['text'] . ($this->selected[(int) $value['text'] - 1] ?? ''), $value];
                 }
                 if ($value['operand'] !== null) {
+                    if (isset($value['operand']['name']) && $this->clause === 'ORDER BY') {
+                        $value['operand']['aliases'] = 'first';
+                    } elseif (isset($value['operand']['name'])) {
+                        // HAVING reads the column of GROUP BY.
+                        $this->giveName(self::lastPart($value['operand']['name']), $value);
+                    }
                     $value['operand'] = $this->plain($value['operand']);
                     $value['text'] = $value['operand']['text'];
                 }
@@ -523,21 +610,51 @@ final class Expressions
         $start = $this->at;
         $token = $this->token($start);
         $name = null;
+        if ($token === '(' && $this->isJoin($start)) {
+            // Tables that are joined first.
+            ++$this->at;
+            $shared = $this->natural();
+            [$joins, $isOpen] = [$this->joins[$this->scope] ?? [], isset($this->open[$this->scope])];
+            [$this->joins[$this->scope], $this->open[$this->scope]] = [[], true];
+            $text = $token . $this->level(true)['text'] . $this->tokens[$this->at++];
+            if (!$isOpen) {
+                unset($this->open[$this->scope]);
+            }
+            $group = $this->joins[$this->scope];
+            // SQLite does not see the parentheses at the start, or around one table.
+            if ($joins !== []) {
+                $this->join($joins, count($group) === 1 ? $group[0][0] : $group, $shared);
+            } elseif ($group !== []) {
+                [$name, $shared] = array_pop($group);
+                $this->join($group, $name, $shared);
+            }
+
+            return $text;
+        }
         if ($token === '(') {
             $group = $this->group();
             $text = $group['text'];
-            $isQuery = $group['query'];
+            $from = ['query' => $start];
+            $this->keep($this->queries[$start], ['selects' => $group['selects'], 'names' => []]);
         } elseif ($this->types[$start] === 'word' && !isset(self::CONNECTORS[strtoupper($token)])) {
             if ($this->token($this->next(1)) === '(') {
                 return $this->expression()['text'];
             }
             ++$this->at;
             $text = $token;
-            $isQuery = false;
             $name = self::lastPart($token);
-        } else {
-            // USE INDEX (name), PARTITION (name).
+            $query = $this->with[strtolower($name)] ?? null;
+            $from = $query === null ? ['table' => $name] : ['query' => $query];
+        } elseif (strcasecmp($token, 'PARTITION') !== 0 && !in_array($this->word($this->next(1)), ['INDEX', 'KEY'], true)) {
             return '';
+        } else {
+            // USE INDEX (name), PARTITION (name): they are not tables.
+            for ($open = $start; $open < $this->count && $this->tokens[$open] !== '('; ++$open);
+            for ($text = ''; $this->at <= ($this->closing[$open] ?? -1);) {
+                $text .= $this->tokens[$this->at++];
+            }
+
+            return $text;
         }
 
         $i = $this->next();
@@ -553,33 +670,73 @@ final class Expressions
                 $text .= $this->tokens[$this->at++];
             }
         }
-        if ($alias !== null) {
-            $alias = strtolower($alias);
-            if ($isQuery || ($name !== null && isset($this->subqueries[strtolower($name)]))) {
-                $this->subqueries[$alias] = true;
-            } elseif ($name !== null) {
-                $this->tables[$alias] = $name;
-            }
-        }
+        $alias = strtolower($alias ?? '');
+        $shared = $this->natural();
+        $this->keep($this->scopes[$this->scope]['from'][$alias], $from + ['shared' => []]);
+        $this->join($this->joins[$this->scope] ?? [], $alias, $shared);
 
         return $text;
     }
 
-    /**
-     * The name for a value that had none.
-     *
-     * @param string $written What the statement says, with its literals numbered.
-     */
-    private function nameAs(string $written): string
+    /** @return list<string> What the next table shares with the ones before it: all, after NATURAL. */
+    private function natural(): array
     {
-        $isText = preg_match('~^\x00(\d+)\x00$~D', $written, $literal) === 1;
-        $name = $isText ? $this->literals[(int) $literal[1]] : (string) preg_replace_callback(
+        $shared = isset($this->natural[$this->scope]) ? ['*'] : [];
+        unset($this->natural[$this->scope]);
+
+        return $shared;
+    }
+
+    /**
+     * Joins a table, or a list of them, with the ones before.
+     *
+     * @param list<string> $shared
+     */
+    private function join(array $before, string|array $name, array $shared): void
+    {
+        $joins = $this->joins[$this->scope] = [...$before, [$name, $shared]];
+        foreach ($shared === [] ? [] : self::names($name) as $alias) {
+            $from = &$this->scopes[$this->scope]['from'][$alias]['shared'];
+            $this->keep($from, array_values(array_unique([...$from, ...$shared])));
+            unset($from);
+        }
+        // In the next passes it only has the first ones for a while.
+        if (!isset($this->open[$this->scope]) && array_slice($this->scopes[$this->scope]['joins'] ?? [], 0, count($joins)) !== $joins) {
+            $this->keep($this->scopes[$this->scope]['joins'], $joins);
+        }
+    }
+
+    /** @return list<string> */
+    private static function names(string|array $name): array
+    {
+        return is_array($name) ? array_merge(...array_map(static fn (array $join): array => self::names($join[0]), $name)) : [$name];
+    }
+
+    /** Whether a parenthesis in FROM has tables, and not a query: (a JOIN b), ((SELECT ...) a JOIN b). */
+    private function isJoin(int $open): bool
+    {
+        $i = $open + ($this->types[$open + 1] === 'space' ? 2 : 1);
+        if ($this->token($i) !== '(') {
+            return !$this->startsQuery($i);
+        }
+        $after = $this->closing[$i] + 1;
+        $after += ($this->types[$after] ?? '') === 'space' ? 1 : 0;
+
+        return $this->isJoin($i) || !($after === $this->closing[$open] || in_array($this->word($after), ['UNION', 'EXCEPT', 'INTERSECT', 'ORDER', 'LIMIT'], true));
+    }
+
+    /** The name of a value that is given none: what the statement says, where the literals had a number. */
+    private function nameOf(string $written): string
+    {
+        if (preg_match('~^\x00(\d+)\x00$~D', $written, $literal) === 1) {
+            return $this->literals[(int) $literal[1]];
+        }
+
+        return (string) preg_replace_callback(
             '~\x00(\d+)\x00~',
             fn (array $m): string => SqlScanner::quote($this->literals[(int) $m[1]]),
             $written,
         );
-
-        return $name === '' || str_contains($name, "\0") ? '' : ' AS `' . str_replace('`', '``', $name) . '`';
     }
 
     /** The table and the columns after INSERT INTO. */
@@ -605,7 +762,7 @@ final class Expressions
             return '';
         }
         $this->target = self::lastPart($this->tokens[$this->at]);
-        $this->tables[strtolower($this->target)] = $this->target;
+        $this->keep($this->scopes[$this->scope]['from'][strtolower($this->target)], ['table' => $this->target, 'shared' => []]);
 
         return $this->tokens[$this->at++];
     }
@@ -616,14 +773,15 @@ final class Expressions
         if ($this->types[$this->at] !== 'word' || $this->word($this->at) === 'RECURSIVE') {
             return '';
         }
-        $this->subqueries[strtolower(self::lastPart($this->tokens[$this->at]))] = true;
+        $key = $this->with[strtolower(self::lastPart($this->tokens[$this->at]))] = $this->at;
+        $this->queries[$key] ??= ['selects' => [], 'names' => []];
         $text = $this->tokens[$this->at++] . $this->space();
         $columns = [];
         if ($this->token($this->at) === '(' && !$this->startsQuery($this->at)) {
             for ($close = $this->closing[$this->at]; $this->at <= $close; ++$this->at) {
                 $text .= $this->tokens[$this->at];
                 if ($this->types[$this->at] === 'word') {
-                    $columns[] = $this->tokens[$this->at];
+                    $columns[] = strtolower(self::lastPart($this->tokens[$this->at]));
                 }
             }
             $text .= $this->space();
@@ -636,9 +794,7 @@ final class Expressions
             return $text;
         }
         $query = $this->group();
-        foreach ($columns as $i => $column) {
-            $this->name($column, $query['kinds'][$i] ?? self::UNKNOWN);
-        }
+        $this->keep($this->queries[$key], ['selects' => $query['selects'], 'names' => $columns]);
 
         return $text . $query['text'];
     }
@@ -657,7 +813,7 @@ final class Expressions
         }
         $text .= $this->space();
         $value = $this->expression();
-        $table = $this->tableOf($column) ?? $this->target;
+        $table = $this->target !== '' ? $this->target : $this->sources($this->column($column))[0]['table'] ?? '';
 
         return $text . $this->store($value, $table, strtolower(self::lastPart($column)));
     }
@@ -680,7 +836,7 @@ final class Expressions
             }
             $before = $this->at;
             $value = $this->expression();
-            $text .= $this->store($value, $this->target, $this->column($index));
+            $text .= $this->store($value, $this->target, $this->targetColumn($index));
             if ($this->at === $before) {
                 $text .= $this->tokens[$this->at++];
             }
@@ -691,8 +847,12 @@ final class Expressions
         return $text . $this->tokens[$this->at++];
     }
 
-    /** The name given to an item of a SELECT. Remembers what it stands for. */
-    private function alias(array $value): string
+    /**
+     * The name given to an item of a SELECT. Remembers what it stands for.
+     *
+     * @param string $own Its name when it is given no other.
+     */
+    private function alias(array $value, int $index, string $own): string
     {
         $i = $this->next();
         if ($this->word($i) === 'AS') {
@@ -701,9 +861,7 @@ final class Expressions
         $type = $this->types[$i] ?? '';
         $word = $this->word($i);
         if (($type !== 'word' && $type !== 'literal') || ($type === 'word' && $i === $this->next() && (isset(self::CLAUSES[$word]) || isset(self::CONNECTORS[$word])))) {
-            if (isset($value['operand']['name'])) {
-                $this->name($value['operand']['name'], self::NAME, $value['operand']['name']);
-            }
+            $this->select($index, $own, $value);
 
             return '';
         }
@@ -711,28 +869,86 @@ final class Expressions
         while ($this->at <= $i) {
             $text .= $this->tokens[$this->at++];
         }
-        $name = $type === 'word' ? $this->tokens[$i] : $this->literals[self::index($this->tokens[$i])];
-        $this->name($name, $value['kind'], $value['operand']['name'] ?? '');
-        $name = strtolower(self::lastPart($name));
-        if (!isset($value['operand']['name'])) {
-            $this->named[$name] = $value;
-        }
-        if ($value['operand'] !== null && $this->isCollated($value['operand'])) {
-            $this->collated[$name] = true;
-        }
-        if ($this->isBinary($value['operand'])) {
-            $this->binary[$name] = true;
-        }
+        $name = $type === 'word' ? self::lastPart($this->tokens[$i]) : $this->literals[self::index($this->tokens[$i])];
+        $this->select($index, $name, $value);
+        $this->giveName($name, $value);
 
         return $text;
     }
 
-    private function name(string $name, int $kind, string $source = ''): void
+    /** What HAVING reads with a name, unless it is a column with just that name. */
+    private function giveName(string $name, array $value): void
     {
-        $name = strtolower(self::lastPart($name));
-        $this->sources[$name] = ($this->sources[$name] ?? $source) === $source ? $source : '';
-        $kind = [self::NUMBER => self::NUMERIC, self::LITERAL => self::TEXT, self::NULL => self::UNKNOWN, self::ROW => self::UNKNOWN][$kind] ?? $kind;
-        $this->aliases[$name] = ($this->aliases[$name] ?? $kind) === $kind ? $kind : self::UNKNOWN;
+        $name = strtolower($name);
+        unset($this->named[$name]);
+        if (strtolower($value['operand']['name'] ?? '') !== $name) {
+            $this->named[$name] = $value;
+        }
+    }
+
+    /** Remembers one of the values that a query selects. */
+    private function select(int $index, string $name, array $value): void
+    {
+        // Two pieces in one place are a value that this class does not know.
+        $value = isset($this->items[$index]) ? ['kind' => self::UNKNOWN] : $value['operand'] ?? ['kind' => $value['kind']];
+        $this->items[$index] = true;
+        $this->keep($this->scopes[$this->scope]['items'][$index], [strtolower($name), array_diff_key($value, ['text' => true, 'plain' => true, 'literal' => true])]);
+    }
+
+    /** Keeps something that names depend on. If it is new, what they stand for has to be worked out again. */
+    private function keep(mixed &$place, mixed $value): void
+    {
+        if ($place !== $value) {
+            $place = $value;
+            $this->found = [];
+        }
+    }
+
+    /**
+     * Whether a text is compared byte by byte because another query of the UNION has a binary one there.
+     * SQLite does what the first query says, so the others stay as they are.
+     */
+    private function isBinaryInUnion(?array $value, int $index): bool
+    {
+        if ($this->union === null || $value === null || str_ends_with($value['name'] ?? '', '*') || self::isNumber($this->resolved($value))) {
+            return false;
+        }
+        if (!isset($this->queries[$this->union])) {
+            // The other queries come later.
+            $this->early = true;
+
+            return false;
+        }
+        if ($this->queries[$this->union]['selects'][0] !== $this->scope) {
+            return false;
+        }
+        if ($this->isBinary($value)) {
+            // SQLite knows it of a column, and not of what is computed from one.
+            return !isset($value['name']);
+        }
+
+        return !$this->choosesRows() && array_filter($this->columnsOf($this->union)[count($this->items($this->scope, $index))][1] ?? [], $this->isBinary(...)) !== [];
+    }
+
+    /**
+     * Whether this query compares the values that it selects before the UNION does, with their own collation.
+     *
+     * Such a query, if it is the first one, leaves the UNION with its collation: it would have to go into a subquery.
+     */
+    private function choosesRows(): bool
+    {
+        for ($i = $this->scope; $i < $this->count && $this->tokens[$i] !== ')'; ++$i) {
+            $i = $this->closing[$i] ?? $i;
+            $word = $this->word($i);
+            if (in_array($word, ['DISTINCT', 'DISTINCTROW', 'GROUP', 'HAVING', 'LIMIT'], true)) {
+                return true;
+            }
+            if (in_array($word, ['UNION', 'EXCEPT', 'INTERSECT'], true)) {
+                break;
+            }
+        }
+
+        return false;
     }
 
     /** Whether the parenthesis here is a query of a UNION, or a whole statement. */
@@ -750,8 +966,12 @@ final class Expressions
             || ($top && ($after >= $this->count || $this->tokens[$after] === ';'));
     }
 
-    /** SQLite takes no parentheses around the queries of a UNION. */
-    private function unionOperand(bool $writes): string
+    /**
+     * SQLite takes no parentheses around the queries of a UNION.
+     *
+     * @return array{text: string, selects: list<int>}
+     */
+    private function unionOperand(bool $writes, string $clause): array
     {
         $before = ($this->types[$this->at - 1] ?? '') === 'word' ? ' ' : '';
         ++$this->at;
@@ -759,11 +979,13 @@ final class Expressions
         $outer = $this->at--;
         $isUnion = $this->unique || $this->isUnion();
         $this->at = $outer;
-        $query = $this->level(false, $isUnion, $writes);
+        $query = $this->level(false, $isUnion, $writes, clause: $clause);
         ++$this->at;
         $after = ($this->types[$this->at] ?? '') === 'word' ? ' ' : '';
 
-        return $before . ($query['tail'] ? 'SELECT * FROM (' . $query['text'] . ') AS _q' . ++$this->wrapped : $query['text']) . $after;
+        $text = $query['tail'] ? 'SELECT * FROM (' . $query['text'] . ') AS _q' . ++$this->wrapped : $query['text'];
+
+        return ['text' => $before . $text . $after, 'selects' => $query['selects']];
     }
 
     // ----------------------------------------------------------- Expressions
@@ -1043,25 +1265,32 @@ final class Expressions
             return $this->castToDate($word === 'TIMESTAMP' ? 'datetime' : strtolower($word), self::value($literal, self::LITERAL) + ['literal' => self::index($literal)], null);
         }
 
-        if ($this->clause === 'HAVING' && isset($this->named[$name = strtolower(trim($token, '`'))]) && $this->isTableColumn($name)) {
-            // The name of an expression and of a column too: SQLite would read the column.
+        $column = $this->column($token);
+        [$table, $name] = self::parts(strtolower($token));
+        if ($this->clause === 'HAVING' && $table === null && isset($this->named[$name]) && $this->sources(['aliases' => ''] + $column) !== self::NOBODY_KNOWS) {
+            // The name of a value and of a column too: SQLite would read the column.
             $value = $this->named[$name];
 
             return ['text' => '(' . $value['text'] . ')'] + ($value['operand'] ?? $value);
         }
 
-        return ['text' => $token, 'kind' => self::NAME, 'name' => $token];
+        return $column;
     }
 
-    private function isTableColumn(string $name): bool
+    /** Whether a clause may use the names that its query gives. */
+    private static function aliases(string $clause): string
     {
-        foreach ($this->schema === null ? [] : array_unique($this->tables) as $table) {
-            if ($this->schema->storage($table, $name) !== null) {
-                return true;
-            }
-        }
+        return in_array($clause, ['HAVING', 'BY', 'ORDER BY'], true) ? 'last' : '';
+    }
 
-        return false;
+    /** A name, with what is needed to find later what it stands for: see sources(). */
+    private function column(string $name): array
+    {
+        return [
+            'text' => $name, 'kind' => self::NAME, 'name' => $name, 'scope' => $this->scope,
+            // Whether the names that the query gives count too, after the columns that it reads ("last") or "first".
+            'aliases' => self::aliases($this->clause),
+        ];
     }
 
     private function isCall(string $word, ?int $at = null): bool
@@ -1085,11 +1314,17 @@ final class Expressions
         if ($isDistinct) {
             $text .= $this->space() . $this->tokens[$this->at++] . $this->space();
         }
+        $named = $this->named;
+        if (isset(self::AGGREGATES[$word]) || $word === 'GROUP_CONCAT') {
+            // It reads the rows of the tables, and not what the query gives.
+            $this->named = [];
+        }
         $arguments = $this->level();
+        $this->named = $named;
         $inner = $arguments['text'];
         $only = count($arguments['items']) === 1 ? $arguments['items'][0] : null;
-        if (($isDistinct || $word === 'MIN' || $word === 'MAX') && $this->needsCollation($only)) {
-            $inner = rtrim($inner, " \t\r\n") . ' COLLATE NOCASE';
+        if (($isDistinct || $word === 'MIN' || $word === 'MAX') && $this->collation($only) !== '') {
+            $inner = rtrim($inner, " \t\r\n") . $this->collation($only);
         } elseif ($isDistinct && $word === 'COUNT' && count($arguments['items']) > 1 && !in_array(null, $arguments['items'], true)) {
             // SQLite only counts one value: the rows where none is NULL, joined.
             $values = array_column($arguments['items'], 'text');
@@ -1158,10 +1393,11 @@ final class Expressions
                 continue;
             }
             $date = $value === null ? null : $this->dateType($value);
-            if ($date === null || ($type !== null && $date !== $type)) {
+            if ($date === null || ($type !== null && $date !== $type && ($date === 'time' || $type === 'time'))) {
                 return null;
             }
-            $type = $date;
+            // DATE and DATETIME: only some have a time.
+            $type = $type === null || $date === $type ? $date : 'mixed';
         }
 
         return $type;
@@ -1177,7 +1413,7 @@ final class Expressions
             ? (preg_match('~^\d{4}-\d{1,2}-\d{1,2}$~D', $this->literals[$date['literal']]) === 1 ? 'date' : null)
             : $this->dateType($date);
 
-        return $type === 'date' && preg_match('~(?:HOUR|MINUTE|SECOND)\w*\s*$~i', $arguments) === 1 ? 'datetime' : $type;
+        return ($type === 'date' || $type === 'mixed') && preg_match('~(?:HOUR|MINUTE|SECOND)\w*\s*$~i', $arguments) === 1 ? 'datetime' : $type;
     }
 
     /**
@@ -1203,7 +1439,7 @@ final class Expressions
         }
         $source = $this->plain($value['operand'] ?? self::value('(' . $value['text'] . ')', $value['kind']));
         $kind = $this->resolved($source);
-        $date = $this->dateType($source);
+        [$source, $date] = $this->dated($source);
         $isNumber = self::isNumber($kind);
         [$name, $length] = [strtoupper($type[1]), $type[2] ?? ''];
 
@@ -1265,7 +1501,7 @@ final class Expressions
             return preg_match('~^[+-]?\s*\w+$~D', $value['text']) === 1 && stripos($value['text'], 'e') === false;
         }
 
-        return isset($value['name']) && $this->kind($value) === self::NAME && $this->storages($value['name']) === ['INTEGER'];
+        return isset($value['name']) && $this->kind($value) === self::NAME && $this->storages($value) === ['INTEGER'];
     }
 
     private function isTextOrUnknown(array $value): bool
@@ -1359,7 +1595,7 @@ final class Expressions
         }
     }
 
-    /** @return array{text: string, kinds: list<int>, items: list<array|null>, query: bool, tail: bool, binary: bool} */
+    /** @return array{text: string, kinds: list<int>, items: list<array|null>, selects: list<int>, query: bool, tail: bool, binary: bool} See level(). */
     private function group(bool $window = false): array
     {
         $open = $this->tokens[$this->at++];
@@ -1376,11 +1612,14 @@ final class Expressions
             // The column of a subquery behaves like a column, but its type is not known here.
             $kind = count($group['kinds']) === 1 ? $group['kinds'][0] : self::UNKNOWN;
 
-            $date = count($group['items']) === 1 ? $this->commonDate($group['items']) : null;
+            // The values that each query of a UNION gives.
+            $columns = count($group['kinds']) === 1 ? $this->columns(['selects' => $group['selects'], 'names' => []]) : [];
+            $values = count($columns) === 1 ? $columns[0][1] : [];
+            $date = $this->commonDate($values);
 
-            return self::value($group['text'], self::common([$kind])) + ($date !== null
+            return self::value($group['text'], self::common([$kind])) + ['selects' => $group['selects']] + ($date !== null
                 ? ['date' => $date, 'collated' => true]
-                : ['collated' => count($group['kinds']) !== 1, 'binary' => $this->isBinary($group['items'][0] ?? null)]);
+                : ['collated' => count($group['kinds']) !== 1, 'binary' => array_filter($values, $this->isBinary(...)) !== []]);
         }
         if (count($group['kinds']) !== 1) {
             return self::value($group['text'], self::ROW);
@@ -1476,11 +1715,13 @@ final class Expressions
         }
 
         // The items one by one, to change some.
+        [$left, $type] = $this->dated($left);
         $close = $this->closing[$start];
         ++$this->at;
         $kind = $this->kind($left);
         $number = $this->number($left);
         $list = $this->tokens[$start];
+        $written = $others = [];
         $isMixed = $isBinary = false;
         while ($this->at < $close) {
             if ($this->tokens[$this->at] === ',') {
@@ -1499,6 +1740,13 @@ final class Expressions
             if ($value['operand'] !== null) {
                 [$column, $item] = $this->matchDates($left, $value['operand']);
                 $value = $column === $left ? ['text' => $item['text'], 'kind' => $item['kind'], 'operand' => $item] : $value;
+                if ($column !== $left && ($type === 'time' || ($item['kind'] !== self::NUMBER && !isset($item['literal'])))) {
+                    // The date is written in another way for this item, which goes in a list of its own. A constant is
+                    // not a date if it gets here, but 5 may be a time.
+                    $form = isset($column['literal']) ? $this->literals[$column['literal']] : $column['kind'];
+                    $written[$form] = $column['text'];
+                    $others[$form][] = $this->number($item) ?? $item['text'];
+                }
             }
             $isBinary = $isBinary || $this->isBinary($value['operand']);
             $itemNumber = $this->number($value['operand']);
@@ -1519,7 +1767,12 @@ final class Expressions
             // SQLite does not look at the collations of a list.
             $collation = $number === null ? $this->collationFor($left, ['kind' => self::LITERAL, 'binary' => $isBinary]) : '';
 
-            return $left['text'] . $collation . $operator . $list;
+            $text = $left['text'] . $collation . $operator . $list;
+            foreach ($others as $form => $items) {
+                $text .= ($not === '' ? ' OR ' : ' AND ') . $written[$form] . $operator . '(' . implode(', ', $items) . ')';
+            }
+
+            return $others === [] ? $text : '(' . $text . ')';
         }
 
         // SQLite converts neither side for a list: the string is looked up as such, and as a number.
@@ -1540,8 +1793,22 @@ final class Expressions
             return null;
         }
 
-        [, $low] = $this->matchDates($value = $this->plain($value), $this->plain($low));
-        [$value, $high] = $this->matchDates($value, $this->plain($high));
+        [$column, $low, $high] = [$this->plain($value), $this->plain($low), $this->plain($high)];
+        if (($column['kind'] === self::NUMBER || isset($column['literal'])) && !$this->isInteger($low) && !$this->isInteger($high)) {
+            // One bound that is a date makes dates of the value and of the other bound.
+            if ($this->dateType($low) !== null) {
+                [$column, $high] = [$this->matchDates($low, $column)[1], $this->matchDates($low, $high)[1]];
+            } elseif ($this->dateType($high) !== null) {
+                [$column, $low] = [$this->matchDates($high, $column)[1], $this->matchDates($high, $low)[1]];
+            }
+        }
+        [$value, $first] = $this->matchDates($column, $low);
+        [$other, $last] = $this->matchDates($column, $high);
+        if ($value['text'] !== $other['text']) {
+            // It is not the same for both: a date for one, and a number or a date with a time for the other.
+            return ($not === '' ? '((' : '(NOT (') . $this->compare($column, ' >= ', '>=', $low) . ' AND ' . $this->compare($column, ' <= ', '<=', $high) . '))';
+        }
+        [$low, $high] = [$first, $last];
         $kind = $this->kind($value);
         [$lowNumber, $highNumber] = [$this->number($low), $this->number($high)];
         $isNumeric = self::isNumber($kind);
@@ -1551,7 +1818,7 @@ final class Expressions
             return 'mysql_compare(quote(' . $text . '), ' . $a . ', ' . $b . ')' . ($not === '' ? ' = 0' : ' <> 0');
         }
         if ($kind === self::MIXED && !$hasNumber) {
-            return 'CAST(' . $text . ' AS CHAR)' . $between . $a . $and . $b;
+            return 'CAST(' . $text . ' AS CHAR)' . $this->collationFor($value, $low, $high) . $between . $a . $and . $b;
         }
         $number = $this->number($value);
         if ($isNumeric || ($hasNumber && ($number !== null || $this->isString($value, $kind, true)))) {
@@ -1585,14 +1852,13 @@ final class Expressions
         if ($this->schema === null) {
             return [$left, $right];
         }
-        $literal = $this->dateIn($right) ?? $this->dateIn($left);
-        $isNamed = isset($left['name']) && isset($right['name']);
-        $isComputed = isset($left['date']) || isset($right['date']);
-        $isNumber = $this->kind($left) === self::NUMERIC || $this->kind($right) === self::NUMERIC;
-        if ($literal === null && !$isNamed && !$isComputed && !$isNumber) {
+        // Most comparisons end here, without asking for the type of any column.
+        if ($this->dateIn($right) === null && $this->dateIn($left) === null
+            && !(isset($left['name']) && isset($right['name'])) && !isset($left['date']) && !isset($right['date'])
+            && !self::isNumber($this->kind($left)) && !self::isNumber($this->kind($right))) {
             return [$left, $right];
         }
-        [$leftType, $rightType] = [$this->dateType($left), $this->dateType($right)];
+        [[$left, $leftType], [$right, $rightType]] = [$this->dated($left), $this->dated($right)];
         if ($leftType !== null && $rightType !== null) {
             return [self::withTime($left, $leftType, $rightType), self::withTime($right, $rightType, $leftType)];
         }
@@ -1609,27 +1875,36 @@ final class Expressions
     /** @return array{array, array} */
     private function matchDate(array $date, string $type, array $other): array
     {
-        $text = $this->dateIn($other);
-        $text = $text === '0' ? ($type === 'date' ? '0000-00-00' : '0000-00-00 00:00:00') : ($text === null ? null : Dates::toCompare($type, $text));
+        $read = $this->dateIn($other);
+        $text = $read === null ? null : Dates::compared($type, $read);
         if ($text !== null) {
             $literal = $this->add($text);
 
             return [$date, ['text' => $literal, 'kind' => self::LITERAL, 'literal' => self::index($literal)]];
         }
 
-        return self::isNumber($this->kind($other)) ? [$this->asNumber($date), $other] : [$date, $other];
-    }
-
-    /** What a literal says, when it is written like a date. */
-    private function dateIn(array $value): ?string
-    {
-        if (isset($value['literal'])) {
-            $text = $this->literals[$value['literal']];
-
-            return is_array(Dates::read($text)) ? $text : null;
+        if (!self::isNumber($this->kind($other)) && !$this->isInteger($other)) {
+            return [$date, $other];
         }
 
-        return $value['kind'] === self::NUMBER && ($value['text'] === '0' || is_array(Dates::read($value['text']))) ? $value['text'] : null;
+        return [$this->asNumber($date), $other];
+    }
+
+    /**
+     * The date that a literal says.
+     *
+     * @return array{date: string, time: string}|null
+     */
+    private function dateIn(array $value): ?array
+    {
+        $zeros = $this->schema !== null && $this->schema->zeroInDate;
+        $date = match (true) {
+            isset($value['literal']) => Dates::read($this->literals[$value['literal']], $zeros),
+            $value['kind'] === self::NUMBER => Dates::fromNumber($value['text'], $zeros),
+            default => null,
+        };
+
+        return is_array($date) ? $date : null;
     }
 
     /** A DATE next to a DATETIME is its midnight. */
@@ -1640,33 +1915,50 @@ final class Expressions
             : $value;
     }
 
-    /** The type of a date, for a column of a table or a function that gives one. */
+    /**
+     * A value and the type of its date. MySQL makes a DATETIME of a DATE that comes together with others,
+     * and SQLite leaves it without a time.
+     *
+     * @return array{array, string|null}
+     */
+    private function dated(array $value): array
+    {
+        $type = $this->dateType($value);
+        if ($type !== 'mixed') {
+            return [$value, $type];
+        }
+        $text = $value['text'];
+
+        return [self::value("CONCAT($text, SUBSTRING(' 00:00:00', LENGTH($text) - 9))", self::TEXT) + ['collated' => true, 'date' => 'datetime'], 'datetime'];
+    }
+
+    /** The type of a date, for a column of a table or a function that gives one: "mixed" is a DATE or a DATETIME. */
     private function dateType(array $value): ?string
     {
         if (isset($value['date'])) {
             return $value['date'];
         }
-        if (!isset($value['name']) || $this->schema === null || $this->kind($value) !== self::NAME || $this->storages($value['name']) !== ['TEXT']) {
-            return null;
-        }
-        $name = strtolower(self::lastPart($value['name']));
-        foreach ($this->tablesOf($value['name']) as $table) {
-            $type = $this->schema->columns($table)[$name]['type'] ?? null;
-            if ($type !== null) {
-                return Dates::asNumber($type) === null ? null : $type;
-            }
+        if (isset($value['table'])) {
+            $type = $this->schema?->storage($value['table'], $value['column']) === 'TEXT' ? $this->schema->type($value['table'], $value['column']) : null;
+
+            $type = $type === 'timestamp' ? 'datetime' : $type ?? '';
+
+            return isset(self::SEPARATORS[$type]) ? $type : null;
         }
 
-        return null;
+        return isset($value['name']) && $this->schema !== null ? $this->commonDate($this->sources($value)) : null;
     }
 
     /** A value in an operation with numbers. */
     private function asNumber(array $value): array
     {
-        $value = $this->plain($value);
-        $format = Dates::asNumber($this->dateType($value) ?? '');
+        [$value, $type] = $this->dated($this->plain($value));
+        $digits = $value['text'];
+        foreach (self::SEPARATORS[$type ?? ''] ?? [] as $separator) {
+            $digits = 'REPLACE(' . $digits . ', ' . $this->add($separator) . ', ' . $this->add('') . ')';
+        }
 
-        return $format === null ? $value : self::value('(DATE_FORMAT(' . $value['text'] . ', ' . $this->add($format) . ') + 0)', self::NUMERIC);
+        return $digits === $value['text'] ? $value : self::value('(' . $digits . ' + 0)', self::NUMERIC);
     }
 
     /**
@@ -1676,7 +1968,7 @@ final class Expressions
      */
     private function collationFor(array $left, ?array ...$others): string
     {
-        $columns = [];
+        $names = [];
         $isBinary = false;
         foreach ([$left, ...$others] as $value) {
             if ($value === null) {
@@ -1686,146 +1978,287 @@ final class Expressions
                 return '';
             }
             $isBinary = $isBinary || $this->isBinary($value);
-            if (isset($value['name']) && $this->kind($value) === self::NAME) {
-                $columns[] = $value;
+            if (isset($value['name'])) {
+                $names[] = $value;
             }
         }
         if ($isBinary) {
-            return $columns !== [] && !$this->isBinary($columns[0]) ? self::BYTES : '';
+            return $names !== [] && !$this->isBinary($names[0]) ? self::BYTES : $this->collation($names[0] ?? null);
         }
 
-        return $columns === [] && $this->needsCollation($left) ? ' COLLATE NOCASE' : '';
+        // What a subquery computes has no collation of its own.
+        return !in_array(self::NAME, array_map($this->kind(...), $names), true) ? $this->collation($left) : '';
     }
 
     /** @param array{text: string, operand: array|null} $value */
     private function collate(array $value): string
     {
-        return $value['text'] . ($this->needsCollation($value['operand']) ? ' COLLATE NOCASE' : '');
+        return $value['text'] . $this->collation($value['operand']);
     }
 
-    /** Whether a value is a text that SQLite would compare byte by byte, and MySQL would not. */
-    private function needsCollation(?array $value): bool
+    /** What to add to a value so that SQLite compares it as MySQL: only a text needs it, and not all of them. */
+    private function collation(?array $value): string
     {
-        return $value !== null && !$this->isCollated($value) && !$this->isBinary($value)
-            && in_array($this->kind($value), [self::TEXT, self::LITERAL, self::MIXED, self::UNKNOWN], true);
+        if ($value === null || $this->isCollated($value)) {
+            return '';
+        }
+        if ($this->isBinary($value)) {
+            // A column of a UNION has the collation of its first query, which may not be the binary one.
+            return isset($value['name']) && array_filter($this->sources($value), fn (array $source): bool => !$this->isBinary($source)) !== [] ? self::BYTES : '';
+        }
+
+        return in_array($this->kind($value), [self::TEXT, self::LITERAL, self::MIXED, self::UNKNOWN], true) ? ' COLLATE NOCASE' : '';
     }
 
     /** Whether nothing has to be added to a value: the statement says its collation, or it is a date. */
     private function isCollated(array $value): bool
     {
-        return isset($value['name'])
-            ? isset($this->collated[strtolower(self::lastPart($value['name']))]) && $this->kind($value) !== self::NAME
-            : $value['collated'] ?? false;
+        if (!isset($value['name'])) {
+            return $value['collated'] ?? false;
+        }
+
+        return $this->kind($value) !== self::NAME && array_filter($this->sources($value), static fn (array $source): bool => !($source['collated'] ?? false)) === [];
     }
 
     /** Whether a value is compared byte by byte: a column with a binary collation, or what is computed from one. */
     private function isBinary(?array $value): bool
     {
-        if (!isset($value['name'])) {
-            return $value['binary'] ?? false;
+        if (isset($value['table'])) {
+            return $this->schema !== null && $this->schema->isBinary($value['table'], $value['column']);
         }
 
-        return $this->kind($value) === self::NAME
-            ? $this->isBinaryColumn($value)
-            : isset($this->binary[strtolower(self::lastPart($value['name']))]);
-    }
-
-    private function isBinaryColumn(?array $value): bool
-    {
-        if (!isset($value['name']) || $this->schema === null) {
-            return false;
-        }
-        $name = self::lastPart($value['name']);
-        foreach ($this->tablesOf($value['name']) as $table) {
-            if ($this->schema->storage($table, $name) !== null) {
-                return $this->schema->isBinary($table, $name);
-            }
-        }
-
-        return false;
+        return isset($value['name']) ? array_filter($this->sources($value), $this->isBinary(...)) !== [] : $value['binary'] ?? false;
     }
 
     /** What a value is where it is used: a name may stand for a computed value. */
     private function kind(array $value): int
     {
-        if ($value['kind'] !== self::NAME || !isset($value['name'])) {
+        if (!isset($value['name'])) {
             return $value['kind'];
         }
-        $dot = strrpos($value['name'], '.');
-        $alias = strtolower(self::lastPart($value['name']));
-        if ($this->clause === 'SELECT') {
-            $this->early = true;
-        }
-        if ($dot !== false) {
-            $table = strtolower(self::lastPart(substr($value['name'], 0, $dot)));
+        if ($this->queries === [] && !$this->isInAliases && $value['aliases'] === '') {
+            // Every name is a column of a table.
+            $this->early = $this->early || ($value['scope'] > 0 && $this->scopes[$value['scope']]['from'] === []);
 
-            return isset($this->subqueries[$table]) ? $this->known[$alias] ?? $this->aliases[$alias] ?? self::UNKNOWN : self::NAME;
+            return self::NAME;
         }
+        $kind = $this->resolved($value);
+        $computed = array_filter($this->sources($value), static fn (array $source): bool => $source['kind'] !== self::NAME);
 
-        return $this->subqueries !== [] || $this->clause === 'HAVING' || $this->clause === 'BY'
-            ? $this->known[$alias] ?? $this->aliases[$alias] ?? self::NAME
-            : self::NAME;
+        return $computed === [] && $kind !== self::MIXED ? self::NAME : $kind;
     }
 
-    /** The same, with the type of the column when the schema has it. */
+    /** The same, with the type of the column when the schema has it: TEXT or NUMERIC, and NAME when nobody knows it. */
     private function resolved(array $value): int
     {
         $operand = $value['operand'] ?? $value;
-        $kind = $this->kind($operand);
+        if (!isset($operand['name'])) {
+            return $operand['kind'];
+        }
+        $kinds = array_map(fn (array $source): int => match (isset($source['table']) ? $this->schema?->storage($source['table'], $source['column']) : null) {
+            null => $source['kind'],
+            'TEXT' => self::TEXT,
+            default => self::NUMERIC,
+        }, $this->sources($operand));
 
-        return $kind === self::NAME && isset($operand['name']) ? $this->columnKind($operand['name']) : $kind;
+        // The queries of a UNION may give numbers and strings.
+        return array_unique($kinds) === [self::NAME] ? self::NAME : self::common($kinds);
     }
 
-    /** TEXT or NUMERIC for a column of a table, UNKNOWN when it may be either, and NAME when nobody knows it. */
-    private function columnKind(string $name, bool $follow = true): int
+    /** @return list<string|null> The ways in which SQLite may store a column. */
+    private function storages(array $value): array
     {
-        if ($this->schema === null) {
-            return self::NAME;
-        }
-        if ($this->clause === 'SELECT' || $this->clause === '') {
-            $this->early = true;
-        }
-        $column = self::lastPart($name);
-        $source = $follow ? $this->sources[strtolower($column)] ?? '' : '';
-        if ($source !== '' && $source !== $name && $this->clause === 'HAVING') {
-            return $this->columnKind($source, false);
-        }
-        $kind = null;
-        foreach ($this->storages($name) as $storage) {
-            $found = $storage === 'TEXT' ? self::TEXT : self::NUMERIC;
-            $kind = ($kind ?? $found) === $found ? $found : self::UNKNOWN;
-        }
-        if ($kind === null && $source !== '' && $source !== $name) {
-            return $this->columnKind($source, false);
-        }
-
-        return $kind ?? self::NAME;
+        return array_values(array_unique(array_map(
+            fn (array $source): ?string => isset($source['table']) ? $this->schema?->storage($source['table'], $source['column']) : null,
+            $this->sources($value),
+        )));
     }
 
-    /** @return list<string> How SQLite may store a column, by the tables that have one with its name. */
-    private function storages(string $name): array
+    /**
+     * Where a value comes from: the column of a table, or a value that is computed. A name is looked up in the query
+     * where it is written, and then in the ones around it. A UNION may give several.
+     *
+     * @return list<array{kind: int, table?: string, column?: string, date?: string, collated?: bool, binary?: bool}>
+     */
+    private function sources(array $value): array
     {
-        if ($this->clause === 'SELECT' || $this->clause === '') {
-            $this->early = true;
+        if (!isset($value['name'])) {
+            return [$value];
         }
-        $storages = [];
-        foreach ($this->tablesOf($name) as $table) {
-            $storages[] = $this->schema?->storage($table, self::lastPart($name));
+        $first = null;
+        $sources = $seen = [];
+        $pending = [$value];
+        while (($next = array_pop($pending)) !== null) {
+            if (!isset($next['name'])) {
+                // The queries of a UNION may read the same.
+                $sources[serialize($next)] = $next;
+                continue;
+            }
+            $key = $next['scope'] . ' ' . $next['aliases'] . ' ' . strtolower($next['name']);
+            $first ??= $key;
+            // Each name once: WITH RECURSIVE reads from itself.
+            $found = $this->found[$key] ?? (isset($seen[$key]) ? [] : $this->lookUp($next));
+            $seen[$key] = true;
+            $pending = [...$pending, ...array_reverse($found)];
         }
 
-        return array_values(array_unique(array_filter($storages)));
+        return $this->found[$first] = $sources === [] ? self::NOBODY_KNOWS : array_values($sources);
     }
 
-    /** @return list<string> The tables that a column may be of. */
-    private function tablesOf(string $name): array
+    /** @return list<array> What a name stands for where it is used: columns of tables, and values of the queries it is read from. */
+    private function lookUp(array $value): array
     {
-        $table = $this->tableOf($name);
+        $name = strtolower($value['name']);
+        [$table, $column] = self::parts($name);
+        $alias = $table === null ? null : self::lastPart($table);
+        $aliases = $value['aliases'];
+        $found = $alias === null && $aliases === 'first' ? $this->selected($value['scope'], $column) : [];
+        // A star is many columns.
+        for ($i = str_ends_with($name, '*') || $column === self::STAR . '*' ? null : $value['scope']; $i !== null && $found === []; $i = $scope['outer']) {
+            $scope = $this->scopes[$i];
+            // The FROM may come later.
+            $this->early = $this->early || ($i > 0 && $scope['from'] === []);
+            $isKnown = true;
+            foreach ($scope['from'] as $name => $from) {
+                if ($alias === null ? $found !== [] && array_intersect(['*', $column], $from['shared']) !== [] : $alias !== (string) $name) {
+                    // Of a column that they share, SQLite reads the first one.
+                    continue;
+                }
+                if (isset($from['table'])) {
+                    if ($this->schema?->storage($from['table'], $column) !== null) {
+                        $found[] = ['kind' => self::NAME, 'table' => $from['table'], 'column' => $column];
+                    }
+                    continue;
+                }
+                $columns = $this->columnsOf($from['query']);
+                foreach ($columns as [$selected, $values]) {
+                    $found = $selected === $column ? [...$found, ...$values] : $found;
+                }
+                if ($found === [] && $alias !== null) {
+                    return [['kind' => self::UNKNOWN]];
+                }
+                $isKnown = $isKnown && !in_array(self::STAR . '*', array_column($columns, 0), true);
+            }
+            if ($found === [] && $alias === null && $aliases !== '') {
+                $found = $this->selected($i, $column);
+            }
+            if (!$isKnown || isset($scope['from'][$alias ?? ''])) {
+                // It has to be one of these.
+                break;
+            }
+            $aliases = $scope['aliases'];
+        }
 
-        return match (true) {
-            $table !== null => [$table],
-            str_contains($name, '.') => [],
-            default => array_values(array_unique($this->tables)),
-        };
+        return $found === [] ? self::NOBODY_KNOWS : $found;
+    }
+
+    /** @return list<array> The values that a query gives a name to. */
+    private function selected(int $select, string $name): array
+    {
+        return array_values(array_column(array_filter($this->scopes[$select]['items'], static fn (array $item): bool => $item[0] === $name), 1));
+    }
+
+    /** @return list<array{string, list<array>}> The columns of a subquery: see columns(). */
+    private function columnsOf(int $query): array
+    {
+        // It is being read when WITH RECURSIVE reads from itself.
+        $this->early = $this->early || $this->queries[$query]['selects'] === [];
+
+        if (isset($this->found[$query])) {
+            return $this->found[$query];
+        }
+        if (isset($this->following[$query])) {
+            $this->repeated[$query] = true;
+
+            return [];
+        }
+        $this->following[$query] = true;
+        $columns = $this->columns($this->queries[$query]);
+        unset($this->following[$query], $this->repeated[$query]);
+        if ($this->repeated === []) {
+            $this->found[$query] = $columns;
+        }
+
+        return $columns;
+    }
+
+    /**
+     * The columns that a query gives: the name of each one, and the value that every SELECT of a UNION has there.
+     *
+     * @param array{selects: list<int>, names: list<string>} $query
+     *
+     * @return list<array{string, list<array>}> The name is STAR and "*" for columns that are not known.
+     */
+    private function columns(array $query): array
+    {
+        $columns = [];
+        foreach ($query['selects'] as $select) {
+            foreach ($this->items($select) as $i => [$name, $value]) {
+                $columns[$i] ??= [$query['names'][$i] ?? $name, []];
+                $columns[$i][1][] = $value;
+            }
+        }
+
+        return $columns;
+    }
+
+    /** @return list<array{string, array}> What a query selects, up to a place, with the columns that each star stands for. */
+    private function items(int $select, ?int $end = null): array
+    {
+        $items = [];
+        foreach (array_slice($this->scopes[$select]['items'], 0, $end) as [$name, $value]) {
+            if (!str_starts_with($name, self::STAR)) {
+                $items[] = [$name, $value];
+                continue;
+            }
+            $columns = [];
+            foreach ($this->scopes[$select]['from'] as $alias => $from) {
+                $names = array_keys(isset($from['table']) ? $this->schema?->stored($from['table']) ?? [] : array_column($this->columnsOf($from['query']), 1, 0));
+                $columns[$alias] = array_map(static fn (int|string $column): array => [(string) $alias, (string) $column], $names === [] ? [self::STAR . '*'] : $names);
+            }
+            foreach ($name === self::STAR . '*' ? self::star($this->scopes[$select]['joins'] ?? [], $columns) : $columns[self::lastPart(substr($name, 1, -2))] ?? [] as [$alias, $column]) {
+                $items[] = [$column, ['kind' => self::NAME, 'name' => self::quoted($alias) . '.' . self::quoted($column), 'scope' => $select, 'aliases' => '']];
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * The columns that a star stands for, in the order of SQLite. The ones that two tables share are listed with the
+     * first one, but in parentheses they go before the other columns of the table on their left, and only once.
+     *
+     * @param list<array{string|array, list<string>}> $joins
+     * @param array<list<array{string, string}>> $columns The columns of each table, with its name.
+     *
+     * @return list<array{string, string}>
+     */
+    private static function star(array $joins, array $columns, bool $isInside = false): array
+    {
+        $own = $shared = $left = $all = $listed = [];
+        foreach ($joins as $i => [$name, $using]) {
+            $own[$i] = is_array($name) ? self::star($name, $columns, true) : $columns[$name] ?? [];
+            $names = array_column($own[$i], 1);
+            $shared[$i] = $using === ['*'] ? array_unique(array_intersect($names, array_keys($left))) : $using;
+            $left += array_combine($names, $own[$i]);
+        }
+        foreach ($own as $i => $list) {
+            foreach ($isInside ? array_diff($shared[$i + 1] ?? [], $listed) : [] as $column) {
+                $all[] = $left[$column] ?? ['', $column];
+                $listed[] = $column;
+            }
+            $skipped = $isInside ? $listed : $shared[$i];
+            foreach ($list as $item) {
+                $at = array_search($item[1], $skipped, true);
+                if ($at === false) {
+                    $all[] = $item;
+                } else {
+                    unset($skipped[$at]);
+                }
+            }
+        }
+
+        return $all;
     }
 
     private static function isNumber(int $kind): bool
@@ -1846,21 +2279,10 @@ final class Expressions
     private function isString(array $value, int $kind, bool $columnsToo): bool
     {
         if ($kind === self::NAME) {
-            return $columnsToo && isset($value['name']) && in_array($this->columnKind($value['name']), [self::TEXT, self::UNKNOWN], true);
+            return $columnsToo && in_array($this->resolved($value), [self::TEXT, self::UNKNOWN, self::MIXED], true);
         }
 
         return $kind === self::TEXT || $kind === self::UNKNOWN || $kind === self::MIXED;
-    }
-
-    /** The table of a qualified name, or the only one there is. */
-    private function tableOf(string $name): ?string
-    {
-        $dot = strrpos($name, '.');
-        if ($dot !== false) {
-            return $this->tables[strtolower(self::lastPart(substr($name, 0, $dot)))] ?? null;
-        }
-
-        return count($this->tables) === 1 ? reset($this->tables) : null;
     }
 
     /** The number that a string literal holds, or null. */
@@ -1885,15 +2307,8 @@ final class Expressions
         if (!isset($literal['literal']) || $this->schema === null || !PassthroughPolicy::changesAsDate($this->literals[$literal['literal']])) {
             return $literal['text'];
         }
-        if (!isset($column['name'])) {
-            return $column['kind'] === self::TEXT && !isset($column['date']) ? $this->split($literal['literal']) : $literal['text'];
-        }
-        if ($this->clause === 'SELECT') {
-            $this->early = true;
-        }
-        $name = strtolower(self::lastPart($column['name']));
-        foreach ($this->tablesOf($column['name']) as $candidate) {
-            $type = $this->schema->columns($candidate)[$name]['type'] ?? null;
+        foreach ($this->sources($column) as $source) {
+            $type = isset($source['table']) ? $this->schema->type($source['table'], $source['column']) : $source['date'] ?? ($source['kind'] === self::TEXT ? 'text' : null);
             if ($type !== null) {
                 return isset(self::DATE_TYPES[$type]) ? $literal['text'] : $this->split($literal['literal']);
             }
@@ -1918,7 +2333,7 @@ final class Expressions
     }
 
     /** The name of the column that a value of an INSERT goes to. */
-    private function column(int $index): string
+    private function targetColumn(int $index): string
     {
         if ($this->targetColumns === null) {
             $this->targetColumns = $this->target === '' || $this->schema === null ? [] : array_keys($this->schema->columns($this->target));
@@ -1973,7 +2388,9 @@ final class Expressions
     {
         $literal = $value['operand']['literal'] ?? null;
         $text = $literal !== null ? $this->literals[$literal] : ($value['kind'] === self::NUMBER ? $value['text'] : null);
-        $date = $text === null ? null : Dates::toStore($type, $text);
+        $zeros = $this->schema->zeroInDate;
+        $read = $value['kind'] === self::NUMBER ? Dates::fromNumber($value['text'], $zeros) : null;
+        $date = $text === null ? null : Dates::toStore($type, $read === null ? $text : $read['date'] . ' ' . $read['time'], $zeros);
         if ($date === false) {
             if ($this->schema->strict) {
                 throw new QueryException('Incorrect ' . ($type === 'date' ? 'date' : 'datetime') . " value: '$text' for column '$column' at row 1", '22007', 1292);
@@ -2000,8 +2417,20 @@ final class Expressions
     /** The last part of a name, without its quotes. */
     private static function lastPart(string $name): string
     {
-        $dot = strrpos($name, '.');
+        return self::parts($name)[1];
+    }
 
-        return trim($dot === false ? $name : substr($name, $dot + 1), '`');
+    /** @return array{string|null, string} What a name has before its last part, and that part without its quotes, which may have dots. */
+    private static function parts(string $name): array
+    {
+        preg_match_all('~`(?:[^`]|``)*`|[^.`\s]+~', $name, $parts);
+        $last = (string) array_pop($parts[0]);
+
+        return [$parts[0] === [] ? null : implode('.', $parts[0]), $last !== '' && $last[0] === '`' ? str_replace('``', '`', substr($last, 1, -1)) : $last];
+    }
+
+    private static function quoted(string $name): string
+    {
+        return '`' . str_replace('`', '``', $name) . '`';
     }
 }
