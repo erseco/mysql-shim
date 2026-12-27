@@ -70,6 +70,7 @@ final class SchemaChanges
             return $this->change($translator, $verb, $sql, $skeleton);
         }
         $this->refuseReferencedTables($translator, $verb, $skeleton);
+        $this->refuseNeededIndexes($translator, $skeleton);
 
         $this->pdo->exec('PRAGMA foreign_keys = OFF');
         try {
@@ -155,6 +156,42 @@ final class SchemaChanges
                     throw new QueryException("Cannot drop table '$table' referenced by a foreign key constraint '$constraint' on table '$child'.", 'HY000', 3730);
                 }
                 throw new QueryException("Cannot truncate a table referenced in a foreign key constraint (`$child`, CONSTRAINT `$constraint`)", '42000', 1701);
+            }
+        }
+    }
+
+    /**
+     * MySQL does not drop a unique key that a foreign key of another table references. SQLite does, and then
+     * refuses every row of that table.
+     */
+    private function refuseNeededIndexes(\WP_MySQL_On_SQLite $translator, string $skeleton): void
+    {
+        if (preg_match('~^\s*(?:DROP\s+INDEX\s+' . self::NAME . '\s+ON|ALTER\s+TABLE)\s+(' . self::NAME . ')~i', $skeleton, $match) !== 1
+            || preg_match_all('~\bDROP\s+(?:INDEX|KEY)\s+(' . self::NAME . ')~i', $skeleton, $dropped) < 1
+            || preg_match('~\bADD\b~i', $skeleton) === 1) {
+            return;
+        }
+        $table = $this->pdo->quote(self::name($match[1]));
+        $lists = static function (string $sql) use ($translator): array {
+            $lists = [];
+            foreach ($translator->query($sql)->fetchAll(\PDO::FETCH_NUM) as [$name, $column]) {
+                $lists[strtolower((string) $name)][] = strtolower((string) $column);
+            }
+
+            return $lists;
+        };
+        $needed = $lists('SELECT CONCAT(TABLE_NAME, CONSTRAINT_NAME), REFERENCED_COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE()'
+            . " AND REFERENCED_TABLE_NAME = $table ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION");
+        if ($needed === []) {
+            return;
+        }
+        $keys = $lists("SELECT INDEX_NAME, COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = $table AND NON_UNIQUE = 0 ORDER BY INDEX_NAME, SEQ_IN_INDEX");
+        $names = array_map(self::name(...), $dropped[1]);
+        $left = array_diff_key($keys, array_flip(array_map('strtolower', $names)));
+        foreach ($names as $name) {
+            $columns = $keys[strtolower($name)] ?? null;
+            if ($columns !== null && in_array($columns, $needed, true) && !in_array($columns, $left, true)) {
+                throw new QueryException("Cannot drop index '$name': needed in a foreign key constraint", 'HY000', 1553);
             }
         }
     }

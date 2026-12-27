@@ -205,6 +205,48 @@ const TRANSLATOR_PATCHES = [
         'to' => "\t\t\t\t\t// mysql-shim: delete-with-alias.\n"
             . "\t\t\t\t\t\$alias = \$this->unquote_sqlite_identifier( \$this->translate( \$alias_node->get_first_child_node( 'identifier' ) ) );\n",
     ],
+    // The other two parts of upstream's pull request #665, commit a2e4edb: an alias in a subquery is not the table to
+    // delete from, and SQLite needs AS before the one of DELETE FROM t x.
+    'delete-tables' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\tforeach ( \$table_ref_list->get_descendant_nodes( 'singleTable' ) as \$single_table ) {\n\t\t\t\t\$table_ref  = \$single_table->get_first_child_node( 'tableRef' );\n\t\t\t\t\$alias_node = ",
+        'to' => "\t\t\t// mysql-shim: delete-tables.\n"
+            . "\t\t\tforeach ( \\MysqlShim\\Calls::tables( \$table_ref_list ) as \$single_table ) {\n\t\t\t\t\$table_ref  = \$single_table->get_first_child_node( 'tableRef' );\n\t\t\t\t\$alias_node = ",
+    ],
+    'delete-with-one-alias' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\$query                       = \$this->translate( \$node );\n\t\t\$this->last_result_statement = \$this->execute_sqlite_query( \$query );\n\t}\n\n"
+            . "\t/**\n\t * Translate and execute a MySQL CREATE TABLE",
+        'to' => "\t\t// mysql-shim: delete-with-one-alias.\n"
+            . "\t\t\$shim_parts = array();\n"
+            . "\t\tforeach ( \$node->get_children() as \$child ) {\n"
+            . "\t\t\t\$shim_parts[] = \$child instanceof WP_Parser_Node && 'tableAlias' === \$child->rule_name\n"
+            . "\t\t\t\t? 'AS ' . \$this->translate( \$child->get_first_child_node( 'identifier' ) )\n"
+            . "\t\t\t\t: \$this->translate( \$child );\n"
+            . "\t\t}\n"
+            . "\t\t\$query                       = implode( ' ', array_filter( \$shim_parts, 'is_string' ) );\n"
+            . "\t\t\$this->last_result_statement = \$this->execute_sqlite_query( \$query );\n\t}\n\n"
+            . "\t/**\n\t * Translate and execute a MySQL CREATE TABLE",
+    ],
+    // Upstream joins the conditions with AND and no parentheses, so what comes after an OR is on its own: an UPDATE with
+    // a join changes rows that do not match it. From its pull request #675, commit d93b8de.
+    'update-join-condition' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$where_clause .= \$where_clause ? ' AND ' : ' WHERE ';\n\t\t\t\$where_clause .= implode( ' AND ', \$join_exprs );\n",
+        'to' => "\t\t\t// mysql-shim: update-join-condition.\n"
+            . "\t\t\t\$shim_where   = \$where_clause ? array( substr( ltrim( \$where_clause ), strlen( 'WHERE ' ) ) ) : array();\n"
+            . "\t\t\t\$where_clause = ' WHERE (' . implode( ') AND (', array_merge( \$shim_where, array_values( \$join_exprs ) ) ) . ')';\n",
+    ],
+    'show-index-condition' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$condition = sprintf( 'AND %s', \$value );\n",
+        'to' => "\t\t\t// mysql-shim: show-index-condition.\n\t\t\t\$condition = sprintf( 'AND (%s)', \$value );\n",
+    ],
+    'show-condition' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\treturn sprintf( 'AND %s', \$value );\n",
+        'to' => "\t\t\t// mysql-shim: show-condition.\n\t\t\treturn sprintf( 'AND (%s)', \$value );\n",
+    ],
     // The tables of information_schema about what this library does not have: they exist, and are empty.
     'empty-information-schema-tables' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',

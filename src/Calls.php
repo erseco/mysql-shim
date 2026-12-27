@@ -244,6 +244,21 @@ final class Calls
         return self::php('DATE_FORMAT', [$date, $format]);
     }
 
+    /** @return list<\WP_Parser_Node> The tables of a DELETE, without the ones of its subqueries. */
+    public static function tables(\WP_Parser_Node $node): array
+    {
+        $tables = [];
+        foreach ($node->get_child_nodes() as $child) {
+            if ($child->rule_name === 'singleTable') {
+                $tables[] = $child;
+            } elseif ($child->rule_name !== 'subquery') {
+                array_push($tables, ...self::tables($child));
+            }
+        }
+
+        return $tables;
+    }
+
     /** How many values a row of an INSERT has. */
     public static function countValues(\WP_Parser_Node $row): int
     {

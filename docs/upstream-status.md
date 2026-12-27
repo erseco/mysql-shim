@@ -19,7 +19,8 @@ the `GROUP_CONCAT(x, s)` that `Rewriter` writes as two values: `1/2` becomes `1/
 | `having-without-group-by` | Rows are lost, or an error | [#682](https://github.com/WordPress/sqlite-database-integration/issues/682), reported by us |
 | `drop-table-constraints` | A dropped table cannot be created again | [#645](https://github.com/WordPress/sqlite-database-integration/pull/645), open |
 | `trim-function` | `TRIM(LEADING 'x' FROM y)` fails | [#588](https://github.com/WordPress/sqlite-database-integration/pull/588), open |
-| `delete-with-alias` | `DELETE a FROM t AS a` fails | [#665](https://github.com/WordPress/sqlite-database-integration/pull/665), open |
+| `update-join-condition`, `show-index-condition`, `show-condition` | `UPDATE … JOIN … WHERE a OR b` changes rows that do not match the join; `SHOW COLUMNS … WHERE a OR b` lists other tables | [#675](https://github.com/WordPress/sqlite-database-integration/pull/675), open; taken from commit `d93b8de` |
+| `delete-with-alias`, `delete-tables`, `delete-with-one-alias` | `DELETE a FROM t AS a` fails; with the same alias in a subquery, rows of the wrong table are deleted; `DELETE FROM t x` fails | [#665](https://github.com/WordPress/sqlite-database-integration/pull/665), open; the last two taken from commit `a2e4edb` |
 | `binary-column-collation`, `table-collation`, `column-default-collation` | `_bin` columns ignore case | [#456](https://github.com/WordPress/sqlite-database-integration/issues/456), no PR |
 | `substring-function` | Position 0 and some negative positions give other text | Not reported yet |
 | `insert-value-count`, `insert-query-value-count` | `INSERT INTO t (a) VALUES (1, 2)` stores the row and drops the 2 | [#688](https://github.com/WordPress/sqlite-database-integration/pull/688), open, by us; taken from commit `5f0792e` |
@@ -31,7 +32,7 @@ Outside the patches:
 
 | Code here | Upstream |
 |---|---|
-| `SchemaChanges`: `ALTER TABLE` keeps the rows that reference the table | [#615](https://github.com/WordPress/sqlite-database-integration/pull/615), open |
+| `SchemaChanges`: `ALTER TABLE` keeps the rows that reference the table | [#615](https://github.com/WordPress/sqlite-database-integration/pull/615), open. It turns the foreign keys on after every `ALTER`, also after `SET foreign_key_checks = 0`: with a release that has it, look at `SchemaChanges` and `Engine` first |
 | `InsertIds` | [#674](https://github.com/WordPress/sqlite-database-integration/pull/674), open; it leaves out upserts that update a row |
 | `GROUP_CONCAT … SEPARATOR` in `Rewriter` | [#637](https://github.com/WordPress/sqlite-database-integration/pull/637), merged after 3.2.1 |
 | `CONCAT()` in `Calls`: `CONCAT('ab', 1 + 1)` gave 1 | [#686](https://github.com/WordPress/sqlite-database-integration/pull/686), open |
