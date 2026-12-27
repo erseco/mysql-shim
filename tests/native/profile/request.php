@@ -196,9 +196,12 @@ if ($last && $verify) {
         $stored[hash('sha256', $table)] = hash('sha256', implode('', $hashes));
     }
 }
+$op = function_exists('opcache_get_status') ? opcache_get_status(false) : false;
 echo json_encode([
+    'sapi' => PHP_SAPI, 'opcacheShared' => $op['opcache_enabled'] ?? false,
+    'opcacheFileOnly' => $op !== false && (bool) ini_get('opcache.file_cache_only'),
     'php' => PHP_VERSION, 'sqlite' => $sqlite, 'intBytes' => PHP_INT_SIZE,
-    'opcache' => function_exists('opcache_get_status') && opcache_get_status(false) !== false,
+    'opcache' => $op !== false,
     'peakRss' => PHP_SAPI === 'cli' ? (getrusage()['ru_maxrss'] ?? null) : null,
     'databaseBytes' => $last ? filesize($path) : null,
     'extensionVersion' => phpversion($pdoDriver ? 'pdo_' . $scheme : ($mysqlnd ? 'mysqlnd_bridge' : ($backend === 'mysqli' ? 'mysqli' : 'mysql_sqlite_bridge'))) ?: null,

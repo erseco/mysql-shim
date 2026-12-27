@@ -10,6 +10,7 @@ final class Profile
     private static array $calls = [];
     private static array $ns = [];
     public static int $accounted = 0;
+    public static string $trigger = 'other';
 
     public static function count(string $key): void
     {

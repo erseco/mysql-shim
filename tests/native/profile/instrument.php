@@ -169,6 +169,27 @@ $replace('src/Expressions', 'return $rewritten ?? $sql;', <<<'PHP'
     PHP);
 $replace('src/Expressions', '$rewritten = $pass->statement();', 'Profile::count("pass" . $i); $rewritten = $pass->statement();');
 if ($detail) {
+    $replace('src/Rewriter', '$writes = isset($statement[2]);', 'Profile::$trigger = "schema"; $writes = isset($statement[2]);');
+    $replace('src/Rewriter', '$expressions = ', 'Profile::$trigger = "other"; $expressions = ');
+    foreach ([
+        'roundOrAssign' => 'preg_match(self::ASSIGNED, $skeleton) === 1)) {',
+        'aggregate' => 'self::names(implode(\' \', $added[1])))) {',
+        'dateOrDecimal' => isset($methods['Rewriter']['shape'])
+            ? '($writes && preg_grep(self::DECIMAL, $scan->literals) !== [])) {'
+            : '\d+)$~Di\', $literal) === 1)) {',
+    ] as $why => $guard) {
+        $replace('src/Rewriter', $guard, $guard . ' Profile::$trigger = "' . $why . '";');
+    }
+    $replace('src/Expressions', 'return $rewritten ?? $sql;', <<<'PHP'
+        $verb = preg_match('/^\s*(INSERT|SELECT|DELETE|REPLACE|UPDATE|WITH)\b/i', $sql, $m) ? strtoupper($m[1]) : 'other';
+                    $outcome = $rewritten === null ? 'unparsed' : ($sql !== $rewritten ? 'changed' : ($doubles ? 'types' : 'same'));
+                    Profile::count("walker:$verb:$outcome:" . Profile::$trigger);
+                    return $rewritten ?? $sql;
+        PHP);
+    if (method_exists(MysqlShim\Expressions::class, 'listedValue')) {
+        $replace('src/Expressions', '$value = $this->listedValue();',
+            '$value = $this->listedValue(); Profile::count($value === null ? "fullExpression" : "listedValue");');
+    }
     // Separate diagnostic run. Every pattern gets two timestamps, including misses.
     $replace('src/Rewriter', 'foreach ($patterns as $pattern) {', 'foreach ($patterns as $index => $pattern) {');
     $replace('src/Rewriter', 'if (preg_match($pattern, $text) === 1) {', <<<'PHP'
@@ -178,5 +199,6 @@ if ($detail) {
                     Profile::end($key, $start, Profile::$accounted);
                     if ($matched) {
                         Profile::count($key . 'Hit');
+                        Profile::$trigger = $key;
         PHP);
 }

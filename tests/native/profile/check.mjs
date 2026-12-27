@@ -12,6 +12,10 @@ function replay(backend, path) {
     here('replay.mjs'), runtime, backend, path, 'sampledb', here('sample.jsonl'),
   ], { env: { ...process.env, VERIFY: '1' } });
   const { requests } = JSON.parse(output);
+  for (const r of requests) {
+    assert.equal(r.opcacheShared || r.opcacheFileOnly, process.env.OPCACHE === '1');
+    assert.equal(r.sapi === 'cli', runtime === 'cli');
+  }
   assert.deepEqual(requests.map(r => r.statements), [5, 4]);
   assert.deepEqual(requests.map(r => r.rows), [0, 6]);
   assert.deepEqual(requests.map(r => r.transaction), [false, false]);
@@ -46,13 +50,21 @@ try {
   const select = 'SELECT * FROM aliases ORDER BY n';
   writeFileSync(rename, [
     'CREATE TABLE aliases (n INT PRIMARY KEY, label VARCHAR(50))',
-    "INSERT INTO aliases VALUES (1, 'a')", select, select,
+    "INSERT INTO aliases VALUES (1.0, 'a')", select, select,
     'ALTER TABLE aliases RENAME COLUMN label TO name', select,
   ].map(sql => JSON.stringify({ request: 'one', sql })).join('\n'));
   const checkRename = (name, dir) => JSON.parse(execFileSync(process.execPath, [
     here('replay.mjs'), runtime, name, dir, 'sampledb', rename,
   ], { env: { ...process.env, VERIFY: '1' } })).requests[0];
   const fresh = checkRename('library', copy);
+  const diagnostic = checkRename('profile', instrumented);
+  assert.deepEqual(diagnostic.answers, fresh.answers);
+  const counters = diagnostic.profile.calls;
+  assert.ok(counters.pass0 >= 1);
+  if (counters.needsPass) {
+    assert.equal(counters['walker:INSERT:changed:roundOrAssign'], 1);
+    if (counters.listedValue) assert.equal(counters.listedValue, 2);
+  }
   const reused = checkRename('cache', cached);
   assert.deepEqual(fresh.errors, []);
   assert.notEqual(fresh.answers[2], fresh.answers[5]);
