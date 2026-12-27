@@ -185,7 +185,7 @@ final class Accents
             $before = (string) preg_replace('~\([^()]*+\)~', '', $before, -1, $groups);
         } while ($groups > 0);
         // Out of the calls, which may have an ORDER BY of their own.
-        while (($open = strrpos($before, '(')) !== false && preg_match('~\G\(\s*SELECT\b~i', $before, $query, 0, $open) !== 1) {
+        while (($open = strrpos($before, '(')) !== false && preg_match('~\G\(\s*(?:SELECT|WITH)\b~i', $before, $query, 0, $open) !== 1) {
             $before = substr($before, 0, $open);
         }
 
@@ -264,7 +264,7 @@ final class Accents
         $meant = $query === null || !$isName ? null : self::meant($value, $query['items']);
         if ($meant !== null) {
             // The names that the query gives do not count for what it reads.
-            return self::isText($meant, $query['from'], $schema) ? 'mysql_fold(' . $meant . ')' : (count($named) > 1 ? $meant : $value);
+            return self::isText($meant, $query['from'], $schema) ? 'mysql_fold(' . $meant . ')' : $value;
         }
         if (!self::isText($value, $sql, $schema)) {
             return $value;
