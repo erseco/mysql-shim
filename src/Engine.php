@@ -146,6 +146,9 @@ final class Engine
         if (preg_match('~^\s*SELECT\b~i', $scan->skeleton) !== 1 || count(SqlScanner::split($sql)) !== 1) {
             throw new QueryException('A cursor requires one SELECT statement', '42000', 1235);
         }
+        if (Schema::describes($scan->skeleton)) {
+            throw new QueryException('Metadata answers cannot be streamed', 'HY000', 1235);
+        }
         try {
             $result = $this->answer($sql, true);
         } catch (\PDOException $error) {
@@ -233,6 +236,9 @@ final class Engine
                 if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
                     return $this->run($original, $originalScan, $stream);
                 }
+                if ($stream) {
+                    throw $e;
+                }
                 // SQLite undoes a failed statement. The translator gives the MySQL verdict.
                 if (in_array($e->errorInfo[1] ?? null, self::ENDS_THE_TRANSACTION, true)) {
                     $this->endLostTransaction();
@@ -250,6 +256,9 @@ final class Engine
                 $this->ids->start();
 
                 return $this->run($original, $originalScan, $stream);
+            }
+            if ($stream) {
+                throw $e;
             }
             if (!$this->lexical || !str_contains($e->getMessage(), 'cannot store REAL value in INTEGER column')) {
                 throw $e;

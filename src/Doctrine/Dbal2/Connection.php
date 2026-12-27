@@ -36,10 +36,20 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
     public function cursor(string $sql): Cursor
     {
         try {
-            return $this->engine->cursor($sql);
+            $cursor = $this->engine->cursor($sql);
         } catch (QueryException $error) {
-            throw Exception::from($error);
+            throw $this->failed($error);
         }
+        $this->lastError = null;
+
+        return $cursor;
+    }
+
+    public function failed(QueryException $error): Exception
+    {
+        $this->lastError = $error;
+
+        return Exception::from($error);
     }
 
     public function buffered(): bool
@@ -87,9 +97,7 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
         try {
             $result = $this->engine->query($sql);
         } catch (QueryException $e) {
-            $this->lastError = $e;
-
-            throw Exception::from($e);
+            throw $this->failed($e);
         }
         $this->lastError = null;
         if ($result->insertId !== 0) {

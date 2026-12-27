@@ -101,6 +101,42 @@ final class EngineTest extends TestCase
         self::assertSame([[1]], $engine->query('SELECT id FROM stream_test')->rows);
     }
 
+    public function testCursorRejectsMetadataBeforeBufferingIt(): void
+    {
+        $engine = self::engine();
+        $before = $engine->stats();
+        try {
+            $engine->cursor('SELECT column_name FROM information_schema.columns');
+            self::fail('Metadata has no portable streaming statement');
+        } catch (QueryException $error) {
+            self::assertSame(1235, $error->errno);
+        }
+        self::assertSame($before, $engine->stats());
+    }
+
+    public function testCursorDoesNotRetryASelectAfterItsFunctionFails(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $engine->query('INSERT INTO stream_test VALUES (1)');
+        $visits = 0;
+        $crash = static function (int $id) use (&$visits): int {
+            ++$visits;
+            throw new \RuntimeException('Stop reading');
+        };
+        if (method_exists($engine->pdo(), 'createFunction')) {
+            $engine->pdo()->createFunction('crash_on_read', $crash, 1);
+        } else {
+            $engine->pdo()->sqliteCreateFunction('crash_on_read', $crash, 1);
+        }
+        try {
+            $engine->cursor('SELECT crash_on_read(id) FROM stream_test')->fetch();
+            self::fail('The SQLite function must fail');
+        } catch (QueryException) {
+            self::assertSame(1, $visits);
+        }
+    }
+
     private static function withUsers(array $options = []): Engine
     {
         $engine = self::engine($options);

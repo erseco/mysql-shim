@@ -33,6 +33,7 @@ for ($i = 1; $i <= (int) $rowCount; ++$i) {
 }
 $pdo->commit();
 unset($insert);
+$connection->executeQuery('SHOW COLUMNS FROM stream_test')->fetchAllAssociative();
 
 $backup = (new ReflectionClass(EasyAdmin\Job\DatabaseBackup::class))->newInstanceWithoutConstructor();
 (new ReflectionProperty($backup, 'connection'))->setValue($backup, $connection);
@@ -54,6 +55,7 @@ $start = memory_get_usage();
 $before = hrtime(true);
 $method->invoke($backup, 'stream_test', $write);
 $elapsed = (hrtime(true) - $before) / 1e6;
+$peak = function_exists('memory_reset_peak_usage') ? memory_get_peak_usage() - $start : null;
 if ($records !== (int) $rowCount || $connection->fetchOne('SELECT COUNT(*) FROM stream_test') !== (int) $rowCount) {
     throw new RuntimeException("EasyAdmin wrote $records rows, expected $rowCount");
 }
@@ -62,7 +64,7 @@ echo json_encode([
     'bytesWritten' => $written,
     'digest' => hash_final($digest),
     'elapsedMs' => round($elapsed, 3),
-    'extraPeakPhpBytes' => function_exists('memory_reset_peak_usage') ? memory_get_peak_usage() - $start : null,
+    'extraPeakPhpBytes' => $peak,
     'php' => PHP_VERSION,
     'sqlite' => $pdo->getAttribute(PDO::ATTR_SERVER_VERSION),
 ], JSON_THROW_ON_ERROR), "\n";

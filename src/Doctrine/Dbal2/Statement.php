@@ -152,7 +152,7 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
     public function fetch($fetchMode = null, $cursorOrientation = \PDO::FETCH_ORI_NEXT, $cursorOffset = 0)
     {
         if ($this->cursor !== null) {
-            $row = $this->cursor->fetch();
+            $row = $this->fetchCursor($this->cursor);
             return $row === false ? false : $this->shape($row, $fetchMode ?? $this->fetchMode);
         }
         if (!isset($this->rows[$this->position])) {
@@ -170,7 +170,7 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
         $mode = $fetchMode ?? $this->fetchMode;
         $all = [];
         if ($this->cursor !== null) {
-            while (($row = $this->cursor->fetch()) !== false) {
+            while (($row = $this->fetchCursor($this->cursor)) !== false) {
                 $all[] = $mode === FetchMode::COLUMN ? ($row[(int) $fetchArgument] ?? null) : $this->shape($row, $mode);
             }
             return $all;
@@ -189,7 +189,7 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
     public function fetchColumn($columnIndex = 0)
     {
         if ($this->cursor !== null) {
-            $row = $this->cursor->fetch();
+            $row = $this->fetchCursor($this->cursor);
             return $row === false ? false : ($row[$columnIndex] ?? null);
         }
         if (!isset($this->rows[$this->position])) {
@@ -297,5 +297,14 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
         }
 
         throw new \InvalidArgumentException('Unsupported fetch mode ' . $mode . '.');
+    }
+
+    private function fetchCursor(Cursor $cursor): array|false
+    {
+        try {
+            return $cursor->fetch();
+        } catch (QueryException $error) {
+            throw $this->connection->failed($error);
+        }
     }
 }

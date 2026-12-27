@@ -57,6 +57,7 @@ $end = hrtime(true);
 if ($count !== (int) $rowCount) {
     throw new RuntimeException("Expected $rowCount rows, got $count");
 }
+$usage = function_exists('getrusage') ? getrusage() : false;
 echo json_encode([
     'mode' => $mode,
     'rows' => $count,
@@ -66,6 +67,8 @@ echo json_encode([
     'firstRowMs' => round(($first - $start) / 1e6, 3),
     'totalMs' => round(($end - $start) / 1e6, 3),
     'extraPeakPhpBytes' => function_exists('memory_reset_peak_usage') ? memory_get_peak_usage() - $startMemory : null,
-    'allocatedPhpBytes' => memory_get_usage(true),
+    'peakAllocatedPhpBytes' => memory_get_peak_usage(true),
+    'processPeakBytes' => $usage && PHP_OS_FAMILY !== 'Emscripten'
+        ? $usage['ru_maxrss'] * (PHP_OS_FAMILY === 'Darwin' ? 1 : 1024) : null,
     'digest' => hash_final($hash),
 ], JSON_THROW_ON_ERROR), "\n";

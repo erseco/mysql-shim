@@ -46,6 +46,15 @@ final class CursorTest extends TestCase
         }
         self::assertSame(1, $statement->closes);
         self::assertFalse($cursor->fetch());
+
+        $incomplete = new CursorStatement([], ['HY000']);
+        try {
+            (new Cursor($incomplete, [], []))->fetch();
+            self::fail('An incomplete SQLite error must still fail');
+        } catch (QueryException $error) {
+            self::assertSame('The row could not be read', $error->getMessage());
+            self::assertSame(1105, $error->errno);
+        }
     }
 }
 
@@ -54,7 +63,7 @@ final class CursorStatement extends \PDOStatement
     public int $closes = 0;
 
     /** @param list<list<mixed>> $rows */
-    public function __construct(private array $rows, private array $error = ['00000']) {}
+    public function __construct(private array $rows, private array $error = ['00000', null, null]) {}
 
     public function fetch(int $mode = \PDO::FETCH_DEFAULT, int $cursorOrientation = \PDO::FETCH_ORI_NEXT, int $cursorOffset = 0): mixed
     {

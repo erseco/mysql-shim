@@ -39,10 +39,13 @@ final class DriverTest extends TestCase
         self::assertFalse($prepared->fetch(FetchMode::NUMERIC));
         $prepared->closeCursor();
         self::assertSame(1, $connection->exec('UPDATE stream_test SET id = 4 WHERE id IN (SELECT id FROM stream_test WHERE id = 3)'));
+        self::assertSame(1, $connection->query('UPDATE stream_test SET id = 3 WHERE id IN (SELECT id FROM stream_test WHERE id = 4)')->rowCount());
         $statement = $connection->query('SELECT id, label FROM stream_test ORDER BY id');
+        $cursor = (new \ReflectionProperty($statement, 'cursor'))->getValue($statement);
         self::assertSame([1, 'café'], $statement->fetch(FetchMode::NUMERIC));
         self::assertSame(0, $statement->rowCount());
         self::assertTrue($statement->closeCursor());
+        self::assertFalse($cursor->fetch());
         self::assertFalse($statement->fetch());
         self::assertSame(['café', 'Zoe', 'Ada'], $connection->query('SELECT label FROM stream_test ORDER BY id')->fetchAll(FetchMode::COLUMN));
         $columns = $connection->query('SELECT id, label FROM stream_test ORDER BY id');
@@ -51,7 +54,49 @@ final class DriverTest extends TestCase
         self::assertSame('Ada', $columns->fetchColumn(1));
         self::assertFalse($columns->fetchColumn(1));
         self::assertTrue($connection->setAttribute(1000, true));
-        self::assertSame([[1, 'café'], [2, 'Zoe'], [4, 'Ada']], $connection->query('SELECT id, label FROM stream_test ORDER BY id')->fetchAll(FetchMode::NUMERIC));
+        self::assertSame([[1, 'café'], [2, 'Zoe'], [3, 'Ada']], $connection->query('SELECT id, label FROM stream_test ORDER BY id')->fetchAll(FetchMode::NUMERIC));
+    }
+
+    public function testUnbufferedFetchErrorsUseDoctrineExceptionsAndConnectionState(): void
+    {
+        $connection = (new Driver())->connect(['path' => ':memory:', 'dbname' => 'omeka'], null, null, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $connection->exec('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $connection->exec('INSERT INTO stream_test VALUES (1), (2)');
+        try {
+            $connection->query('SELECT missing FROM stream_test');
+            self::fail('The missing column must fail');
+        } catch (Exception) {
+            self::assertNotNull($connection->errorCode());
+        }
+        $connection->setAttribute(1000, false);
+        self::assertSame([1], $connection->query('SELECT id FROM stream_test')->fetchNumeric());
+        self::assertNull($connection->errorCode());
+
+        $statement = $connection->query('SELECT abs(CASE WHEN id = 2 THEN -9223372036854775808 ELSE id END) FROM stream_test');
+        self::assertSame([1], $statement->fetchNumeric());
+        try {
+            $statement->fetchNumeric();
+            self::fail('A failed row must throw a Doctrine driver exception');
+        } catch (Exception $error) {
+            self::assertSame('HY000', $error->getSQLState());
+            self::assertSame('HY000', $connection->errorCode());
+        }
+        self::assertSame([2], $connection->query('SELECT COUNT(*) FROM stream_test')->fetchNumeric());
+        self::assertNull($connection->errorCode());
+    }
+
+    public function testReexecutingAnUnbufferedStatementClosesItsPreviousCursor(): void
+    {
+        $connection = (new Driver())->connect(['path' => ':memory:', 'dbname' => 'omeka'], null, null, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $connection->exec('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $connection->exec('INSERT INTO stream_test VALUES (1), (2)');
+        $connection->setAttribute(1000, false);
+        $statement = $connection->prepare('SELECT id FROM stream_test');
+        self::assertTrue($statement->execute());
+        $first = (new \ReflectionProperty($statement, 'cursor'))->getValue($statement);
+        self::assertTrue($statement->execute());
+        self::assertFalse($first->fetch());
+        self::assertSame([1], $statement->fetchNumeric());
     }
 
     public function testTheOptionsMayComeFromAnIniFile(): void
