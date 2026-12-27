@@ -55,3 +55,20 @@ foreach (["INSERT INTO t SELECT lower('é')", "SELECT 'é' = 'e' COLLATE mysql_f
 if (mysql_sqlite_bridge_stats()['connections'] !== 1) {
     throw new RuntimeException('Failed initialization changed the next connection');
 }
+
+// A collation has no SQLite error return. An interrupt may arrive after REPLACE has taken effect.
+// Keep the statement inside an explicit transaction and never retry it.
+$pdo->exec('CREATE TABLE labels (value TEXT UNIQUE COLLATE mysql_fold)');
+$pdo->exec("INSERT INTO labels VALUES ('A')");
+$pdo->beginTransaction();
+try {
+    $pdo->exec("INSERT OR REPLACE INTO labels VALUES ('é')");
+    throw new RuntimeException('Lost the comparison failure');
+} catch (DomainException $error) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+}
+if ($pdo->query('SELECT hex(value) FROM labels NOT INDEXED')->fetchAll(PDO::FETCH_COLUMN) !== ['41']) {
+    throw new RuntimeException('Rollback failed to restore the original row');
+}
