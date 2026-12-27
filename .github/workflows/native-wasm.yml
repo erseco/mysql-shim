@@ -1,0 +1,55 @@
+name: Experimental PHP-WASM extension
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/native-wasm.yml
+      - autoload.php
+      - bin/**
+      - composer.*
+      - src/**
+      - tests/**
+      - translator/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-wasm-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  jspi:
+    name: PHP 8.3 JSPI, Node and browsers
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: tests/native/wasm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "8.4"
+          extensions: pdo_sqlite, mbstring
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+        working-directory: .
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26.15.1"
+          cache: npm
+          cache-dependency-path: tests/native/wasm/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: extension
+        with:
+          path: build/native-wasm/O2
+          key: jspi-php8.3.37-api20230831-emscripten4.0.19-sqlite3.51.0-O2-${{ hashFiles('tests/native/accelerator/*.c', 'tests/native/accelerator/*.h', 'tests/native/accelerator/config.m4', 'tests/native/wasm/Makefile', 'tests/native/wasm/build.sh', 'tests/native/wasm/package-lock.json') }}
+      - if: steps.extension.outputs.cache-hit != 'true'
+        run: make build-wasm
+      - run: node_modules/.bin/playwright install --with-deps chromium firefox webkit
+      - run: make test-wasm

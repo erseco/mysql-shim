@@ -1,0 +1,13 @@
+{
+  "name": "mysql-sqlite-bridge-wasm-tests",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@php-wasm/compile-extension": "3.1.72",
+    "@php-wasm/node": "3.1.72",
+    "@php-wasm/universal": "3.1.72",
+    "@php-wasm/web": "3.1.72",
+    "esbuild": "0.28.2",
+    "playwright": "1.66.1"
+  }
+}
