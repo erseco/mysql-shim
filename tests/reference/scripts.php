@@ -1193,6 +1193,18 @@ return [
         "SELECT id FROM m WHERE g <> ST_GeomFromText('POINT(1 2)') ORDER BY id",
         'SELECT ST_AsText(ls) FROM p',
     ],
+    'days in a column that is called like a unit' => [
+        'CREATE TABLE m (id INT, d DATE, t DATETIME, hours INT, minute_count INT)',
+        "INSERT INTO m VALUES (1, '2024-01-05', '2024-01-05 10:00:00', 1, 2), (2, '2024-01-04', '2024-01-04 10:00:00', 2, 1)",
+        "SELECT id FROM m WHERE ADDDATE(d, hours) = '2024-01-06' ORDER BY id",
+        "SELECT id FROM m WHERE SUBDATE(d, minute_count) = '2024-01-03' ORDER BY id",
+        "SELECT id FROM m WHERE ADDDATE(d, m.hours) IN ('2024-01-06') ORDER BY id",
+        'SELECT id FROM m WHERE ADDDATE(d, hours) = 20240106 ORDER BY id',
+        "SELECT id FROM m WHERE ADDDATE(t, hours) = '2024-01-06 10:00:00' ORDER BY id",
+        "SELECT id FROM m WHERE ADDDATE(d, INTERVAL hours DAY) = '2024-01-06' ORDER BY id",
+        "SELECT id FROM m WHERE ADDDATE(d, INTERVAL hours HOUR) = '2024-01-05 01:00:00' ORDER BY id",
+        "SELECT id FROM m WHERE DATE_ADD(d, INTERVAL minute_count MINUTE) = '2024-01-05 00:02:00' ORDER BY id",
+    ],
     'sorting by what a query gives' => [
         'CREATE TABLE a (id INT PRIMARY KEY, name VARCHAR(20), code VARCHAR(20) COLLATE utf8mb4_bin, n INT) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
         'CREATE TABLE b (id INT PRIMARY KEY, name VARCHAR(20), town VARCHAR(20)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',

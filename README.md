@@ -207,7 +207,9 @@ To repeat it: [`tests/workload/bench.php`](tests/workload/bench.php), and
   in a text: `CONCAT(d, 'x')` gives `3.0x`, and not `3x`. `CONCAT(ROUND(d), 'x')` gives `3x`.
 - `GROUP_CONCAT(DISTINCT … ORDER BY …)` sorts text that looks like a number as a
   number.
-- The date that `DATE_ADD()` gives is not equal to one without zeros, as `'2024-1-6'`.
+- The date that `DATE_ADD()` gives is not equal to one without zeros, as `'2024-1-6'`. It and
+  `ADDDATE()` take `'2024-02-30'` for the first of March and not for `NULL`, do not read a date in
+  the number `20240105`, and drop the fraction of a second.
 - The index that a foreign key needs in the child table can be dropped. SQLite does not use it.
 - `INSERT()`, the function, and `XOR` are errors. So is an `UPDATE` that reads a column
   after giving it a random value: `SET a = UUID(), b = a`.

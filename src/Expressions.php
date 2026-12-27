@@ -1495,7 +1495,7 @@ final class Expressions
             ? (preg_match('~^\d{4}-\d{1,2}-\d{1,2}$~D', $this->literals[$date['literal']]) === 1 ? 'date' : null)
             : $this->dateType($date);
 
-        return ($type === 'date' || $type === 'mixed') && preg_match('~(?:HOUR|MINUTE|SECOND)\w*\s*$~i', $arguments) === 1 ? 'datetime' : $type;
+        return ($type === 'date' || $type === 'mixed') && preg_match('~\bINTERVAL\b.*(?:HOUR|MINUTE|SECOND)\w*\s*$~is', $arguments) === 1 ? 'datetime' : $type;
     }
 
     /**
