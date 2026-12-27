@@ -37,6 +37,8 @@ jobs:
           for runtime in cli 8.3; do
             OPCACHE=1 node tests/native/profile/check.mjs "$runtime" "$RUNNER_TEMP/plain" "$RUNNER_TEMP/measured" "$RUNNER_TEMP/cache"
           done
+          php tests/native/profile/instrument.php "$RUNNER_TEMP/plain" "$RUNNER_TEMP/detail" detail
+          OPCACHE=1 node tests/native/profile/check.mjs cli "$RUNNER_TEMP/plain" "$RUNNER_TEMP/detail" "$RUNNER_TEMP/cache"
           php tests/native/profile/statements.php > "$RUNNER_TEMP/statements.json"
           node tests/native/profile/fixture.mjs 100 2 > "$RUNNER_TEMP/fixture.jsonl"
           node tests/native/profile/replay.mjs cli library "$RUNNER_TEMP/plain" lab "$RUNNER_TEMP/fixture.jsonl" > "$RUNNER_TEMP/measure.json"

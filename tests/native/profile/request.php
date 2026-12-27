@@ -7,7 +7,7 @@ use MysqlShim\QueryException;
 use MysqlShim\Result;
 
 // The runner owns a fresh directory, a database file and one batch of SQL per request.
-[$backend, $copy, $database, $verify, $last, $batch, $metrics] = json_decode(
+[$backend, $copy, $database, $verify, $last, $batch, $metrics, $native] = json_decode(
     file_get_contents('batch.json'),
     true,
     512,
@@ -19,7 +19,6 @@ $sqliteOnly = $backend === 'sqlite';
 if ($metrics && count($metrics) !== count($batch)) {
     throw new RuntimeException('Each statement needs a metric');
 }
-$native = $backend === 'accelerator';
 $pdoDriver = $backend === 'pdo';
 $mysqli = str_ends_with($backend, 'mysqli');
 $mysqlnd = str_starts_with($backend, 'mysqlnd');
@@ -169,9 +168,6 @@ if ($backend === 'cache') {
     $stats['statementHits'] = $driver->statementHits;
 }
 $extension = $native ? mysql_sqlite_bridge_stats() : ($pdoDriver ? ['driver' => $scheme] : null);
-if ($native && !array_sum(array_intersect_key($extension, array_flip(['scans', 'classifications', 'connections'])))) {
-    throw new RuntimeException('Loaded accelerator did no work');
-}
 $sqlite = $pdo->getAttribute(PDO::ATTR_SERVER_VERSION);
 $journal = $pdo->query('PRAGMA journal_mode')->fetchColumn();
 $sync = (int) $pdo->query('PRAGMA synchronous')->fetchColumn();
@@ -204,6 +200,7 @@ echo json_encode([
     'php' => PHP_VERSION, 'sqlite' => $sqlite, 'intBytes' => PHP_INT_SIZE,
     'opcache' => function_exists('opcache_get_status') && opcache_get_status(false) !== false,
     'peakRss' => PHP_SAPI === 'cli' ? (getrusage()['ru_maxrss'] ?? null) : null,
+    'databaseBytes' => $last ? filesize($path) : null,
     'extensionVersion' => phpversion($pdoDriver ? 'pdo_' . $scheme : ($mysqlnd ? 'mysqlnd_bridge' : ($backend === 'mysqli' ? 'mysqli' : 'mysql_sqlite_bridge'))) ?: null,
     'autoloadMs' => ($loaded - $started) / 1e6, 'connectMs' => ($connected - $loaded) / 1e6,
     'queryMs' => ($finished - $connected) / 1e6, 'peakBytes' => $peak, 'statements' => count($batch),

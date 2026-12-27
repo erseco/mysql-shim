@@ -41,6 +41,23 @@ for (const [i, request] of measured.entries()) {
 // The metric index belongs to the outer statement loop, independent of the number of columns.
 const work = mkdtempSync(join(tmpdir(), 'sqlite-metrics-'));
 try {
+  // SQLite may recompile a SELECT while PDO still holds the old column names.
+  const rename = join(work, 'rename.jsonl');
+  const select = 'SELECT * FROM aliases ORDER BY n';
+  writeFileSync(rename, [
+    'CREATE TABLE aliases (n INT PRIMARY KEY, label VARCHAR(50))',
+    "INSERT INTO aliases VALUES (1, 'a')", select, select,
+    'ALTER TABLE aliases RENAME COLUMN label TO name', select,
+  ].map(sql => JSON.stringify({ request: 'one', sql })).join('\n'));
+  const checkRename = (name, dir) => JSON.parse(execFileSync(process.execPath, [
+    here('replay.mjs'), runtime, name, dir, 'sampledb', rename,
+  ], { env: { ...process.env, VERIFY: '1' } })).requests[0];
+  const fresh = checkRename('library', copy);
+  const reused = checkRename('cache', cached);
+  assert.deepEqual(fresh.errors, []);
+  assert.notEqual(fresh.answers[2], fresh.answers[5]);
+  assert.equal(reused.stats.statementHits, 1);
+  assert.deepEqual(reused.answers, fresh.answers);
   const trace = join(work, 'sample.jsonl');
   writeFileSync(trace, execFileSync(process.execPath, [here('fixture.mjs'), '100', '1']));
   const { requests } = JSON.parse(execFileSync(process.execPath, [

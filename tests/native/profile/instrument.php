@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// Usage: php instrument.php <installed copy> <new directory> [cache]
+// Usage: php instrument.php <installed copy> <new directory> [cache|detail]
 [, $source, $target] = $argv + [1 => '', 2 => ''];
 $source = $source === '' ? false : realpath($source);
 $parent = realpath(dirname($target));
@@ -23,10 +23,21 @@ foreach (['src', 'translator'] as $directory) {
     }
 }
 copy($source . '/autoload.php', $target . '/autoload.php');
-if (isset($argv[3])) {
+$replace = static function (string $file, string $from, string $to) use ($target): void {
+    $path = $target . '/' . $file . '.php';
+    $source = str_replace($from, $to, file_get_contents($path), $count);
+    if ($count !== 1 || !file_put_contents($path, $source)) {
+        throw new RuntimeException("Check the probe in $file against this revision");
+    }
+};
+$detail = ($argv[3] ?? '') === 'detail';
+if (!$detail && isset($argv[3])) {
     if ($argv[3] !== 'cache') {
         throw new RuntimeException('Unknown experiment');
     }
+    // A cached PDOStatement can retain old column names across a same-width schema change.
+    $replace('src/Schema', 'final class Schema' . "\n{", 'final class Schema' . "\n{" . "\n" . '    public array $idle = [];');
+    $replace('src/Schema', 'public function forget(): void' . "\n    {", 'public function forget(): void' . "\n    {\n" . '        $this->idle = [];');
     $path = $target . '/src/Engine.php';
     $code = file_get_contents($path);
     $needle = '$statement = $this->pdo->query(';
@@ -39,17 +50,16 @@ if (isset($argv[3])) {
     }
     $code = str_replace($member, $member . <<<'PHP'
 
-    private array $idle = [];
     public int $statementHits = 0;
 
     private function take(string $kind, string $sql): \PDOStatement
     {
-        if ($kind !== PassthroughPolicy::SELECT || !isset($this->idle[$sql])) {
+        if ($kind !== PassthroughPolicy::SELECT || !$this->schema->refresh() || !isset($this->schema->idle[$sql])) {
             return $this->pdo->query($sql);
         }
         ++$this->statementHits;
-        $stmt = $this->idle[$sql];
-        unset($this->idle[$sql]);
+        $stmt = $this->schema->idle[$sql];
+        unset($this->schema->idle[$sql]);
         $stmt->execute();
 
         return $stmt;
@@ -65,10 +75,10 @@ PHP, $code);
     $code = substr_replace($code, <<<'PHP'
 
             $statement->closeCursor();
-            if (count($this->idle) >= 32) {
-                unset($this->idle[array_key_first($this->idle)]);
+            if (count($this->schema->idle) >= 32) {
+                unset($this->schema->idle[array_key_first($this->schema->idle)]);
             }
-            $this->idle[$statement->queryString] = $statement;
+            $this->schema->idle[$statement->queryString] = $statement;
 
             return $result;
 PHP, $end, 0);
@@ -87,7 +97,7 @@ $methods = [
     'SqlScanner' => ['scan' => 'scan'],
     'CannedAnswers' => ['answer' => 'canned'],
     'PassthroughPolicy' => ['directKind' => 'classify'],
-    'Schema' => ['remember' => 'metadata', 'has' => 'types', 'columns' => 'columns'],
+    'Schema' => ['refresh' => 'schemaVersion', 'remember' => 'metadata', 'has' => 'types', 'columns' => 'columns'],
     'Rewriter' => ['rewrite' => 'rewrite', 'names' => 'names', 'matches' => 'matches'],
     'Expressions' => ['rewrite' => 'expressions', '__construct' => 'tokenize', 'matchParentheses' => 'balance'],
     'Result' => ['read' => 'read'],
@@ -97,6 +107,16 @@ $methods = [
     'WP_Parser' => ['parse' => 'parse'],
     'WP_MySQL_On_SQLite_Statement' => ['getColumnMetadata' => 'columnMeta'],
 ];
+if (method_exists(MysqlShim\Rewriter::class, 'shape')) {
+    $methods['Rewriter']['shape'] = 'shape';
+}
+if ($detail) {
+    $methods['Rewriter']['hasExpressions'] = 'needsPass';
+    $methods['Expressions'] += [
+        'statement' => 'walk', 'lookUp' => 'lookUp', 'store' => 'store', 'comparison' => 'comparison',
+        'term' => 'term', 'item' => 'item', 'named' => 'named', 'expression' => 'expression',
+    ];
+}
 foreach ($methods as $class => $probes) {
     $class = str_starts_with($class, 'WP_') ? $class : 'MysqlShim\\' . $class;
     foreach ($probes as $method => $key) {
@@ -122,13 +142,6 @@ foreach ($methods as $class => $probes) {
         }
     }
 }
-$replace = static function (string $file, string $from, string $to) use ($target): void {
-    $path = $target . '/' . $file . '.php';
-    $source = str_replace($from, $to, file_get_contents($path), $count);
-    if ($count !== 1 || !file_put_contents($path, $source)) {
-        throw new RuntimeException("Check the probe in $file against this revision");
-    }
-};
 $replace('src/Engine', '$this->pdo->query(', 'Profile::query($this->pdo, ');
 $replace('src/Engine', '// SQLite undoes a failed statement.', 'Profile::count("refused"); // SQLite undoes a failed statement.');
 $replace('src/Functions', '->createFunction($name, $function,', '->createFunction($name, Profile::callback("fn:$name", $function),');
@@ -142,3 +155,28 @@ $replace(
     '$stmt = $this->pdo->prepare( $sql );' . "\n\t\t" . '$stmt->execute( $params );',
     '$stmt = \MysqlShim\Profile::query($this->pdo, $sql, $params);',
 );
+
+if (isset($methods['Rewriter']['shape'])) {
+    $replace('src/Engine', 'if ($kind === null) {', <<<'PHP'
+        Profile::count($shape === null ? 'noShape' : ($kind === null ? 'shapeMiss' : 'shapeHit'));
+                    if ($kind === null) {
+        PHP);
+}
+$replace('src/Expressions', 'return $rewritten ?? $sql;', <<<'PHP'
+    Profile::count($rewritten === null ? 'notParsed' : ($rewritten === $sql ? 'unchanged' : 'changed'));
+            if ($doubles) Profile::count('typedResult');
+            return $rewritten ?? $sql;
+    PHP);
+$replace('src/Expressions', '$rewritten = $pass->statement();', 'Profile::count("pass" . $i); $rewritten = $pass->statement();');
+if ($detail) {
+    // Separate diagnostic run. Every pattern gets two timestamps, including misses.
+    $replace('src/Rewriter', 'foreach ($patterns as $pattern) {', 'foreach ($patterns as $index => $pattern) {');
+    $replace('src/Rewriter', 'if (preg_match($pattern, $text) === 1) {', <<<'PHP'
+        $key = ($patterns === self::EXPRESSIONS ? 'expressionPattern' : 'datePattern') . $index;
+                    $start = hrtime(true);
+                    $matched = preg_match($pattern, $text) === 1;
+                    Profile::end($key, $start, Profile::$accounted);
+                    if ($matched) {
+                        Profile::count($key . 'Hit');
+        PHP);
+}

@@ -6,16 +6,17 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-const [runtime, backend, source, database, trace, moduleFile] = process.argv.slice(2);
+const [runtime, backend, source, database, trace, ...modules] = process.argv.slice(2);
 const verify = process.env.VERIFY === '1';
 const opcache = process.env.OPCACHE === '1';
 const wasm = runtime !== 'cli';
+const accelerator = backend === 'accelerator' || process.env.ACCELERATED === '1';
 const driver = ['pdo', 'mysqli', 'mysqlnd', 'mysqlnd-mysqli'].includes(backend);
 if (!trace || !/^\w+$/.test(database) ||
     (!driver && !['library', 'wordpress', 'sqlite', 'cache', 'profile', 'accelerator', 'php-mysqli'].includes(backend)) ||
-    (driver && wasm) ||
-    (backend === 'accelerator' || driver) !== Boolean(moduleFile)) {
-  throw Error('replay.mjs cli|8.3 library|wordpress|sqlite|cache|profile|accelerator|pdo|mysqlnd|php-mysqli|mysqli|mysqlnd-mysqli <copy> <dbname> <trace.jsonl> [extension.so|manifest.json]');
+    (accelerator && !driver && backend !== 'accelerator') ||
+    (accelerator || driver) !== (modules.length > 0)) {
+  throw Error('replay.mjs cli|8.3 library|wordpress|sqlite|cache|profile|accelerator|pdo|mysqlnd|php-mysqli|mysqli|mysqlnd-mysqli <copy> <dbname> <trace.jsonl> [extension.so|manifest.json ...]');
 }
 const entry = fileURLToPath(new URL('request.php', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'bridge-'));
@@ -27,7 +28,7 @@ try {
   if (wasm) {
     const { loadNodeRuntime } = await import('@php-wasm/node');
     const { PHP, setPhpIniEntries, __private__dont__use } = await import('@php-wasm/universal');
-    const extensions = moduleFile ? [{ source: { format: 'manifest', manifestUrl: resolve(moduleFile) } }] : [];
+    const extensions = modules.map(path => ({ source: { format: 'manifest', manifestUrl: resolve(path) } }));
     const start = performance.now();
     php = new PHP(await loadNodeRuntime(runtime, { extensions, emscriptenOptions: { processId: 1 } }));
     await php.setSapiName('uwsgi');
@@ -35,6 +36,7 @@ try {
       memory_limit: '1024M', 'opcache.enable': opcache ? '1' : '0', 'opcache.jit': '0',
       'opcache.file_cache': '/internal/shared/opcache', 'opcache.file_cache_only': '1',
       'opcache.file_update_protection': '0',
+      ...(backend.startsWith('mysqlnd') ? { 'mysqli.allow_persistent': '0' } : {}),
     });
     runtimeMs = performance.now() - start;
     // The pinned runtime exposes linear memory only on its internal Emscripten object.
@@ -58,7 +60,7 @@ try {
   const initialBytes = heap?.();
   let current, batch = [], metrics = [];
   async function run(last) {
-    const input = JSON.stringify([backend, copy, database, verify, last, batch, metrics]);
+    const input = JSON.stringify([backend, copy, database, verify, last, batch, metrics, accelerator]);
     if (wasm) php.writeFile('/session/batch.json', input);
     else writeFileSync(join(dir, 'batch.json'), input);
     const start = performance.now();
@@ -71,7 +73,7 @@ try {
     } else {
       const flags = ['-d', 'memory_limit=1G', '-d', 'opcache.enable_cli=' + Number(opcache), '-d', 'opcache.jit=0'];
       if (backend.startsWith('mysqlnd')) flags.push('-d', 'mysqli.allow_persistent=0');
-      if (moduleFile) flags.push('-d', 'extension=' + resolve(moduleFile));
+      for (const path of modules) flags.push('-d', 'extension=' + resolve(path));
       const child = spawnSync(process.env.PHP || 'php', [...flags, 'request.php'], {
         cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
       });
@@ -107,8 +109,13 @@ try {
   }
   if (!batch.length) throw Error('Empty trace');
   await run(true);
+  if (accelerator && !requests.some(r => r.extension?.scans || r.extension?.classifications || r.extension?.connections)) {
+    throw Error('Loaded accelerator did no work in this session');
+  }
   console.log(JSON.stringify({
-    runtime, backend, database, verify, cpu: cpus()[0].model, node: process.version,
+    runtime, backend, database, verify, accelerator,
+    moduleSha256: modules.map(path => createHash('sha256').update(readFileSync(path)).digest('hex')),
+    cpu: cpus()[0].model, node: process.version,
     sha256: checksum.digest('hex'), runtimeMs, initialBytes, requests,
   }));
 } finally {
