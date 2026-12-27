@@ -147,7 +147,7 @@ final class Rewriter
             return true;
         }
         foreach ($scan->literals as $literal) {
-            if (preg_match(self::DATE, $literal) === 1 || ($writes && preg_match('~^-?\d*\.\d+$~D', $literal) === 1)) {
+            if (preg_match(self::DATE, $literal) === 1 || ($writes && preg_match('~^-?\d*(?:\.\d+(?:e[+-]?\d+)?|\.?e[+-]?\d+)$~Di', $literal) === 1)) {
                 return true;
             }
         }

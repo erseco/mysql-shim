@@ -26,7 +26,8 @@ final class PassthroughPolicy
     private const RISKY = [
         '~\|\|~', '~&&~', '~<=>~', '~:=~', '~@~', '~\^~', '~\{~', '~;\s*\S~', '~==~', '~\[~',
         '~\bLIMIT\s+-~i', '~\b(?:RETURNING|CONFLICT|GLOB|NULLS)\b~i',
-        '~\b(?:XOR|DIV|MOD|REGEXP|RLIKE|BINARY|CAST|CONVERT|INTERVAL|DUAL|IGNORE|DUPLICATE|STRAIGHT_JOIN|PARTITION)\b~i',
+        // SQLite calls the key of any table ROWID, OID and _ROWID_, and an UPDATE would change it.
+        '~\b(?:ROWID|OID|_ROWID_|XOR|DIV|MOD|REGEXP|RLIKE|BINARY|CAST|CONVERT|INTERVAL|DUAL|IGNORE|DUPLICATE|STRAIGHT_JOIN|PARTITION)\b~i',
         '~\bSQL_[A-Z_]+\b~i', '~\bFOR\s+UPDATE\b~i', '~\bLOCK\s+IN\b~i', '~\b(?:USE|FORCE)\s+(?:INDEX|KEY)\b~i',
         '~\bINTO\s+(?:OUTFILE|DUMPFILE)\b~i', '~\b0x[0-9a-f]+\b~i', '~\b0b[01]+\b~i',
         '~\b[xbn]\?~i', '~\b_[a-z0-9]+\s*\?~i', '~\?\s*\?~', '~\b(?:DATE|TIME|TIMESTAMP)\s*\?~i',

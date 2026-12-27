@@ -1079,6 +1079,22 @@ return [
         'SELECT ROUND(d) / 2, ROUND(d) % 2, ROUND(d) DIV 2, ROUND(d) * 2 FROM t ORDER BY id',
         'SELECT id FROM t WHERE ROUND(d) = 5000000000 OR ROUND(d, 2) = 2.35 ORDER BY id',
     ],
+    'numbers with an exponent' => [
+        'CREATE TABLE t (id INT, d DECIMAL(10,5), e DECIMAL(10,2), i INT)',
+        'INSERT INTO t VALUES (1, 4.0E-6, 1.005E0, 2.5e0)',
+        'INSERT INTO t VALUES (2, 1.5E1, -1.239E1, 1.49e1), (3, 5e3, .5e1, 35e-1)',
+        "INSERT INTO t VALUES (4, '4.0E-6', '1.239E1', '2.5e0'), (5, '5e3', '12e-1', '4')",
+        'UPDATE t SET d = 1.234567E1 WHERE id = 2',
+        "UPDATE t SET d = '7.0000049e0' WHERE id = 3",
+        'SELECT id, d, d > 0, e, i FROM t ORDER BY id',
+        'SELECT id FROM t WHERE d = 0 OR d = 7 ORDER BY id',
+        // SQLite's own name for the key.
+        'CREATE TABLE k (id INT PRIMARY KEY)',
+        'INSERT INTO k VALUES (1)',
+        'UPDATE k SET rowid = 9',
+        'UPDATE k SET _ROWID_ = 9 WHERE id = 1',
+        'SELECT id FROM k',
+    ],
     'accents in every clause' => [
         'CREATE TABLE p (id INT, name VARCHAR(20)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
         "INSERT INTO p VALUES (1, 'zoe'), (2, 'José'), (3, 'álvaro'), (4, 'Jose'), (5, 'beto'), (6, 'ΟΔΟΣΗΜΑ'), (7, 'οδος'), (8, 'οδοσ')",

@@ -2445,13 +2445,14 @@ final class Expressions
         if (strcasecmp(trim($text), 'DEFAULT') === 0 || $value['kind'] === self::NULL) {
             return $text;
         }
-        $number = $literal !== null ? $this->number($value['operand']) : ($value['kind'] === self::NUMBER ? $text : null);
-        if ($number !== null) {
-            $decimals = strlen((string) strrchr($number, '.')) - 1;
-            if ($decimals <= $definition['scale']) {
+        $number = $literal !== null ? $this->literals[$literal] : ($value['kind'] === self::NUMBER ? $text : '');
+        if (preg_match('~^-?\d*\.?\d+(?:e[+-]?\d+)?$~Di', $number) === 1) {
+            $isDouble = stripos($number, 'e') !== false;
+            if (!$isDouble && strlen((string) strrchr($number, '.')) - 1 <= $definition['scale']) {
                 return $text;
             }
-            $rounded = number_format(round((float) $number, $definition['scale']), $definition['scale'], '.', '');
+            // 2.5e0 is a DOUBLE, and an integer column takes the even number.
+            $rounded = $isDouble && $literal === null && $type !== 'decimal' ? (string) Functions::roundDouble((float) $number, 0) : number_format(round((float) $number, $definition['scale']), $definition['scale'], '.', '');
 
             return $literal !== null ? $this->add($rounded) : $rounded;
         }

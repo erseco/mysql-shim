@@ -157,7 +157,10 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
   with `day < 3000`, because 3000 is not a date.
 - `SELECT *` from `a JOIN b USING (x)`, or from a `NATURAL JOIN`, gives the columns
   in the order of the tables. MySQL puts first the ones that they share.
-- `VARCHAR` lengths are not enforced.
+- `VARCHAR` lengths are not enforced, nor the range of a number: a `TINYINT` keeps 300. A
+  `DOUBLE(20,8)` or a `FLOAT(7,3)` keeps every digit.
+- `rowid`, `oid` and `_rowid_` can be read in any table, because they are SQLite's names for
+  its key. Assigning one is error 1054, as in MySQL.
 - Numbers follow SQLite: 64-bit signed integers, no unsigned types. Decimals
   are stored with the digits of their column but shown without the final zeros
   (`2.5`, not `2.50000`), and a division shows all its digits. What does not fit an

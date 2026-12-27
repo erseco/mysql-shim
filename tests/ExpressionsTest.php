@@ -228,7 +228,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'as many decimals as the column' => [
             "INSERT INTO a (d) VALUES (1.234), (1.2345), ('1.2'), ('1.2345'), (12.3e1)",
-            "INSERT INTO a (d) VALUES (1.234), (1.235), ('1.2'), ('1.235'), (12.3e1)",
+            "INSERT INTO a (d) VALUES (1.234), (1.235), ('1.2'), ('1.235'), (123.000)",
         ];
         yield 'null in capitals' => [
             'INSERT INTO a (d, n) VALUES (null, null), (default, default)',
