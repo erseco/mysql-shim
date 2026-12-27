@@ -72,7 +72,7 @@ mv "$WORK/plugin-sqlite-database-integration/wp-includes/database" "$TARGET/tran
 cat > "$TARGET/README.txt" <<NOTE
 MySQL dialect on SQLite.
 
-src/         erseco/mysql-shim (GPL-3.0-or-later)
+src/         erseco/mysql-shim (GPL-2.0-or-later)
 translator/  WordPress/sqlite-database-integration ${TRANSLATOR_VERSION} (GPL-2.0-or-later),
              with the fixes listed in bin/patch-translator.php of the library.
 

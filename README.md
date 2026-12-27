@@ -6,7 +6,7 @@
 [![PHPStan level 5](https://img.shields.io/badge/PHPStan-level%205-brightgreen)](phpstan.neon.dist)
 [![PHP 8.1 or later](https://img.shields.io/badge/PHP-%E2%89%A5%208.1-777bb4)](composer.json)
 [![Dependabot](https://img.shields.io/badge/Dependabot-enabled-025e8c?logo=dependabot)](.github/dependabot.yml)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+[![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)](LICENSE)
 
 **Run PHP applications written for MySQL on a SQLite file, fast.** No server, no `mysqli`
 or `pdo_mysql` extension, and no changes in their SQL.
@@ -287,6 +287,7 @@ php tests/reference/record-dates.php 'mysql:host=127.0.0.1;port=33999' 'mysql:ho
 
 ## Licence
 
-[GPL-3.0-or-later](LICENSE). The translator is a separate work by the WordPress
-contributors under GPL-2.0-or-later. `bin/build-dist.sh` downloads and patches
-it, so a built copy holds both, and its README.txt keeps the translator's notice.
+[GPL-2.0-or-later](LICENSE), like the translator, so that a fix can move there. The
+translator is a separate work by the WordPress contributors. `bin/build-dist.sh`
+downloads and patches it, so a built copy holds both, and its README.txt keeps the
+translator's notice.
