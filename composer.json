@@ -2,7 +2,7 @@
     "name": "erseco/mysql-shim",
     "description": "MySQL dialect on SQLite for PHP-WASM playgrounds: a mysqli lookalike and a Doctrine DBAL driver that send statements straight to SQLite and fall back to the WordPress MySQL-on-SQLite translator.",
     "type": "library",
-    "license": "GPL-3.0-or-later",
+    "license": "GPL-2.0-or-later",
     "homepage": "https://github.com/erseco/mysql-shim",
     "keywords": ["mysql", "sqlite", "mysqli", "doctrine", "php-wasm"],
     "support": {
