@@ -221,6 +221,12 @@ final class FunctionsTest extends TestCase
         self::assertSame(0.0, $match('+ - ""', 'BOOLEAN', 'whales'));
         self::assertSame(1.0, $match("o'neil", 'NATURAL', "Mr O'Neil"));
         self::assertSame(1.0, $match('a.b', 'NATURAL', 'x b'));
+        // The accents do not count on either side, nor do marks of their own.
+        self::assertSame(1.0, $match('cancion', 'NATURAL', 'Canción'));
+        self::assertSame(1.0, $match('CANCIÓN', 'NATURAL', 'cancion'));
+        self::assertSame(1.0, $match("cancio\u{301}n", 'NATURAL', 'Canción'));
+        self::assertSame(1.0, $match('canción', 'NATURAL', "Cancio\u{301}n"));
+        self::assertSame(1.0, $match('العربية', 'NATURAL', 'العَرَبِيَّة'));
         // Boolean mode.
         self::assertSame(2.0, $match('+whales birds', 'BOOLEAN', 'whales and birds'));
         self::assertSame(1.0, $match('+whales birds', 'BOOLEAN', 'whales only'));
