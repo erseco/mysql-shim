@@ -12,6 +12,12 @@ namespace MysqlShim;
  */
 final class Schema
 {
+    /** How many answers to keep. An installation asks for the same few again and again. */
+    private const ANSWERS = 32;
+
+    /** The tables of information_schema that only change with the ones they describe. The others count rows. */
+    private const DESCRIPTIONS = '(?:FROM|JOIN)\s+`?information_schema`?\s*\.\s*`?(?:COLUMNS|STATISTICS|KEY_COLUMN_USAGE|TABLE_CONSTRAINTS|REFERENTIAL_CONSTRAINTS)\b';
+
     /** @var array<string, array<string, string>> */
     private array $storage = [];
     /** @var array<string, array<string, array{type: string, scale: int, extra: string}>> */
@@ -20,9 +26,12 @@ final class Schema
     private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
-    /** @var array<string, true>|null */
-    private ?array $dates = null;
+    /** @var array{date: array<string, true>, text: array<string, true>, binary: array<string, true>}|null */
+    private ?array $names = null;
+    /** @var array<string, Result> The last answers about the tables, the oldest first. */
+    private array $answers = [];
     private int $version = -1;
+    private ?\PDOStatement $askVersion = null;
     /** Whether a value that does not fit its column is an error. The engine keeps it up to date. */
     public bool $strict = true;
     /** Whether a date may have a month or a day that is zero. The engine keeps it up to date too. */
@@ -65,29 +74,38 @@ final class Schema
     }
 
     /**
-     * Whether some table has a date or a time with one of these names. True when it is not known.
+     * Whether some table has a column of a kind with one of these names. True when it is not known.
      *
-     * @param list<string> $names In lower case.
+     * @param 'date'|'text'|'binary' $kind  A date or a time; what is not a number; what has a binary collation.
+     * @param list<string>           $names In lower case.
      */
-    public function hasDate(array $names): bool
+    public function has(string $kind, array $names): bool
     {
         $this->refresh();
-        if ($this->dates === null) {
-            $dates = [];
+        if ($this->names === null) {
+            $found = ['date' => [], 'text' => [], 'binary' => []];
             foreach (['main._wp_sqlite_mysql_information_schema_columns', 'temp._wp_sqlite_mysql_information_schema_tmp_columns'] as $i => $from) {
                 try {
-                    array_push($dates, ...$this->pdo->query("SELECT LOWER(column_name) FROM $from WHERE data_type IN ('date', 'datetime', 'timestamp', 'time')")->fetchAll(\PDO::FETCH_COLUMN));
+                    $columns = $this->pdo->query("SELECT DISTINCT LOWER(column_name), data_type IN ('date', 'datetime', 'timestamp', 'time'), collation_name LIKE '%\\_bin' ESCAPE '\\'"
+                        . " FROM $from WHERE data_type NOT IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint', 'decimal', 'float', 'double')")->fetchAll(\PDO::FETCH_NUM);
                 } catch (\PDOException) {
                     if ($i === 0) {
                         // The translator has not made its tables yet.
                         return true;
                     }
+                    continue;
+                }
+                foreach ($columns as [$name, $isDate, $isBinary]) {
+                    $found[$isDate ? 'date' : 'text'][$name] = true;
+                    if ($isBinary) {
+                        $found['binary'][$name] = true;
+                    }
                 }
             }
-            $this->dates = array_fill_keys($dates, true);
+            $this->names = $found;
         }
 
-        return array_intersect_key(array_flip($names), $this->dates) !== [];
+        return array_intersect_key(array_flip($names), $this->names[$kind]) !== [];
     }
 
     /**
@@ -161,19 +179,60 @@ final class Schema
         return $this->pdo->query("SELECT 1 FROM sqlite_temp_master WHERE type = 'table' AND name = " . $this->pdo->quote($table) . ' COLLATE NOCASE')->fetchColumn() !== false;
     }
 
-    /** Forget everything if another connection has changed a table. */
-    public function refresh(): void
+    /** Whether a statement asks what the tables are like, and for nothing else. */
+    public static function describes(string $skeleton): bool
+    {
+        if (preg_match('~^\s*(?:SHOW\s+(?:FULL\s+)?(?:COLUMNS|FIELDS|INDEX|INDEXES|KEYS|TABLES)|DESC|DESCRIBE)\b~i', $skeleton) === 1) {
+            return true;
+        }
+
+        return preg_match('~^\s*SELECT\b(?>[^@(]|\((?!\s*SELECT\b)|(?<=IN)\()*+$~i', $skeleton) === 1
+            && ($sources = preg_match_all('~\b' . self::DESCRIPTIONS . '~i', $skeleton)) > 0
+            && $sources === preg_match_all('~\b(?:FROM|JOIN)\b~i', $skeleton)
+            // Another table after a comma, or a function whose value changes.
+            && preg_match('~\bFROM\b(?:(?!\b(?:WHERE|GROUP|HAVING|ORDER|LIMIT)\b)[^,])*+,|\b(?!(?:IN|AND|OR|NOT|WHERE|ON|DATABASE|SCHEMA|COUNT|MIN|MAX|LOWER|UPPER|CONCAT|GROUP_CONCAT|IF|IFNULL|COALESCE)\b)\w+\s*\(~i', $skeleton) !== 1;
+    }
+
+    /**
+     * The answer to a statement that describes tables, which stays the same until one of them changes.
+     *
+     * @param \Closure(): Result $ask
+     */
+    public function remember(string $sql, \Closure $ask): Result
+    {
+        $answer = $this->refresh() ? $this->answers[$sql] ?? null : null;
+        unset($this->answers[$sql]);
+        $answer ??= $ask();
+        if (count($this->answers) >= self::ANSWERS) {
+            unset($this->answers[array_key_first($this->answers)]);
+        }
+
+        return $this->answers[$sql] = $answer;
+    }
+
+    /**
+     * Forget everything if another connection has changed a table.
+     *
+     * @return bool False when it cannot be known.
+     */
+    public function refresh(): bool
     {
         try {
-            $version = (int) $this->pdo->query('PRAGMA main.schema_version')->fetchColumn();
+            $this->askVersion ??= $this->pdo->prepare('PRAGMA main.schema_version');
+            $this->askVersion->execute();
+            $version = (int) $this->askVersion->fetchColumn();
+            // An open statement does not let SQLite drop a table.
+            $this->askVersion->closeCursor();
         } catch (\PDOException) {
             // The database is locked: the statement itself will say so.
-            return;
+            return false;
         }
         if ($version !== $this->version) {
             $this->forget();
             $this->version = $version;
         }
+
+        return true;
     }
 
     /** Forget everything: a statement may have changed a table. */
@@ -183,6 +242,7 @@ final class Schema
         $this->columns = [];
         $this->types = [];
         $this->binary = [];
-        $this->dates = null;
+        $this->names = null;
+        $this->answers = [];
     }
 }

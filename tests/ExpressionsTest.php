@@ -873,12 +873,47 @@ final class ExpressionsTest extends TestCase
         }
     }
 
+    /** The same with the columns whose type counts, next to the ones whose type does not. */
+    public function testTheQuickTestKnowsWhichColumnsMatter(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (id INT, n INT, d DECIMAL(8, 2), s VARCHAR(9), `a text` TEXT, b VARCHAR(9) COLLATE utf8mb4_bin, made DATETIME)');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
+        $columns = ['n', 't.d', 's', '`a text`', 't . s', 'b', '`t`.`b`', 'made', '(s)', '(b)', 'LOWER(b)', "CONCAT(s, 'x')", 'COALESCE(b, s)', 'q.s',
+            'BINARY s', "BINARY 'A'", "x'41'", "_binary'A'", "_utf8mb4 'A'", "'A'", 's COLLATE utf8mb4_bin'];
+        $conditions = ['%s > 5', '%s<5', '%s <> 5', '%s >= -5', '%s <= .5', '%s BETWEEN 1 AND 5', '%s NOT BETWEEN n AND 5', '%s = 5', '%s IN (1, 5)', "%s > '5'", '%s < n', 'n > %s', '%s < made', '%s > 20240105',
+            "%s LIKE 'a%%'", "%s NOT LIKE 'a%%'", "%s\nLIKE 'a'", "%s REGEXP 'a'", '%s NOT RLIKE s', "'a' LIKE %s", '%s IS NULL'];
+        $queries = ['SELECT id FROM t WHERE %s', "SELECT id FROM t WHERE n = 1 AND (%s OR s = 'x')", 'DELETE FROM t WHERE %s', 'UPDATE t SET n = 1 WHERE %s', 'SELECT t.id FROM t JOIN t q ON %s',
+            'SELECT COUNT(*) FROM (SELECT id FROM t WHERE %s) x', 'SELECT COUNT(*) AS k FROM (SELECT s FROM t GROUP BY s) x', 'SELECT q.id FROM (SELECT b AS s, id FROM t) q WHERE %s', 'SELECT id FROM t WHERE id IN (SELECT n FROM t WHERE %s)'];
+        $wrong = [];
+        $passes = $total = 0;
+        foreach ($queries as $query) {
+            foreach ($conditions as $condition) {
+                foreach ($columns as $column) {
+                    $scan = SqlScanner::scan($sql = sprintf($query, sprintf($condition, $column)));
+                    ++$total;
+                    if (Rewriter::hasExpressions($scan, $schema)) {
+                        ++$passes;
+                    } elseif (self::numbered($scan) !== self::expressions($scan, $schema)) {
+                        $wrong[] = $sql;
+                    }
+                }
+            }
+        }
+        self::assertSame([], $wrong);
+        self::assertLessThan($total * 0.75, $passes);
+
+        foreach (["UPDATE t SET n = 5, s = 'x', d = 7, b = NULL WHERE id = 1", "SELECT id FROM t WHERE n > 5 AND s LIKE 'a%'", 'SELECT COUNT(*) AS k FROM (SELECT s FROM t GROUP BY s) x;', 'SELECT id FROM t WHERE d BETWEEN 1 AND 5 AND n < id', 'SELECT id FROM t WHERE id = 100115'] as $sql) {
+            self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan($sql), $schema), $sql);
+        }
+    }
+
     /** The quick test may only say no to a statement that would come out as it went in. */
     #[DataProvider('statementProvider')]
     public function testTheQuickTestMissesNothing(string $sql): void
     {
         $scan = SqlScanner::scan($sql);
-        if (Rewriter::hasExpressions($scan) || !$scan->terminated || str_contains($scan->skeleton, "\0") || preg_match('~^\s*(?:CREATE|SET)\b~i', $sql) === 1) {
+        if (Rewriter::hasExpressions($scan, self::schema()) || !$scan->terminated || str_contains($scan->skeleton, "\0") || preg_match('~^\s*(?:CREATE|SET)\b~i', $sql) === 1) {
             $this->expectNotToPerformAssertions();
 
             return;

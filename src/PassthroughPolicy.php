@@ -23,26 +23,15 @@ final class PassthroughPolicy
      * Constructs that SQLite rejects, reads differently from MySQL, or that the
      * translator rewrites. Matched against the skeleton, so never against data.
      */
-    private const RISKY = '~
-          \|\| | && | <=> | := | @ | \^ | \{
-        | ; \s* \S
-        | == | \[ | \b LIMIT \s+ - | \b (?: RETURNING | CONFLICT | GLOB | NULLS ) \b
-        | \b (?: XOR | DIV | MOD | REGEXP | RLIKE | BINARY | CAST | CONVERT | INTERVAL | DUAL
-               | IGNORE | DUPLICATE | STRAIGHT_JOIN | PARTITION ) \b
-        | \b SQL_[A-Z_]+ \b
-        | \b FOR \s+ UPDATE \b
-        | \b LOCK \s+ IN \b
-        | \b (?: USE | FORCE ) \s+ (?: INDEX | KEY ) \b
-        | \b INTO \s+ (?: OUTFILE | DUMPFILE ) \b
-        | \b 0x[0-9a-f]+ \b
-        | \b 0b[01]+ \b
-        | \b [xbn] \?
-        | \b _[a-z0-9]+ \s* \?
-        | \? \s* \?
-        | \b (?: DATE | TIME | TIMESTAMP ) \s* \?
-        | \b (?: INFORMATION_SCHEMA | PERFORMANCE_SCHEMA | MYSQL ) \s* \.
-        | \b _wp_sqlite_ | \b sqlite_
-    ~xi';
+    private const RISKY = [
+        '~\|\|~', '~&&~', '~<=>~', '~:=~', '~@~', '~\^~', '~\{~', '~;\s*\S~', '~==~', '~\[~',
+        '~\bLIMIT\s+-~i', '~\b(?:RETURNING|CONFLICT|GLOB|NULLS)\b~i',
+        '~\b(?:XOR|DIV|MOD|REGEXP|RLIKE|BINARY|CAST|CONVERT|INTERVAL|DUAL|IGNORE|DUPLICATE|STRAIGHT_JOIN|PARTITION)\b~i',
+        '~\bSQL_[A-Z_]+\b~i', '~\bFOR\s+UPDATE\b~i', '~\bLOCK\s+IN\b~i', '~\b(?:USE|FORCE)\s+(?:INDEX|KEY)\b~i',
+        '~\bINTO\s+(?:OUTFILE|DUMPFILE)\b~i', '~\b0x[0-9a-f]+\b~i', '~\b0b[01]+\b~i',
+        '~\b[xbn]\?~i', '~\b_[a-z0-9]+\s*\?~i', '~\?\s*\?~', '~\b(?:DATE|TIME|TIMESTAMP)\s*\?~i',
+        '~\b(?:INFORMATION_SCHEMA|PERFORMANCE_SCHEMA|MYSQL)\s*\.~i', '~\b_wp_sqlite_~i', '~\bsqlite_~i',
+    ];
 
     /**
      * Words that may be followed by "(": SQL keywords, and the functions that
@@ -76,8 +65,11 @@ final class PassthroughPolicy
         if ($kind !== self::SELECT && self::writeTarget($kind, $skeleton) === null) {
             return null;
         }
-        if (preg_match(self::RISKY, $skeleton) === 1) {
-            return null;
+        // One by one: see Rewriter::EXPRESSIONS.
+        foreach (self::RISKY as $pattern) {
+            if (preg_match($pattern, $skeleton) === 1) {
+                return null;
+            }
         }
         if (!self::callsAreKnown($kind, $skeleton) || !self::likeIsSafe($scan) || self::hasDateLiteral($scan)) {
             return null;
@@ -116,6 +108,44 @@ final class PassthroughPolicy
         }
 
         return ['table' => $match[1], 'columns' => $columns];
+    }
+
+    /**
+     * Whether the translator would store what the statement gives to some columns just as it is written.
+     *
+     * @param array<string, string> $types The type of each of those columns, or "auto_increment", by name.
+     */
+    public static function storesAsWritten(string $kind, ScannedSql $scan, array $types): bool
+    {
+        // With parentheses inside a value, it is not a plain list.
+        $pattern = $kind === self::INSERT ? '~\)\s*VALUES\s*((?:\([^()]*\)\s*(?:,\s*(?=\()|;?\s*$))+)$~iD' : '~\bSET\s+([^()]*?)\s*(?:\bWHERE\b.*)?;?\s*$~isD';
+        if (preg_match($pattern, $scan->skeleton, $match) !== 1) {
+            return false;
+        }
+        $names = self::writeTarget($kind, $scan->skeleton)['columns'] ?? [];
+        $literal = 0;
+        foreach ($kind === self::INSERT ? explode(')', rtrim($match[1], "; \t\r\n")) : [$match[1]] as $row) {
+            foreach (explode(',', ltrim($row, " \t\r\n,(")) as $i => $value) {
+                if ($kind === self::UPDATE) {
+                    [$name, $value] = explode('=', $value, 2) + [1 => ''];
+                    $names[$i] = strtolower(trim((string) preg_replace('~^.*\.~s', '', $name), " \t\r\n`"));
+                }
+                $value = trim($value);
+                $type = $types[$names[$i] ?? ''] ?? null;
+                if ($type !== null && strcasecmp($value, 'NULL') !== 0 && $value !== '') {
+                    $text = $value === '?' ? $scan->literals[$literal] : null;
+                    $isKept = $type === 'auto_increment'
+                        ? preg_match('~^[1-9]\d{0,17}$~D', $text ?? $value) === 1
+                        : $text !== null && Dates::toStore($type, $text) === $text;
+                    if (!$isKept) {
+                        return false;
+                    }
+                }
+                $literal += substr_count($value, '?');
+            }
+        }
+
+        return true;
     }
 
     private static function callsAreKnown(string $kind, string $skeleton): bool

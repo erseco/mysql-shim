@@ -98,6 +98,12 @@ final class InsertIds
         return $name === null ? null : (string) $name;
     }
 
+    /** What LAST_INSERT_ID() gives. */
+    public function last(): int
+    {
+        return $this->last['id'];
+    }
+
     /** The value that the statement gave to LAST_INSERT_ID(), or zero. */
     public function given(): int
     {

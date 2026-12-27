@@ -88,14 +88,14 @@ final class SchemaTest extends TestCase
     public function testTheNamesOfTheDates(): void
     {
         $schema = new Schema(mysql_shim_test_pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
-        self::assertTrue($schema->hasDate(['id']), 'The translator has not made its tables: it is not known.');
+        self::assertTrue($schema->has('date', ['id']), 'The translator has not made its tables: it is not known.');
 
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
         $engine->query('CREATE TABLE t (id INT, Day DATE, made DATETIME, ts TIMESTAMP NULL, at TIME, y YEAR, name TEXT)');
         $schema = new Schema($engine->pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
-        $dates = static fn (): array => array_values(array_filter(['id', 'day', 'made', 'ts', 'at', 'y', 'name', 'other'], static fn (string $name): bool => $schema->hasDate(['x', $name])));
+        $dates = static fn (): array => array_values(array_filter(['id', 'day', 'made', 'ts', 'at', 'y', 'name', 'other'], static fn (string $name): bool => $schema->has('date', ['x', $name])));
         self::assertSame(['day', 'made', 'ts', 'at'], $dates());
-        self::assertFalse($schema->hasDate([]));
+        self::assertFalse($schema->has('date', []));
 
         $engine->query('CREATE TEMPORARY TABLE u (other DATE)');
         self::assertSame(['day', 'made', 'ts', 'at'], $dates());

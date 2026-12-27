@@ -468,11 +468,10 @@ final class EngineTest extends TestCase
         yield 'timestamp' => ['d TIMESTAMP NULL'];
         yield 'blob' => ['d LONGBLOB'];
         yield 'bit' => ['d BIT(1)'];
-        yield 'on update' => ['d BIGINT, e DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'];
     }
 
     #[DataProvider('specialColumnProvider')]
-    public function testTablesWithColumnsTheTranslatorCastsAreWrittenThroughIt(string $column): void
+    public function testColumnsTheTranslatorCastsOnlyCountWhenTheyAreWritten(string $column): void
     {
         $engine = self::engine();
         $engine->query("CREATE TABLE t (id BIGINT NOT NULL auto_increment, n VARCHAR(10), $column, PRIMARY KEY (id))");
@@ -480,9 +479,196 @@ final class EngineTest extends TestCase
         $engine->query("INSERT INTO t (n) VALUES ('a')");
         $engine->query("UPDATE t SET n = 'b' WHERE id = 1");
         $engine->query('SELECT n FROM t');
-        $engine->query('DELETE FROM t WHERE id = 1');
+        self::assertSame(['direct' => 3, 'translated' => 1, 'canned' => 0], $engine->stats());
 
-        self::assertSame(['direct' => 2, 'translated' => 3, 'canned' => 0], $engine->stats());
+        $engine->query('UPDATE t SET d = CONCAT(NULL) WHERE id = 1');
+        self::assertSame(['direct' => 3, 'translated' => 2, 'canned' => 0], $engine->stats());
+    }
+
+    public function testAColumnThatChangesWithTheRowIsUpdatedByTheTranslator(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE t (n VARCHAR(10), e DATETIME DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP)');
+        $engine->query("INSERT INTO t (n) VALUES ('a')");
+        self::assertSame(1, $engine->stats()['direct']);
+
+        $engine->query("UPDATE t SET n = 'b'");
+
+        self::assertSame([[1]], $engine->query('SELECT COUNT(*) FROM t WHERE e IS NOT NULL')->rows);
+    }
+
+    /** @return iterable<string, array{string, bool}> The statement, and whether it runs directly. */
+    public static function valuesOfSpecialColumns(): iterable
+    {
+        foreach ([
+            "INSERT INTO t (n, d, dt) VALUES ('a', NULL, '2024-01-05 10:00:00'), ('it''s, (x)', '2024-02-29', null)" => true,
+            "INSERT INTO t (n, d) VALUES ('a', '2024-1-5')" => true,
+            "INSERT INTO t (n, d) VALUES ('a', '2024-02-30')" => false,
+            "INSERT INTO t (n, d) VALUES ('a', '2024-01-05'), ('b', '2024-02-30')" => false,
+            "INSERT INTO t (n, d) VALUES ('a', '0000-00-00')" => false,
+            "INSERT INTO t (n, d) VALUES ('a', '')" => false,
+            "INSERT INTO t (n, dt) VALUES ('a', '2024-01-05')" => true,
+            "INSERT INTO t (n, dt) VALUES ('a', DATE('2024-01-05'))" => false,
+            "INSERT INTO t (n, dt) VALUES ('a')" => false,
+            "INSERT INTO t (id, n) VALUES (50, 'x'), ('51', 'y'), (NULL, 'z');" => true,
+            "INSERT INTO t (id, n) VALUES (0, 'x')" => false,
+            "INSERT INTO t (id, n) VALUES (60, 'x'), (0, 'x')" => false,
+            "INSERT INTO t (id, n) VALUES (-5, 'x')" => false,
+            "INSERT INTO t (id, n) VALUES (1.4, 'x')" => false,
+            "INSERT INTO t (id, n) VALUES (9223372036854775808, 'x')" => false,
+            "INSERT INTO t (n, b) VALUES ('a', NULL)" => true,
+            "INSERT INTO t (n, b) VALUES ('a', 'x')" => false,
+            "INSERT INTO t (n, y) VALUES ('a', 24)" => false,
+            "INSERT INTO t (n, h) VALUES ('a', '10:00:00')" => false,
+            "INSERT INTO t (e, s) VALUES ('B', 'x,y')" => true,
+            "UPDATE t SET n = '? = (1, 2)', d = '2024-03-01' WHERE id = 1" => true,
+            "UPDATE t SET n = 'x', d = '2024-3-1' WHERE n = 'one' AND (id = 1 OR id = 4)" => true,
+            "UPDATE t SET `d` = '2024-01-01';" => true,
+            "UPDATE t SET n = 'x', d = '2024-13-01'" => false,
+            "UPDATE t SET n = 'x', n = n, d = 20240230 WHERE id = 1" => false,
+            'UPDATE t SET d = dt WHERE id = 1' => false,
+            'UPDATE t SET b = NULL, d = NULL WHERE id = 1' => true,
+            "UPDATE t SET n = CONCAT(n, 'z'), d = '2024-01-01' WHERE id = 1" => false,
+        ] as $sql => $isDirect) {
+            yield $sql => [$sql, $isDirect];
+        }
+    }
+
+    #[DataProvider('valuesOfSpecialColumns')]
+    public function testValuesThatTheTranslatorWouldNotChangeAreWrittenDirectly(string $sql, bool $isDirect): void
+    {
+        $answers = [];
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine(['passthrough' => $passthrough]);
+            $engine->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, n VARCHAR(20), d DATE, dt DATETIME DEFAULT \'2020-01-01 00:00:00\','
+                . ' b BLOB, y YEAR, h TIME, e ENUM(\'a\', \'b\'), s SET(\'x\', \'y\'))');
+            $engine->query("INSERT INTO t (n) VALUES ('one')");
+            $before = $engine->stats()['direct'];
+            try {
+                $result = $engine->query($sql);
+                $answer = [$result->affectedRows, $result->insertId];
+            } catch (QueryException $e) {
+                $answer = [$e->errno, $e->sqlState];
+            }
+            self::assertSame($passthrough && $isDirect && $answer[0] < 1000, $engine->stats()['direct'] > $before);
+            $answers[] = [$answer, $engine->query('SELECT * FROM t ORDER BY id')->rows, $engine->query('SELECT LAST_INSERT_ID()')->rows];
+        }
+
+        self::assertSame($answers[1], $answers[0]);
+    }
+
+    public function testTheLastIdIsAnsweredAtOnce(): void
+    {
+        $engine = self::withUsers();
+        $engine->query("INSERT INTO mdl_user (name) VALUES ('ana'), ('eva')");
+        $engine->query("INSERT INTO mdl_user (name) VALUES ('luis')");
+        foreach (['SELECT LAST_INSERT_ID()' => 'LAST_INSERT_ID()', 'select last_insert_id() AS `id`;' => 'id', 'SELECT LAST_INSERT_ID() id' => 'id'] as $sql => $name) {
+            $result = $engine->query($sql);
+            self::assertSame([[$name], [[3]]], [$result->columns, $result->rows]);
+        }
+        self::assertSame(['direct' => 2, 'translated' => 1, 'canned' => 3], $engine->stats());
+
+        self::assertSame([[8]], $engine->query('SELECT LAST_INSERT_ID(8)')->rows);
+        self::assertSame([[8]], $engine->query('SELECT LAST_INSERT_ID()')->rows);
+    }
+
+    /** @return iterable<string, array{string, string}> A question, and what changes its answer. */
+    public static function descriptions(): iterable
+    {
+        yield 'a column is added' => ['SHOW COLUMNS FROM mdl_user', 'ALTER TABLE mdl_user ADD extra INT'];
+        yield 'a column is renamed' => ['DESCRIBE mdl_user', 'ALTER TABLE mdl_user RENAME COLUMN note TO text'];
+        yield 'an index' => ['SHOW INDEX FROM mdl_user', 'CREATE INDEX age ON mdl_user (age)'];
+        yield 'a table is made' => ['SHOW TABLES', 'CREATE TABLE other (id INT)'];
+        yield 'a table is dropped' => ["SHOW TABLES LIKE 'mdl_user'", 'DROP TABLE mdl_user'];
+        yield 'a table is hidden' => ['SHOW COLUMNS FROM mdl_user', 'CREATE TEMPORARY TABLE mdl_user (only_one INT)'];
+        yield 'information_schema' => [
+            'SELECT COLUMN_NAME, UPPER(data_type) FROM information_schema.columns c WHERE table_schema = DATABASE() AND table_name IN (\'mdl_user\') ORDER BY 1',
+            'ALTER TABLE mdl_user DROP COLUMN age',
+        ];
+        yield 'another database' => ['SHOW TABLES', 'USE information_schema'];
+    }
+
+    #[DataProvider('descriptions')]
+    public function testWhatATableIsLikeIsRememberedUntilItChanges(string $question, string $change): void
+    {
+        $engine = self::withUsers();
+        $answer = $engine->query($question);
+        $translated = $engine->stats()['translated'];
+        self::assertEquals($answer, $engine->query($question));
+        $engine->query("INSERT INTO mdl_user (name) VALUES ('ana')");
+        self::assertEquals($answer, $engine->query($question));
+        self::assertSame([$translated, 2], [$engine->stats()['translated'], $engine->stats()['canned']]);
+
+        $engine->query($change);
+
+        self::assertNotEquals($answer->rows, $engine->query($question)->rows);
+    }
+
+    public function testWhatATableIsLikeAfterARollback(): void
+    {
+        $engine = self::engine();
+        $engine->query('START TRANSACTION');
+        $engine->query('CREATE TEMPORARY TABLE t (id INT)');
+        self::assertCount(1, $engine->query('SHOW COLUMNS FROM t')->rows);
+        $engine->query('ROLLBACK');
+
+        $this->expectException(QueryException::class);
+        $engine->query('SHOW COLUMNS FROM t');
+    }
+
+    public function testWhatAnotherConnectionChangesIsNoticed(): void
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'shim');
+        try {
+            [$one, $other] = [Engine::open($path, ['translator' => MYSQL_SHIM_TRANSLATOR]), Engine::open($path, ['translator' => MYSQL_SHIM_TRANSLATOR])];
+            $one->query('CREATE TABLE a (id INT)');
+            self::assertSame([['a']], $one->query('SHOW TABLES')->rows);
+            $other->query('CREATE TABLE b (id INT)');
+            self::assertSame([['a'], ['b']], $one->query('SHOW TABLES')->rows);
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function testTransactionsWithoutTheParser(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = self::withUsers(['passthrough' => $passthrough]);
+            $names = static fn (): array => array_column($engine->query('SELECT name FROM mdl_user ORDER BY id')->rows, 0);
+            foreach (['COMMIT', 'ROLLBACK;', 'begin', "INSERT INTO mdl_user (name) VALUES ('a')", 'SAVEPOINT s', "INSERT INTO mdl_user (name) VALUES ('b')",
+                'ROLLBACK TO SAVEPOINT s', ' START  TRANSACTION', 'START TRANSACTION', "INSERT INTO mdl_user (name) VALUES ('c')"] as $sql) {
+                $engine->query($sql);
+            }
+            self::assertTrue($engine->inTransaction());
+            $engine->query('ROLLBACK');
+            self::assertFalse($engine->inTransaction());
+            self::assertSame(['a'], $names());
+
+            $engine->query('BEGIN;');
+            $engine->query("INSERT INTO mdl_user (name) VALUES ('d')");
+            $result = $engine->query('commit /* now */');
+            self::assertSame([false, 0, 0], [$result->hasRows, $result->affectedRows, $result->insertId]);
+            self::assertFalse($engine->inTransaction());
+            self::assertSame(['a', 'd'], $names());
+        }
+    }
+
+    /** Like the server, a transaction that cannot be committed is undone. */
+    public function testATransactionThatCannotBeCommitted(): void
+    {
+        $engine = self::engine();
+        $engine->pdo()->exec('CREATE TABLE p (id INTEGER PRIMARY KEY); CREATE TABLE c (p INTEGER REFERENCES p (id) DEFERRABLE INITIALLY DEFERRED)');
+        $engine->query('START TRANSACTION');
+        $engine->pdo()->exec('INSERT INTO c VALUES (5)');
+        try {
+            $engine->query('COMMIT');
+            self::fail('Nothing has the number 5.');
+        } catch (QueryException $e) {
+            self::assertSame(1452, $e->errno);
+        }
+
+        self::assertFalse($engine->inTransaction());
+        self::assertSame(0, $engine->pdo()->query('SELECT COUNT(*) FROM c')->fetchColumn());
     }
 
     public function testPlainColumnTypesAreWrittenDirectly(): void
@@ -731,8 +917,8 @@ final class EngineTest extends TestCase
     {
         $engine = self::withUsers();
         $engine->query("INSERT INTO mdl_user (name) VALUES ('ana')");
-        $engine->query('ALTER TABLE mdl_user ADD born DATETIME NULL');
-        $engine->query("INSERT INTO mdl_user (name) VALUES ('luis')");
+        $engine->query('ALTER TABLE mdl_user MODIFY note LONGBLOB');
+        $engine->query("INSERT INTO mdl_user (name, note) VALUES ('luis', 'x')");
 
         self::assertSame(['direct' => 1, 'translated' => 3, 'canned' => 0], $engine->stats());
     }
@@ -752,7 +938,7 @@ final class EngineTest extends TestCase
     {
         $engine = self::withUsers();
         $engine->query("INSERT INTO mdl_user (name) VALUES ('ana')");
-        $engine->pdo()->exec("UPDATE _wp_sqlite_mysql_information_schema_columns SET data_type = 'datetime' WHERE column_name = 'note'");
+        $engine->pdo()->exec("UPDATE _wp_sqlite_mysql_information_schema_columns SET data_type = 'blob' WHERE column_name = 'name'");
         $engine->query("INSERT INTO mdl_user (name) VALUES ('luis')");
         self::assertSame(2, $engine->stats()['direct'], 'Table facts are remembered between statements.');
 
@@ -761,7 +947,11 @@ final class EngineTest extends TestCase
         } catch (QueryException) {
             // Renaming a table to itself fails, after the engine has seen it.
         }
-        $engine->query("INSERT INTO mdl_user (name) VALUES ('eva')");
+        try {
+            $engine->query("INSERT INTO mdl_user (name) VALUES ('eva')");
+        } catch (QueryException) {
+            // The translator writes bytes, and the column has text.
+        }
 
         self::assertSame(2, $engine->stats()['direct']);
     }
