@@ -179,7 +179,9 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
   assigns the `AUTO_INCREMENT` column or writes to a temporary table.
   Then `lastInsertId()` of the `PDO` object itself gives -1.
   `VALUES (…) AS new` is an error.
-- `x'41' = 'A'` is false: a hexadecimal literal is not equal to its text.
+- `0x41 = 'A'` is false, and so is a binary column compared with a number. `x'41' = 'A'` is true.
+- Trailing spaces count: `'a ' = 'a'` is false. It is true in MySQL with the older
+  collations, such as `utf8mb4_unicode_ci`.
 - `LEFT()`, `RIGHT()`, `REPEAT()` and `LPAD()` cut a length with decimals instead
   of rounding it, and `TIMEDIFF()` drops the fraction of a second.
 - `CONCAT(5 / 2)` gives `2.5`, and MySQL gives `2.5000`.

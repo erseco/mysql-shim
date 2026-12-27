@@ -710,7 +710,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'texts written in other ways' => [
             "SELECT 1 FROM c WHERE x'41' = CONCAT(t, '') AND _utf8mb4'a' = CONCAT(t, '') AND N'a' = t",
-            "SELECT 1 FROM c WHERE x'41' = CONCAT(t, '') AND _utf8mb4'a' COLLATE NOCASE = CONCAT(t, '') AND N'a' = t",
+            "SELECT 1 FROM c WHERE CAST(x'41' AS CHAR) = CONCAT(t, '') AND _utf8mb4'a' COLLATE NOCASE = CONCAT(t, '') AND N'a' = t",
         ];
         yield 'functions that compare' => [
             "SELECT GREATEST(t, bin) k, LEAST(t, 'a') l, FIELD(t, bin, 'a') m, STRCMP(CONCAT(t, ''), bin) n FROM c",

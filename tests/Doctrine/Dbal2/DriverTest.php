@@ -21,6 +21,15 @@ use PHPUnit\Framework\TestCase;
 
 final class DriverTest extends TestCase
 {
+    public function testTheOptionsMayComeFromAnIniFile(): void
+    {
+        $options = parse_ini_string("passthrough = 0\nmysql_version = 80036") + ['translator' => MYSQL_SHIM_TRANSLATOR];
+        $connection = (new Driver())->connect(['path' => ':memory:', 'dbname' => 'omeka'], null, null, $options);
+
+        self::assertStringStartsWith('8.0.36', (string) $connection->query('SELECT VERSION()')->fetchColumn());
+        self::assertSame(0, $connection->engine()->stats()['direct']);
+    }
+
     private static function dbal(): DbalConnection
     {
         $dbal = DriverManager::getConnection([

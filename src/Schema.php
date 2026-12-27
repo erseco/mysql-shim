@@ -26,7 +26,7 @@ final class Schema
     private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
-    /** @var array{date: array<string, true>, text: array<string, true>, binary: array<string, true>, number: array<string, true>}|null */
+    /** @var array{date: array<string, true>, text: array<string, true>, binary: array<string, true>, number: array<string, true>, bytes: array<string, true>}|null */
     private ?array $names = null;
     /** @var array<string, Result> The last answers about the tables, the oldest first. */
     private array $answers = [];
@@ -92,18 +92,19 @@ final class Schema
     /**
      * Whether some table has a column of a kind with one of these names. True when it is not known.
      *
-     * @param 'date'|'text'|'binary'|'number' $kind  A date or a time; what is not a number; what has a binary collation; a number.
-     * @param list<string>                    $names In lower case.
+     * @param 'date'|'text'|'binary'|'number'|'bytes' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB.
+     * @param list<string>                            $names In lower case.
      */
     public function has(string $kind, array $names): bool
     {
         $this->refresh();
         if ($this->names === null) {
-            $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => []];
+            $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => []];
             foreach (['main._wp_sqlite_mysql_information_schema_columns', 'temp._wp_sqlite_mysql_information_schema_tmp_columns'] as $i => $from) {
                 try {
                     $columns = $this->pdo->query("SELECT DISTINCT LOWER(column_name), CASE WHEN data_type IN ('date', 'datetime', 'timestamp', 'time') THEN 'date'"
-                        . " WHEN data_type IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint', 'decimal', 'float', 'double') THEN 'number' ELSE 'text' END,"
+                        . " WHEN data_type IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint', 'decimal', 'float', 'double') THEN 'number'"
+                        . " WHEN data_type IN ('binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob') THEN 'bytes' ELSE 'text' END,"
                         . " collation_name LIKE '%\\_bin' ESCAPE '\\' FROM $from")->fetchAll(\PDO::FETCH_NUM);
                 } catch (\PDOException) {
                     if ($i === 0) {
