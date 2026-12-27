@@ -107,7 +107,7 @@ final class Functions
         $found = array_intersect_key($places, array_flip($isEnum ? [$text] : explode(',', $text)));
         if ($found === [] || (!$isEnum && count($found) < count(array_unique(explode(',', $text))))) {
             // It may be a number that was written before they became values.
-            return (int) (float) $text;
+            return (int) $text;
         }
 
         return $isEnum ? reset($found) + 1 : array_sum(array_map(static fn (int $place): int => 1 << $place, $found));
@@ -124,7 +124,7 @@ final class Functions
             return null;
         }
         [$isEnum, , $members] = self::places($list);
-        $number = (int) (float) $number;
+        $number = (int) $number;
 
         return $isEnum ? $members[$number - 1] ?? '' : implode(',', array_filter($members, static fn (int $place): bool => ($number >> $place & 1) === 1, ARRAY_FILTER_USE_KEY));
     }
@@ -138,7 +138,7 @@ final class Functions
         if ($found !== [] && count($found) === count(array_unique($isBinary ? $parts : array_map(strtolower(...), $parts)))) {
             return implode(',', array_intersect_key($members, array_flip($found)));
         }
-        $number = preg_match('~^\d{1,18}$~D', $text) === 1 ? (int) $text : 0;
+        $number = ctype_digit($text) ? (int) $text : 0;
 
         return $number > 0 && ($isEnum ? isset($members[$number - 1]) : $number >> min(count($members), 63) === 0) ? (string) self::member($number, $list) : $text;
     }
@@ -150,7 +150,7 @@ final class Functions
         static $known = [];
 
         if (!isset($known[$list])) {
-            $members = json_decode(substr($list, 2), true, 2, JSON_THROW_ON_ERROR);
+            $members = json_decode(substr($list, 2), flags: JSON_THROW_ON_ERROR);
             $isBinary = $list[1] === 'b';
             $known[$list] = [$list[0] === 'e', $isBinary, $members, array_flip($isBinary ? $members : array_map(strtolower(...), $members))];
         }

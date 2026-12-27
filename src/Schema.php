@@ -120,7 +120,7 @@ final class Schema
      */
     public function members(string $table, string $column): ?string
     {
-        return $this->members[$table][strtolower($column)] ??= $this->listed($table, $column);
+        return $this->members[$table][$column] ??= $this->listed($table, $column);
     }
 
     private function listed(string $table, string $column): ?string
@@ -130,10 +130,10 @@ final class Schema
             return null;
         }
         $from = $this->isTemporary($table) ? self::SAVED_TEMPORARY : self::SAVED;
-        $written = $this->pdo->query('SELECT column_type FROM ' . sprintf(self::COLUMNS, $from, $this->pdo->quote($table)) . ' AND column_name = ' . $this->pdo->quote($column) . ' COLLATE NOCASE')->fetchColumn();
+        $written = $this->pdo->query('SELECT column_type FROM ' . sprintf(self::COLUMNS, $from, $this->pdo->quote($table)) . ' AND column_name = ' . $this->pdo->quote($column))->fetchColumn();
         preg_match_all("~'((?:[^']++|'')*+)'~", (string) $written, $members);
 
-        return $type[0] . ($this->isBinary($table, $column) ? 'b' : 'i') . json_encode(str_replace("''", "'", $members[1]), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        return $type[0] . ($this->isBinary($table, $column) ? 'b' : 'i') . json_encode(str_replace("''", "'", $members[1]), JSON_THROW_ON_ERROR);
     }
 
     /**

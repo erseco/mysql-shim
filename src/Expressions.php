@@ -2095,7 +2095,7 @@ final class Expressions
         }
         $list = $this->schema?->members($sources[0]['table'], $sources[0]['column']);
 
-        return $list === null ? null : self::value('mysql_position(' . $value['text'] . ', ' . $this->add($list) . ')', self::NUMERIC) + ['scale' => 0, 'position' => true];
+        return $list === null ? null : self::value('mysql_position(' . $value['text'] . ', ' . $this->add($list) . ')', self::NUMERIC) + ['position' => true];
     }
 
     /** What is stored in an ENUM or a SET: the value that has a position, for a number or for a text with one. */
@@ -2528,7 +2528,10 @@ final class Expressions
         $type = $definition['type'];
         $literal = $value['operand']['literal'] ?? null;
         $list = $this->schema->members($table, $column);
-        if ($list !== null && strcasecmp(trim($text), 'DEFAULT') !== 0) {
+        if (strcasecmp(trim($text), 'DEFAULT') === 0) {
+            return $text;
+        }
+        if ($list !== null) {
             return $this->member($value, $list);
         }
         if ($type === 'decimal' || isset(self::INTEGER_TYPES[$type])) {
@@ -2545,7 +2548,7 @@ final class Expressions
                 ? $this->split($literal)
                 : $text;
         }
-        if (strcasecmp(trim($text), 'DEFAULT') === 0 || $value['kind'] === self::NULL) {
+        if ($value['kind'] === self::NULL) {
             return $text;
         }
         $number = $literal !== null ? $this->literals[$literal] : ($value['kind'] === self::NUMBER ? $text : '');

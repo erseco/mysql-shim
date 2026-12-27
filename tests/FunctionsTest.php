@@ -411,7 +411,7 @@ final class FunctionsTest extends TestCase
     {
         yield from [['b', 1], ['A', 2], ['10', 3], ['2', 2], ['7', 7], ['q', 0], ['', 0], [null, null]];
         yield from [['x', 1, 'si["x","y","z"]'], ['Z,x', 5, 'si["x","y","z"]'], ['x,x,y', 3, 'si["x","y","z"]'], ['', 0, 'si["x","y","z"]'], ['6', 6, 'si["x","y","z"]'], ['x,q', 0, 'si["x","y","z"]'], [null, null, 'si["x"]']];
-        yield from [['a', 1, 'sb["a","A"]'], ['A', 2, 'sb["a","A"]'], ['a,A', 3, 'sb["a","A"]'], ['B', 0, 'eb["b"]'], ['b', 1, 'eb["b"]'], ['', 2, 'ei["x",""]']];
+        yield from [['a', 1, 'sb["a","A"]'], ['A', 2, 'sb["a","A"]'], ['a,A', 3, 'sb["a","A"]'], ['B', 0, 'eb["b"]'], ['b', 1, 'eb["b"]'], ['', 2, 'ei["x",""]'], ['c', 1, 'ei["C"]'], ['1.6', 1], ['2x', 2]];
     }
 
     #[DataProvider('positionProvider')]
@@ -438,7 +438,7 @@ final class FunctionsTest extends TestCase
     {
         yield from [['B', 'b'], ['a', 'a'], ['2', 'a'], ['3', '10'], ['10', '10'], ['4', '4'], ['0', '0'], ['q', 'q'], ['', ''], ['2x', '2x'], ['x2', 'x2']];
         yield from [['z,X', 'x,z', 'si["x","y","z"]'], ['x,x', 'x', 'si["x","y","z"]'], ['7', 'x,y,z', 'si["x","y","z"]'], ['8', '8', 'si["x","y","z"]'], ['x,q', 'x,q', 'si["x","y","z"]'], ['', '', 'si["x","y","z"]']];
-        yield from [['A', 'A', 'eb["a"]'], ['a', 'a', 'eb["a"]'], ['A,a', 'a,A', 'sb["a","A"]']];
+        yield from [['c', 'C', 'ei["C"]'], ['b,A', 'a,B', 'si["a","B"]'], ['A', 'A', 'eb["a"]'], ['a', 'a', 'eb["a"]'], ['A,a', 'a,A', 'sb["a","A"]']];
         yield ['5', 'm0,m2', 'si' . json_encode(array_map(static fn (int $i): string => 'm' . $i, range(0, 63)))];
     }
 

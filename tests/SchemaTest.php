@@ -88,7 +88,7 @@ final class SchemaTest extends TestCase
     public function testTheValuesOfAnEnum(): void
     {
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
-        $engine->query("CREATE TABLE t (id INT, Kind ENUM('it''s','a,b','') NOT NULL, bits SET('x','y'), name VARCHAR(9))");
+        $engine->query("CREATE TABLE T (id INT, Kind ENUM('it''s','a,b','') NOT NULL, bits SET('x','y'), name VARCHAR(9))");
         $schema = new Schema($engine->pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
         self::assertSame(["ei[\"it's\",\"a,b\",\"\"]", 'si["x","y"]', null, null], [$schema->members('T', 'kind'), $schema->members('t', 'BITS'), $schema->members('t', 'name'), $schema->members('t', 'nope')]);
         self::assertSame([true, true, false], [$schema->has('list', ['kind']), $schema->has('list', ['bits', 'x']), $schema->has('list', ['id', 'name'])]);

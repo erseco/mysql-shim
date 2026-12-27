@@ -797,7 +797,7 @@ final class EngineTest extends TestCase
             'SELECT kind, COUNT(*) FROM t GROUP BY kind', 'SELECT DISTINCT kind FROM t WHERE kind IS NOT NULL', 'SELECT id, kind FROM t WHERE id IN (1, 2)', "DELETE FROM t WHERE kind = 'a'", "DELETE FROM u WHERE name = 'a'", "INSERT INTO u (name) VALUES ('a')"] as $sql) {
             yield [$sql, false];
         }
-        foreach (['SELECT id FROM t WHERE kind = 1', "SELECT id FROM t WHERE kind = 'a' + 1", "SELECT id FROM t WHERE 1 + kind = 'a'", 'SELECT id FROM t WHERE 1 = kind', 'SELECT id FROM t WHERE id = kind', "SELECT id FROM t WHERE kind IN ('a', 2)", 'SELECT id FROM t WHERE 5 IN (1, kind, 2)',
+        foreach (['SELECT id FROM t WHERE kind = 1', "SELECT id FROM t WHERE kind = 'a' + 1", "SELECT id FROM t WHERE 1 + kind = 'a'", 'SELECT id FROM t WHERE 1 = kind', 'SELECT id FROM t WHERE id = kind', "SELECT id FROM t WHERE kind IN ('a', 2)", 'SELECT id FROM t WHERE 5 IN (1, kind, 2)', 'SELECT id FROM t WHERE 5 in (1, kind, 2)',
             'SELECT kind AS k FROM t HAVING k = 1', 'SELECT kind k FROM t HAVING k = 1', 'SELECT kind + 0 FROM t', 'SELECT -kind FROM t', 'SELECT id FROM t WHERE kind BETWEEN id AND id', 'SELECT CASE kind WHEN 1 THEN 2 END FROM t', 'SELECT kind FROM t ORDER BY kind + 0', 'INSERT INTO t VALUES (5, 1)', 'DELETE FROM t WHERE kind < 1'] as $sql) {
             yield [$sql, true];
         }

@@ -370,7 +370,8 @@ final class DriverTest extends TestCase
         $find = $connection->prepare('SELECT id FROM f WHERE flag = :flag ORDER BY id');
         $find->execute(['flag' => 1]);
         self::assertEquals([[1], [3]], $find->fetchAllNumeric());
-        $find->bindValue('flag', 1, ParameterType::INTEGER);
+        $flag = 1;
+        $find->bindParam('flag', $flag, ParameterType::INTEGER);
         $find->execute();
         self::assertEquals([[2]], $find->fetchAllNumeric());
     }
