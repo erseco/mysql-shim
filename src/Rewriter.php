@@ -52,6 +52,9 @@ final class Rewriter
     /** A number that a column may be compared with: it only matters if the column has text or dates. */
     private const WITH_NUMBER = '~(' . self::NAME . ')\s*(?:[<>]=?|(?:NOT\s+)?BETWEEN(?:\s+\S+\s+AND)?)[\s<>=]*[-\d.]~i';
 
+    /** What may use an ENUM or a SET as a number: a number, an operator, or another column or a query to compare it with. */
+    private const WITH_POSITION = '~(?<![\w`$.])\d|\b(?:TRUE|FALSE|DIV|MOD)\b|[-+/%&|^]|\*\s*(?!FROM\b)[\w`(]|[<>=]\s*[a-z_`(]|\bIN\s*\(\s*(?:SELECT|[a-z_`])~i';
+
     /** Two columns that may be dates, and a number that may be one. */
     private const WITH_DATE = ['~(?:[<>]=?|\bBETWEEN\b)\s*[A-Za-z_`]~i', '~\b0*(?:\d\d)?\d\d[01]\d[0-3]\d(?:\d{6})?\b~'];
 
@@ -192,6 +195,9 @@ final class Rewriter
             }
         }
         $names = $schema === null ? [] : self::names($skeleton);
+        if ($schema !== null && $schema->has('list', $names) && preg_match(self::WITH_POSITION, $skeleton) === 1) {
+            return true;
+        }
         $hasDate = $schema !== null && $schema->has('date', $names);
         if (self::matches(self::WITH_DATE, $skeleton) && ($writes || $schema === null || $hasDate || $schema->has('binary', $names))) {
             return true;

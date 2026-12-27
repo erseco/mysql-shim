@@ -85,6 +85,21 @@ final class SchemaTest extends TestCase
         self::assertSame(['varchar', null], [$schema->type('t', 'day'), $schema->type('t', 'id')]);
     }
 
+    public function testTheValuesOfAnEnum(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query("CREATE TABLE t (id INT, Kind ENUM('it''s','a,b','') NOT NULL, bits SET('x','y'), name VARCHAR(9))");
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
+        self::assertSame([["it's", 'a,b', ''], ['x', 'y'], null, null], [$schema->members('T', 'kind'), $schema->members('t', 'BITS'), $schema->members('t', 'name'), $schema->members('t', 'nope')]);
+        self::assertSame([true, true, false], [$schema->has('list', ['kind']), $schema->has('list', ['bits']), $schema->has('list', ['id', 'name'])]);
+
+        // The table that hides it.
+        $engine->query("CREATE TEMPORARY TABLE t (kind ENUM('other'))");
+        self::assertSame(['x', 'y'], $schema->members('t', 'bits'));
+        $schema->forget();
+        self::assertSame([['other'], null], [$schema->members('t', 'kind'), $schema->members('t', 'bits')]);
+    }
+
     public function testTheNamesOfTheDates(): void
     {
         $schema = new Schema(mysql_shim_test_pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));

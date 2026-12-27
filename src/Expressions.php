@@ -1531,7 +1531,7 @@ final class Expressions
         switch ($name) {
             case 'SIGNED':
             case 'UNSIGNED':
-                if ($date !== null) {
+                if ($date !== null || $this->position($source) !== null) {
                     return self::value('CAST(' . $this->asNumber($source)['text'] . ' AS SIGNED)', self::NUMERIC);
                 }
                 if ($isNumber && !$this->isInteger($source)) {
@@ -1795,8 +1795,10 @@ final class Expressions
         $left = $this->plain($left);
         if ($this->startsQuery($start + 1)) {
             $query = $this->group();
+            $item = $query['items'][0] ?? null;
+            $left = $item === null ? $left : $this->matchDates($left, $item)[0];
 
-            return $left['text'] . $this->collationFor($left, $query['items'][0] ?? null) . $operator . $query['text'];
+            return $left['text'] . $this->collationFor($left, $item) . $operator . $query['text'];
         }
 
         // The items one by one, to change some.
@@ -1824,8 +1826,14 @@ final class Expressions
             }
             if ($value['operand'] !== null) {
                 [$column, $item] = $this->matchDates($left, $value['operand']);
-                $value = $column === $left ? ['text' => $item['text'], 'kind' => $item['kind'], 'operand' => $item] : $value;
-                if ($column !== $left && ($type === 'time' || ($item['kind'] !== self::NUMBER && !isset($item['literal'])))) {
+                $isPosition = isset($column['position']);
+                $value = match (true) {
+                    $column === $left => ['text' => $item['text'], 'kind' => $item['kind'], 'operand' => $item],
+                    // Nothing is equal to it: the number is compared in the other list.
+                    $isPosition => ['text' => 'x' . $this->add(''), 'kind' => self::TEXT, 'operand' => null],
+                    default => $value,
+                };
+                if ($column !== $left && ($isPosition || $type === 'time' || ($item['kind'] !== self::NUMBER && !isset($item['literal'])))) {
                     // The date is written in another way for this item, which goes in a list of its own. A constant is
                     // not a date if it gets here, but 5 may be a time.
                     $form = isset($column['literal']) ? $this->literals[$column['literal']] : $column['kind'];
@@ -1928,7 +1936,7 @@ final class Expressions
     /**
      * MySQL compares a date with anything as dates. A string is written like the ones that the
      * column holds, and so is a number that can be a date; with another number, it is the date
-     * that becomes one.
+     * that becomes one. So does an ENUM or a SET: see position().
      *
      * @return array{array, array} Both values, in the same order.
      */
@@ -1945,6 +1953,12 @@ final class Expressions
             && !(isset($left['name']) && isset($right['name'])) && !isset($left['date']) && !isset($right['date'])
             && !self::isNumber($this->kind($left)) && !self::isNumber($this->kind($right))) {
             return [$left, $right];
+        }
+        if (self::isNumber($this->resolved($right)) && ($position = $this->position($left)) !== null) {
+            return [$position, $right];
+        }
+        if (self::isNumber($this->resolved($left)) && ($position = $this->position($right)) !== null) {
+            return [$left, $position];
         }
         [[$left, $leftType], [$right, $rightType]] = [$this->dated($left), $this->dated($right)];
         if ($leftType !== null && $rightType !== null) {
@@ -2060,9 +2074,42 @@ final class Expressions
         return isset($value['name']) && $this->schema !== null ? $this->commonDate($this->sources($value)) : null;
     }
 
+    /**
+     * What an ENUM or a SET is for MySQL next to a number: the place of its value in the list, from 1, or the sum of a bit
+     * for each of its values. Null for anything else.
+     */
+    private function position(array $value): ?array
+    {
+        if (!isset($value['name']) || $this->schema === null) {
+            return null;
+        }
+        $lists = array_unique(array_map(
+            fn (array $source): ?array => isset($source['table']) ? [$this->schema->type($source['table'], $source['column']), $this->schema->members($source['table'], $source['column'])] : null,
+            $this->sources($value),
+        ), SORT_REGULAR);
+        [$type, $members] = count($lists) === 1 ? $lists[0] ?? [null, null] : [null, null];
+        if ($members === null) {
+            return null;
+        }
+        $text = $value['text'];
+        $parts = [];
+        foreach ($members as $i => $member) {
+            $literal = $this->add($member);
+            $literal = $this->protect(['text' => $literal, 'literal' => self::index($literal)], $value);
+            $parts[] = $type === 'enum' ? ' WHEN ' . $literal . ' THEN ' . ($i + 1) : '(FIND_IN_SET(' . $literal . ', ' . $text . ') > 0) * ' . (1 << $i);
+        }
+
+        // A value that is not in the list is 0, and NULL is NULL.
+        return self::value('(' . ($type === 'enum' ? 'CASE ' . $text . implode('', $parts) . ' ELSE ' . $text . ' * 0 END' : implode(' + ', $parts)) . ')', self::NUMERIC) + ['scale' => 0, 'position' => true];
+    }
+
     /** A value in an operation with numbers. */
     private function asNumber(array $value): array
     {
+        $position = $this->position($value);
+        if ($position !== null) {
+            return $position;
+        }
         [$value, $type] = $this->dated($this->plain($value));
         $digits = $value['text'];
         foreach (self::SEPARATORS[$type ?? ''] ?? [] as $separator) {
