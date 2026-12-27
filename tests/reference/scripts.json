@@ -6612,5 +6612,329 @@
             ]
         }
     ],
-    "a foreign key and its index at once": ["done", "error 1553"]
+    "a foreign key and its index at once": ["done", "error 1553"],
+    "the words of a full-text index": [
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["7"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["6"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["6"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["8"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["8"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["8"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["8"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["9"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["10"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["5"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["3"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"],
+                ["4"],
+                ["6"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["7"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["6"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["20"]
+            ]
+        }
+    ]
 }

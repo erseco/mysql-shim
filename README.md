@@ -229,10 +229,11 @@ To repeat it: [`tests/workload/bench.php`](tests/workload/bench.php), and
   have the latitude first, only 4326 does here.
 - There are no views, triggers, routines or events. `information_schema` has
   their tables, empty.
-- `MATCH … AGAINST` matches whole words and word prefixes, with `+`, `-` and
-  quoted phrases in boolean mode. It ignores the case and the accents, also in a column with
-  a `_bin` collation, where MySQL does not. There is no relevance weighting, stop-word
-  list or minimum word length.
+- `MATCH … AGAINST` finds the words that InnoDB finds with its default settings, for which `de` or `la`
+  are nothing, with `+`, `-`, `word*` and quoted phrases in boolean mode. It ignores the case and
+  the accents, also in a column with a `_bin` collation, where MySQL does not. `ß` is not `ss`, nor `œ`
+  the same as `oe`. There is no relevance weighting, so rows may come in another order. Parentheses, `>`, `<`
+  and `~` are ignored, and a query with a mistake is not an error.
 
 ## Installing it into an application
 

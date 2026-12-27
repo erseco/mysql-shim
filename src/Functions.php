@@ -10,6 +10,15 @@ namespace MysqlShim;
  */
 final class Functions
 {
+    /** What the words of a full-text index are made of. */
+    private const WORD = '[\p{L}\p{M}\p{N}_]';
+
+    /** INNODB_FT_DEFAULT_STOPWORD, without the ones that are too short for the index anyway. */
+    private const STOP_WORDS = ['about', 'are', 'com', 'for', 'from', 'how', 'that', 'the', 'this', 'was', 'what', 'when', 'where', 'who', 'will', 'with', 'und', 'www'];
+
+    /** @var array{string, bool, list<array{string, string}>} The last full-text query and its terms: it is the same for every row. */
+    private static array $search = ['', false, []];
+
     /** The PHP functions Calls may use: they get text, and never a NULL. */
     private const TEXT_FUNCTIONS = [
         'md5' => 'md5', 'sha' => 'sha1', 'sha1' => 'sha1', 'sha2' => 'sha2', 'crc32' => 'crc32',
@@ -215,40 +224,60 @@ final class Functions
     }
 
     /**
-     * A stand-in for MySQL full-text search: how many times the words of the query appear
-     * in the columns, as whole words or as the start of one, whatever their case and accents.
+     * A stand-in for the full-text search of InnoDB: how many times the words of the query appear in the columns, whatever
+     * their case and accents.
      *
-     * In boolean mode a word marked "+" must appear and one marked "-" must not; quoted
-     * phrases must appear as written. There are no stop words, no minimum word length and
-     * no relevance weighting: the result only says whether a row matches and roughly how well.
+     * In boolean mode a word marked "+" must appear, one marked "-" must not, and "word*" is the start of any word. The
+     * words of a quoted phrase must appear one after another, in one column. There is no relevance weighting: the result
+     * only says whether a row matches and roughly how well.
      */
     public static function fulltextMatch(mixed $query, mixed $mode, mixed ...$columns): float
     {
-        $text = self::foldWords(implode(' ', $columns));
-        $boolean = $mode === 'BOOLEAN';
-        preg_match_all('~([+\-]?)(?:"([^"]*)"|([\p{L}\p{N}_\x27]+)\*?)~u', self::foldWords((string) $query), $terms, PREG_SET_ORDER);
-
+        $text = self::foldWords(implode("\0", $columns));
         $score = 0.0;
-        foreach ($terms as $term) {
-            $sign = $boolean ? $term[1] : '';
-            $phrase = ($term[2] ?? '') !== '' ? $term[2] : ($term[3] ?? '');
-            if ($phrase === '') {
-                continue;
-            }
-            $found = preg_match_all('~(?<![\p{L}\p{N}_])' . preg_quote($phrase, '~') . '~u', $text);
-            if ($sign === '-') {
-                if ($found > 0) {
-                    return 0.0;
-                }
-                continue;
-            }
-            if ($sign === '+' && $found === 0) {
+        foreach (self::searchTerms((string) $query, $mode === 'BOOLEAN') as [$sign, $pattern]) {
+            $found = preg_match_all($pattern, $text);
+            if ($sign === '-' ? $found > 0 : $sign === '+' && $found === 0) {
                 return 0.0;
             }
-            $score += $found;
+            if ($sign !== '-') {
+                $score += $found;
+            }
         }
 
         return $score;
+    }
+
+    /** @return list<array{string, string}> The sign of each word or phrase of a full-text query, and the pattern that finds it. */
+    private static function searchTerms(string $query, bool $boolean): array
+    {
+        if (self::$search[0] === $query && self::$search[1] === $boolean) {
+            return self::$search[2];
+        }
+        preg_match_all('~([+\-]?)(?:"([^"]*)"|(' . self::WORD . '+)(\*?))~u', $query, $terms, PREG_SET_ORDER);
+        $list = [];
+        foreach ($terms as $term) {
+            preg_match_all('~' . self::WORD . '+~u', $term[2] . ($term[3] ?? ''), $match);
+            $words = $match[0];
+            $start = $boolean && ($term[4] ?? '') === '*';
+            // InnoDB leaves out the first words of a phrase until there is one in the index. The ones after it count.
+            while (!$start && $words !== [] && !self::isIndexed($words[0])) {
+                array_shift($words);
+            }
+            $list[] = [$boolean ? $term[1] : '', $words === [] ? '~(*FAIL)~' : '~(?<!' . self::WORD . ')'
+                . implode('[^\p{L}\p{M}\p{N}_\0]+', array_map(self::foldWords(...), $words)) . ($start ? '' : '(?!' . self::WORD . ')') . '~u'];
+        }
+        self::$search = [$query, $boolean, $list];
+
+        return $list;
+    }
+
+    /** Whether InnoDB puts a word in a full-text index, with its default settings. */
+    private static function isIndexed(string $word): bool
+    {
+        $length = mb_strlen($word, 'UTF-8');
+
+        return $length >= 3 && $length <= 84 && !in_array(self::foldWords($word), self::STOP_WORDS, true);
     }
 
     private static function fold(string $text): string
