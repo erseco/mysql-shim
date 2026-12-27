@@ -222,9 +222,7 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
         };
     }
 
-    /**
-     * Accepted and ignored: how to read the rows or report the errors is not configurable here.
-     */
+    /** The MySQL buffering option selects a cursor for eligible reads; other options are accepted as before. */
     public function setAttribute(int $attribute, mixed $value): bool
     {
         if ($attribute === self::MYSQL_BUFFERED_QUERY) {

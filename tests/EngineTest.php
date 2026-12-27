@@ -48,10 +48,15 @@ final class EngineTest extends TestCase
         $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY)');
         $engine->query('INSERT INTO stream_test VALUES (1), (2), (3)');
         $visits = 0;
-        $engine->pdo()->sqliteCreateFunction('observe_row', static function (int $id) use (&$visits): int {
+        $observe = static function (int $id) use (&$visits): int {
             ++$visits;
             return $id;
-        }, 1);
+        };
+        if (method_exists($engine->pdo(), 'createFunction')) {
+            $engine->pdo()->createFunction('observe_row', $observe, 1);
+        } else {
+            $engine->pdo()->sqliteCreateFunction('observe_row', $observe, 1);
+        }
         $cursor = $engine->cursor('SELECT observe_row(id) FROM stream_test');
         self::assertLessThanOrEqual(1, $visits);
         self::assertSame([1], $cursor->fetch());
@@ -76,6 +81,24 @@ final class EngineTest extends TestCase
         }
         self::assertFalse($cursor->fetch());
         self::assertSame([[2]], $engine->query('SELECT COUNT(*) FROM stream_test')->rows);
+    }
+
+    public function testCursorRejectsMultipleStatementsAndWritesBeforeExecutingThem(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $engine->query('INSERT INTO stream_test VALUES (1)');
+        self::assertSame([[1]], iterator_to_array($engine->cursor('select id FROM stream_test')));
+        foreach (['SELECT id FROM stream_test; DELETE FROM stream_test',
+            'DELETE FROM stream_test WHERE id IN (SELECT id FROM stream_test)'] as $sql) {
+            try {
+                $engine->cursor($sql);
+                self::fail('A cursor must reject writes and multiple statements');
+            } catch (\MysqlShim\QueryException $error) {
+                self::assertSame(1235, $error->errno);
+            }
+        }
+        self::assertSame([[1]], $engine->query('SELECT id FROM stream_test')->rows);
     }
 
     private static function withUsers(array $options = []): Engine

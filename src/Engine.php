@@ -330,7 +330,7 @@ final class Engine
      *
      * @return Result|null Null when the translator has to answer.
      */
-    private function runDirectly(string $kind, string $sql, ScannedSql $scan, array $doubles, bool $stream = false): Result|Cursor|null
+    private function runDirectly(string $kind, string $sql, ScannedSql $scan, array $doubles, bool $stream): Result|Cursor|null
     {
         $names = [];
         $sqlite = PassthroughPolicy::concatenated((string) $scan->sqlite, $names);
@@ -402,7 +402,7 @@ final class Engine
     }
 
     /** @param list<bool> $doubles See Result::read(). */
-    private function translate(string $sql, ScannedSql $scan, array $doubles = [], bool $stream = false): Result|Cursor
+    private function translate(string $sql, ScannedSql $scan, array $doubles, bool $stream): Result|Cursor
     {
         $translator = $this->translator();
         $skeleton = $scan->skeleton;

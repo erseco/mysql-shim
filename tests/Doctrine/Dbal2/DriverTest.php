@@ -27,14 +27,31 @@ final class DriverTest extends TestCase
         $connection->exec('CREATE TABLE stream_test (id INT PRIMARY KEY, label VARCHAR(50))');
         $connection->exec("INSERT INTO stream_test VALUES (1, 'café'), (2, 'Zoe')");
         self::assertTrue($connection->setAttribute(1000, false));
+        self::assertTrue($connection->setAttribute(1000, 0));
+        self::assertFalse($connection->buffered());
         self::assertSame(1, $connection->exec("INSERT INTO stream_test VALUES (3, 'Ada')"));
+        $prepared = $connection->prepare('select id, label FROM stream_test ORDER BY id');
+        self::assertTrue($prepared->execute());
+        self::assertSame(0, $prepared->rowCount());
+        self::assertSame([1, 'café'], $prepared->fetch(FetchMode::NUMERIC));
+        self::assertSame([2, 'Zoe'], $prepared->fetch(FetchMode::NUMERIC));
+        self::assertSame([3, 'Ada'], $prepared->fetch(FetchMode::NUMERIC));
+        self::assertFalse($prepared->fetch(FetchMode::NUMERIC));
+        $prepared->closeCursor();
+        self::assertSame(1, $connection->exec('UPDATE stream_test SET id = 4 WHERE id IN (SELECT id FROM stream_test WHERE id = 3)'));
         $statement = $connection->query('SELECT id, label FROM stream_test ORDER BY id');
         self::assertSame([1, 'café'], $statement->fetch(FetchMode::NUMERIC));
         self::assertSame(0, $statement->rowCount());
         self::assertTrue($statement->closeCursor());
         self::assertFalse($statement->fetch());
+        self::assertSame(['café', 'Zoe', 'Ada'], $connection->query('SELECT label FROM stream_test ORDER BY id')->fetchAll(FetchMode::COLUMN));
+        $columns = $connection->query('SELECT id, label FROM stream_test ORDER BY id');
+        self::assertSame('café', $columns->fetchColumn(1));
+        self::assertSame('Zoe', $columns->fetchColumn(1));
+        self::assertSame('Ada', $columns->fetchColumn(1));
+        self::assertFalse($columns->fetchColumn(1));
         self::assertTrue($connection->setAttribute(1000, true));
-        self::assertSame([[1, 'café'], [2, 'Zoe'], [3, 'Ada']], $connection->query('SELECT id, label FROM stream_test ORDER BY id')->fetchAll(FetchMode::NUMERIC));
+        self::assertSame([[1, 'café'], [2, 'Zoe'], [4, 'Ada']], $connection->query('SELECT id, label FROM stream_test ORDER BY id')->fetchAll(FetchMode::NUMERIC));
     }
 
     public function testTheOptionsMayComeFromAnIniFile(): void
