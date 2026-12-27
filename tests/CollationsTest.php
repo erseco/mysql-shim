@@ -28,7 +28,7 @@ final class CollationsTest extends TestCase
     {
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
         $engine->query('CREATE TABLE t (d DATE)');
-        foreach (["SELECT 'a' = 'A' COLLATE utf8mb4_nonsense", "SELECT 'a' = 'A' COLLATE utf8mb4_bi", "SELECT 'a' = 'á' COLLATE utf8mb4_unicode_c", "INSERT INTO t (d) VALUES ('no such collation sequence: utf8_x')", 'SELECT d FROM t ORDER BY `no such collation sequence: utf8_x`', "SELECT 'a' = 'A' COLLATE utf8mb4_uca1400_ai_cs"] as $sql) {
+        foreach (["SELECT 'a' = 'A' COLLATE utf8mb4_nonsense", "SELECT 'a' = 'A' COLLATE utf8mb4_nonsense_ci", "SELECT 'a' = 'A' COLLATE utf8mb4_general_cs", "SELECT 'a' = 'A' COLLATE utf8mb4_ci", "SELECT 'a' = 'A' COLLATE utf8mb4_bi", "SELECT 'a' = 'á' COLLATE utf8mb4_unicode_c", "INSERT INTO t (d) VALUES ('no such collation sequence: utf8_x')", 'SELECT d FROM t ORDER BY `no such collation sequence: utf8_x`', "SELECT 'a' = 'A' COLLATE utf8mb4_uca1400_ai_cs"] as $sql) {
             try {
                 $engine->query($sql);
                 self::fail($sql);
@@ -75,6 +75,50 @@ final class CollationsTest extends TestCase
         $before = $engine->stats();
         self::assertSame([[1]], $engine->query("SELECT 'á' = 'A' COLLATE utf8mb4_spanish_ci")->rows);
         self::assertSame(['direct' => $before['direct'] + 1] + $before, $engine->stats());
+    }
+
+    /** The error is in the answer, and nothing is thrown. */
+    #[DataProvider('careOfTables')]
+    public function testTheCareOfATableWithACollation(string $verb): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'shim');
+        try {
+            $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+            $engine->query("CREATE TABLE k (code VARCHAR(9), CHECK (code COLLATE utf8mb4_0900_as_cs <> 'x'))");
+            $engine->query("INSERT INTO k VALUES ('y')");
+            unset($engine);
+            $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+            self::assertSame([['status', 'OK']], array_map(static fn (array $row): array => array_slice($row, 2), $engine->query($verb . ' TABLE k')->rows));
+        } finally {
+            unset($engine);
+            unlink($file);
+        }
+    }
+
+    /** @return iterable<array{string}> */
+    public static function careOfTables(): iterable
+    {
+        yield ['CHECK'];
+        yield ['OPTIMIZE'];
+        yield ['REPAIR'];
+    }
+
+    public function testTheNameOfACollationInCapitals(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        self::assertSame([[1, 0, 1, 0]], $engine->query("SELECT 'á' = 'A' COLLATE UTF8MB4_SPANISH_CI, 'ñ' = 'n' COLLATE UTF8MB4_SPANISH_CI, 'Ñ' = 'ñ' COLLATE utf8mb4_0900_as_ci, 'Ñ' = 'ñ' COLLATE utf8mb4_0900_as_cs")->rows);
+        $engine->query('CREATE TABLE t (name VARCHAR(9))');
+        $engine->query("INSERT INTO t VALUES ('nz'), ('ñu'), ('na'), ('Ná')");
+        self::assertSame([['ñu'], ['nz'], ['na'], ['Ná']], $engine->query('SELECT name FROM t ORDER BY name collate UTF8MB4_SPANISH_CI DESC, name COLLATE utf8mb4_0900_as_ci')->rows);
+    }
+
+    /** More texts than a collation remembers, and some that are too long. */
+    public function testManyTexts(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (n INT, name TEXT)');
+        $engine->query("INSERT INTO t WITH RECURSIVE s AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM s WHERE n < 10500) SELECT n, CONCAT('ñ', LPAD(n, 5, '0'), IF(n % 100 = 0, REPEAT('á', 200), '')) FROM s");
+        self::assertSame(range(1, 10500), array_column($engine->query('SELECT n FROM t ORDER BY name COLLATE utf8mb4_spanish_ci')->rows, 0));
     }
 
     /** The names of latin1 are not valid for a text in utf8mb4 on a server: MySQL says this of a text in latin1. */

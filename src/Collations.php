@@ -19,8 +19,25 @@ final class Collations
         'latin1_swedish_ci', 'latin1_general_ci', 'ascii_general_ci',
     ];
 
-    /** MySQL has utf8mb4_ja_0900_as_cs_ks for Japanese. The ones of MariaDB that end in _ai_cs stay unknown. */
-    private const NAME = '(?:utf8(?:mb[34])?|latin[1257]|ascii|cp125[0167]|ucs2|utf16|utf32)_(?!\w*_ai_cs$)(?:\w+_)?(?:bin|ci|cs(?:_ks)?)';
+    private const LANGUAGE = '(?:croatian|czech|danish|esperanto|estonian|german2|hungarian|icelandic|latvian|lithuanian|persian|polish'
+        . '|roman|romanian|sinhala|slovak|slovenian|spanish2?|swedish|turkish|vietnamese)';
+
+    /**
+     * The names that MySQL 8.4 or MariaDB 11.8 have for these character sets. Any other one is an error, as there.
+     * The ones of MariaDB that end in _ai_cs, and the ones for Thai, stay unknown.
+     */
+    private const NAME = '(?:(?:utf8(?:mb[34])?|ucs2|utf16(?:le)?|utf32)_(?:(?:nopad_)?bin|general1400_as_ci'
+        . '|(?:general|general_mysql500|tolower|unicode|unicode_520|myanmar|croatian_mysql561|' . self::LANGUAGE . ')_(?:nopad_)?ci'
+        . '|uca1400_(?:' . self::LANGUAGE . '_)?(?:nopad_)?(?:a[is]_ci|as_cs))'
+        . '|utf8mb4_(?:0900_(?:bin|as_ci|as_cs)|(?:ja|zh)_0900_as_cs|ja_0900_as_cs_ks|(?:(?:bg|bs|cs|da|de_pb|eo|es|es_trad|et|gl|hr|hu|is|la|lt|lv|mn_cyrl'
+        . '|nb|nn|pl|ro|ru|sk|sl|sr_latn|sv|tr|vi)_)?0900_(?:ai_ci|as_cs))'
+        . '|(?:latin[1257]|ascii|cp125[0167])_(?:nopad_)?bin|(?:latin[127]|ascii|cp125[0167])_general_(?:nopad_)?ci|(?:latin[17]|cp1251)_general_cs'
+        . '|latin1_(?:danish|german1|german2|spanish|swedish)_(?:nopad_)?ci|(?:latin2|cp1250)_(?:croatian_(?:nopad_)?ci|czech_cs)|latin2_hungarian_(?:nopad_)?ci'
+        . '|latin5_turkish_(?:nopad_)?ci|latin7_estonian_cs|cp1250_polish_(?:nopad_)?ci|cp1251_(?:bulgarian|ukrainian)_(?:nopad_)?ci|cp1257_lithuanian_(?:nopad_)?ci)';
+
+    /** How many texts each collation remembers, and how long they may be. */
+    private const REMEMBERED = 10000;
+    private const LONGEST = 200;
 
     /** After every other letter that follows the one before it. */
     private const LAST = "\u{10FFFF}";
@@ -83,10 +100,27 @@ final class Collations
         $case = preg_match('~_cs(?:_ks)?$~D', $name) === 1;
         $accents = $case || self::mindsAccents($name);
 
+        // To sort 10,000 rows, each text is compared more than ten times.
+        $keys = [];
+        $key = static function (string $text) use ($letters, &$keys): string {
+            if (isset($keys[$text])) {
+                return $keys[$text];
+            }
+            $key = self::key($text, $letters);
+            if (strlen($text) <= self::LONGEST) {
+                if (count($keys) >= self::REMEMBERED) {
+                    $keys = [];
+                }
+                $keys[$text] = $key;
+            }
+
+            return $key;
+        };
+
         // The letters first. Then the accents, and last the case, with the small letters before the capitals.
-        return static fn (string $a, string $b): int => strcmp(self::key($a, $letters), self::key($b, $letters))
+        return static fn (string $a, string $b): int => $a === $b ? 0 : (strcmp($key($a), $key($b))
             ?: ($accents ? strcmp(mb_strtolower($a, 'UTF-8'), mb_strtolower($b, 'UTF-8')) : 0)
-            ?: ($case ? strcmp($b, $a) : 0);
+            ?: ($case ? strcmp($b, $a) : 0));
     }
 
     /** Whether a collation that does not mind the case tells "a" from "á". This one of latin1 does not say it. */

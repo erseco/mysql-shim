@@ -5994,6 +5994,33 @@
             ]
         }
     ],
+    "the collation of a name that two tables have": [
+        "done",
+        "done",
+        "done",
+        "done",
+        "error 1052",
+        "error 1052",
+        "error 1052",
+        {
+            "columns": ["name"],
+            "rows": [
+                ["Na"],
+                ["nz"],
+                ["ñu"]
+            ]
+        },
+        "error 1052",
+        {
+            "columns": ["title", "name"],
+            "rows": [
+                ["Na", "z"],
+                ["nz", "y"],
+                ["ñu", "x"]
+            ]
+        },
+        "error 1052"
+    ],
     "letters of other languages": [
         "done",
         "done",

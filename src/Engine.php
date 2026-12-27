@@ -350,11 +350,11 @@ final class Engine
 
         ++$this->stats['translated'];
         try {
+            if (in_array($verb, ['CHECK', 'OPTIMIZE', 'REPAIR'], true) || (SchemaChanges::handles($verb) && preg_match('~\bRENAME\b~i', $skeleton) === 1)) {
+                // The first ones give the error as a row. With RENAME, half of it may be done when a table needs a collation.
+                Collations::learnAll($this->pdo, $this->collations);
+            }
             if (SchemaChanges::handles($verb)) {
-                if (preg_match('~\bRENAME\b~i', $skeleton) === 1) {
-                    // Half of it may be done when a table needs a collation.
-                    Collations::learnAll($this->pdo, $this->collations);
-                }
                 if ($translator->inTransaction() && SchemaChanges::commits($skeleton)) {
                     $translator->query('COMMIT');
                     $this->applyForeignKeyChecks($translator);
