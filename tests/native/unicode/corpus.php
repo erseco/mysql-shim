@@ -16,6 +16,21 @@ const LABELS = [
     '🚀', '😀', '🙂',
 ];
 
+// Keep newer symbols separate from the common corpus. The first pair also occurs in the table fixture.
+const EXTRA = [['ß', 'ss'], ['🫠', 'A'], ['🫶', 'A'], ['🫨', 'A'], ["\u{1C89}", "\u{1C8A}"]];
+
+function signs(PDO $db, string $name): array
+{
+    $compare = $db->prepare("SELECT (? COLLATE $name > ?) - (? COLLATE $name < ?)");
+    $signs = [];
+    foreach (EXTRA as [$a, $b]) {
+        $compare->execute([$a, $b, $a, $b]);
+        $signs[] = (int) $compare->fetchColumn();
+    }
+
+    return $signs;
+}
+
 function verify(bool $condition, string $test): void
 {
     if (!$condition) {
@@ -41,17 +56,27 @@ function laws(array $matrix, string $name): void
 }
 
 /** SQLite LIKE bypasses the selected comparator. Check the bridge's SQL rewrite separately. */
+function likeMatches(callable $ids): array
+{
+    $matched = [];
+    foreach (['%cion', 'ano', 'a', 'ss'] as $pattern) {
+        $matched[$pattern] = $ids("SELECT id FROM words WHERE label LIKE '$pattern' ORDER BY id");
+    }
+
+    return $matched;
+}
+
 function rewrittenLike(string $name): array
 {
     $engine = MysqlShim\Engine::open(':memory:');
     $charset = $name === 'utf8_unicode_ci' ? 'utf8' : 'utf8mb4';
     $engine->query("CREATE TABLE words (id INT PRIMARY KEY, label VARCHAR(64) CHARACTER SET $charset COLLATE $name NOT NULL)");
     $insert = $engine->pdo()->prepare('INSERT INTO words VALUES (?, ?)');
-    foreach (array_slice(LABELS, 6, 5, true) as $id => $text) {
+    foreach ($charset === 'utf8' ? array_slice(LABELS, 0, -3) : LABELS as $id => $text) {
         $insert->execute([$id, $text]);
     }
 
-    return array_map('intval', array_column($engine->query("SELECT id FROM words WHERE label LIKE '%cion' ORDER BY id")->rows, 0));
+    return likeMatches(static fn (string $sql): array => array_map('intval', array_column($engine->query($sql)->rows, 0)));
 }
 
 /** SQL shared by real reference servers and SQLite. Every name comes from a fixed test list. */
@@ -93,7 +118,7 @@ function exercise(PDO $db, string $name, bool $server = false): array
         'distinct' => (int) $db->query('SELECT COUNT(DISTINCT label) FROM words')->fetchColumn(),
         'groups' => $db->query('SELECT MIN(id), COUNT(*) FROM words GROUP BY label ORDER BY MIN(id)')->fetchAll(PDO::FETCH_NUM),
         'unique' => $accepted,
-        'like' => $ids("SELECT id FROM words WHERE label LIKE '%cion' ORDER BY id"),
+        'like' => likeMatches($ids),
     ];
     $db->exec('CREATE INDEX by_label ON words(label)');
     $answers['indexed'] = $ids($lookup);

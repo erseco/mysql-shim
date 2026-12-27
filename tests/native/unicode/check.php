@@ -174,9 +174,16 @@ foreach ([...NAMES, 'mysql_fold'] as $name) {
     $results[$name] = hash('sha256', serialize($actual));
 }
 $scalars = 0;
+$extra = [];
 foreach (NAMES as $name) {
     $expected = $name === 'utf8mb4_bin' ? [8, 10] : [6, 7, 8, 9, 10];
-    verify(rewrittenLike($name) === $expected, "Different LIKE answers for $name");
+    $like = rewrittenLike($name);
+    verify($like['%cion'] === $expected && $like['ss'] === [26], "Different LIKE answers for $name");
+    $results[$name . '/like'] = hash('sha256', serialize($like));
+    if (str_contains($name, '0900')) {
+        $extra[$name] = signs($db, $name);
+        verify($extra[$name] === signs($php, $name), "Changed supplementary weights in $name");
+    }
 }
 if ($native) {
     foreach (['utf8mb3_unicode_ci', 'utf8mb3_general_ci', 'utf8_general_ci', 'ascii_general_ci'] as $name) {
@@ -214,4 +221,4 @@ if ($mode === 'hybrid') {
     verify($stats()['unicode'] > 0 && ($stats()['native_unicode'] ?? 0) === 0, 'Missing hybrid callbacks');
 }
 echo json_encode(['mode' => $mode, 'php' => PHP_VERSION, 'sqlite' => $db->getAttribute(PDO::ATTR_SERVER_VERSION),
-    'labels' => count(LABELS), 'scalars' => $scalars, 'stats' => $stats(), 'digests' => $results], JSON_THROW_ON_ERROR), "\n";
+    'labels' => count(LABELS), 'scalars' => $scalars, 'stats' => $stats(), 'extra' => $extra, 'digests' => $results], JSON_THROW_ON_ERROR), "\n";

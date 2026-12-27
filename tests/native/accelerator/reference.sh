@@ -1,9 +1,13 @@
 #!/bin/sh
 # Use fresh synthetic databases. Never accept a server address from the environment.
 set -eu
+case "$#" in
+  1) test -f build/under-test/src/Engine.php; pull=missing ;;
+  2) test -f "$2/autoload.php"; pull=never ;;
+  *) echo "Usage: reference.sh extension.so [unicode-installation]" >&2; exit 2 ;;
+esac
 extension=$1
 test -f "$extension"
-test -f build/under-test/src/Engine.php
 umask 077
 mkdir -p build
 work=$(mktemp -d "$PWD/build/servers.XXXXXX")
@@ -19,8 +23,8 @@ trap 'exit 1' HUP INT TERM
 MYSQL_ROOT_PASSWORD=$(php -r 'echo bin2hex(random_bytes(24));')
 export MYSQL_ROOT_PASSWORD
 export MARIADB_ROOT_PASSWORD="$MYSQL_ROOT_PASSWORD"
-mysql=$(docker run --rm -d --memory=1g --cpus=1 -p 127.0.0.1::3306 -e MYSQL_ROOT_PASSWORD -e MYSQL_DATABASE=shim mysql:8.4)
-maria=$(docker run --rm -d --memory=1g --cpus=1 -p 127.0.0.1::3306 -e MARIADB_ROOT_PASSWORD -e MARIADB_DATABASE=shim mariadb:11.8)
+mysql=$(docker run --pull="$pull" --rm -d --memory=1g --cpus=1 -p 127.0.0.1::3306 -e MYSQL_ROOT_PASSWORD -e MYSQL_DATABASE=shim mysql:8.4)
+maria=$(docker run --pull="$pull" --rm -d --memory=1g --cpus=1 -p 127.0.0.1::3306 -e MARIADB_ROOT_PASSWORD -e MARIADB_DATABASE=shim mariadb:11.8)
 port() {
   host=$(docker port "$1" 3306/tcp)
   case "$host" in 127.0.0.1:*) echo "${host##*:}";; *) exit 1;; esac
@@ -28,6 +32,10 @@ port() {
 MYSQL_PORT=$(port "$mysql")
 MARIADB_PORT=$(port "$maria")
 export MYSQL_PORT MARIADB_PORT
+if test "$#" -eq 2; then
+  php -d extension="$extension" tests/native/unicode/reference.php "$2" >"$work/unicode.json"
+  exit
+fi
 for server in MYSQL MARIADB; do
   mkdir "$work/$server"
   cp tests/MysqlReferenceTest.php "$work/$server/"
