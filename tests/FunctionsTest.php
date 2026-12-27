@@ -289,10 +289,11 @@ final class FunctionsTest extends TestCase
             self::assertSame($expected, self::value('mysql_round(' . $arguments . ')'), $arguments);
         }
         // What MySQL and MariaDB give for a DOUBLE.
-        foreach (['1.005, 2' => 1.0, '2.675, 2' => 2.68, '0.125, 2' => 0.12, '0.375, 2' => 0.38, '2.5, 0' => 2.0, '3.5, 0' => 4.0, '-2.5, 0' => -2.0, '-3.5, 0' => -4.0,
-            '1250.0, -2' => 1200.0, '1.26, 1' => 1.3, '1e300, 30' => 1e300, 'NULL, 2' => null, '1.5, NULL' => null] as $arguments => $expected) {
+        foreach (['1.005, 2' => '1', '2.675, 2' => '2.68', '0.125, 2' => '0.12', '0.375, 2' => '0.38', '2.5, 0' => '2', '3.5, 0' => '4', '-2.5, 0' => '-2', '-3.5, 0' => '-4',
+            '1250.0, -2' => '1200', '123456789.0, -5' => '123500000', '1.26, 1' => '1.3', 'NULL, 2' => null, '1.5, NULL' => null] as $arguments => $expected) {
             self::assertSame($expected, self::value('mysql_round_double(' . $arguments . ')'), $arguments);
         }
+        self::assertSame(1e300, (float) self::value('mysql_round_double(1e300, 30)'));
     }
 
     public function testNumbersAreRoundedAndStringsAreCut(): void

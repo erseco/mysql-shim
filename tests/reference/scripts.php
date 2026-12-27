@@ -1068,6 +1068,17 @@ return [
         "SELECT phone FROM t WHERE phone LIKE CONCAT('%', '9999', '%')",
         "SELECT phone FROM t WHERE phone NOT LIKE CONCAT('%', '9998') ORDER BY phone",
     ],
+    'a rounded DOUBLE in a text' => [
+        'CREATE TABLE t (id INT, d DOUBLE, f FLOAT)',
+        'INSERT INTO t VALUES (1, 3.2, 3.2), (2, 5000000000.4, 1e6), (3, 2.345, 1.5)',
+        "SELECT CONCAT_WS('-', ROUND(d), 'a'), LENGTH(ROUND(d)), LPAD(ROUND(d), 4, '0'), REPLACE(ROUND(d), '3', 'z'), CAST(ROUND(d) AS CHAR) FROM t ORDER BY id",
+        'SELECT GROUP_CONCAT(ROUND(d) ORDER BY id) FROM t',
+        "SELECT id FROM t WHERE ROUND(d) LIKE '3'",
+        "SELECT CONCAT(ROUND(d / 1), ' MB'), CONCAT(ROUND(f), 'x'), CONCAT(ROUND(d, 0), 'x'), CONCAT(ROUND(d, 1), 'x') FROM t ORDER BY id",
+        "SELECT CONCAT(ROUND(SUM(d)), 'x') FROM t",
+        'SELECT ROUND(d) / 2, ROUND(d) % 2, ROUND(d) DIV 2, ROUND(d) * 2 FROM t ORDER BY id',
+        'SELECT id FROM t WHERE ROUND(d) = 5000000000 OR ROUND(d, 2) = 2.35 ORDER BY id',
+    ],
     'accents in every clause' => [
         'CREATE TABLE p (id INT, name VARCHAR(20)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
         "INSERT INTO p VALUES (1, 'zoe'), (2, 'José'), (3, 'álvaro'), (4, 'Jose'), (5, 'beto'), (6, 'ΟΔΟΣΗΜΑ'), (7, 'οδος'), (8, 'οδοσ')",

@@ -639,9 +639,9 @@ final class Functions
 
     /**
      * ROUND() of a DOUBLE, as the server does it: in binary, where 1.005 * 100 is less than 100.5, and with a tie
-     * to the even number.
+     * to the even number. As a text, because SQLite writes a number like 3.0 in another one.
      */
-    public static function roundDouble(?float $number, ?int $digits): ?float
+    public static function roundDouble(?float $number, ?int $digits): ?string
     {
         if ($number === null || $digits === null) {
             return null;
@@ -655,7 +655,7 @@ final class Functions
             ++$whole;
         }
 
-        return is_finite($scaled) ? ($digits < 0 ? $whole * $power : $whole / $power) : $number;
+        return Numbers::text(is_finite($scaled) ? ($digits < 0 ? $whole * $power : $whole / $power) : $number);
     }
 
     /**
