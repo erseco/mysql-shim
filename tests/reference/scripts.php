@@ -1185,6 +1185,16 @@ return [
         'SELECT id, n > 8 AND name FROM a ORDER BY name',
         'SELECT id, NOT name FROM a ORDER BY name',
         "SELECT id, (name) LIKE 'burgos' FROM a ORDER BY id",
+        // SQLite finds the column of a star by itself.
+        'SELECT a.* FROM a JOIN (SELECT * FROM b) q ON q.id = a.id ORDER BY name',
+        'SELECT a.* FROM a JOIN b USING (name) JOIN role ON role.id = a.id ORDER BY name DESC',
+        'SELECT b.* FROM a LEFT JOIN b USING (name) ORDER BY name, a.id',
+        'SELECT a.* FROM (a, role) LEFT JOIN b ON b.id = a.id WHERE role.id = 1 ORDER BY name',
+        'SELECT a.*, role.* FROM a, role WHERE role.id = a.id ORDER BY role DESC, name',
+        'CREATE TABLE t (id INT, label VARCHAR(20), body TEXT, FULLTEXT KEY f (body)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+        "INSERT INTO t VALUES (1, 'zeta', 'some words'), (2, 'Álava', 'other words'), (3, 'Burgos', 'nothing')",
+        'SELECT id, label AS name FROM t ORDER BY name',
+        "SELECT a.* FROM a JOIN b ON a.id = b.id JOIN t ON t.id = a.id WHERE MATCH (t.body) AGAINST ('nothing') ORDER BY name",
     ],
     'accents in every clause' => [
         'CREATE TABLE p (id INT, name VARCHAR(20)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',

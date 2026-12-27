@@ -5688,6 +5688,65 @@
                 ["3", "1"],
                 ["4", "0"]
             ]
+        },
+        {
+            "columns": ["id", "name", "code", "n"],
+            "rows": [
+                ["2", "Álava", "C", "9"],
+                ["3", "Burgos", "a", "8"],
+                ["4", "Ñora", "D", "7"],
+                ["1", "zeta", "b", "10"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "code", "n"],
+            "rows": [
+                ["1", "zeta", "b", "10"],
+                ["3", "Burgos", "a", "8"],
+                ["2", "Álava", "C", "9"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "town"],
+            "rows": [
+                [null, null, null],
+                ["5", "Álava", "x"],
+                ["6", "Burgos", "x"],
+                ["7", "zeta", "x"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "code", "n"],
+            "rows": [
+                ["2", "Álava", "C", "9"],
+                ["3", "Burgos", "a", "8"],
+                ["4", "Ñora", "D", "7"],
+                ["1", "zeta", "b", "10"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "code", "n", "id", "role"],
+            "rows": [
+                ["1", "zeta", "b", "10", "1", "zeta"],
+                ["3", "Burgos", "a", "8", "3", "Burgos"],
+                ["2", "Álava", "C", "9", "2", "Álava"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["id", "name"],
+            "rows": [
+                ["2", "Álava"],
+                ["3", "Burgos"],
+                ["1", "zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "code", "n"],
+            "rows": [
+                ["3", "Burgos", "a", "8"]
+            ]
         }
     ],
     "accents in every clause": [

@@ -215,11 +215,7 @@ final class Accents
                         // A collation that ends in _as_ci minds the accents.
                         $value = (string) preg_replace('~(?:\s+COLLATE\s+\w+(?<!_as)_ci)?\s*(?:(?<=[\s)`])(?:ASC|DESC)\s*)?$~Di', '', $item[2], 1);
 
-                        $meant = $query === null ? $value : self::meant($value, $query, $schema);
-                        // The names that the query gives do not count for what it reads.
-                        $isText = $meant !== null && self::isText($meant, $query === null || $meant === $value ? $sql : $query['from'], $schema);
-
-                        return $item[1] . ($isText ? 'mysql_fold(' . $meant . ')' : $value) . substr($item[2], strlen($value)) . $item[4];
+                        return $item[1] . self::sorted($value, $sql, $query, $schema) . substr($item[2], strlen($value)) . $item[4];
                     },
                     $list,
                 ) ?? $list);
@@ -232,6 +228,25 @@ final class Accents
             },
             $sql,
         ) ?? $sql;
+    }
+
+    /** @param array{items: list<array{string, string}>, from: string}|null $query */
+    private static function sorted(string $value, string $sql, ?array $query, Schema $schema): string
+    {
+        $isName = preg_match('~^(?:`[^`]*`|[\w$\x80-\xff]++)$~D', $value) === 1;
+        $meant = $query === null || !$isName ? null : self::meant($value, $query['items']);
+        if ($meant !== null) {
+            // The names that the query gives do not count for what it reads.
+            return self::isText($meant, $query['from'], $schema) ? 'mysql_fold(' . $meant . ')' : $value;
+        }
+        if (!self::isText($value, $sql, $schema)) {
+            return $value;
+        }
+
+        // Which table has it, if there are several, is for SQLite to say. It does with a collation, and not inside a
+        // call. The call is faster: a collation compares each row with many others.
+        return $query !== null && $isName && preg_match('~\bJOIN\b|\(|,~i', (string) preg_replace('~\b(?:WHERE|GROUP|HAVING)\b.*~is', '', $query['from'])) === 1
+            ? $value . ' COLLATE mysql_fold' : 'mysql_fold(' . $value . ')';
     }
 
     /**
@@ -279,7 +294,7 @@ final class Accents
     {
         $text = trim((string) preg_replace('~^\s*(?:(?:ALL|DISTINCT|DISTINCTROW|HIGH_PRIORITY|STRAIGHT_JOIN|SQL_\w+)\s+)+~i', '', $text));
         // After an operator it is not a name: a AND b.
-        if (preg_match('~^(.*?[\w$`)\x80-\xff])(?<!\bAND|\bOR|\bXOR|\bNOT|\bDIV|\bMOD|\bLIKE|\bREGEXP|\bRLIKE|\bIS|\bIN|\bBINARY|\bCOLLATE)\s+(?:AS\s+)?(`[^`]*`|[\w$\x80-\xff]+)$~Dis', $text, $match) === 1) {
+        if (preg_match('~^(.*?[\w$`)\x80-\xff])(?<!(?<![\w$\x80-\xff])(?:AND|OR|XOR|NOT|DIV|MOD|LIKE|REGEXP|RLIKE|IS|IN|BINARY|COLLATE))\s+(?:AS\s+)?(`[^`]*`|[\w$\x80-\xff]+)$~Dis', $text, $match) === 1) {
             return [$match[1], strtolower(trim($match[2], '`'))];
         }
 
@@ -287,50 +302,20 @@ final class Accents
     }
 
     /**
-     * What a position or a name of an ORDER BY stands for. SQLite only looks for it in what is selected when it is
+     * What a position or a name of an ORDER BY stands for in what is selected. SQLite only looks for it there when it is
      * alone, and not inside a call.
      *
-     * @param array{items: list<array{string, string}>, from: string} $query
+     * @param list<array{string, string}> $items
      */
-    private static function meant(string $value, array $query, Schema $schema): ?string
+    private static function meant(string $value, array $items): ?string
     {
         if (ctype_digit($value)) {
-            $items = array_column(array_slice($query['items'], 0, (int) $value), 0);
+            $before = array_column(array_slice($items, 0, (int) $value), 0);
 
-            return array_filter($items, static fn (string $item): bool => str_ends_with($item, '*')) === [] ? $items[(int) $value - 1] ?? null : null;
+            return array_filter($before, static fn (string $item): bool => str_ends_with($item, '*')) === [] ? $before[(int) $value - 1] ?? null : null;
         }
-        if (preg_match('~^(?:`[^`]*`|[\w$\x80-\xff]++)$~D', $value) !== 1) {
-            return $value;
-        }
-        $name = strtolower(trim($value, '`'));
-        foreach ($query['items'] as [$item, $given]) {
-            if ($given === $name) {
-                return $item;
-            }
-        }
-        if (preg_match('~\bNATURAL\b|\bUSING\s*\((?:[^()]*[\s,`])?' . preg_quote($name, '~') . '[\s,`)]~i', $query['from']) === 1) {
-            // One column for the two tables.
-            return $value;
-        }
-        // A column that a star gives, or that is not selected. Two tables may have it, and also a subquery that names it.
-        preg_match_all('~\((?:[^()]++|(?R))*+\)~', $query['from'], $inside);
-        $inSubquery = in_array($name, Rewriter::names(implode(' ', $inside[0])), true);
-        $from = (string) preg_replace(['~(\((?:[^()]++|(?1))*+\))~', '~\b(?:WHERE|GROUP|HAVING)\b.*~is'], ['()', ''], $query['from']);
-        preg_match_all('~(?:\bFROM|\bJOIN|,)\s+(\(\)|' . self::NAME . ')(?:\s+(?:AS\s+)?(?!(?:ON|USING|JOIN|LEFT|RIGHT|INNER|CROSS|NATURAL|STRAIGHT_JOIN|USE|FORCE|IGNORE)\b)(`[^`]*`|[\w$\x80-\xff]++))?~i', $from, $tables, PREG_SET_ORDER);
-        $holders = [];
-        $schema->refresh();
-        foreach (count($tables) > 1 ? $tables : [] as $table) {
-            $source = (string) (array_slice(Rewriter::names($table[1]), -1)[0] ?? '');
-            if ($source === '' ? $inSubquery : isset($schema->columns($source)[$name])) {
-                $holders[] = strtolower(trim($table[2] ?? $source, '`'));
-            }
-        }
-        if (count($holders) < 2) {
-            return $value;
-        }
-        $stars = array_filter($query['items'], static fn (array $item): bool => preg_match('~^(.+)\.\s*\*$~D', $item[0], $star) === 1 && in_array(strtolower(trim($star[1], ' `')), $holders, true));
 
-        return count($stars) === 1 ? substr(array_values($stars)[0][0], 0, -1) . $value : null;
+        return array_column($items, 0, 1)[strtolower(trim($value, '`'))] ?? null;
     }
 
     /** Whether something to sort by is a column with text, or a function that gives one, without a binary collation. */
