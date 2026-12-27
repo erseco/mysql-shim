@@ -4606,5 +4606,202 @@
                 ["ÁLVAREZ, Íñigo"]
             ]
         }
+    ],
+    "collations of the columns": [
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        "done",
+        "error 1062",
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["COUNT(*)"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["COLUMN_NAME", "COLLATION_NAME"],
+            "rows": [
+                ["id", null],
+                ["s", "utf8mb4_bin"],
+                ["u", "utf8mb4_unicode_ci"]
+            ]
+        },
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        "error 1136",
+        "error 1136",
+        "error 1136",
+        {
+            "columns": ["COUNT(*)"],
+            "rows": [
+                ["2"]
+            ]
+        }
+    ],
+    "rows that a condition with OR must not reach": [
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id", "val"],
+            "rows": [
+                ["1", "new"],
+                ["2", "old"],
+                ["3", "old"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id", "val"],
+            "rows": [
+                ["1", "new"],
+                ["2", "old"],
+                ["3", "both"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id", "val"],
+            "rows": [
+                ["1", "new"],
+                ["2", "old"],
+                ["3", "or"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["Field", "Type", "Null", "Key", "Default", "Extra"],
+            "rows": [
+                ["val", "varchar(20)", "YES", "", null, ""]
+            ]
+        },
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["(SELECT COUNT(*) FROM a)", "(SELECT COUNT(*) FROM b)"],
+            "rows": [
+                ["0", "2"]
+            ]
+        }
+    ],
+    "ids of INSERT ... SET": [
+        "done",
+        "done",
+        {
+            "columns": ["LAST_INSERT_ID()"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["LAST_INSERT_ID()"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["LAST_INSERT_ID()"],
+            "rows": [
+                ["51"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["LAST_INSERT_ID()"],
+            "rows": [
+                ["52"]
+            ]
+        },
+        {
+            "columns": ["id", "n", "m"],
+            "rows": [
+                ["1", "5", null],
+                ["2", "6", "1"],
+                ["50", "7", null],
+                ["51", null, "3"],
+                ["52", "9", null]
+            ]
+        }
+    ],
+    "indexes that a foreign key needs": [
+        "done",
+        "done",
+        "done",
+        "error 1553",
+        "error 1553",
+        "done",
+        "done",
+        "error 1452",
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["COUNT(*)"],
+            "rows": [
+                ["2"]
+            ]
+        }
     ]
 }

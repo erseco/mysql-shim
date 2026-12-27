@@ -23,6 +23,7 @@ final class QueryException extends \RuntimeException
         'ambiguous column name' => [1052, '23000'],
         'no such function' => [1305, '42000'],
         'no such index' => [1091, '42000'],
+        "Column count doesn't match" => [1136, '21S01'],
         'number of result columns' => [1222, '21000'],
         'sub-select returns' => [1241, '21000'],
         'misuse of aggregate' => [1111, 'HY000'],

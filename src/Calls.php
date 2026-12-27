@@ -244,6 +244,37 @@ final class Calls
         return self::php('DATE_FORMAT', [$date, $format]);
     }
 
+    /** @return list<\WP_Parser_Node> The tables of a DELETE, without the ones of its subqueries. */
+    public static function tables(\WP_Parser_Node $node): array
+    {
+        $tables = [];
+        foreach ($node->get_child_nodes() as $child) {
+            if ($child->rule_name === 'singleTable') {
+                $tables[] = $child;
+            } elseif ($child->rule_name !== 'subquery') {
+                array_push($tables, ...self::tables($child));
+            }
+        }
+
+        return $tables;
+    }
+
+    /** How many values a row of an INSERT has. */
+    public static function countValues(\WP_Parser_Node $row): int
+    {
+        return count($row->get_child_nodes()) + count($row->get_child_tokens(\WP_MySQL_Lexer::DEFAULT_SYMBOL));
+    }
+
+    /** @param list<int> $counts The number of values of each row, which has to be the number of columns. */
+    public static function checkValueCounts(array $counts, int $columns): void
+    {
+        foreach ($counts as $i => $count) {
+            if ($count !== $columns) {
+                throw new \RuntimeException("Column count doesn't match value count at row " . ($i + 1));
+            }
+        }
+    }
+
     /**
      * Whether the joined tables of an UPDATE cannot be told apart from their conditions: there
      * is an outer join, or a join on the columns that both tables have.

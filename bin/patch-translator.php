@@ -205,6 +205,48 @@ const TRANSLATOR_PATCHES = [
         'to' => "\t\t\t\t\t// mysql-shim: delete-with-alias.\n"
             . "\t\t\t\t\t\$alias = \$this->unquote_sqlite_identifier( \$this->translate( \$alias_node->get_first_child_node( 'identifier' ) ) );\n",
     ],
+    // The other two parts of upstream's pull request #665, commit a2e4edb: an alias in a subquery is not the table to
+    // delete from, and SQLite needs AS before the one of DELETE FROM t x.
+    'delete-tables' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\tforeach ( \$table_ref_list->get_descendant_nodes( 'singleTable' ) as \$single_table ) {\n\t\t\t\t\$table_ref  = \$single_table->get_first_child_node( 'tableRef' );\n\t\t\t\t\$alias_node = ",
+        'to' => "\t\t\t// mysql-shim: delete-tables.\n"
+            . "\t\t\tforeach ( \\MysqlShim\\Calls::tables( \$table_ref_list ) as \$single_table ) {\n\t\t\t\t\$table_ref  = \$single_table->get_first_child_node( 'tableRef' );\n\t\t\t\t\$alias_node = ",
+    ],
+    'delete-with-one-alias' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\$query                       = \$this->translate( \$node );\n\t\t\$this->last_result_statement = \$this->execute_sqlite_query( \$query );\n\t}\n\n"
+            . "\t/**\n\t * Translate and execute a MySQL CREATE TABLE",
+        'to' => "\t\t// mysql-shim: delete-with-one-alias.\n"
+            . "\t\t\$shim_parts = array();\n"
+            . "\t\tforeach ( \$node->get_children() as \$child ) {\n"
+            . "\t\t\t\$shim_parts[] = \$child instanceof WP_Parser_Node && 'tableAlias' === \$child->rule_name\n"
+            . "\t\t\t\t? 'AS ' . \$this->translate( \$child->get_first_child_node( 'identifier' ) )\n"
+            . "\t\t\t\t: \$this->translate( \$child );\n"
+            . "\t\t}\n"
+            . "\t\t\$query                       = implode( ' ', array_filter( \$shim_parts, 'is_string' ) );\n"
+            . "\t\t\$this->last_result_statement = \$this->execute_sqlite_query( \$query );\n\t}\n\n"
+            . "\t/**\n\t * Translate and execute a MySQL CREATE TABLE",
+    ],
+    // Upstream joins the conditions with AND and no parentheses, so what comes after an OR is on its own: an UPDATE with
+    // a join changes rows that do not match it. From its pull request #675, commit d93b8de.
+    'update-join-condition' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$where_clause .= \$where_clause ? ' AND ' : ' WHERE ';\n\t\t\t\$where_clause .= implode( ' AND ', \$join_exprs );\n",
+        'to' => "\t\t\t// mysql-shim: update-join-condition.\n"
+            . "\t\t\t\$shim_where   = \$where_clause ? array( substr( ltrim( \$where_clause ), strlen( 'WHERE ' ) ) ) : array();\n"
+            . "\t\t\t\$where_clause = ' WHERE (' . implode( ') AND (', array_merge( \$shim_where, array_values( \$join_exprs ) ) ) . ')';\n",
+    ],
+    'show-index-condition' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$condition = sprintf( 'AND %s', \$value );\n",
+        'to' => "\t\t\t// mysql-shim: show-index-condition.\n\t\t\t\$condition = sprintf( 'AND (%s)', \$value );\n",
+    ],
+    'show-condition' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\treturn sprintf( 'AND %s', \$value );\n",
+        'to' => "\t\t\t// mysql-shim: show-condition.\n\t\t\treturn sprintf( 'AND (%s)', \$value );\n",
+    ],
     // The tables of information_schema about what this library does not have: they exist, and are empty.
     'empty-information-schema-tables' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
@@ -244,6 +286,36 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t// mysql-shim: month-arithmetic.\n"
             . "\t\t\tif ( in_array( \$unit, array( 'MONTH', 'YEAR' ), true ) && version_compare( \$this->get_sqlite_version(), '3.46.0', '>=' ) ) {\n"
             . "\t\t\t\t\$modifiers[] = \"'floor'\";\n"
+            . "\t\t\t}\n",
+    ],
+    // Upstream leaves the collation of a column out of SHOW CREATE TABLE. A dump loses it, and so do RENAME TABLE and
+    // CREATE TABLE ... LIKE here, which make a table from that text: see MysqlShim\SchemaChanges.
+    'show-create-collation' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$sql .= ' ' . \$column['COLUMN_TYPE'];\n",
+        'to' => "\t\t\t\$sql .= ' ' . \$column['COLUMN_TYPE'];\n"
+            . "\t\t\t// mysql-shim: show-create-collation.\n"
+            . "\t\t\tif ( null !== \$column['COLLATION_NAME'] && \$column['COLLATION_NAME'] !== \$table_info['TABLE_COLLATION'] ) {\n"
+            . "\t\t\t\t\$sql .= ' CHARACTER SET ' . \$column['CHARACTER_SET_NAME'] . ' COLLATE ' . \$column['COLLATION_NAME'];\n"
+            . "\t\t\t}\n",
+    ],
+    // Upstream reads the values of an INSERT by position, and drops the ones that have no column. From pull request #688,
+    // commit 5f0792e: here in two pieces, for a query and for a list of values.
+    'insert-query-value-count' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t'SELECT * FROM (' . \$this->translate( \$expr ) . ') LIMIT 1'\n\t\t\t);\n\t\t\t\$stmt->execute();\n",
+        'to' => "\t\t\t\t'SELECT * FROM (' . \$this->translate( \$expr ) . ') LIMIT 1'\n\t\t\t);\n\t\t\t\$stmt->execute();\n"
+            . "\t\t\t// mysql-shim: insert-query-value-count.\n"
+            . "\t\t\t\\MysqlShim\\Calls::checkValueCounts( array( \$stmt->columnCount() ), count( \$insert_list ) );\n",
+    ],
+    'insert-value-count' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\$select_list[] = 'column' . ( \$position + 1 );\n\t\t\t}\n",
+        'to' => "\t\t\t\t\$select_list[] = 'column' . ( \$position + 1 );\n\t\t\t}\n"
+            . "\t\t\t// mysql-shim: insert-value-count.\n"
+            . "\t\t\tif ( 'insertFromConstructor' === \$node->rule_name ) {\n"
+            . "\t\t\t\t\$shim_rows = \$node->get_first_child_node( 'insertValues' )->get_first_child_node( 'valueList' )->get_child_nodes( 'values' );\n"
+            . "\t\t\t\t\\MysqlShim\\Calls::checkValueCounts( array_map( array( \\MysqlShim\\Calls::class, 'countValues' ), \$shim_rows ), count( \$insert_list ) );\n"
             . "\t\t\t}\n",
     ],
     // Upstream turns the word into AUTOINCREMENT everywhere, so a column with that name, such as the

@@ -156,6 +156,9 @@ final class InsertIds
      */
     private function isGiven(string $column, array $columns, string $listed, string $rest): bool
     {
+        if (preg_match('~^\s*SET\s~i', $rest) === 1) {
+            return preg_match('~(?:\bSET|,)\s*`?' . preg_quote($column, '~') . '`?\s*=\s*+(?!(?:NULL|0|DEFAULT)\s*(?:,|;|$|ON\b))~i', $rest) === 1;
+        }
         if (trim($listed) !== '') {
             $columns = array_map(static fn (string $name): string => strtolower(trim($name, " \t\r\n`")), explode(',', $listed));
         }
