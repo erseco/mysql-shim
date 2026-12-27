@@ -190,6 +190,9 @@ final class Engine
 
                     return $result;
                 } catch (\PDOException $e) {
+                    if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
+                        return $this->run($original, $originalScan);
+                    }
                     // SQLite undoes a failed statement. The translator gives the MySQL verdict.
                     if (in_array($e->errorInfo[1] ?? null, self::ENDS_THE_TRANSACTION, true)) {
                         $this->endLostTransaction();
@@ -348,7 +351,7 @@ final class Engine
         ++$this->stats['translated'];
         try {
             if (SchemaChanges::handles($verb)) {
-                if ($verb === 'RENAME') {
+                if (preg_match('~\bRENAME\b~i', $skeleton) === 1) {
                     // Half of it may be done when a table needs a collation.
                     Collations::learnAll($this->pdo, $this->collations);
                 }

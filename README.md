@@ -83,8 +83,8 @@ and `@@name`).
    `INSERT`.
 
 `Functions` registers on the PDO connection what the direct path needs: Unicode
-`LOWER`/`UPPER`, and the helpers the rewriter calls. `Collations` adds the ones of MySQL
-when SQLite asks for them.
+`LOWER`/`UPPER`, and the helpers the rewriter calls. `Collations` adds the common ones
+of MySQL, and any other when SQLite asks for it.
 
 ## Performance
 

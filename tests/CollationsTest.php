@@ -28,7 +28,7 @@ final class CollationsTest extends TestCase
     {
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
         $engine->query('CREATE TABLE t (d DATE)');
-        foreach (["INSERT INTO t (d) VALUES ('no such collation sequence: utf8_x')", 'SELECT d FROM t ORDER BY `no such collation sequence: utf8_x`', "SELECT 'a' = 'A' COLLATE utf8mb4_uca1400_ai_cs"] as $sql) {
+        foreach (["SELECT 'a' = 'A' COLLATE utf8mb4_nonsense", "SELECT 'a' = 'A' COLLATE utf8mb4_bi", "SELECT 'a' = 'á' COLLATE utf8mb4_unicode_c", "INSERT INTO t (d) VALUES ('no such collation sequence: utf8_x')", 'SELECT d FROM t ORDER BY `no such collation sequence: utf8_x`', "SELECT 'a' = 'A' COLLATE utf8mb4_uca1400_ai_cs"] as $sql) {
             try {
                 $engine->query($sql);
                 self::fail($sql);
@@ -39,23 +39,42 @@ final class CollationsTest extends TestCase
     }
 
     /** The copy of a child needs a collation that this connection has not seen, when its parent has its new name. */
-    public function testTheParentOfATableWithACollationIsRenamed(): void
+    #[DataProvider('renames')]
+    public function testTheParentOfATableWithACollationIsRenamed(string $rename): void
     {
         $file = (string) tempnam(sys_get_temp_dir(), 'shim');
         try {
             $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
             $engine->query('CREATE TABLE a (id INT PRIMARY KEY)');
-            $engine->query("CREATE TABLE k (a_id INT, code VARCHAR(9), CONSTRAINT f FOREIGN KEY (a_id) REFERENCES a (id), CHECK (code COLLATE utf8mb4_bin <> 'x'))");
+            $engine->query("CREATE TABLE k (a_id INT, code VARCHAR(9), CONSTRAINT f FOREIGN KEY (a_id) REFERENCES a (id), CHECK (code COLLATE utf8mb4_0900_bin <> 'x'))");
             $engine->query('INSERT INTO a VALUES (1)');
             $engine->query("INSERT INTO k VALUES (1, 'y')");
             unset($engine);
             $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
-            $engine->query('RENAME TABLE a TO b');
+            $engine->query($rename);
             self::assertSame([[1, 'y']], $engine->query('SELECT b.id, k.code FROM b JOIN k ON k.a_id = b.id')->rows);
         } finally {
             unset($engine);
             unlink($file);
         }
+    }
+
+    /** @return iterable<array{string}> */
+    public static function renames(): iterable
+    {
+        yield ['RENAME TABLE a TO b'];
+        yield ['ALTER TABLE a RENAME TO b'];
+    }
+
+    public function testTheCommonOnesAreThereFromTheStart(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+
+        self::assertSame([0, 1], $engine->pdo()->query("SELECT 'a' = 'A' COLLATE utf8mb4_bin, 'á' = 'A' COLLATE utf8mb4_unicode_ci")->fetch(\PDO::FETCH_NUM));
+        // Any other one is learned without the translator.
+        $before = $engine->stats();
+        self::assertSame([[1]], $engine->query("SELECT 'á' = 'A' COLLATE utf8mb4_spanish_ci")->rows);
+        self::assertSame(['direct' => $before['direct'] + 1] + $before, $engine->stats());
     }
 
     /** The names of latin1 are not valid for a text in utf8mb4 on a server: MySQL says this of a text in latin1. */
@@ -73,7 +92,7 @@ final class CollationsTest extends TestCase
         $file = (string) tempnam(sys_get_temp_dir(), 'shim');
         try {
             $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
-            $engine->query("CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(9), CHECK (code COLLATE utf8mb4_bin <> 'x'))");
+            $engine->query("CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(9), CHECK (code COLLATE utf8mb4_0900_bin <> 'x'))");
             unset($engine);
             $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
             self::assertSame([1, 1], [($result = $engine->query("INSERT INTO t (code) VALUES ('X')"))->affectedRows, $result->insertId]);
@@ -92,6 +111,8 @@ final class CollationsTest extends TestCase
         yield 'traditional Spanish' => ['utf8mb4_spanish2_ci', 'ano Ano año cz ch luz llano Nz nz ñu oca'];
         yield 'with accents' => ['utf8mb4_0900_as_ci', 'ano Ano año ch cz llano luz ñu Nz nz oca'];
         yield 'with accents and case' => ['utf8mb4_0900_as_cs', 'ano Ano año ch cz llano luz ñu nz Nz oca'];
+        yield 'with accents, and it does not say it' => ['latin1_general_ci', 'ano Ano año ch cz llano luz ñu Nz nz oca'];
+        yield 'with case, and it does not say the accents' => ['latin2_czech_cs', 'ano Ano año ch cz llano luz ñu nz Nz oca'];
         yield 'bytes' => ['utf8mb4_bin', 'Ano Nz ano año ch cz llano luz nz oca ñu'];
     }
 
