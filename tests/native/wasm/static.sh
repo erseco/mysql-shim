@@ -26,10 +26,17 @@ mkdir -p "$dir"
 cp -R "node_modules/@php-wasm/$platform-8-3/$mode/extensions" "$dir/"
 if [ "$variant" = static ]; then
   mkdir "$context/bridge"
-  cp ../accelerator/*.c ../accelerator/php_mysql_sqlite_bridge.h ../accelerator/config.m4 "$context/bridge/"
+  cp ../accelerator/*.c ../accelerator/*.h ../accelerator/config.m4 "$context/bridge/"
 fi
+# Use the base Dockerfile as a private build stage. Its three COPY paths are relative to the context.
+cp "$context/compile/base-image/"*.sh "$context/"
+cat "$context/compile/base-image/Dockerfile" > "$context/Dockerfile"
+printf '\n' >> "$context/Dockerfile"
 awk -v variant="$variant" '
-  NR == 1 { $0 = $0 " AS runtime" }
+  NR == 1 {
+    if ($0 != "FROM playground-php-wasm:base") exit 1
+    $0 = "FROM emscripten AS runtime"
+  }
   /^RUN cd php-src && .\/buildconf/ && variant == "static" {
     print "COPY ./bridge/ /root/php-src/ext/mysql_sqlite_bridge/"
     print "RUN echo \" --enable-mysql-sqlite-bridge --enable-bridge-wasm \" >> /root/.php-configure-flags"
@@ -39,11 +46,20 @@ awk -v variant="$variant" '
     print "ARG BRIDGE_TARGET=web"
     print "ENV EMSCRIPTEN_ENVIRONMENT=${BRIDGE_TARGET}"
   }
+  # The final emcc link can also start a compiler pool for its own system libraries.
+  /^ARG STACK_SIZE$/ { print "ENV EMCC_CORES=1 BINARYEN_CORES=1" }
   { sub(/emmake make -j14/, "emmake make -j1"); print }
-  END { print "FROM scratch\nCOPY --from=runtime /root/output/ /" }
-' "$context/compile/php/Dockerfile" > "$context/Dockerfile"
-docker build -t playground-php-wasm:base "$context/compile/base-image"
+  END {
+    print "FROM scratch"
+    print "COPY --from=runtime /root/output/php_8_3.js /"
+    print "COPY --from=runtime /root/output/8_3_37/ /8_3_37/"
+  }
+' "$context/compile/php/Dockerfile" >> "$context/Dockerfile"
 set --
+if [ -n "${WASM_BUILD_MEMORY:-}" ]; then
+  # Optional limits for shared builders with a recent BuildKit.
+  set -- --resource "memory=$WASM_BUILD_MEMORY" --resource cpu-period=100000 --resource cpu-quota=100000
+fi
 for ext in CLI_SAPI LIBZIP SQLITE CURL FILEINFO ICONV LIBXML SOAP EXIF GD MBSTRING MBREGEX OPENSSL WS_NETWORKING_PROXY OPCACHE; do
   set -- "$@" --build-arg "WITH_$ext=yes"
 done

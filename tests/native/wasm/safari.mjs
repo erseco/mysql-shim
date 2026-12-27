@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 
 // Safari's built-in WebDriver runs in an isolated automation window. Never enable it here.
-export async function safari(url, options) {
+export async function safari(url, options, reloading) {
   assert.equal(process.platform, "darwin");
   const socket = createServer().listen(0, "127.0.0.1");
   await once(socket, "listening");
@@ -43,6 +43,7 @@ export async function safari(url, options) {
       return result;
     };
     const first = await run(options);
+    reloading();
     await send("/refresh", {});
     const reload = await run({ ...options, rounds: 0, visits: 1 });
     assert.equal(reload.visit, options.visits + 1);

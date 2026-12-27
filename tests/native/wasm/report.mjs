@@ -21,8 +21,8 @@ for (const path of process.argv.slice(2)) {
     show(target, name, "cold_sum", cold.map(s => s.startup_ms + s.first_ms));
     if (target !== "node") show(target, name, "reload", cold.map(s => s.reload_ms));
     show(target, name, "request", warm.requests_ms);
-    for (const [i, size] of [5000, 100, 5].entries()) {
-      show(target, name, ["scan_5000", "read_100", "sort_5"][i], warm.samples_ms.map(s => s[i]), size);
+    for (const [i, size] of [5000, 100, 5, 5].entries()) {
+      show(target, name, ["scan_5000", "read_100", "sort_5", "lower_5"][i], warm.samples_ms.map(s => s[i]), size);
     }
   }
 }
