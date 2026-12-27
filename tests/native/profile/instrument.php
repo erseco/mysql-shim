@@ -187,8 +187,11 @@ if ($detail) {
                     return $rewritten ?? $sql;
         PHP);
     if (method_exists(MysqlShim\Expressions::class, 'listedValue')) {
-        $replace('src/Expressions', '$value = $this->listedValue();',
-            '$value = $this->listedValue(); Profile::count($value === null ? "fullExpression" : "listedValue");');
+        $replace(
+            'src/Expressions',
+            '$value = $this->listedValue();',
+            '$value = $this->listedValue(); Profile::count($value === null ? "fullExpression" : "listedValue");',
+        );
     }
     // Separate diagnostic run. Every pattern gets two timestamps, including misses.
     $replace('src/Rewriter', 'foreach ($patterns as $pattern) {', 'foreach ($patterns as $index => $pattern) {');
