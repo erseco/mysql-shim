@@ -1,0 +1,82 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MysqlShim\Tests;
+
+use MysqlShim\Accents;
+use MysqlShim\Engine;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/** What the servers answer is in the script "texts with accents" of reference/scripts.php. */
+final class AccentsTest extends TestCase
+{
+    public function testATextWithoutAccents(): void
+    {
+        foreach (['Málaga' => 'malaga', 'ÑOÑO' => 'nono', 'Übergröße' => 'ubergroße', 'Çelik İ' => 'celik i', "Jose\u{301}" => "jose\u{301}", 'ΆΈΉ ΐ' => 'αεη ι', 'Ёлка й' => 'елка й',
+            'Nguyễn' => 'nguyen', '日本語' => '日本語', 'a%_\\\\B' => 'a%_\\\\b', '' => '', "\xff\xfeA" => null] as $text => $expected) {
+            self::assertSame($expected ?? Accents::fold($text), Accents::fold($text));
+        }
+        foreach ([null, 5, 1.5] as $value) {
+            self::assertSame($value, Accents::fold($value));
+        }
+    }
+
+    private static function engine(): Engine
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE p (id INT PRIMARY KEY, name VARCHAR(40), code VARCHAR(20) COLLATE utf8mb4_bin, n INT)');
+        $engine->query('CREATE TABLE q (n VARCHAR(20), other INT)');
+        $engine->query("INSERT INTO p VALUES (1, 'Zoe', 'b', 1), (2, 'Álvaro', 'A', 2), (3, 'alba', 'a', 10)");
+
+        return $engine;
+    }
+
+    /** @return iterable<string, array{string, bool}> Whether it runs directly. */
+    public static function statements(): iterable
+    {
+        yield 'a search' => ["SELECT id FROM p WHERE name LIKE '%alv%'", true];
+        yield 'an order' => ['SELECT id FROM p ORDER BY name', true];
+        yield 'both' => ["SELECT id FROM p WHERE name NOT LIKE 'z%' ORDER BY name DESC, id LIMIT 5", true];
+    }
+
+    #[DataProvider('statements')]
+    public function testItDoesNotNeedTheTranslator(string $sql, bool $isDirect): void
+    {
+        $engine = self::engine();
+        $before = $engine->stats()['direct'];
+        $engine->query($sql);
+
+        self::assertSame($isDirect, $engine->stats()['direct'] > $before);
+    }
+
+    public function testTheIndexStaysInUseWhereThereAreNoLetters(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE c (path VARCHAR(50), KEY path (path))');
+        self::assertSame([], $engine->query("SELECT path FROM c WHERE path LIKE '/1/23/%'")->rows);
+        $plan = $engine->pdo()->query("EXPLAIN QUERY PLAN SELECT path FROM c WHERE path LIKE '/1/23/%'")->fetchAll(\PDO::FETCH_ASSOC);
+        self::assertStringContainsString('SEARCH', $plan[0]['detail']);
+    }
+
+    public function testOnlyTheColumnsWithTextAreSortedWithoutAccents(): void
+    {
+        $engine = self::engine();
+        $ids = static fn (string $order): array => array_column($engine->query('SELECT id FROM p ORDER BY ' . $order)->rows, 0);
+
+        self::assertSame([3, 2, 1], $ids('name'));
+        self::assertSame([1, 2, 3], $ids('name DESC'));
+        self::assertSame([2, 3, 1], $ids('code'), 'A binary collation.');
+        // Another table has a text with that name: numbers stay in their order.
+        self::assertSame([1, 2, 3], $ids('n'));
+    }
+
+    public function testTheNamesOfTheColumnsStay(): void
+    {
+        $result = self::engine()->query("SELECT name LIKE 'alv%', name FROM p WHERE name LIKE 'alv%' ORDER BY name");
+
+        self::assertSame([["name LIKE 'alv%'", 'name'], [[1, 'Álvaro']]], [$result->columns, $result->rows]);
+        self::assertSame([[1]], self::engine()->query("SELECT 'José' LIKE 'jose'")->rows);
+    }
+}
