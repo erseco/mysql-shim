@@ -328,6 +328,11 @@ static int bridge_column(pdo_stmt_t *stmt, int colno, zval *result, enum pdo_par
 
 static int bridge_metadata(pdo_stmt_t *stmt, zend_long colno, zval *value)
 {
+	bridge_stmt *s = stmt->driver_data;
+	/* PHP 8.1-8.3 dereference the column name unconditionally after SUCCESS. */
+	if (!s->columns || !stmt->columns || colno < 0 || colno >= stmt->column_count) {
+		return FAILURE;
+	}
 	/* PDO contributes name, length and precision. Result carries no native field types. */
 	array_init(value);
 	return SUCCESS;
