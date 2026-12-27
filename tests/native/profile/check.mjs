@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const [runtime, copy, instrumented, cached] = process.argv.slice(2);
@@ -20,6 +23,8 @@ function replay(backend, path) {
   return requests;
 }
 const plain = replay('library', copy);
+const portable = replay('php-mysqli', copy);
+assert.deepEqual(portable[1].stored, plain[1].stored);
 const measured = replay('profile', instrumented);
 const reuse = replay('cache', cached);
 assert.equal(reuse[1].stats.statementHits, 1);
@@ -32,5 +37,20 @@ for (const [i, request] of measured.entries()) {
   assert.ok(request.profile.calls.prepare > 0);
   assert.ok(request.profile.ms.scan > 0);
   assert.equal(plain[i].profile, null);
+}
+// The metric index belongs to the outer statement loop, independent of the number of columns.
+const work = mkdtempSync(join(tmpdir(), 'sqlite-metrics-'));
+try {
+  const trace = join(work, 'sample.jsonl');
+  writeFileSync(trace, execFileSync(process.execPath, [here('fixture.mjs'), '100', '1']));
+  const { requests } = JSON.parse(execFileSync(process.execPath, [
+    here('replay.mjs'), runtime, 'sqlite', copy, 'sampledb', trace,
+  ]));
+  assert.equal(requests[0].samples.insertBatch.length, 1);
+  assert.equal(requests[1].samples.primary.length, 1);
+  assert.equal(requests[2].samples.rows.length, 1);
+  assert.equal(requests[2].samples.verify.length, 1);
+} finally {
+  rmSync(work, { recursive: true, force: true });
 }
 console.log('PASS', runtime, plain[0].php, plain[0].sqlite, 'integer bytes', plain[0].intBytes);

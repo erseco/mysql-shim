@@ -10,11 +10,12 @@ const [runtime, backend, source, database, trace, moduleFile] = process.argv.sli
 const verify = process.env.VERIFY === '1';
 const opcache = process.env.OPCACHE === '1';
 const wasm = runtime !== 'cli';
+const driver = ['pdo', 'mysqli', 'mysqlnd', 'mysqlnd-mysqli'].includes(backend);
 if (!trace || !/^\w+$/.test(database) ||
-    !['library', 'wordpress', 'sqlite', 'cache', 'profile', 'accelerator', 'pdo', 'mysqlnd'].includes(backend) ||
-    (['pdo', 'mysqlnd'].includes(backend) && wasm) ||
-    ['accelerator', 'pdo', 'mysqlnd'].includes(backend) !== Boolean(moduleFile)) {
-  throw Error('replay.mjs cli|8.3 library|wordpress|sqlite|cache|profile|accelerator|pdo|mysqlnd <copy> <dbname> <trace.jsonl> [extension.so|manifest.json]');
+    (!driver && !['library', 'wordpress', 'sqlite', 'cache', 'profile', 'accelerator', 'php-mysqli'].includes(backend)) ||
+    (driver && wasm) ||
+    (backend === 'accelerator' || driver) !== Boolean(moduleFile)) {
+  throw Error('replay.mjs cli|8.3 library|wordpress|sqlite|cache|profile|accelerator|pdo|mysqlnd|php-mysqli|mysqli|mysqlnd-mysqli <copy> <dbname> <trace.jsonl> [extension.so|manifest.json]');
 }
 const entry = fileURLToPath(new URL('request.php', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'bridge-'));
@@ -69,6 +70,7 @@ try {
       output = result.text;
     } else {
       const flags = ['-d', 'memory_limit=1G', '-d', 'opcache.enable_cli=' + Number(opcache), '-d', 'opcache.jit=0'];
+      if (backend.startsWith('mysqlnd')) flags.push('-d', 'mysqli.allow_persistent=0');
       if (moduleFile) flags.push('-d', 'extension=' + resolve(moduleFile));
       const child = spawnSync(process.env.PHP || 'php', [...flags, 'request.php'], {
         cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,

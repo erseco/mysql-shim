@@ -21,7 +21,11 @@ if ($metrics && count($metrics) !== count($batch)) {
 }
 $native = $backend === 'accelerator';
 $pdoDriver = $backend === 'pdo';
-$mysqlnd = $backend === 'mysqlnd';
+$mysqli = str_ends_with($backend, 'mysqli');
+$mysqlnd = str_starts_with($backend, 'mysqlnd');
+if (($backend === 'mysqli') !== (phpversion('mysqli') === '0.1.0-sqlite-dev')) {
+    throw new RuntimeException('Unexpected mysqli frontend');
+}
 if ($mysqlnd !== (phpversion('mysqlnd_bridge') === '0.1.0-dev')) {
     throw new RuntimeException('Unexpected mysqlnd backend');
 }
@@ -43,7 +47,7 @@ $started = hrtime(true);
 if (!$sqliteOnly) {
     require $copy . ($wordpress ? '/load.php' : '/autoload.php');
 }
-if ($pdoDriver || $mysqlnd) {
+if ($pdoDriver || $mysqlnd || $backend === 'mysqli') {
     require $copy . '/Session.php';
     putenv("MYSQL_SQLITE_BRIDGE_PATH=$path");
     putenv("MYSQL_SQLITE_BRIDGE_DBNAME=$database");
@@ -53,6 +57,8 @@ if ($pdoDriver) {
     if (phpversion('pdo_' . $scheme) !== '0.1.0-dev') {
         throw new RuntimeException('Unexpected PDO extension');
     }
+}
+if ($pdoDriver || $backend === 'mysqli') {
     define('MYSQL_SQLITE_BRIDGE_OPTIONS', [
         'mysql_version' => 80400, 'pragmas' => ['journal_mode = WAL', 'synchronous = NORMAL'],
     ]);
@@ -67,6 +73,11 @@ if ($sqliteOnly) {
         'mysql_version' => 80400, 'sqlite_journal_mode' => 'WAL', 'sqlite_synchronous' => 'NORMAL',
     ]);
     $pdo = $driver->get_sqlite_pdo();
+} elseif ($backend === 'mysqli' || $backend === 'mysqlnd-mysqli') {
+    mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+    $driver = new mysqli($mysqlnd ? 'bridge.invalid' : 'localhost', '', '', $database);
+    $session = ($mysqlnd ? MysqlShim\Tests\Mysqlnd\Session::$last : MysqlShim\Tests\Mysqli\Session::$last)->get();
+    $pdo = $session->engine->pdo();
 } elseif ($mysqlnd) {
     $driver = new PDO("mysql:host=bridge.invalid;dbname=$database");
     $session = MysqlShim\Tests\Mysqlnd\Session::$last->get();
@@ -80,6 +91,9 @@ if ($sqliteOnly) {
         'pragmas' => ['journal_mode = WAL', 'synchronous = NORMAL'],
     ]);
     $pdo = $driver->pdo();
+    if ($mysqli) {
+        $driver = new MysqlShim\Mysqli\Connection($driver, '8.4.0');
+    }
 }
 $connected = hrtime(true);
 $errors = $answers = [];
@@ -91,15 +105,24 @@ foreach ($batch as $i => $sql) {
     }
     try {
         $result = $driver->query($sql);
-        if ($result instanceof Result) {
+        if ($mysqli) {
+            if ($result === false) {
+                throw new QueryException($driver->error, $driver->sqlstate, $driver->errno);
+            }
+            // The common mysqli subset exposes the column count and string/null values.
+            $columns = $driver->field_count;
+            $data = $result === true ? [] : $result->fetch_all(2);
+            $affected = $driver->affected_rows;
+            $id = $driver->insert_id;
+        } elseif ($result instanceof Result) {
             $data = $result->rows;
             $columns = $result->columns;
             $affected = $result->affectedRows;
             $id = $result->insertId;
         } else {
             $columns = [];
-            for ($i = 0; $i < $result->columnCount(); ++$i) {
-                $columns[] = $result->getColumnMeta($i)['name'];
+            for ($c = 0; $c < $result->columnCount(); ++$c) {
+                $columns[] = $result->getColumnMeta($c)['name'];
             }
             $data = $columns ? $result->fetchAll(PDO::FETCH_NUM) : [];
             $affected = $columns ? 0 : $result->rowCount();
@@ -113,12 +136,16 @@ foreach ($batch as $i => $sql) {
             $answers[] = hash('sha256', serialize([$columns, $data, $affected, $id]));
         }
         unset($data, $result);
-    } catch (QueryException|PDOException $e) {
+    } catch (QueryException|PDOException|mysqli_sql_exception $e) {
         if ($metrics) {
             throw $e;
         }
         $number = $e instanceof QueryException ? $e->errno : ($e->errorInfo[1] ?? 0);
         $state = $e instanceof QueryException ? $e->sqlState : $e->getCode();
+        if ($e instanceof mysqli_sql_exception) {
+            $number = $e->getCode();
+            $state = $e->getSqlState();
+        }
         $key = "$state/$number";
         $errors[$key] = ($errors[$key] ?? 0) + 1;
         if ($verify) {
@@ -129,7 +156,8 @@ foreach ($batch as $i => $sql) {
 $finished = hrtime(true);
 $cpuMs = $before === null ? null : $cpu() - $before;
 $peak = memory_get_peak_usage();
-$stats = $wordpress || $sqliteOnly ? [] : ($pdoDriver ? $driver->getAttribute(10000) : ($mysqlnd ? $session->engine : $driver)->stats());
+$engine = $session->engine ?? ($mysqli ? $driver->engine() : $driver);
+$stats = $wordpress || $sqliteOnly ? [] : ($pdoDriver ? $driver->getAttribute(10000) : $engine->stats());
 $profile = class_exists('MysqlShim\\Profile', false) ? MysqlShim\Profile::report() : null;
 if (($backend === 'profile') !== ($profile !== null)) {
     throw new RuntimeException('Profile instrumentation must be isolated from timing runs');
@@ -150,8 +178,8 @@ $sync = (int) $pdo->query('PRAGMA synchronous')->fetchColumn();
 if ($journal !== 'wal' || $sync !== 1) {
     throw new RuntimeException('Unexpected SQLite durability');
 }
-$transaction = $driver->inTransaction();
-unset($driver, $pdo, $session);
+$transaction = $engine->inTransaction();
+unset($driver, $pdo, $session, $engine);
 gc_collect_cycles();
 $stored = [];
 if ($last && $verify) {
@@ -176,7 +204,7 @@ echo json_encode([
     'php' => PHP_VERSION, 'sqlite' => $sqlite, 'intBytes' => PHP_INT_SIZE,
     'opcache' => function_exists('opcache_get_status') && opcache_get_status(false) !== false,
     'peakRss' => PHP_SAPI === 'cli' ? (getrusage()['ru_maxrss'] ?? null) : null,
-    'extensionVersion' => phpversion($pdoDriver ? 'pdo_' . $scheme : ($mysqlnd ? 'mysqlnd_bridge' : 'mysql_sqlite_bridge')) ?: null,
+    'extensionVersion' => phpversion($pdoDriver ? 'pdo_' . $scheme : ($mysqlnd ? 'mysqlnd_bridge' : ($backend === 'mysqli' ? 'mysqli' : 'mysql_sqlite_bridge'))) ?: null,
     'autoloadMs' => ($loaded - $started) / 1e6, 'connectMs' => ($connected - $loaded) / 1e6,
     'queryMs' => ($finished - $connected) / 1e6, 'peakBytes' => $peak, 'statements' => count($batch),
 ] + compact('cpuMs', 'errors', 'rows', 'stats', 'profile', 'extension', 'answers', 'stored', 'transaction', 'samples'), JSON_THROW_ON_ERROR);
