@@ -128,8 +128,8 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
 - One connection: named locks are always granted; nothing ever blocks.
 - `LIKE` and `ORDER BY` ignore the case and the accents, as in MySQL. `=`, `IN`,
   `GROUP BY`, `DISTINCT` and unique keys only ignore the case of ASCII letters:
-  `name = 'Jose'` does not find `José`. So does an `ORDER BY` in a `UNION`, or by a
-  name that the query gives. Columns declared with a `_bin` collation, and what is
+  `name = 'Jose'` does not find `José`. So does an `ORDER BY` in a `UNION`, by a
+  name that a subquery gives, or by a position after a `*`. Columns declared with a `_bin` collation, and what is
   computed from them, are case-sensitive. When such a column is compared with an
   ordinary one with `=` or `IN`, and nothing is computed, the one on the left
   decides. Rows, as in `(a, b) = (1, 'x')`, are compared byte by byte. A `UNION`
@@ -157,7 +157,10 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
   with `day < 3000`, because 3000 is not a date.
 - `SELECT *` from `a JOIN b USING (x)`, or from a `NATURAL JOIN`, gives the columns
   in the order of the tables. MySQL puts first the ones that they share.
-- `VARCHAR` lengths are not enforced.
+- `VARCHAR` lengths are not enforced, nor the range of a number: a `TINYINT` keeps 300. A
+  `DOUBLE(20,8)` or a `FLOAT(7,3)` keeps every digit.
+- `rowid`, `oid` and `_rowid_` can be read in any table, because they are SQLite's names for
+  its key. Assigning one is error 1054, as in MySQL.
 - Numbers follow SQLite: 64-bit signed integers, no unsigned types. Decimals
   are stored with the digits of their column but shown without the final zeros
   (`2.5`, not `2.50000`), and a division shows all its digits. What does not fit an
@@ -184,11 +187,14 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
   collations, such as `utf8mb4_unicode_ci`.
 - `LEFT()`, `RIGHT()`, `REPEAT()` and `LPAD()` cut a length with decimals instead
   of rounding it, and `TIMEDIFF()` drops the fraction of a second.
-- `CONCAT(5 / 2)` gives `2.5`, and MySQL gives `2.5000`.
+- `CONCAT(5 / 2)` gives `2.5`, and MySQL gives `2.5000`. A `DOUBLE` without decimals has them
+  in a text: `CONCAT(d, 'x')` gives `3.0x`, and not `3x`. `CONCAT(ROUND(d), 'x')` gives `3x`.
 - `GROUP_CONCAT(DISTINCT … ORDER BY …)` sorts text that looks like a number as a
   number.
 - The date that `DATE_ADD()` gives is not equal to one without zeros, as `'2024-1-6'`.
-- `INSERT()`, the function, and `XOR` are errors.
+- The index that a foreign key needs in the child table can be dropped. SQLite does not use it.
+- `INSERT()`, the function, and `XOR` are errors. So is an `UPDATE` that reads a column
+  after giving it a random value: `SET a = UUID(), b = a`.
 - A full disk undoes the whole transaction, and not only the statement that fails with
   error 1114. When a row references another one twice, once with `ON DELETE CASCADE`,
   which of the two foreign keys counts first may not be the same.
@@ -202,8 +208,9 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
   (`YEAR_MONTH`), generated columns, the date `0000-00-00`,
   and the spatial functions, except the ones that store a geometry and read it back:
   `ST_GeomFromText()`, `ST_PointFromText()`, `ST_AsBinary()`, `ST_AsText()`,
-  `ST_GeometryType()`, `ST_SRID()`, `ST_X()` and `ST_Y()`. The column itself gives the
-  geometry as a text, and any text can be stored in it.
+  `ST_GeometryType()`, `ST_SRID()`, `ST_X()` and `ST_Y()`. The column keeps the
+  bytes that MySQL keeps, but it does not refuse a text. Of the reference systems that
+  have the latitude first, only 4326 does here.
 - There are no views, triggers, routines or events. `information_schema` has
   their tables, empty.
 - `MATCH … AGAINST` matches whole words and word prefixes, with `+`, `-` and

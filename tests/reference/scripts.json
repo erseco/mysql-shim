@@ -4371,6 +4371,48 @@
         },
         {
             "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["3"],
+                ["4"],
+                ["5"],
+                ["6"],
+                ["7"],
+                ["8"],
+                ["9"]
+            ]
+        },
+        {
+            "columns": ["id", "id"],
+            "rows": []
+        },
+        {
+            "columns": ["id", "id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
             "rows": [
                 ["2"]
             ]
@@ -4940,6 +4982,27 @@
             ]
         },
         {
+            "columns": ["id", "HEX(geography)", "LENGTH(geography)"],
+            "rows": [
+                ["1", "00000000010100000000000000004030C0F6285C8FC2753C40", "25"],
+                ["2", "0000000001020000000300000000000000000000000000000000000000000000000000F83F000000000000F03F000000000000004000000000000000C0", "61"],
+                ["3", "00000000010300000002000000040000000000000000000000000000000000000000000000000010400000000000000000000000000000104000000000000010400000000000000000000000000000000004000000000000000000F03F000000000000F03F0000000000000040000000000000F03F00000000000000400000000000000040000000000000F03F000000000000F03F", "149"],
+                ["4", "000000000104000000020000000101000000000000000000000000000000000000000101000000000000000000F03F000000000000F03F", "55"],
+                ["5", "0000000001050000000200000001020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F0102000000020000000000000000000040000000000000004000000000000008400000000000000840", "95"],
+                ["6", "0000000001060000000200000001030000000100000004000000000000000000000000000000000000000000000000001040000000000000000000000000000010400000000000001040000000000000000000000000000000000103000000010000000400000000000000000014400000000000001440000000000000184000000000000014400000000000001840000000000000184000000000000014400000000000001440", "167"],
+                ["7", "000000000107000000020000000101000000000000000000F03F000000000000004001020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F", "75"],
+                ["8", "0000000001010000000000000000005940000000000000E03F", "25"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["COUNT(*)"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        "done",
+        {
             "columns": ["id", "ST_GeometryType(geography)", "ST_SRID(geography)"],
             "rows": [
                 ["1", "POINT", "0"],
@@ -4987,5 +5050,1032 @@
                 [null]
             ]
         }
-    ]
+    ],
+    "a new row that meets another one": [
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id", "n", "m"],
+            "rows": [
+                ["1", "10", "1"],
+                ["2", "4", "5"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id", "n", "m"],
+            "rows": [
+                ["1", "11", "11"],
+                ["2", "4", "5"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id", "n", "m"],
+            "rows": [
+                ["1", "16", "12"],
+                ["2", "4", "5"]
+            ]
+        }
+    ],
+    "bytes next to numbers and literals": [
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["6"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["6"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["7"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["6"],
+                ["7"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["8"],
+                ["9"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id", "CAST(hash AS UNSIGNED)", "CONVERT(hash, SIGNED)"],
+            "rows": [
+                ["12", "34", "34"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["12"]
+            ]
+        }
+    ],
+    "numbers with many digits": [
+        "done",
+        "done",
+        {
+            "columns": ["ROUND(x, -5)", "ROUND(x, -5) = 123500000", "ROUND(x, -3)", "ROUND(x, -20)"],
+            "rows": [
+                ["-100000", "0", "-99000", "0"],
+                ["200000", "0", "150000", "0"],
+                ["123500000", "1", "123457000", "0"]
+            ]
+        },
+        {
+            "columns": ["d"],
+            "rows": [
+                ["0.30"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["AVG(total) = 123456789.75"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["phone"],
+            "rows": [
+                ["34600999999"],
+                ["34600999998"]
+            ]
+        },
+        {
+            "columns": ["phone"],
+            "rows": [
+                ["1"],
+                ["34600999999"]
+            ]
+        }
+    ],
+    "a rounded DOUBLE in a text": [
+        "done",
+        "done",
+        {
+            "columns": ["CONCAT_WS('-', ROUND(d), 'a')", "LENGTH(ROUND(d))", "LPAD(ROUND(d), 4, '0')", "REPLACE(ROUND(d), '3', 'z')", "CAST(ROUND(d) AS CHAR)"],
+            "rows": [
+                ["3-a", "1", "0003", "z", "3"],
+                ["5000000000-a", "10", "5000", "5000000000", "5000000000"],
+                ["2-a", "1", "0002", "2", "2"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(ROUND(d) ORDER BY id)"],
+            "rows": [
+                ["3,5000000000,2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["CONCAT(ROUND(d / 1), ' MB')", "CONCAT(ROUND(f), 'x')", "CONCAT(ROUND(d, 0), 'x')", "CONCAT(ROUND(d, 1), 'x')"],
+            "rows": [
+                ["3 MB", "3x", "3x", "3.2x"],
+                ["5000000000 MB", "1000000x", "5000000000x", "5000000000.4x"],
+                ["2 MB", "2x", "2x", "2.3x"]
+            ]
+        },
+        {
+            "columns": ["CONCAT(ROUND(SUM(d)), 'x')"],
+            "rows": [
+                ["5000000006x"]
+            ]
+        },
+        {
+            "columns": ["ROUND(d) / 2", "ROUND(d) % 2", "ROUND(d) DIV 2", "ROUND(d) * 2"],
+            "rows": [
+                ["1.5", "1", "1", "6"],
+                ["2500000000", "0", "2500000000", "10000000000"],
+                ["1", "0", "1", "4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["3"]
+            ]
+        }
+    ],
+    "numbers with an exponent": [
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id", "d", "d > 0", "e", "i"],
+            "rows": [
+                ["1", "0.00000", "0", "1.01", "2"],
+                ["2", "12.34567", "1", "-12.39", "15"],
+                ["3", "7.00000", "1", "5.00", "4"],
+                ["4", "0.00000", "0", "12.39", "3"],
+                ["5", "5000.00000", "1", "1.20", "4"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["id", "i", "d"],
+            "rows": [
+                ["1", "2", "2.00000"],
+                ["5", "3", "3.00000"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"],
+                ["4"]
+            ]
+        },
+        "done",
+        "done",
+        "error 1054",
+        "error 1054",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        }
+    ],
+    "texts next to numbers and hashes": [
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["n"],
+            "rows": [
+                ["José"]
+            ]
+        },
+        {
+            "columns": ["n"],
+            "rows": [
+                ["José"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"],
+                ["2"],
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"],
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(id ORDER BY name)", "GROUP_CONCAT(id ORDER BY name_order SEPARATOR ';')"],
+            "rows": [
+                ["3,2,1", "2;1;3"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(id ORDER BY name SEPARATOR ';')", "GROUP_CONCAT(id ORDER BY name, name_order SEPARATOR ';')"],
+            "rows": [
+                ["3;2;1", "3;2;1"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(id ORDER BY name LIKE '%jose%', name SEPARATOR ';')"],
+            "rows": [
+                ["3;2;1"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(IF(id > 0 AND(name) LIKE '%jose%', id, 0) ORDER BY id SEPARATOR ';')"],
+            "rows": [
+                ["1;0;0"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(name LIKE 'ana' ORDER BY name DESC SEPARATOR ';')", "name LIKE 'ana'"],
+            "rows": [
+                ["1", "1"]
+            ]
+        }
+    ],
+    "geometries are compared by their bytes": [
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["COUNT(DISTINCT g)"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id", "id"],
+            "rows": [
+                ["1", "1"],
+                ["2", "2"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id", "HEX(g)"],
+            "rows": [
+                ["1", "00000000010100000000000000000000000000000000000000"],
+                ["2", "0000000001010000000000000000001C400000000000002240"],
+                ["3", null]
+            ]
+        },
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["9"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["9"]
+            ]
+        },
+        {
+            "columns": ["(SELECT g FROM m WHERE id = 9) = ST_GeomFromText('POINT(1 2)')", "(SELECT g FROM m WHERE id = 2) = ST_GeomFromText('POINT(1 2)')"],
+            "rows": [
+                ["1", "0"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["9"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["ST_AsText(ls)"],
+            "rows": [
+                ["LINESTRING(0 0,1 1)"]
+            ]
+        }
+    ],
+    "sorting by what a query gives": [
+        "done",
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["name"],
+            "rows": [
+                ["Álava"],
+                ["Burgos"],
+                ["Ñora"],
+                ["zeta"]
+            ]
+        },
+        {
+            "columns": ["name"],
+            "rows": [
+                ["zeta"],
+                ["Ñora"],
+                ["Burgos"]
+            ]
+        },
+        {
+            "columns": ["name", "COUNT(*)"],
+            "rows": [
+                ["Ávila", "1"],
+                ["v", "1"],
+                ["w", "1"],
+                ["x", "1"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "code", "n"],
+            "rows": [
+                ["2", "Álava", "C", "9"],
+                ["3", "Burgos", "a", "8"],
+                ["4", "Ñora", "D", "7"],
+                ["1", "zeta", "b", "10"]
+            ]
+        },
+        {
+            "columns": ["id", "id", "name", "town"],
+            "rows": [
+                ["3", "3", "w", "d"],
+                ["2", "2", "x", "é"],
+                ["4", "4", "v", "f"],
+                ["1", "1", "Ávila", "y"]
+            ]
+        },
+        {
+            "columns": ["id", "name"],
+            "rows": [
+                ["2", "Álava"],
+                ["3", "Burgos"],
+                ["4", "Ñora"],
+                ["1", "zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "name"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"],
+                ["2"],
+                ["4"],
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["code", "description"],
+            "rows": [
+                ["2", "Álava"],
+                ["3", "Burgos"],
+                ["4", "Ñora"],
+                ["1", "zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "description"],
+            "rows": [
+                ["1", "zeta"],
+                ["4", "Ñora"],
+                ["3", "Burgos"],
+                ["2", "Álava"]
+            ]
+        },
+        {
+            "columns": ["id", "d"],
+            "rows": [
+                ["2", "Álava2"],
+                ["3", "Burgos3"],
+                ["4", "Ñora4"],
+                ["1", "zeta1"]
+            ]
+        },
+        {
+            "columns": ["id", "name"],
+            "rows": [
+                ["2", "C"],
+                ["4", "D"],
+                ["3", "a"],
+                ["1", "b"]
+            ]
+        },
+        {
+            "columns": ["id", "name"],
+            "rows": [
+                ["4", "7"],
+                ["3", "8"],
+                ["2", "9"],
+                ["1", "10"]
+            ]
+        },
+        {
+            "columns": ["id", "name"],
+            "rows": [
+                ["4", "7"],
+                ["3", "8"],
+                ["2", "9"],
+                ["1", "10"]
+            ]
+        },
+        {
+            "columns": ["id", "k", "x"],
+            "rows": [
+                ["1", "1", "zeta"],
+                ["2", "0", "Álava"],
+                ["3", "0", "Burgos"],
+                ["4", "0", "Ñora"]
+            ]
+        },
+        {
+            "columns": ["id", "t"],
+            "rows": [
+                ["2", "x"],
+                ["3", "w"],
+                ["4", "v"],
+                ["1", "Ávila"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["3"],
+                ["4"],
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "code", "n", "c"],
+            "rows": [
+                ["2", "Álava", "C", "9", "1"],
+                ["3", "Burgos", "a", "8", "1"],
+                ["4", "Ñora", "D", "7", "1"],
+                ["1", "zeta", "b", "10", "1"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["3"],
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["town"],
+            "rows": [
+                ["x"],
+                ["x"],
+                ["x"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["role"],
+            "rows": [
+                ["Álava"],
+                ["Burgos"],
+                ["zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "role"],
+            "rows": [
+                ["2", "Álava"],
+                ["3", "Burgos"],
+                ["1", "zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "n > 8 AND name"],
+            "rows": [
+                ["2", "0"],
+                ["3", "0"],
+                ["4", "0"],
+                ["1", "0"]
+            ]
+        },
+        {
+            "columns": ["id", "NOT name"],
+            "rows": [
+                ["2", "1"],
+                ["3", "1"],
+                ["4", "1"],
+                ["1", "1"]
+            ]
+        },
+        {
+            "columns": ["id", "(name) LIKE 'burgos'"],
+            "rows": [
+                ["1", "0"],
+                ["2", "0"],
+                ["3", "1"],
+                ["4", "0"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "code", "n"],
+            "rows": [
+                ["2", "Álava", "C", "9"],
+                ["3", "Burgos", "a", "8"],
+                ["4", "Ñora", "D", "7"],
+                ["1", "zeta", "b", "10"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "code", "n"],
+            "rows": [
+                ["1", "zeta", "b", "10"],
+                ["3", "Burgos", "a", "8"],
+                ["2", "Álava", "C", "9"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "town"],
+            "rows": [
+                [null, null, null],
+                ["5", "Álava", "x"],
+                ["6", "Burgos", "x"],
+                ["7", "zeta", "x"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "code", "n"],
+            "rows": [
+                ["2", "Álava", "C", "9"],
+                ["3", "Burgos", "a", "8"],
+                ["4", "Ñora", "D", "7"],
+                ["1", "zeta", "b", "10"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "code", "n", "id", "role"],
+            "rows": [
+                ["1", "zeta", "b", "10", "1", "zeta"],
+                ["3", "Burgos", "a", "8", "3", "Burgos"],
+                ["2", "Álava", "C", "9", "2", "Álava"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["id", "name"],
+            "rows": [
+                ["2", "Álava"],
+                ["3", "Burgos"],
+                ["1", "zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "code", "n"],
+            "rows": [
+                ["1", "zeta", "b", "10"],
+                ["3", "Burgos", "a", "8"],
+                ["2", "Álava", "C", "9"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["3"],
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id", "role"],
+            "rows": [
+                ["2", "Álava"],
+                ["3", "Burgos"],
+                ["1", "zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "label"],
+            "rows": [
+                ["1", "zeta"],
+                ["3", "Burgos"],
+                ["2", "Álava"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["id", "name", "name"],
+            "rows": [
+                ["1", "zeta", "a"],
+                ["3", "burgos", "b"],
+                ["2", "Álava", "c"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "name"],
+            "rows": [
+                ["1", "A", "zeta"],
+                ["3", "B", "burgos"],
+                ["2", "C", "Álava"]
+            ]
+        },
+        {
+            "columns": ["id", "order"],
+            "rows": [
+                ["2", "Álava"],
+                ["3", "burgos"],
+                ["1", "zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "CASE id WHEN 1 THEN 2 ELSE id END", "end"],
+            "rows": [
+                ["2", "2", "Álava"],
+                ["3", "3", "burgos"],
+                ["1", "2", "zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "d + INTERVAL 1 DAY", "day"],
+            "rows": [
+                ["2", "2024-01-02", "Álava"],
+                ["3", "2024-01-02", "burgos"],
+                ["1", "2024-01-02", "zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "code", "code"],
+            "rows": [
+                ["2", "0", "cÁlava"],
+                ["3", "0", "bburgos"],
+                ["1", "1", "azeta"]
+            ]
+        },
+        {
+            "columns": ["id", "name"],
+            "rows": [
+                ["3", "1"],
+                ["1", "0"],
+                ["2", "0"]
+            ]
+        },
+        {
+            "columns": ["m"],
+            "rows": [
+                ["Álava"],
+                ["burgos"],
+                ["zeta"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "name"],
+            "rows": [
+                ["1", "zeta", "zeta"],
+                ["4", "Ñora", "Ñora"],
+                ["3", "Burgos", "Burgos"],
+                ["2", "Álava", "Álava"]
+            ]
+        },
+        {
+            "columns": ["id", "id"],
+            "rows": [
+                ["4", "4"],
+                ["3", "3"],
+                ["2", "2"],
+                ["1", "1"]
+            ]
+        },
+        {
+            "columns": ["id", "code", "code"],
+            "rows": [
+                ["2", "C", "C"],
+                ["4", "D", "D"],
+                ["3", "a", "a"],
+                ["1", "b", "b"]
+            ]
+        },
+        {
+            "columns": ["id", "(SELECT COUNT(*) FROM p WHERE name LIKE 'z%')"],
+            "rows": [
+                ["1", "1"],
+                ["2", "1"],
+                ["3", "1"]
+            ]
+        },
+        {
+            "columns": ["EXISTS(WITH c AS (SELECT 1) SELECT 1 FROM p WHERE name LIKE 'z%')"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["cost", "cost", "id"],
+            "rows": [
+                ["1", "1", "8"],
+                ["2", "2", "7"],
+                ["3", "3", "6"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["5"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["4"],
+                ["5"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["x", "x", "name"],
+            "rows": [
+                ["5", "5", "Álava"],
+                ["5", "5", "burgos"],
+                ["5", "5", "zeta"]
+            ]
+        },
+        {
+            "columns": ["code", "code"],
+            "rows": [
+                ["C", "C"],
+                ["a", "a"],
+                ["b", "b"]
+            ]
+        },
+        {
+            "columns": ["id", "name LIKE 'z%'"],
+            "rows": [
+                ["1", "1"],
+                ["2", "0"],
+                ["3", "0"]
+            ]
+        },
+        {
+            "columns": ["id", "end"],
+            "rows": [
+                ["2", "Álava"],
+                ["3", "burgos"],
+                ["1", "zeta"]
+            ]
+        },
+        {
+            "columns": ["end", "id"],
+            "rows": [
+                ["a", "2"],
+                ["a", "3"],
+                ["b", "1"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["on", "name LIKE 'z%'"],
+            "rows": [
+                ["1", "1"]
+            ]
+        },
+        {
+            "columns": ["set", "name LIKE 'z%'"],
+            "rows": [
+                ["2", "1"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(selected ORDER BY name LIKE 'z%')"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id", "MIN(name)"],
+            "rows": [
+                ["1", "zeta"],
+                ["3", "burgos"],
+                ["2", "Álava"]
+            ]
+        },
+        {
+            "columns": ["n", "alt LIKE 'b'", "name LIKE 'z%'", "id"],
+            "rows": [
+                ["c", "0", "1", "1"],
+                ["c", "0", "0", "2"],
+                ["c", "1", "0", "3"]
+            ]
+        },
+        {
+            "columns": ["id", "name", "code", "n"],
+            "rows": [
+                ["3", "Burgos", "a", "8"]
+            ]
+        }
+    ],
+    "accents in every clause": [
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["5"],
+                ["1"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"],
+                ["1"],
+                ["5"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["3"],
+                ["5"],
+                ["2"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["name LIKE 'jose%'", "COUNT(*)"],
+            "rows": [
+                ["0", "6"],
+                ["1", "2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["4"],
+                ["1"],
+                ["3"],
+                ["5"],
+                ["6"],
+                ["7"],
+                ["8"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["6"],
+                ["7"],
+                ["8"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["7"],
+                ["8"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(name ORDER BY name SEPARATOR ';')"],
+            "rows": [
+                ["álvaro;beto;zoe"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(name ORDER BY name DESC)"],
+            "rows": [
+                ["zoe,beto,álvaro"]
+            ]
+        },
+        {
+            "columns": ["(SELECT name FROM p WHERE id IN (1, 3, 5) ORDER BY name LIMIT 1)"],
+            "rows": [
+                ["álvaro"]
+            ]
+        }
+    ],
+    "a foreign key and its index at once": ["done", "error 1553"]
 }

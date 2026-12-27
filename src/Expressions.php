@@ -85,7 +85,7 @@ final class Expressions
         'WEEKOFYEAR' => true, 'DAY' => true, 'DAYOFMONTH' => true, 'DAYOFWEEK' => true, 'DAYOFYEAR' => true, 'WEEKDAY' => true,
         'HOUR' => true, 'MINUTE' => true, 'SECOND' => true, 'DATEDIFF' => true, 'TIMESTAMPDIFF' => true, 'UNIX_TIMESTAMP' => true,
         'TO_DAYS' => true, 'LAST_INSERT_ID' => true, 'FOUND_ROWS' => true, 'ROW_COUNT' => true, 'ROW_NUMBER' => true, 'RANK' => true,
-        'DENSE_RANK' => true, 'NTILE' => true, 'FULLTEXT_MATCH' => true, 'MYSQL_COMPARE' => true, 'REGEXP_LIKE' => true, 'REGEXP_INSTR' => true,
+        'DENSE_RANK' => true, 'NTILE' => true, 'FULLTEXT_MATCH' => true, 'MYSQL_COMPARE' => true, 'MYSQL_EXACT' => true, 'REGEXP_LIKE' => true, 'REGEXP_INSTR' => true,
     ];
 
     private const TEXT_FUNCTIONS = [
@@ -96,6 +96,9 @@ final class Expressions
         'UUID' => true, 'TO_BASE64' => true, 'FROM_BASE64' => true, 'QUOTE' => true, 'CHAR' => true, 'FORMAT' => true, 'DATE_FORMAT' => true,
         'REGEXP_REPLACE' => true, 'REGEXP_SUBSTR' => true, 'INET_NTOA' => true, 'DATABASE' => true, 'VERSION' => true,
     ];
+
+    /** Functions that write a text of their own, without the collation of the argument. */
+    private const DIGESTS = ['HEX' => true, 'MD5' => true, 'SHA' => true, 'SHA1' => true, 'SHA2' => true, 'TO_BASE64' => true];
 
     /** Functions that return one of their arguments, and how many come before those. */
     private const CHOOSERS = [
@@ -531,6 +534,8 @@ final class Expressions
                     }
                     $text .= $this->at < $this->count ? $this->tokens[$this->at++] : '';
                     $this->clause = 'SET';
+                    // What INSERT ... SET gave to the new row. Now a name is a column of the row that is there.
+                    $this->assigned = [];
                 }
                 break;
             case 'UNION':
@@ -825,7 +830,7 @@ final class Expressions
         unset($this->assigned[$name]);
         if (($this->target !== '' || count($this->scopes[0]['from']) === 1) && strcasecmp($stored, 'DEFAULT') !== 0) {
             // An integer column gives the next ones what it holds, and not what it was given.
-            $this->assigned[$name] = isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value)
+            $this->assigned[$name] = isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value) && preg_match('~^-?\d+$~D', $stored) !== 1
                 ? self::value('CAST(ROUND(' . $value['text'] . ', 0) AS SIGNED)', self::NUMERIC)
                 : ['text' => '(' . $stored . ')'] + ($value['operand'] ?? $value);
         }
@@ -1020,6 +1025,7 @@ final class Expressions
         $operands = 0;
         $last = null;
         $isValue = false;
+        $isPattern = false;
 
         while (($i = $this->next()) < $this->count) {
             $token = $this->tokens[$i];
@@ -1037,7 +1043,11 @@ final class Expressions
             $gap = $this->space();
             $value = $isValue ? null : $this->comparison();
             if ($value !== null) {
+                if ($isPattern && $this->isBinary($value)) {
+                    $text = preg_replace('~RLIKE$~Di', 'REGEXP', $text) . ' BINARY';
+                }
                 $text .= $gap . $value['text'];
+                $isPattern = false;
                 ++$operands;
                 $last = $value;
                 $isValue = true;
@@ -1053,6 +1063,7 @@ final class Expressions
                 $text .= $gap . ($word === 'LIKE' ? 'LIKE' : 'REGEXP') . ' BINARY';
             } else {
                 $text .= $gap . $token;
+                $isPattern = in_array($word, ['LIKE', 'REGEXP', 'RLIKE'], true) && $this->word($this->next()) !== 'BINARY';
             }
             if ($word === 'NOT' || $word === '' || isset(self::CONNECTORS[$word])) {
                 $operands += $word === 'DISTINCT' || $word === 'ALL' ? 0 : 2;
@@ -1281,9 +1292,9 @@ final class Expressions
         ++$this->at;
         if (($this->types[$this->at] ?? '') === 'literal' && preg_match('~^(?:_\w+|[nxb])$~Di', $token) === 1) {
             // _utf8mb4'text', N'text', x'ff'.
-            $isBinary = in_array($word, ['X', 'B'], true);
+            $isBinary = in_array($word, ['X', 'B', '_BINARY'], true);
 
-            return self::value($token . $this->tokens[$this->at++], self::TEXT) + ['collated' => $isBinary, 'binary' => $isBinary] + ($word === 'X' ? ['bytes' => true] : []);
+            return self::value($token . $this->tokens[$this->at++], self::TEXT) + ['collated' => $isBinary, 'binary' => $isBinary] + ($isBinary ? ['bytes' => true] : []);
         }
         if (in_array($word, ['DATE', 'TIME', 'TIMESTAMP'], true) && ($this->types[$this->next()] ?? '') === 'literal') {
             // DATE '2024-01-05'.
@@ -1303,6 +1314,11 @@ final class Expressions
         }
         if ($this->clause === 'SET' && isset($this->assigned[$name]) && ($this->target === '' || $table === null || $table === strtolower($this->target))) {
             // MySQL assigns from left to right, and SQLite reads the row as it was.
+            if (preg_match('~\b(?:RAND|UUID|RANDOM_BYTES)\s*\(~i', $this->assigned[$name]['text']) === 1) {
+                // Written twice it would give two values.
+                throw new QueryException("This version of MySQL on SQLite doesn't yet support 'READING A COLUMN THAT HAS JUST GOT A RANDOM VALUE'", '42000', 1235);
+            }
+
             return $this->assigned[$name];
         }
 
@@ -1415,7 +1431,12 @@ final class Expressions
             return $value + ['date' => $date, 'collated' => true];
         }
 
-        return $value + ['binary' => $arguments['binary']];
+        if (preg_match('~^ST_\w*(?:FROMTEXT|ASBINARY|ASWKB)$~D', $word) === 1) {
+            // Bytes: see Calls.
+            return $value + ['collated' => true, 'binary' => true, 'bytes' => true];
+        }
+
+        return $value + ['binary' => $arguments['binary'] && !isset(self::DIGESTS[$word])];
     }
 
     /** The values, or their kinds, that a function gives back as they are. */
@@ -2114,7 +2135,7 @@ final class Expressions
         return $computed === [] && $kind !== self::MIXED ? self::NAME : $kind;
     }
 
-    /** The same, with the type of the column when the schema has it: TEXT or NUMERIC, and NAME when nobody knows it. */
+    /** The same, with the type of the column when the schema has it: TEXT or NUMERIC, UNKNOWN for bytes, and NAME when nobody knows it. */
     private function resolved(array $value): int
     {
         $operand = $value['operand'] ?? $value;
@@ -2124,6 +2145,7 @@ final class Expressions
         $kinds = array_map(fn (array $source): int => match (isset($source['table']) ? $this->schema?->storage($source['table'], $source['column']) : null) {
             null => $source['kind'],
             'TEXT' => self::TEXT,
+            'BLOB' => self::UNKNOWN,
             default => self::NUMERIC,
         }, $this->sources($operand));
 
@@ -2432,13 +2454,14 @@ final class Expressions
         if (strcasecmp(trim($text), 'DEFAULT') === 0 || $value['kind'] === self::NULL) {
             return $text;
         }
-        $number = $literal !== null ? $this->number($value['operand']) : ($value['kind'] === self::NUMBER ? $text : null);
-        if ($number !== null) {
-            $decimals = strlen((string) strrchr($number, '.')) - 1;
-            if ($decimals <= $definition['scale']) {
+        $number = $literal !== null ? $this->literals[$literal] : ($value['kind'] === self::NUMBER ? $text : '');
+        if (preg_match('~^-?\d*\.?\d+(?:e[+-]?\d+)?$~Di', $number) === 1) {
+            $isDouble = stripos($number, 'e') !== false;
+            if (!$isDouble && strlen((string) strrchr($number, '.')) - 1 <= $definition['scale']) {
                 return $text;
             }
-            $rounded = number_format(round((float) $number, $definition['scale']), $definition['scale'], '.', '');
+            // 2.5e0 is a DOUBLE, and an integer column takes the even number.
+            $rounded = $isDouble && $literal === null && $type !== 'decimal' ? (string) Functions::roundDouble((float) $number, 0) : number_format(round((float) $number, $definition['scale']), $definition['scale'], '.', '');
 
             return $literal !== null ? $this->add($rounded) : $rounded;
         }
@@ -2538,7 +2561,11 @@ final class Expressions
             : self::value('FORMAT(' . $text . ', ' . $digits . ')', self::TEXT);
     }
 
-    /** A number without what the binary arithmetic of SQLite adds to it or takes from it, when MySQL gives it exactly. */
+    /**
+     * A number without what the binary arithmetic of SQLite adds to it or takes from it, when MySQL gives it exactly.
+     *
+     * @param int $needed The digits that stay without this.
+     */
     private function exact(array $value, int $needed = 0): array
     {
         $isColumn = isset($value['name']) && array_filter($this->sources($value), static fn (array $source): bool => isset($source['table'])) !== [];
@@ -2551,7 +2578,15 @@ final class Expressions
     /** @return array{array, array} Two values to compare: 0.1 + 0.2 is 0.3 for MySQL. */
     private function matchScales(array $left, array $right): array
     {
-        return min($this->scale($left) ?? -1, $this->scale($right) ?? -1) < 0 ? [$left, $right] : [$this->exact($left), $this->exact($right)];
+        if (min($this->scale($left) ?? -1, $this->scale($right) ?? -1) < 0) {
+            return [$left, $right];
+        }
+        // MySQL compares a quotient with more digits than it shows: 1 / 3 is not 0.3333.
+        // Before PHP 8.4, a function gets an integer in 32 bits. What is already rounded needs nothing else.
+        $exact = fn (array $value): array => preg_match('~/|\bAVG\s*\(~i', $value['text']) === 1 && (isset($value['precedence']) || preg_match('~^(?:ROUND|TRUNCATE|FLOOR|CEIL|CEILING)\s*\(~i', $value['text']) !== 1)
+            ? ['text' => 'MYSQL_EXACT((' . $value['text'] . ') * 1.0)'] + $value : $this->exact($value);
+
+        return [$exact($left), $exact($right)];
     }
 
     // --------------------------------------------------------------- Helpers

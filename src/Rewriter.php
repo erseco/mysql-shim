@@ -147,16 +147,17 @@ final class Rewriter
             return true;
         }
         foreach ($scan->literals as $literal) {
-            if (preg_match(self::DATE, $literal) === 1 || ($writes && preg_match('~^-?\d*\.\d+$~D', $literal) === 1)) {
+            if (preg_match(self::DATE, $literal) === 1 || ($writes && preg_match('~^-?\d*(?:\.\d+(?:e[+-]?\d+)?|\.?e[+-]?\d+)$~Di', $literal) === 1)) {
                 return true;
             }
         }
         // The rest depends on the columns, and a pass takes longer than most statements.
         if (preg_match('~\b(?:LIKE|REGEXP|RLIKE)\b~i', $skeleton) === 1) {
-            preg_match_all('~(\S+)\s+(?:NOT\s+)?(?:LIKE|REGEXP|RLIKE)\b~i', $skeleton, $matched);
+            preg_match_all('~(\S+)\s+(?:NOT\s+)?(?:LIKE|REGEXP|RLIKE)\s+(?:\?[),;]*+(?!\S)|(\S+))~i', $skeleton, $sides);
+            $sides = trim(implode(' ', [...$sides[1], ...$sides[2]]));
             // With something else than names, any of the columns may be in it.
-            $isPlain = $matched[1] !== [] && preg_match('~^(?:' . self::NAME . '\s?)+$~D', implode(' ', $matched[1])) === 1;
-            if ($schema === null || $schema->has('binary', self::names($isPlain ? implode(' ', $matched[1]) : $skeleton))) {
+            $isPlain = preg_match('~^(?:' . self::NAME . '\s*)+$~D', $sides) === 1;
+            if ($schema === null || $schema->has('binary', self::names($isPlain ? $sides : $skeleton)) || preg_match('~\bCOLLATE\s+\w+_bin\b~i', $skeleton) === 1) {
                 return true;
             }
         }
@@ -166,8 +167,8 @@ final class Rewriter
             return true;
         }
         if ((strpbrk($skeleton, '<>') !== false || stripos($skeleton, 'BETWEEN') !== false) && preg_match_all(self::WITH_NUMBER, $skeleton, $compared) > 0) {
-            $names = self::names(implode(' ', $compared[1]));
-            if ($schema === null || $schema->has('text', $names) || $schema->has('date', $names)) {
+            $numbers = self::names(implode(' ', $compared[1]));
+            if ($schema === null || $schema->has('text', $numbers) || $schema->has('date', $numbers)) {
                 return true;
             }
         }

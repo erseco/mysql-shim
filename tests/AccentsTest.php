@@ -14,9 +14,11 @@ final class AccentsTest extends TestCase
 {
     public function testATextWithoutAccents(): void
     {
+        // Another test may have built the table of letters.
+        (new \ReflectionProperty(Accents::class, 'map'))->setValue(null, null);
         foreach (['Málaga' => 'malaga', 'ÑOÑO' => 'nono', 'Übergröße' => 'ubergroße', 'Çelik İ' => 'celik i', "Jose\u{301}" => "jose\u{301}", 'ΆΈΉ ΐ' => 'αεη ι', 'Ёлка й' => 'елка й',
-            'Nguyễn' => 'nguyen', '日本語' => '日本語', 'a%_\\\\B' => 'a%_\\\\b', '' => '', "\xff\xfeA" => null] as $text => $expected) {
-            self::assertSame($expected ?? Accents::fold($text), Accents::fold($text));
+            'Nguyễn' => 'nguyen', '日本語' => '日本語', 'a%_\\\\B' => 'a%_\\\\b', '' => '', "\xff\xfeA" => '??a'] as $text => $expected) {
+            self::assertSame($expected, Accents::fold($text));
         }
         foreach ([null, 5, 1.5] as $value) {
             self::assertSame($value, Accents::fold($value));
@@ -69,10 +71,69 @@ final class AccentsTest extends TestCase
         self::assertSame([3, 2, 1], $ids('name ASC, id DESC'));
         self::assertSame([3, 2, 1], $ids("p.name ASC , id, CONCAT(code, ',') LIMIT 5"));
         self::assertSame([3, 2, 1], $ids("CONCAT(name, 'x') ASC, id ASC"));
+        self::assertSame([3, 2, 1], $ids("concat(name, 'x')"));
         self::assertSame([1, 2, 3], $ids('name DESC'));
         self::assertSame([2, 3, 1], $ids('code'), 'A binary collation.');
         // Another table has a text with that name: numbers stay in their order.
         self::assertSame([1, 2, 3], $ids('n'));
+    }
+
+    /** An expression of 8 KB used to be too long for the pattern that splits the list. */
+    public function testALongOrder(): void
+    {
+        $case = implode(' ', array_map(static fn (int $i): string => "WHEN $i THEN " . (3000 - $i), range(1, 2000)));
+
+        self::assertSame([[3], [2], [1]], self::engine()->query("SELECT id FROM p ORDER BY CASE id $case END, name")->rows);
+    }
+
+    /** The servers do not know which one it is. SQLite takes the first. */
+    public function testTheFirstOfTwoItemsWithTheSameName(): void
+    {
+        self::assertSame([1, 2, 3], array_column(self::engine()->query("SELECT CONCAT(id, 'x') AS k, id, name AS k FROM p ORDER BY k")->rows, 1));
+    }
+
+    public function testAnOrderOfAUnionStays(): void
+    {
+        $rows = self::engine()->query('select name from p where id > 1 union select name from p where id = 1 order by name')->rows;
+
+        self::assertCount(3, $rows);
+    }
+
+    /** The name was in one table when the first query ran, and it is in two for the second one. */
+    public function testAnotherConnectionAddsAColumn(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'shim');
+        try {
+            [$one, $two] = [Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]), Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR])];
+            $one->query('CREATE TABLE a (id INT, name VARCHAR(20))');
+            $one->query('CREATE TABLE b (id INT)');
+            $one->query("INSERT INTO a VALUES (1, 'zeta'), (2, 'Álava')");
+            $one->query('INSERT INTO b VALUES (1), (2)');
+            $sql = 'SELECT a.* FROM a JOIN b ON a.id = b.id WHERE a.id > (0) ORDER BY name';
+            self::assertSame([[2, 'Álava'], [1, 'zeta']], $one->query($sql)->rows);
+            $two->query('ALTER TABLE b ADD COLUMN name VARCHAR(20)');
+            self::assertSame([[2, 'Álava'], [1, 'zeta']], $one->query($sql)->rows);
+        } finally {
+            unset($one, $two);
+            unlink($file);
+        }
+    }
+
+    public function testABinaryColumnOnTheRight(): void
+    {
+        self::assertSame([[2]], self::engine()->query("SELECT id FROM p WHERE 'A' LIKE code")->rows);
+    }
+
+    /** Another table has a number with the name of a text: before PHP 8.4, a function gets one in 32 bits. */
+    public function testATextWithTheNameOfANumber(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE r (name BIGINT, other VARCHAR(20))');
+        $engine->query("INSERT INTO r VALUES (34600999999, 'Ñandú')");
+
+        self::assertSame([[2]], $engine->query("SELECT id FROM p WHERE name LIKE CONCAT('alv', '%')")->rows);
+        self::assertSame([['Ñandú']], $engine->query("SELECT other FROM r WHERE name LIKE CONCAT('%', '999')")->rows);
+        self::assertSame([[1]], $engine->query("SELECT COUNT(*) FROM r WHERE other like 'nan%'")->rows);
     }
 
     /** Another table has a binary column with the name of the key. */

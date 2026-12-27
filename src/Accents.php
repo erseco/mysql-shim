@@ -51,7 +51,7 @@ final class Accents
         'ο' => 'όὀὁὂὃὄὅὸό',
         'π' => 'ϖ',
         'ρ' => 'ϱῤῥ',
-        'σ' => 'σϲ',
+        'σ' => 'ςϲ',
         'υ' => 'ύϋΰϒϓϔὐὑὒὓὔὕὖὗὺύῠῡῢΰῦῧ',
         'φ' => 'ϕ',
         'ω' => 'ώὠὡὢὣὤὥὦὧὼώᾠᾡᾢᾣᾤᾥᾦᾧῲῳῴῶῷ',
@@ -97,11 +97,41 @@ final class Accents
      */
     public static function ignore(string $sql, array &$literals, Schema $schema, array &$names): string
     {
+        $changed = [];
         if (stripos($sql, 'LIKE') !== false) {
-            $sql = self::like($sql, $literals, $schema, $names);
+            $sql = self::like($sql, $literals, $schema, $changed);
+            $names = self::renamed($names, $changed);
+        }
+        $changed = [];
+        if (stripos($sql, 'ORDER') !== false) {
+            $sql = self::order($sql, $schema, $changed);
+            $names = self::renamed($names, $changed);
         }
 
-        return stripos($sql, 'ORDER') !== false ? self::order($sql, $schema) : $sql;
+        return $sql;
+    }
+
+    /**
+     * Adds what has changed. The changes of before may have one of these inside.
+     *
+     * @param array<string, string> $names
+     * @param array<string, string> $changed
+     *
+     * @return array<string, string>
+     */
+    private static function renamed(array $names, array $changed): array
+    {
+        $before = $names;
+        // The longest first: ORDER BY name is also the start of ORDER BY name, id.
+        uasort($changed, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+        foreach ($changed as $new => $old) {
+            // Only whole names.
+            $pattern = '~' . (preg_match('~^[\w$\x80-\xff]~', $old) === 1 ? '(?<![\w$\x80-\xff])' : '') . preg_quote($old, '~') . (preg_match('~[\w$\x80-\xff]$~D', $old) === 1 ? '(?![\w$\x80-\xff])' : '') . '~';
+            $keys = array_map(static fn (int|string $key): string => (string) preg_replace_callback($pattern, static fn (): string => $new, (string) $key), array_keys($names));
+            $names = array_combine($keys, $names);
+        }
+
+        return $names + array_map(static fn (string $old): string => strtr($old, $before), $changed);
     }
 
     /**
@@ -111,11 +141,13 @@ final class Accents
     private static function like(string $sql, array &$literals, Schema $schema, array &$names): string
     {
         // After a word or a sign that ends an expression, so that it is all that is on the left.
-        $pattern = '~(?:^|[(,=]|\b(?:WHERE|AND|OR|NOT|ON|WHEN|THEN|ELSE|SELECT|DISTINCT|HAVING)\b|\|\||&&)\s*+\K(' . self::OPERAND . ')(\s+(?:NOT\s+)?LIKE\s+)(?!BINARY\b)(' . self::OPERAND . ')~i';
-        $from = preg_match('~\bFROM\b~i', $sql, $match, PREG_OFFSET_CAPTURE) === 1 ? $match[0][1] : strlen($sql);
+        $pattern = '~(?:^|[(,=]|\b(?:WHERE|AND|OR|NOT|ON|WHEN|THEN|ELSE|SELECT|DISTINCT|HAVING|BY)\b|\|\||&&)\s*+\K(' . self::OPERAND . ')(\s+(?:NOT\s+)?LIKE\s+)(?!BINARY\b)(' . self::OPERAND . ')~i';
+        $offset = 0;
 
-        return (string) preg_replace_callback($pattern, static function (array $m) use (&$literals, $schema, &$names, $sql, $from): string {
-            [$text, $left, $like, $right] = [$m[0][0], $m[1][0], $m[3][0], $m[4][0]];
+        return preg_replace_callback($pattern, static function (array $m) use (&$literals, $schema, &$names, $sql, &$offset): string {
+            [$text, $left, , $like, $right] = $m;
+            $at = (int) strpos($sql, $text, $offset);
+            $offset = $at + strlen($text);
             $compared = Rewriter::names($left . ' ' . $right);
             // A name that the statement gives may be any of its columns.
             if ($schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared)) {
@@ -130,46 +162,217 @@ final class Accents
                 $literals[] = $folded;
                 $right = "\0" . array_key_last($literals) . "\0";
             } else {
-                $right = 'mysql_fold(' . $right . ')';
+                $right = self::folded($right, $sql, $schema);
             }
-            $folded = 'mysql_fold(' . $left . ')' . $like . $right;
-            if ($m[0][1] < $from) {
-                $names[$folded] = $text;
+            // AND(name) LIKE 'x' has no space before what is now a call.
+            $gap = $left[0] === '(' ? ' ' : '';
+            $folded = $gap . self::folded($left, $sql, $schema) . $like . $right;
+            if (self::isSelected(substr($sql, 0, $at))) {
+                // An item of its own starts after the space.
+                $names += [$folded => $text, ltrim($folded) => $text];
             }
 
             return $folded;
-        }, $sql, flags: PREG_OFFSET_CAPTURE);
+        }, $sql) ?? $sql;
     }
 
-    private static function order(string $sql, Schema $schema): string
+    /** Whether what comes next is part of what a query gives, also inside a call or a subquery. */
+    private static function isSelected(string $before): bool
+    {
+        // A column may be called like a clause.
+        $before = (string) preg_replace('~`[^`]*`|\.\s*\w+~', '', $before);
+        do {
+            $before = (string) preg_replace('~\([^()]*+\)~', '', $before, -1, $groups);
+        } while ($groups > 0);
+        foreach (explode('(', $before) as $level) {
+            if (preg_match('~.*\b(SELECT|FROM|WHERE|ON|HAVING|BY|SET)\b~is', $level, $clause) === 1 && strcasecmp($clause[1], 'SELECT') === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function folded(string $operand, string $sql, Schema $schema): string
+    {
+        $names = Rewriter::names($operand);
+        if ($schema->has('number', $names)) {
+            if (self::isColumn($operand) && !$schema->has('text', array_slice($names, -1)) && !self::hasAlias($names, $sql)) {
+                // A column with a number, which has no letters.
+                return $operand;
+            }
+            if (PHP_VERSION_ID < 80400 && !self::givesText($operand)) {
+                // There, a function gets a number in 32 bits.
+                $operand = 'CAST(' . $operand . ' AS CHAR)';
+            }
+        }
+
+        return 'mysql_fold(' . $operand . ')';
+    }
+
+    /** @param array<string, string> $names */
+    private static function order(string $sql, Schema $schema, array &$names): string
     {
         if (preg_match('~\b(?:UNION|EXCEPT|INTERSECT|OVER)\b~i', $sql) === 1) {
             // There, only the columns of the result, or the ones of the call, can be used.
             return $sql;
         }
 
-        return (string) preg_replace_callback(
-            '~\bORDER\s+BY\s+\K(?:(?!\b(?:LIMIT|FOR|LOCK)\b)[^();]|(\((?:[^()]++|(?1))*+\)))++~i',
-            static fn (array $list): string => (string) preg_replace_callback(
-                '~\G(\s*+)((?:[^(),]|(\((?:[^()]++|(?3))*+\)))+?)((?:\s+(?:ASC|DESC))?\s*(?:,|$))~i',
-                static fn (array $m): string => $m[1] . (self::isText($m[2], $sql, $schema) ? 'mysql_fold(' . $m[2] . ')' : $m[2]) . $m[4],
-                $list[0],
-            ),
+        $offset = 0;
+
+        return preg_replace_callback(
+            '~(\bORDER\s+BY\s+)((?:[^();FL]++|(?!\b(?:LIMIT|FOR|LOCK)\b)[FL]|(\((?:[^()]++|(?3))*+\)))++)~i',
+            static function (array $m) use ($sql, $schema, &$names, &$offset): string {
+                [$text, $start, $list] = $m;
+                $at = (int) strpos($sql, $text, $offset);
+                $offset = $at + strlen($text);
+                $before = substr($sql, 0, $at);
+                $query = self::query($before);
+                $changed = $start . (preg_replace_callback(
+                    '~\G(\s*+)((?:[^(),]++|(\((?:[^()]++|(?3))*+\)))++)(,|$)~',
+                    static function (array $item) use ($sql, $schema, $query): string {
+                        // A collation that ends in _as_ci minds the accents.
+                        $value = (string) preg_replace('~(?:\s+COLLATE\s+\w+(?<!_as)_ci)?\s*(?:(?<=[\s)`])(?:ASC|DESC)\s*)?$~Di', '', $item[2], 1);
+
+                        $sorted = self::sorted($value, $sql, $query, $schema);
+                        $end = substr($item[2], strlen($value));
+
+                        // The collation that is written would count, and not the one that ignores the accents.
+                        return $item[1] . $sorted . ($sorted === $value || !str_contains($sorted, 'mysql_fold') ? $end : preg_replace('~^\s+COLLATE\s+\w+~i', '', $end)) . $item[4];
+                    },
+                    $list,
+                ) ?? $list);
+                if ($changed !== $text && substr_count($before, '(') > substr_count($before, ')')) {
+                    // Inside a call or a subquery, which may be a column without an alias.
+                    $names[$changed] = $text;
+                }
+
+                return $changed;
+            },
             $sql,
-        );
+        ) ?? $sql;
+    }
+
+    /** @param array{items: list<array{string, string}>, from: string}|null $query */
+    private static function sorted(string $value, string $sql, ?array $query, Schema $schema): string
+    {
+        $isName = preg_match('~^(?:`[^`]*`|[\w$\x80-\xff]++)$~D', $value) === 1;
+        $named = array_filter($query['items'] ?? [], static fn (array $item): bool => $isName && $item[1] === strtolower(trim($value, '`')));
+        if (count(array_unique(array_column($named, 0))) > 1) {
+            // Two items with that name: it is for SQLite to choose.
+            return $value;
+        }
+        $meant = $query === null || !$isName ? null : self::meant($value, $query['items']);
+        if ($meant !== null) {
+            // The names that the query gives do not count for what it reads.
+            return self::isText($meant, $query['from'], $schema) ? 'mysql_fold(' . $meant . ')' : (count($named) > 1 && str_contains($meant, '.') && self::isColumn($meant) ? $meant : $value);
+        }
+        if (!self::isText($value, $sql, $schema)) {
+            return $value;
+        }
+
+        // Which table has it, if there are several, is for SQLite to say. It does with a collation, and not inside a
+        // call. The call is faster: a collation compares each row with many others.
+        return $query !== null && $isName && preg_match('~\bJOIN\b|\(|,~i', (string) preg_replace('~\b(?:WHERE|GROUP|HAVING)\b.*~is', '', $query['from'])) === 1
+            ? $value . ' COLLATE mysql_fold' : 'mysql_fold(' . $value . ')';
+    }
+
+    /**
+     * The query that an ORDER BY belongs to.
+     *
+     * @return array{items: list<array{string, string}>, from: string}|null What it selects, each with its name in lower
+     *         case, and the rest. Null for the ORDER BY of a call, an UPDATE or a DELETE.
+     */
+    private static function query(string $before): ?array
+    {
+        preg_match_all('~`[^`]*`|[(),]|\b(?:SELECT|FROM)\b~i', $before, $found, PREG_OFFSET_CAPTURE);
+        $depth = 0;
+        $from = strlen($before);
+        $cuts = [];
+        foreach (array_reverse($found[0]) as [$token, $at]) {
+            $token = strtoupper($token);
+            if ($token === ')') {
+                ++$depth;
+            } elseif ($token === '(') {
+                if (--$depth < 0) {
+                    return null;
+                }
+            } elseif ($depth === 0 && $token === 'FROM') {
+                $from = $at;
+                $cuts = [];
+            } elseif ($depth === 0 && $token === ',') {
+                $cuts[] = $at;
+            } elseif ($depth === 0 && $token === 'SELECT') {
+                $items = [];
+                $start = $at + 6;
+                foreach ([...array_reverse($cuts), $from] as $end) {
+                    $items[] = self::item(substr($before, $start, $end - $start));
+                    $start = $end + 1;
+                }
+
+                // At the end, a table would be taken for a name that the query gives.
+                return ['items' => $items, 'from' => substr($before, $from) . ';'];
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array{string, string} What an item of a SELECT is, and its name in lower case. */
+    private static function item(string $text): array
+    {
+        $text = trim((string) preg_replace('~^\s*(?:(?:ALL|DISTINCT|DISTINCTROW|HIGH_PRIORITY|STRAIGHT_JOIN|SQL_\w+)\s+)+~i', '', $text));
+        // After an operator it is not a name, as in a AND b, nor is the end of a CASE or of an INTERVAL.
+        if (preg_match('~^(.*?[\w$`)\x00\x80-\xff])\s+(AS\s+)?(`[^`]*`|[\w$\x80-\xff]+)$~Dis', $text, $match) === 1
+            && preg_match('~(?:^|[^\w$\x80-\xff])(?:AND|OR|XOR|NOT|DIV|MOD|LIKE|REGEXP|RLIKE|IS|IN|BINARY|COLLATE|INTERVAL\s+\S+)$~Di', $match[1]) !== 1 && ($match[2] !== '' || strcasecmp($match[3], 'END') !== 0)) {
+            return [$match[1], strtolower(trim($match[3], '`'))];
+        }
+
+        return [$text, self::isColumn($text) ? (string) array_slice(Rewriter::names($text), -1)[0] : ''];
+    }
+
+    /**
+     * What a position or a name of an ORDER BY stands for in what is selected. SQLite only looks for it there when it is
+     * alone, and not inside a call.
+     *
+     * @param list<array{string, string}> $items
+     */
+    private static function meant(string $value, array $items): ?string
+    {
+        if (ctype_digit($value)) {
+            $before = array_column(array_slice($items, 0, (int) $value), 0);
+
+            return array_filter($before, static fn (string $item): bool => str_ends_with($item, '*')) === [] ? $before[(int) $value - 1] ?? null : null;
+        }
+
+        return array_column($items, 0, 1)[strtolower(trim($value, '`'))] ?? null;
     }
 
     /** Whether something to sort by is a column with text, or a function that gives one, without a binary collation. */
     private static function isText(string $item, string $sql, Schema $schema): bool
     {
-        if (preg_match('~^(?:GROUP_CONCAT|CONCAT|CONCAT_WS|TRIM|LOWER|UPPER|LCASE|UCASE)\s*\(~i', $item) === 1) {
+        if (preg_match('~^(?:MIN|MAX)\s*\(([^()]+)\)$~Di', $item, $inside) === 1) {
+            return self::isText(trim($inside[1]), $sql, $schema);
+        }
+        if (self::givesText($item)) {
             return !$schema->has('binary', Rewriter::names($item));
         }
         $name = array_slice(Rewriter::names($item), -1);
 
         // SQLite does not see the names that the query gives inside a call, but the column.
-        return preg_match('~^' . self::NAME . '$~D', $item) === 1 && !self::hasAlias($name, $sql)
+        return self::isColumn($item) && !self::hasAlias($name, $sql)
             && $schema->has('text', $name) && !$schema->has('binary', $name) && !$schema->has('number', $name);
+    }
+
+    private static function isColumn(string $text): bool
+    {
+        return preg_match('~^' . self::NAME . '$~D', $text) === 1;
+    }
+
+    /** Whether it is a call to a function that gives a text, and nothing else. */
+    private static function givesText(string $item): bool
+    {
+        return preg_match('~^(?:GROUP_CONCAT|CONCAT|CONCAT_WS|TRIM|LOWER|UPPER|LCASE|UCASE)\s*(\((?:[^()]++|(?1))*+\))$~Di', $item) === 1;
     }
 
     /**
@@ -180,7 +383,7 @@ final class Accents
     private static function hasAlias(array $names, string $sql): bool
     {
         // After AS, or right after a value: not after a word that comes before a column.
-        preg_match_all('~(?:\bAS\s+|(?<!\bSELECT|\bDISTINCT|\bBY|\bWHERE|\bAND|\bOR|\bON|\bNOT)(?<=[\w`)])\s+)(' . self::NAME . ')(?=\s*(?:,|\)|$|\bFROM\b))~i', $sql, $given);
+        preg_match_all('~(?:\bAS\s+|(?<!\bSELECT|\bDISTINCT|\bBY|\bWHERE|\bAND|\bOR|\bON|\bNOT|\bFROM|\bJOIN)(?<=[\w`)])\s+)(' . self::NAME . ')(?=\s*(?:,|\)|$|\bFROM\b))~i', $sql, $given);
 
         return array_intersect($names, Rewriter::names(implode(' ', $given[1]))) !== [];
     }

@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace MysqlShim;
 
 /**
- * Geometries that are stored and read back, and nothing else: a column keeps the text of each one, such as
- * "POINT(-16.25 28.46)", with "SRID=4326;" before it when it has a reference system.
+ * Geometries that are stored and read back, and nothing else. A column keeps the bytes that MySQL keeps, so that a
+ * dump can go from one to the other: the number of the reference system in four bytes, and the geometry in WKB.
  *
  * What compares or measures them (ST_Intersects(), ST_Buffer(), ST_Distance() and the rest) does not exist, and
  * fails like any function that is not known. A wrong answer would be worse.
@@ -20,6 +20,12 @@ final class Geometry
         'GEOMETRYCOLLECTION' => [7, null],
     ];
 
+    /**
+     * MySQL reads and writes the latitude first in this reference system, and stores the longitude first.
+     * ponytail: it does the same with some 480 more, which nobody has asked for. Add their numbers here.
+     */
+    private const LATITUDE_FIRST = 4326;
+
     private const NUMBER = '[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?';
 
     public static function register(\PDO $pdo): void
@@ -28,17 +34,17 @@ final class Geometry
             Functions::define($pdo, $name, self::fromText(...), -1);
         }
         foreach (['Point', 'LineString', 'Polygon'] as $kind) {
-            Functions::define($pdo, 'ST_' . $kind . 'FromText', static function (?string $text, mixed $srid = 0) use ($kind): ?string {
-                $value = self::fromText($text, $srid);
+            Functions::define($pdo, 'ST_' . $kind . 'FromText', static function (?string $text, mixed $srid = 0, ?string $options = '') use ($kind): ?string {
+                $value = self::fromText($text, $srid, $options);
 
                 return $value === null || self::kind($value) === strtoupper($kind) ? $value : throw self::invalid();
             }, -1);
         }
         $read = [
             'ST_AsBinary' => self::toBinary(...), 'ST_AsWKB' => self::toBinary(...),
-            'ST_AsText' => static fn (string $value): string => self::split($value)[1], 'ST_AsWKT' => static fn (string $value): string => self::split($value)[1],
+            'ST_AsText' => static fn (string $value): string => self::write(self::stored($value)), 'ST_AsWKT' => static fn (string $value): string => self::write(self::stored($value)),
             'ST_GeometryType' => self::kind(...),
-            'ST_SRID' => static fn (string $value): string => (string) self::split($value)[0],
+            'ST_SRID' => static fn (string $value): string => (string) self::number($value, 0),
             'ST_X' => static fn (string $value): float => self::coordinates($value)[0],
             'ST_Y' => static fn (string $value): float => self::coordinates($value)[1],
         ];
@@ -47,19 +53,19 @@ final class Geometry
         }
     }
 
-    /** The text that is stored for a geometry in WKT, written like MySQL does. */
-    private static function fromText(?string $text, mixed $srid = 0): ?string
+    /** What is stored for a geometry in WKT. */
+    private static function fromText(?string $text, mixed $srid = 0, ?string $options = ''): ?string
     {
-        if ($text === null || $srid === null) {
+        if ($text === null || $srid === null || $options === null) {
             return null;
         }
         $at = 0;
-        $value = self::write(self::read($text, $at));
+        $geometry = self::read($text, $at);
         if (trim(substr($text, $at)) !== '') {
             throw self::invalid();
         }
 
-        return ((int) $srid === 0 ? '' : 'SRID=' . (int) $srid . ';') . $value;
+        return pack('V', (int) $srid) . self::binary((int) $srid === self::LATITUDE_FIRST && stripos($options, 'long-lat') === false ? self::swapped($geometry) : $geometry);
     }
 
     /** @return array{string, array} The kind, and its points, or the geometries that it has. */
@@ -164,15 +170,12 @@ final class Geometry
 
     private static function toBinary(string $value): string
     {
-        $at = 0;
-
-        return self::binary(self::read(self::split($value)[1], $at));
+        return self::binary(self::stored($value));
     }
 
     private static function kind(string $value): string
     {
-        $at = 0;
-        [$kind] = self::read(self::split($value)[1], $at);
+        [$kind] = self::stored($value);
 
         return $kind === 'GEOMETRYCOLLECTION' ? 'GEOMCOLLECTION' : $kind;
     }
@@ -180,20 +183,77 @@ final class Geometry
     /** @return array{float, float} */
     private static function coordinates(string $value): array
     {
-        $at = 0;
-        [$kind, $parts] = self::read(self::split($value)[1], $at);
+        [$kind, $parts] = self::stored($value);
 
         return $kind === 'POINT' ? $parts[0] : throw self::invalid();
     }
 
-    /** @return array{int, string} The number of the reference system, and the geometry. */
-    private static function split(string $value): array
+    /** @return array{string, array} The geometry in a stored value, like read() gives it. */
+    private static function stored(string $value): array
     {
-        return preg_match('~^SRID=(\d+);(.*)$~Ds', $value, $match) === 1 ? [(int) $match[1], $match[2]] : [0, $value];
+        $at = 4;
+        $geometry = self::parse($value, $at);
+        if ($at !== strlen($value)) {
+            throw self::invalid();
+        }
+
+        return self::number($value, 0) === self::LATITUDE_FIRST ? self::swapped($geometry) : $geometry;
     }
 
-    private static function invalid(): \RuntimeException
+    /** @return array{string, array} */
+    private static function parse(string $value, int &$at): array
     {
-        return new \RuntimeException('Invalid GIS data provided to function.');
+        $kind = array_keys(self::KINDS)[self::number($value, $at + 1) - 1] ?? null;
+        if ($kind === null || $value[$at] !== "\1") {
+            throw self::invalid();
+        }
+        $at += 5;
+        $point = static function () use ($value, &$at): array {
+            $numbers = unpack('e2', substr(str_pad($value, $at + 16), $at, 16));
+            $at += 16;
+
+            return array_values($numbers);
+        };
+        $list = static function (callable $item) use ($value, &$at): array {
+            $list = [];
+            for ($left = self::number($value, $at), $at += 4; $left > 0; --$left) {
+                if ($at >= strlen($value)) {
+                    throw self::invalid();
+                }
+                $list[] = $item();
+            }
+
+            return $list;
+        };
+        $inside = static function () use ($value, &$at): array {
+            return self::parse($value, $at);
+        };
+
+        return [$kind, match ($kind) {
+            'POINT' => [$point()],
+            'LINESTRING' => $list($point),
+            'POLYGON' => $list(static fn (): array => $list($point)),
+            'MULTIPOINT' => $list(static fn (): array => $inside()[1][0]),
+            'MULTILINESTRING', 'MULTIPOLYGON' => $list(static fn (): array => $inside()[1]),
+            default => $list($inside),
+        }];
+    }
+
+    /** The number in four bytes of a stored value. */
+    private static function number(string $value, int $at): int
+    {
+        return strlen($value) >= $at + 4 ? unpack('V', $value, $at)[1] : throw self::invalid();
+    }
+
+    /** The same geometry, or a part of one, with the two coordinates of each point in the other order. */
+    private static function swapped(array $part): array
+    {
+        return is_float($part[0] ?? null) ? [$part[1], $part[0]] : array_map(static fn (mixed $inside): mixed => is_array($inside) ? self::swapped($inside) : $inside, $part);
+    }
+
+    /** What the PDO of SQLite throws, because it may come in the middle of the rows. */
+    private static function invalid(): \PDOException
+    {
+        return new \PDOException('Invalid GIS data provided to function.');
     }
 }

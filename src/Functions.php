@@ -54,6 +54,7 @@ final class Functions
         }
         // As a number: a text would not have all its digits.
         self::define($pdo, 'mysql_round_double', self::roundDouble(...), 2);
+        self::define($pdo, 'mysql_exact', self::exact(...), 1);
         self::define($pdo, 'mysql_uuid', self::uuid(...), 0, false);
         // SQLite's GROUP_CONCAT cannot take DISTINCT and a separator together.
         if ($pdo instanceof \Pdo\Sqlite) {
@@ -639,22 +640,29 @@ final class Functions
 
     /**
      * ROUND() of a DOUBLE, as the server does it: in binary, where 1.005 * 100 is less than 100.5, and with a tie
-     * to the even number.
+     * to the even number. As a text, because SQLite writes a number like 3.0 in another one.
      */
-    public static function roundDouble(?float $number, ?int $digits): ?float
+    public static function roundDouble(?float $number, ?int $digits): ?string
     {
         if ($number === null || $digits === null) {
             return null;
         }
-        $power = 10.0 ** max(-30, min(30, $digits));
-        $scaled = $number * $power;
+        // 0.00001 is not exact, and 100000 is.
+        $power = 10.0 ** min(30, abs($digits));
+        $scaled = $digits < 0 ? $number / $power : $number * $power;
         $whole = floor($scaled);
         $rest = $scaled - $whole;
         if ($rest > 0.5 || ($rest === 0.5 && fmod($whole, 2.0) !== 0.0)) {
             ++$whole;
         }
 
-        return is_finite($scaled) ? $whole / $power : $number;
+        return Numbers::text(is_finite($scaled) ? ($digits < 0 ? $whole * $power : $whole / $power) : $number);
+    }
+
+    /** A number with the 15 digits that a float always keeps, and without the noise after them. */
+    public static function exact(?float $number): ?float
+    {
+        return $number === null ? null : (float) sprintf('%.15H', $number);
     }
 
     /**
@@ -666,6 +674,10 @@ final class Functions
     {
         if ($quoted === 'NULL') {
             return null;
+        }
+        if ($quoted[0] === 'X') {
+            // Bytes.
+            $quoted = "'" . hex2bin(substr($quoted, 2, -1));
         }
         if ($quoted[0] === "'") {
             return preg_match('~^\'\s*([+-]?\d+)~', $quoted, $integer) === 1 ? $integer[1] : '0';

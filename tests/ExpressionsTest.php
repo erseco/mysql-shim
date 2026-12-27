@@ -226,9 +226,109 @@ final class ExpressionsTest extends TestCase
             "INSERT INTO a SET d = 1.23456, x = '2024-1-5'",
             "INSERT INTO a SET d = 1.235, x = CONCAT('2024', '-1-5')",
         ];
+        yield 'digits of a sum, a product and a remainder' => [
+            'SELECT ROUND(d * 2.5, 3), ROUND(d * n, 1), ROUND(2 * n, 1), ROUND(d % 0.3, 1), ROUND(-d + 0.1, 1), ROUND(d - 0.125, 2) FROM a',
+            'SELECT ROUND(ROUND(d * 2.5, 4), 3) AS `ROUND(d * 2.5, 3)`, ROUND(ROUND(d * n, 3), 1) AS `ROUND(d * n, 1)`, ROUND(2 * n, 1), ROUND(ROUND(MOD(d, 0.3), 3), 1) AS `ROUND(d % 0.3, 1)`, ROUND(ROUND(-d + 0.1, 3), 1) AS `ROUND(-d + 0.1, 1)`, ROUND(ROUND(d - 0.125, 3), 2) AS `ROUND(d - 0.125, 2)` FROM a',
+        ];
+        yield 'digits of a quotient' => [
+            'SELECT ROUND(d / 3, 2), ROUND(n / 0.25, 2), ROUND(0.25 / n, 2), ROUND(n / 3, 2) FROM a',
+            'SELECT ROUND(ROUND(d * 1.0 / 3, 7), 2) AS `ROUND(d / 3, 2)`, ROUND(ROUND(n * 1.0 / 0.25, 4), 2) AS `ROUND(n / 0.25, 2)`, ROUND(ROUND(0.25 / n, 6), 2) AS `ROUND(0.25 / n, 2)`, ROUND(ROUND(n * 1.0 / 3, 4), 2) AS `ROUND(n / 3, 2)` FROM a',
+        ];
+        yield 'digits of a cast' => [
+            'SELECT ROUND(CAST(x AS DECIMAL(8,3)) + 0.1, 2), ROUND(CAST(x AS DECIMAL) + 0.1, 0), ROUND(CAST(x AS DECIMAL(9)) + 0.15, 1), ROUND(CAST(x AS DOUBLE), 1) FROM a',
+            'SELECT ROUND(ROUND(ROUND(x, 3) + 0.1, 3), 2) AS `ROUND(CAST(x AS DECIMAL(8,3)) + 0.1, 2)`, ROUND(ROUND(ROUND(x, 0) + 0.1, 1), 0) AS `ROUND(CAST(x AS DECIMAL) + 0.1, 0)`, ROUND(ROUND(ROUND(x, 0) + 0.15, 2), 1) AS `ROUND(CAST(x AS DECIMAL(9)) + 0.15, 1)`, MYSQL_ROUND_DOUBLE(CAST(x AS DOUBLE), 1) AS `ROUND(CAST(x AS DOUBLE), 1)` FROM a',
+        ];
+        yield 'digits of what adds or counts rows' => [
+            'SELECT ROUND(AVG(n), 2), ROUND(AVG(d), 2), ROUND(SUM(d), 1), ROUND(COUNT(*) + 0.15, 1), ROUND(ABS(d), 1) FROM a',
+            'SELECT ROUND(ROUND(AVG(n), 4), 2) AS `ROUND(AVG(n), 2)`, ROUND(ROUND(AVG(d), 7), 2) AS `ROUND(AVG(d), 2)`, ROUND(ROUND(SUM(d), 3), 1) AS `ROUND(SUM(d), 1)`, ROUND(ROUND(COUNT(*) + 0.15, 2), 1) AS `ROUND(COUNT(*) + 0.15, 1)`, ROUND(ROUND(ABS(d), 3), 1) AS `ROUND(ABS(d), 1)` FROM a',
+        ];
+        yield 'digits of what chooses a value' => [
+            'SELECT ROUND(IFNULL(d + 0.1, NULL), 1), ROUND(COALESCE(NULL, d + 0.1, 0), 1), ROUND(IF(n > 1, d + 0.1, 0.125), 2) FROM a',
+            'SELECT ROUND(ROUND(IFNULL(d + 0.1, NULL), 3), 1) AS `ROUND(IFNULL(d + 0.1, NULL), 1)`, ROUND(ROUND(COALESCE(NULL, d + 0.1, 0), 3), 1) AS `ROUND(COALESCE(NULL, d + 0.1, 0), 1)`, ROUND(ROUND(IF(n > 1, d + 0.1, 0.125), 3), 2) AS `ROUND(IF(n > 1, d + 0.1, 0.125), 2)` FROM a',
+        ];
+        yield 'digits of what is already rounded' => [
+            'SELECT ROUND(ROUND(d + 0.1, 5), 1), FORMAT(d + 0.1, 1) FROM a',
+            'SELECT ROUND(ROUND(ROUND(ROUND(d + 0.1, 3), 5), 3), 1) AS `ROUND(ROUND(d + 0.1, 5), 1)`, FORMAT(ROUND(d + 0.1, 3), 1) AS `FORMAT(d + 0.1, 1)` FROM a',
+        ];
+        yield 'a decimal that is computed, compared' => [
+            'SELECT 1 FROM a WHERE d + 0.1 = 0.3',
+            'SELECT 1 FROM a WHERE ROUND(d + 0.1, 3) = 0.3',
+        ];
+        yield 'two that are computed, compared' => [
+            'SELECT 1 FROM a WHERE d * 3 > n + 0.5',
+            'SELECT 1 FROM a WHERE ROUND(d * 3, 3) > ROUND(n + 0.5, 1)',
+        ];
+        yield 'a quotient compared' => [
+            'SELECT 1 FROM a WHERE n / 3 = 0.3',
+            'SELECT 1 FROM a WHERE MYSQL_EXACT((n * 1.0 / 3) * 1.0) = 0.3',
+        ];
+        yield 'a rounded quotient compared' => [
+            'SELECT 1 FROM a WHERE ROUND(n / 3) > 2',
+            'SELECT 1 FROM a WHERE ROUND(ROUND(ROUND(n * 1.0 / 3, 4), 0), 4) > 2',
+        ];
+        yield 'a rounded quotient and more, compared' => [
+            'SELECT 1 FROM a WHERE round(n / 3) + 1 > 2',
+            'SELECT 1 FROM a WHERE MYSQL_EXACT((ROUND(ROUND(n * 1.0 / 3, 4), 0) + 1) * 1.0) > 2',
+        ];
+        yield 'an average compared' => [
+            'SELECT n FROM a GROUP BY n HAVING AVG(d) > 1.5 AND avg(d) < 9 AND FLOOR(AVG(d)) = 2',
+            'SELECT n FROM a GROUP BY n HAVING MYSQL_EXACT((AVG(d)) * 1.0) > 1.5 AND MYSQL_EXACT((avg(d)) * 1.0) < 9 AND FLOOR(AVG(d)) = 2',
+        ];
+        yield 'twelve digits' => [
+            'SELECT 1 FROM a WHERE n + 0.123456789012 = 1',
+            'SELECT 1 FROM a WHERE ROUND(n + 0.123456789012, 12) = 1',
+        ];
+        yield 'more digits than a float has' => [
+            'SELECT 1 FROM a WHERE n + 0.1234567890123 = 1',
+            'SELECT 1 FROM a WHERE n + 0.1234567890123 = 1',
+        ];
+        yield 'a DOUBLE compared' => [
+            'SELECT 1 FROM a WHERE d + 1e0 = 0.3',
+            'SELECT 1 FROM a WHERE d + 1e0 = 0.3',
+        ];
+        yield 'a column compared as it is' => [
+            'SELECT 1 FROM a WHERE d = 0.3',
+            'SELECT 1 FROM a WHERE d = 0.3',
+        ];
+        yield 'a decimal compared with a text' => [
+            'SELECT 1 FROM a WHERE d + 0.1 = x',
+            'SELECT 1 FROM a WHERE d + 0.1 = x + 0',
+        ];
+        yield 'digits of a subquery' => [
+            'SELECT q.s FROM (SELECT SUM(d) AS s, n FROM a GROUP BY n) q WHERE q.s = 0.3 AND q.s + 0.1 = 0.4',
+            'SELECT q.s FROM (SELECT SUM(d) AS s, n FROM a GROUP BY n) q WHERE ROUND(q.s, 3) = 0.3 AND ROUND(q.s + 0.1, 3) = 0.4',
+        ];
+        yield 'an integer column gives what it holds' => [
+            'UPDATE a SET n = d, d = n + 0.1',
+            'UPDATE a SET n = d, d = ROUND(CAST(ROUND(d, 0) AS SIGNED) + 0.1, 3)',
+        ];
+        yield 'a rounded number is given' => [
+            'UPDATE a SET n = 2.5, d = n',
+            'UPDATE a SET n = 3, d = ROUND((3), 3)',
+        ];
+        yield 'a negative number is given' => [
+            'UPDATE a SET n = -3, d = n',
+            'UPDATE a SET n = -3, d = ROUND((-3), 3)',
+        ];
+        yield 'a rounded DOUBLE is given' => [
+            'UPDATE a SET n = 2.5e0, d = n',
+            'UPDATE a SET n = 2, d = ROUND((2), 3)',
+        ];
+        yield 'a text is given' => [
+            "UPDATE a SET x = '5', d = x",
+            "UPDATE a SET x = '5', d = ('5')",
+        ];
+        yield 'an integer and a qualified name' => [
+            'UPDATE a SET n = n + 1, d = a.n',
+            'UPDATE a SET n = n + 1, d = ROUND(CAST(ROUND(n + 1, 0) AS SIGNED), 3)',
+        ];
+        yield 'numbers as the column keeps them' => [
+            "INSERT INTO a (d, n) VALUES (1.23, 5), (1.234, 5), (1.2345, 1.5), ('1.2345', '1.5'), ('x1.2345', 1), ('1.2345x', 1), (-1.23456, -1.5), (.12345, 1e2)",
+            "INSERT INTO a (d, n) VALUES (1.23, 5), (1.234, 5), (1.235, 2), ('1.235', '2'), ('x1.2345', 1), ('1.2345x', 1), (-1.235, -2), (0.123, 100)",
+        ];
         yield 'as many decimals as the column' => [
             "INSERT INTO a (d) VALUES (1.234), (1.2345), ('1.2'), ('1.2345'), (12.3e1)",
-            "INSERT INTO a (d) VALUES (1.234), (1.235), ('1.2'), ('1.235'), (12.3e1)",
+            "INSERT INTO a (d) VALUES (1.234), (1.235), ('1.2'), ('1.235'), (123.000)",
         ];
         yield 'null in capitals' => [
             'INSERT INTO a (d, n) VALUES (null, null), (default, default)',
@@ -877,11 +977,12 @@ final class ExpressionsTest extends TestCase
     public function testTheQuickTestKnowsWhichColumnsMatter(): void
     {
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
-        $engine->query('CREATE TABLE t (id INT, n INT, d DECIMAL(8, 2), s VARCHAR(9), `a text` TEXT, b VARCHAR(9) COLLATE utf8mb4_bin, made DATETIME)');
+        $engine->query('CREATE TABLE t (id INT, n INT, d DECIMAL(8, 2), s VARCHAR(9), `a text` TEXT, b VARCHAR(9) COLLATE utf8mb4_bin, made DATETIME, h VARBINARY(9))');
         $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
-        $columns = ['n', 't.d', 's', '`a text`', 't . s', 'b', '`t`.`b`', 'made', '(s)', '(b)', 'LOWER(b)', "CONCAT(s, 'x')", 'COALESCE(b, s)', 'q.s',
+        $columns = ['n', 't.d', 's', '`a text`', 't . s', 'b', '`t`.`b`', 'made', 'h', '(s)', '(b)', 'LOWER(b)', "CONCAT(s, 'x')", 'COALESCE(b, s)', 'q.s',
             'BINARY s', "BINARY 'A'", "x'41'", "_binary'A'", "_utf8mb4 'A'", "'A'", 's COLLATE utf8mb4_bin'];
         $conditions = ['%s > 5', '%s<5', '%s <> 5', '%s >= -5', '%s <= .5', '%s BETWEEN 1 AND 5', '%s NOT BETWEEN n AND 5', '%s = 5', '%s IN (1, 5)', "%s > '5'", '%s < n', 'n > %s', '%s < made', '%s > 20240105',
+            "n > 5 AND %s = 'x'", "s LIKE 'a' AND 'x' = %s", "%s = _binary'x'", "b'1' = %s", 's LIKE %s', 's not rlike %s',
             "%s LIKE 'a%%'", "%s NOT LIKE 'a%%'", "%s\nLIKE 'a'", "%s REGEXP 'a'", '%s NOT RLIKE s', "'a' LIKE %s", '%s IS NULL'];
         $queries = ['SELECT id FROM t WHERE %s', "SELECT id FROM t WHERE n = 1 AND (%s OR s = 'x')", 'DELETE FROM t WHERE %s', 'UPDATE t SET n = 1 WHERE %s', 'SELECT t.id FROM t JOIN t q ON %s',
             'SELECT COUNT(*) FROM (SELECT id FROM t WHERE %s) x', 'SELECT COUNT(*) AS k FROM (SELECT s FROM t GROUP BY s) x', 'SELECT q.id FROM (SELECT b AS s, id FROM t) q WHERE %s', 'SELECT id FROM t WHERE id IN (SELECT n FROM t WHERE %s)'];
@@ -903,7 +1004,8 @@ final class ExpressionsTest extends TestCase
         self::assertSame([], $wrong);
         self::assertLessThan($total * 0.75, $passes);
 
-        foreach (["UPDATE t SET n = 5, s = 'x', d = 7, b = NULL WHERE id = 1", "SELECT id FROM t WHERE n > 5 AND s LIKE 'a%'", 'SELECT COUNT(*) AS k FROM (SELECT s FROM t GROUP BY s) x;', 'SELECT id FROM t WHERE d BETWEEN 1 AND 5 AND n < id', 'SELECT id FROM t WHERE id = 100115'] as $sql) {
+        foreach (["UPDATE t SET n = 5, s = 'x', d = 7, b = NULL WHERE id = 1", "SELECT id FROM t WHERE n > 5 AND s LIKE 'a%'", 'SELECT COUNT(*) AS k FROM (SELECT s FROM t GROUP BY s) x;', 'SELECT id FROM t WHERE d BETWEEN 1 AND 5 AND n < id',
+            "SELECT b, h FROM t WHERE s LIKE 'a%' AND t.s NOT LIKE s",  'SELECT id FROM t WHERE id = 100115'] as $sql) {
             self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan($sql), $schema), $sql);
         }
     }

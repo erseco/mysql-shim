@@ -34,6 +34,8 @@ final class Collations
         foreach (self::CASE_INSENSITIVE as $name) {
             $define($name, [self::class, 'compareIgnoringCase']);
         }
+        // For what Accents cannot give to the function of this name.
+        $define('mysql_fold', static fn (string $a, string $b): int => strcmp((string) Accents::fold($a), (string) Accents::fold($b)));
     }
 
     public static function compareIgnoringCase(string $a, string $b): int
