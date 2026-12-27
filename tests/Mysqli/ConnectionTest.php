@@ -267,9 +267,20 @@ final class ConnectionTest extends TestCase
             'SELECT 0.1 + 0.2, 0.1e0 + 0.2e0, SUM(d) + 0.1 FROM l WHERE g = 2' => [['0.3', '0.30000000000000004', '0.4']],
             'SELECT q.s FROM (SELECT SUM(x) AS s FROM l WHERE g = 1) q' => [['992.2449999999999']],
             'SELECT SUM(x), ROUND(SUM(x), 2) FROM l WHERE id > 9' => [[null, null]],
+            // An integer, which a function gets in 32 bits before PHP 8.4.
+            'SELECT SUM(IFNULL(x, 3000000000)), AVG(IF(id = 5, 3000000000, x)) FROM l WHERE id IN (1, 5)' => [['3000000752.56', '1500000376.28']],
+            'SELECT ROUND(SUM(x), 2) AS total FROM l HAVING total > 100' => [['992.54']],
+            'SELECT SUM(x) FROM l HAVING SUM(x) > 100 AND AVG(x) > 1' => [['992.545']],
+            'SELECT SUM(x) FROM l HAVING SUM(x) > 1000' => [],
+            // Only the main query, and all the ones of a UNION.
+            'WITH q AS (SELECT SUM(x) AS s FROM l) SELECT 0.1 + 0.2 FROM q' => [['0.3']],
+            'WITH q AS (SELECT g, x FROM l WHERE g = 1) SELECT SUM(x) FROM q' => [['992.2449999999999']],
+            'SELECT 1e0 UNION ALL SELECT 0.1 + 0.2' => [['1'], ['0.3']],
+            'SELECT SUM(x) FROM l WHERE g = 1 UNION ALL SELECT SUM(x) FROM l WHERE g = 2' => [['992.2449999999999'], ['0.30000000000000004']],
         ] as $sql => $rows) {
             self::assertSame($rows, $connection->query($sql)->fetch_all(), $sql);
         }
+        self::assertSame(["SUM(IF(id = 1, x, 'ñ'))" => '752.56'], $connection->query("SELECT SUM(IF(id = 1, x, 'ñ')) FROM l")->fetch_assoc());
     }
 
     public function testNumbersDoNotDependOnThePrecisionOfPhp(): void
