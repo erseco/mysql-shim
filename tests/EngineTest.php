@@ -132,6 +132,21 @@ final class EngineTest extends TestCase
         self::assertSame(1, $engine->stats()['translated']);
     }
 
+    public function testAnotherCopyOfTheTranslatorIsRefused(): void
+    {
+        // The one of the tests is loaded, and this one would do nothing without a word.
+        $copy = sys_get_temp_dir() . '/shim-translator-' . bin2hex(random_bytes(4)) . '.php';
+        copy(MYSQL_SHIM_TRANSLATOR, $copy);
+        try {
+            Engine::open(':memory:', ['translator' => $copy])->query('CREATE TABLE t (id INT)');
+            self::fail('It was accepted.');
+        } catch (\LogicException $e) {
+            self::assertSame('Another copy of the translator is loaded: ' . realpath(MYSQL_SHIM_TRANSLATOR), $e->getMessage());
+        } finally {
+            unlink($copy);
+        }
+    }
+
     public function testOpenRejectsATranslatorPathThatIsNotAFile(): void
     {
         $this->expectException(\InvalidArgumentException::class);

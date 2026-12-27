@@ -104,6 +104,10 @@ final class Engine
 
         $factory = static function (\PDO $pdo) use ($loader, $path, $database, $version): \WP_MySQL_On_SQLite {
             require_once $loader;
+            // It loads nothing when the same classes are there already, and those may not have our fixes.
+            if (realpath(\WP_MYSQL_ON_SQLITE_LOADER_PATH) !== realpath($loader)) {
+                throw new \LogicException('Another copy of the translator is loaded: ' . \WP_MYSQL_ON_SQLITE_LOADER_PATH);
+            }
             // The translator has its own defaults; keep whatever the connection already uses.
             $journal = strtoupper((string) $pdo->query('PRAGMA journal_mode')->fetchColumn());
             $timeout = (int) $pdo->query('PRAGMA busy_timeout')->fetchColumn();
