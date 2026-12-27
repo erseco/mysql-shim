@@ -1,0 +1,66 @@
+name: Experimental PDO
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/native-pdo.yml'
+      - 'tests/native/pdo/**'
+      - 'tests/reference/**'
+      - 'src/**'
+      - 'translator/**'
+      - 'bin/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  driver:
+    name: PDO bridge (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.1", "8.2", "8.3", "8.4", "8.5"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_sqlite, mbstring, curl, dom, fileinfo, xml, opcache, :pdo_mysql
+          coverage: none
+      - name: Assemble a test-only package
+        run: |
+          php -r 'if (extension_loaded("pdo_mysql")) throw new Exception("Use an isolated PHP build");'
+          sh bin/build-dist.sh "$RUNNER_TEMP/bridge"
+          cp -R tests "$RUNNER_TEMP/bridge/"
+      - name: Build and verify both PDO names
+        env:
+          CFLAGS: -O2 -Wall -Wextra -Werror -Wno-unused-parameter
+        run: |
+          cd "$RUNNER_TEMP/bridge"
+          sh tests/native/pdo/build.sh distinct
+          sh tests/native/pdo/build.sh replacement --enable-mysql-replacement
+          for opcache in 0 1; do
+            php -d opcache.enable_cli=$opcache -d extension="$PWD/distinct/modules/pdo_mysql_sqlite.so" tests/native/pdo/check.php mysql_sqlite "$opcache"
+            php -d opcache.enable_cli=$opcache -d extension="$PWD/replacement/modules/pdo_mysql_sqlite.so" tests/native/pdo/check.php mysql "$opcache"
+          done
+          php -d extension="$PWD/replacement/modules/pdo_mysql_sqlite.so" tests/native/pdo/corpus.php mysql
+      - name: Install and reopen official Omeka S with its original driver
+        if: matrix.php == '8.4'
+        run: |
+          cd "$RUNNER_TEMP/bridge"
+          curl -fsSL https://github.com/omeka/omeka-s/releases/download/v4.3.0/omeka-s-4.3.0.zip -o omeka.zip
+          echo 'b2412ba666acd5de9f6e85508878dfc819e4c202d986b16ea1ca0f8de09a2815  omeka.zip' | sha256sum --check
+          unzip -q omeka.zip
+          sh tests/native/pdo/omeka.sh "$PWD/replacement/modules/pdo_mysql_sqlite.so" omeka-s replacement
+          sh tests/native/pdo/omeka.sh "$PWD/replacement/modules/pdo_mysql_sqlite.so" omeka-s portable
+      - name: Install Common, EasyAdmin, Mapping and the Foundation theme
+        if: matrix.php == '8.4'
+        run: |
+          cd "$RUNNER_TEMP/bridge"
+          sh tests/native/pdo/addons.sh addons
+          sh tests/native/pdo/omeka.sh "$PWD/replacement/modules/pdo_mysql_sqlite.so" omeka-s replacement addons
