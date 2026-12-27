@@ -22,6 +22,7 @@ final class Schema
     private array $binary = [];
     /** @var array<string, true>|null */
     private ?array $dates = null;
+    private int $version = -1;
     /** Whether a value that does not fit its column is an error. The engine keeps it up to date. */
     public bool $strict = true;
     /** Whether a date may have a month or a day that is zero. The engine keeps it up to date too. */
@@ -70,6 +71,7 @@ final class Schema
      */
     public function hasDate(array $names): bool
     {
+        $this->refresh();
         if ($this->dates === null) {
             $dates = [];
             foreach (['main._wp_sqlite_mysql_information_schema_columns', 'temp._wp_sqlite_mysql_information_schema_tmp_columns'] as $i => $from) {
@@ -157,6 +159,21 @@ final class Schema
     private function isTemporary(string $table): bool
     {
         return $this->pdo->query("SELECT 1 FROM sqlite_temp_master WHERE type = 'table' AND name = " . $this->pdo->quote($table) . ' COLLATE NOCASE')->fetchColumn() !== false;
+    }
+
+    /** Forget everything if another connection has changed a table. */
+    public function refresh(): void
+    {
+        try {
+            $version = (int) $this->pdo->query('PRAGMA main.schema_version')->fetchColumn();
+        } catch (\PDOException) {
+            // The database is locked: the statement itself will say so.
+            return;
+        }
+        if ($version !== $this->version) {
+            $this->forget();
+            $this->version = $version;
+        }
     }
 
     /** Forget everything: a statement may have changed a table. */

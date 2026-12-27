@@ -103,6 +103,27 @@ final class SchemaTest extends TestCase
         self::assertSame(['day', 'made', 'ts', 'at', 'other'], $dates());
     }
 
+    public function testWhatAnotherConnectionChanges(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'shim');
+        [$here, $there] = [Engine::open($path, ['translator' => MYSQL_SHIM_TRANSLATOR]), Engine::open($path, ['translator' => MYSQL_SHIM_TRANSLATOR])];
+        try {
+            $here->query('CREATE TABLE one (id INT, fresh INT, n INT)');
+            self::assertSame([], $here->query('SELECT id FROM one WHERE fresh = n')->rows);
+            $there->query('CREATE TABLE two (id INT, fresh DATE, n INT)');
+            $there->query("INSERT INTO two VALUES (1, '2024-01-05', 20240105)");
+            self::assertEquals([[1]], $here->query('SELECT id FROM two WHERE fresh = n')->rows);
+            self::assertSame([], $here->query('SELECT id FROM two WHERE fresh < 3000')->rows);
+            $there->query('DROP TABLE two');
+            $there->query('CREATE TABLE two (id INT, fresh VARCHAR(20), n INT)');
+            $there->query("INSERT INTO two VALUES (1, '2024-01-05', 20240105)");
+            self::assertEquals([[1]], $here->query('SELECT id FROM two WHERE fresh < 3000')->rows);
+        } finally {
+            unset($here, $there);
+            array_map(unlink(...), glob($path . '*') ?: []);
+        }
+    }
+
     public function testTheColumnsOfATemporaryTable(): void
     {
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);

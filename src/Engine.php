@@ -59,7 +59,7 @@ final class Engine
         $this->schema->zeroInDate = $this->sqlMode !== null && preg_match('~\b(?:NO_ZERO_IN_DATE|TRADITIONAL|DEFAULT)\b~i', $this->sqlMode) !== 1;
         $this->changes = new SchemaChanges(
             $pdo,
-            $this->query(...),
+            $this->fill(...),
             fn (string $sql): string => $this->lexical ? Rewriter::rewrite($sql, SqlScanner::scan($sql), $this->schema) : $sql,
         );
         $this->ids = new InsertIds($pdo, $this->schema);
@@ -167,6 +167,14 @@ final class Engine
 
             return $this->translate($rounded, SqlScanner::scan($rounded));
         }
+    }
+
+    /** Writes the rows of a table that has just been made, and may hide another one. */
+    private function fill(string $sql): Result
+    {
+        $this->schema->forget();
+
+        return $this->query($sql);
     }
 
     /** A statement that is only for some versions of MySQL, as mysqldump writes them: /*!40101 SET … *\/. */

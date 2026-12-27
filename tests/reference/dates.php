@@ -274,6 +274,14 @@ return (static function (): array {
             }
         }
     }
+    foreach (['20240229', "'2024-2-29'", '20240229000000', "'2024-02-29 10:00:00'", '20240105', '5', "'x'", 'NULL', '20240229100000'] as $constant) {
+        foreach (['day, made', 'made, day', 'day, made, n', 'n, made, day', 'day, NULL', 'made, day, 5', "'x', day", 'DATE(made), made', 'day'] as $list) {
+            foreach (["$constant IN ($list)", "$constant NOT IN ($list)", "NOT $constant IN ($list) AND id > 1", "($constant) IN ($list) IS NULL"] as $condition) {
+                $columns[] = "SELECT id FROM x WHERE $condition";
+                $columns[] = "SELECT id, $condition AS c FROM x";
+            }
+        }
+    }
     foreach (['day', 'made', 'tm', 'n'] as $left) {
         foreach (['day', 'made', 'tm', 'n'] as $right) {
             $columns[] = "SELECT x.id, y.id AS o FROM x JOIN x y ON x.$left = y.$right";

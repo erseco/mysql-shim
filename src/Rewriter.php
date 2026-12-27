@@ -41,7 +41,7 @@ final class Rewriter
 
     /** The names in a comparison. They only matter if one is a date: a search by a key has to stay cheap. */
     private const NAMES = '~' . self::NAME . '(?=\s*(?:!?=|(?:NOT\s+)?(?:IN|BETWEEN)\b))|=\s*' . self::NAME . '|\bIN\s*\([^()]*|\bAND\s+' . self::NAME . '~i';
-    private const NAME = '(?:`[^`]*`|[\w$\x80-\xff]++)(?:\s*\.\s*(?:`[^`]*`|[\w$\x80-\xff]++))*';
+    private const NAME = '(?:`(?:[^`]|``)*`|[\w$\x80-\xff]++)(?:\s*\.\s*(?:`(?:[^`]|``)*`|[\w$\x80-\xff]++))*';
 
     /** Where the rows are compared with each other, and a function that may give text: it needs a collation. */
     private const COMPARED = '~\b(?:BY|DISTINCT|MAX|MIN)\b~i';
@@ -90,6 +90,7 @@ final class Rewriter
         $names = [];
         $rewritten = $constructs ? self::constructs($numbered, $literals, $names) : $numbered;
         if ($expressions || $names !== []) {
+            $schema?->refresh();
             $rewritten = Expressions::rewrite($rewritten, $literals, $schema, $roundIntegers, $names);
         }
         if ($rewritten === $numbered) {
@@ -124,9 +125,9 @@ final class Rewriter
             }
         }
         if ($schema !== null && preg_match_all(self::NAMES, $scan->skeleton, $compared) > 0) {
-            preg_match_all('~(?|`([^`]+)`|([\w$\x80-\xff]+))~', strtolower(implode(' ', $compared[0])), $names);
+            preg_match_all('~(?|`((?:[^`]|``)+)`|([\w$\x80-\xff]+))~', strtolower(implode(' ', $compared[0])), $names);
 
-            return $schema->hasDate($names[1]);
+            return $schema->hasDate(str_replace('``', '`', $names[1]));
         }
 
         return false;

@@ -1743,8 +1743,9 @@ final class Expressions
                 if ($column !== $left && ($type === 'time' || ($item['kind'] !== self::NUMBER && !isset($item['literal'])))) {
                     // The date is written in another way for this item, which goes in a list of its own. A constant is
                     // not a date if it gets here, but 5 may be a time.
-                    $written[$column['kind']] = $column['text'];
-                    $others[$column['kind']][] = $this->number($item) ?? $item['text'];
+                    $form = isset($column['literal']) ? $this->literals[$column['literal']] : $column['kind'];
+                    $written[$form] = $column['text'];
+                    $others[$form][] = $this->number($item) ?? $item['text'];
                 }
             }
             $isBinary = $isBinary || $this->isBinary($value['operand']);

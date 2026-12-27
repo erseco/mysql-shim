@@ -574,6 +574,25 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testAConstantInAListOfDates(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE t (id INT, day DATE, made DATETIME, `a``b` DATE, n BIGINT)');
+        $engine->query("INSERT INTO t VALUES (1, '2024-02-10', '2024-02-10 12:00:00', '2024-01-05', 20240105)");
+        foreach (['20240210 IN (day, made)', '20240210 IN (made, day)', "'2024-2-10' IN (day, made)", 'NOT 20240210 NOT IN (day, made)', '20240210120000 IN (day, made)', '`a``b` = n', 'n = t.`a``b`', 'n IN (`a``b`)'] as $condition) {
+            self::assertEquals([[1]], $engine->query("SELECT id FROM t WHERE $condition")->rows, $condition);
+        }
+    }
+
+    public function testATableMadeFromAQueryIsWrittenWithItsOwnTypes(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE x (price DECIMAL(8,1), day DATE)');
+        $engine->query("INSERT INTO x VALUES (1.25, '2024-01-01')");
+        $engine->query('CREATE TEMPORARY TABLE x SELECT 1.2645 AS price, 240105 AS day');
+        self::assertEquals([[1.2645, 240105]], $engine->query('SELECT price, day FROM x')->rows);
+    }
+
     public function testATimeIsStoredWithoutTheFractionOfASecond(): void
     {
         $engine = self::engine();
