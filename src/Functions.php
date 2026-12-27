@@ -54,6 +54,7 @@ final class Functions
         }
         // As a number: a text would not have all its digits.
         self::define($pdo, 'mysql_round_double', self::roundDouble(...), 2);
+        self::define($pdo, 'mysql_exact', self::exact(...), 1);
         self::define($pdo, 'mysql_uuid', self::uuid(...), 0, false);
         // SQLite's GROUP_CONCAT cannot take DISTINCT and a separator together.
         if ($pdo instanceof \Pdo\Sqlite) {
@@ -656,6 +657,12 @@ final class Functions
         }
 
         return Numbers::text(is_finite($scaled) ? ($digits < 0 ? $whole * $power : $whole / $power) : $number);
+    }
+
+    /** A number with the 15 digits that a float always keeps, and without the noise after them. */
+    public static function exact(?float $number): ?float
+    {
+        return $number === null ? null : (float) sprintf('%.15H', $number);
     }
 
     /**

@@ -294,6 +294,7 @@ final class FunctionsTest extends TestCase
             self::assertSame($expected, self::value('mysql_round_double(' . $arguments . ')'), $arguments);
         }
         self::assertSame(1e300, (float) self::value('mysql_round_double(1e300, 30)'));
+        self::assertSame([0.3, 41152263.05, 0.333333333333333, null], array_map(self::value(...), ['mysql_exact(0.1 + 0.2)', 'mysql_exact(123456789.15 / 3)', 'mysql_exact(1.0 / 3)', 'mysql_exact(NULL)']));
     }
 
     public function testNumbersAreRoundedAndStringsAreCut(): void

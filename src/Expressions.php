@@ -85,7 +85,7 @@ final class Expressions
         'WEEKOFYEAR' => true, 'DAY' => true, 'DAYOFMONTH' => true, 'DAYOFWEEK' => true, 'DAYOFYEAR' => true, 'WEEKDAY' => true,
         'HOUR' => true, 'MINUTE' => true, 'SECOND' => true, 'DATEDIFF' => true, 'TIMESTAMPDIFF' => true, 'UNIX_TIMESTAMP' => true,
         'TO_DAYS' => true, 'LAST_INSERT_ID' => true, 'FOUND_ROWS' => true, 'ROW_COUNT' => true, 'ROW_NUMBER' => true, 'RANK' => true,
-        'DENSE_RANK' => true, 'NTILE' => true, 'FULLTEXT_MATCH' => true, 'MYSQL_COMPARE' => true, 'REGEXP_LIKE' => true, 'REGEXP_INSTR' => true,
+        'DENSE_RANK' => true, 'NTILE' => true, 'FULLTEXT_MATCH' => true, 'MYSQL_COMPARE' => true, 'MYSQL_EXACT' => true, 'REGEXP_LIKE' => true, 'REGEXP_INSTR' => true,
     ];
 
     private const TEXT_FUNCTIONS = [
@@ -96,6 +96,9 @@ final class Expressions
         'UUID' => true, 'TO_BASE64' => true, 'FROM_BASE64' => true, 'QUOTE' => true, 'CHAR' => true, 'FORMAT' => true, 'DATE_FORMAT' => true,
         'REGEXP_REPLACE' => true, 'REGEXP_SUBSTR' => true, 'INET_NTOA' => true, 'DATABASE' => true, 'VERSION' => true,
     ];
+
+    /** Functions that write a text of their own, without the collation of the argument. */
+    private const DIGESTS = ['HEX' => true, 'MD5' => true, 'SHA' => true, 'SHA1' => true, 'SHA2' => true, 'TO_BASE64' => true];
 
     /** Functions that return one of their arguments, and how many come before those. */
     private const CHOOSERS = [
@@ -1428,7 +1431,7 @@ final class Expressions
             return $value + ['date' => $date, 'collated' => true];
         }
 
-        return $value + ['binary' => $arguments['binary']];
+        return $value + ['binary' => $arguments['binary'] && !isset(self::DIGESTS[$word])];
     }
 
     /** The values, or their kinds, that a function gives back as they are. */
@@ -2556,15 +2559,14 @@ final class Expressions
      * A number without what the binary arithmetic of SQLite adds to it or takes from it, when MySQL gives it exactly.
      *
      * @param int $needed The digits that stay without this.
-     * @param int $least  The digits to leave, at least.
      */
-    private function exact(array $value, int $needed = 0, int $least = 0): array
+    private function exact(array $value, int $needed = 0): array
     {
         $isColumn = isset($value['name']) && array_filter($this->sources($value), static fn (array $source): bool => isset($source['table'])) !== [];
         $scale = $isColumn || $value['kind'] === self::NUMBER ? 0 : $this->scale($value) ?? 0;
 
         // More digits than these are not in a REAL.
-        return $scale > $needed && $scale < 13 ? ['text' => 'ROUND(' . $value['text'] . ', ' . max($scale, $least) . ')'] + $value : $value;
+        return $scale > $needed && $scale < 13 ? ['text' => 'ROUND(' . $value['text'] . ', ' . $scale . ')'] + $value : $value;
     }
 
     /** @return array{array, array} Two values to compare: 0.1 + 0.2 is 0.3 for MySQL. */
@@ -2574,9 +2576,9 @@ final class Expressions
             return [$left, $right];
         }
         // MySQL compares a quotient with more digits than it shows: 1 / 3 is not 0.3333.
-        $digits = static fn (array $value): int => preg_match('~/|\bAVG\b~i', $value['text']) === 1 ? 9 : 0;
+        $exact = fn (array $value): array => preg_match('~/|\bAVG\s*\(~i', $value['text']) === 1 ? ['text' => 'MYSQL_EXACT(' . $value['text'] . ')'] + $value : $this->exact($value);
 
-        return [$this->exact($left, 0, $digits($left)), $this->exact($right, 0, $digits($right))];
+        return [$exact($left), $exact($right)];
     }
 
     // --------------------------------------------------------------- Helpers

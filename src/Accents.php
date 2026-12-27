@@ -106,8 +106,12 @@ final class Accents
         }
         if ($changed !== []) {
             // What another change has already written may have one of these inside.
-            $keys = array_map(static fn (int|string $key): string => strtr((string) $key, array_flip($changed)), array_keys($names));
-            $names = array_combine($keys, $names) + $changed;
+            foreach ($changed as $new => $old) {
+                $end = preg_match('~[\w$\x80-\xff]$~D', $old) === 1 ? '(?![\w$\x80-\xff])' : '';
+                $keys = array_map(static fn (int|string $key): string => (string) preg_replace_callback('~' . preg_quote($old, '~') . $end . '~', static fn (): string => $new, (string) $key), array_keys($names));
+                $names = array_combine($keys, $names);
+            }
+            $names += $changed;
         }
 
         return $sql;
@@ -139,9 +143,9 @@ final class Accents
                 $literals[] = $folded;
                 $right = "\0" . array_key_last($literals) . "\0";
             } else {
-                $right = self::folded($right, $schema);
+                $right = self::folded($right, $sql, $schema);
             }
-            $folded = self::folded($left, $schema) . $like . $right;
+            $folded = self::folded($left, $sql, $schema) . $like . $right;
             if ($m[0][1] < $from) {
                 $names[$folded] = $text;
             }
@@ -150,11 +154,12 @@ final class Accents
         }, $sql, flags: PREG_OFFSET_CAPTURE) ?? $sql;
     }
 
-    private static function folded(string $operand, Schema $schema): string
+    private static function folded(string $operand, string $sql, Schema $schema): string
     {
         $names = Rewriter::names($operand);
         if ($schema->has('number', $names)) {
-            if (!$schema->has('text', $names)) {
+            if (preg_match('~^' . self::NAME . '$~D', $operand) === 1 && !$schema->has('text', array_slice($names, -1)) && !self::hasAlias($names, $sql)) {
+                // A column with a number, which has no letters.
                 return $operand;
             }
             if (PHP_VERSION_ID < 80400 && !self::givesText($operand)) {
@@ -181,7 +186,8 @@ final class Accents
                 $changed = $start . (preg_replace_callback(
                     '~\G(\s*+)((?:[^(),]++|(\((?:[^()]++|(?3))*+\)))++)(,|$)~',
                     static function (array $item) use ($sql, $schema): string {
-                        $value = rtrim((string) preg_replace('~(?<=[\s)`])(?:ASC|DESC)\s*$~Di', '', $item[2]));
+                        // A collation that ends in _as_ci minds the accents.
+                        $value = (string) preg_replace('~(?:\s+COLLATE\s+\w+(?<!_as)_ci)?\s*(?:(?<=[\s)`])(?:ASC|DESC)\s*)?$~Di', '', $item[2], 1);
 
                         return $item[1] . (self::isText($value, $sql, $schema) ? 'mysql_fold(' . $value . ')' : $value) . substr($item[2], strlen($value)) . $item[4];
                     },
