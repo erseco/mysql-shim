@@ -19,7 +19,7 @@ final class SchemaChanges
 {
     private const VERBS = [
         'CREATE' => true, 'ALTER' => true, 'DROP' => true, 'TRUNCATE' => true, 'RENAME' => true,
-        'OPTIMIZE' => true, 'REPAIR' => true,
+        'OPTIMIZE' => true, 'REPAIR' => true, 'ANALYZE' => true, 'CHECK' => true,
     ];
 
     private const NAME = '(?:(?:`(?:[^`]|``)+`|[A-Za-z0-9_$]+)\s*\.\s*)?(?:`(?:[^`]|``)+`|[A-Za-z0-9_$]+)';

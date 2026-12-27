@@ -586,11 +586,11 @@ final class SchemaChangesTest extends TestCase
 
     public function testTheVerbsItHandles(): void
     {
-        foreach (['CREATE', 'ALTER', 'DROP', 'TRUNCATE', 'RENAME', 'OPTIMIZE', 'REPAIR'] as $verb) {
+        foreach (['CREATE', 'ALTER', 'DROP', 'TRUNCATE', 'RENAME', 'OPTIMIZE', 'REPAIR', 'ANALYZE', 'CHECK'] as $verb) {
             self::assertTrue(SchemaChanges::handles($verb), $verb);
         }
         self::assertFalse(SchemaChanges::handles('INSERT'));
-        self::assertFalse(SchemaChanges::handles('ANALYZE'));
+        self::assertFalse(SchemaChanges::handles('SHOW'));
     }
 
     public function testAGeneratedColumnIsRefused(): void

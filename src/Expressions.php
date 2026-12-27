@@ -187,6 +187,8 @@ final class Expressions
     private string $target = '';
     /** @var list<string>|null */
     private ?array $targetColumns = null;
+    /** @var array<string, array> What the statement has already given to the columns of its only table. */
+    private array $assigned = [];
     /** Whether the rows of the query being read are compared with each other: DISTINCT or UNION. */
     private bool $unique = false;
     /** Where the UNION that removes repeated rows starts, whose queries are in $queries, or null outside one. */
@@ -269,7 +271,7 @@ final class Expressions
 
     private function statement(): ?string
     {
-        [$this->at, $this->clause, $this->wrapped, $this->target, $this->targetColumns, $this->joins] = [0, '', 0, '', null, []];
+        [$this->at, $this->clause, $this->wrapped, $this->target, $this->targetColumns, $this->joins, $this->assigned] = [0, '', 0, '', null, [], []];
         $text = $this->level(true)['text'];
 
         return $this->at === $this->count ? $text : null;
@@ -814,8 +816,17 @@ final class Expressions
         $text .= $this->space();
         $value = $this->expression();
         $table = $this->target !== '' ? $this->target : $this->sources($this->column($column))[0]['table'] ?? '';
+        $name = strtolower(self::lastPart($column));
+        $stored = $this->store($value, $table, $name);
+        unset($this->assigned[$name]);
+        if (($this->target !== '' || count($this->scopes[0]['from']) === 1) && strcasecmp($stored, 'DEFAULT') !== 0) {
+            // An integer column gives the next ones what it holds, and not what it was given.
+            $this->assigned[$name] = isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value)
+                ? self::value('CAST(ROUND(' . $value['text'] . ', 0) AS SIGNED)', self::NUMERIC)
+                : ['text' => '(' . $stored . ')'] + ($value['operand'] ?? $value);
+        }
 
-        return $text . $this->store($value, $table, strtolower(self::lastPart($column)));
+        return $text . $stored;
     }
 
     /** One group of values, in VALUES. */
@@ -1273,6 +1284,10 @@ final class Expressions
 
             return ['text' => '(' . $value['text'] . ')'] + ($value['operand'] ?? $value);
         }
+        if ($this->clause === 'SET' && isset($this->assigned[$name]) && ($this->target === '' || $table === null || $table === strtolower($this->target))) {
+            // MySQL assigns from left to right, and SQLite reads the row as it was.
+            return $this->assigned[$name];
+        }
 
         return $column;
     }
@@ -1314,13 +1329,17 @@ final class Expressions
         if ($isDistinct) {
             $text .= $this->space() . $this->tokens[$this->at++] . $this->space();
         }
-        $named = $this->named;
+        [$named, $assigned] = [$this->named, $this->assigned];
+        if ($word === 'VALUES') {
+            // The row that an INSERT could not add.
+            $this->assigned = [];
+        }
         if (isset(self::AGGREGATES[$word]) || $word === 'GROUP_CONCAT') {
             // It reads the rows of the tables, and not what the query gives.
             $this->named = [];
         }
         $arguments = $this->level();
-        $this->named = $named;
+        [$this->named, $this->assigned] = [$named, $assigned];
         $inner = $arguments['text'];
         $only = count($arguments['items']) === 1 ? $arguments['items'][0] : null;
         if (($isDistinct || $word === 'MIN' || $word === 'MAX') && $this->collation($only) !== '') {

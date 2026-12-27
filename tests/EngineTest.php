@@ -74,6 +74,10 @@ final class EngineTest extends TestCase
         yield 'an index that does not exist' => ['DROP INDEX nope ON mdl_user', 1091, '42000'];
         yield 'something that does not parse' => ['SELECT 1 FROM', 1064, '42000'];
         yield 'a text in a number' => ["INSERT INTO mdl_user (name, age) VALUES ('x', 'abc')", 1366, 'HY000'];
+        yield 'a column that cannot be written' => ['INSERT INTO mdl_user (nope) VALUES (1)', 1054, '42S22'];
+        yield 'queries that do not match' => ['SELECT 1 UNION SELECT 1, 2', 1222, '21000'];
+        yield 'two columns for one value' => ['SELECT (SELECT 1, 2)', 1241, '21000'];
+        yield 'an aggregate in WHERE' => ['SELECT id FROM mdl_user WHERE SUM(id) > 1', 1111, 'HY000'];
         yield 'a parent that does not exist' => ['INSERT INTO child VALUES (99)', 1452, '23000'];
         yield 'a parent that will not exist' => ['UPDATE child SET parent_id = 99', 1452, '23000'];
         yield 'a parent that is needed' => ['DELETE FROM mdl_user', 1451, '23000'];
@@ -336,6 +340,101 @@ final class EngineTest extends TestCase
         }
 
         self::assertSame([[1]], $engine->query('SELECT COUNT(*) FROM mdl_user')->rows);
+    }
+
+    /**
+     * SQLite undoes the whole transaction when the disk is full. The statement must not run again outside it.
+     */
+    #[DataProvider('bothPaths')]
+    public function testAStatementIsNotRepeatedWhenItsTransactionIsLost(bool $passthrough): void
+    {
+        $engine = self::engine(['passthrough' => $passthrough]);
+        $engine->query('CREATE TABLE a (id INT PRIMARY KEY, n INT, body LONGTEXT)');
+        $engine->query('INSERT INTO a (id, n) VALUES (1, 1)');
+        $engine->query('START TRANSACTION');
+        $engine->query('UPDATE a SET n = 2 WHERE id = 1');
+        $body = str_repeat('x', 60000);
+        $engine->pdo()->exec('PRAGMA max_page_count = ' . ($engine->pdo()->query('PRAGMA page_count')->fetchColumn() + 20));
+        $engine->query("INSERT INTO a (id, n, body) VALUES (2, 2, '$body')");
+
+        try {
+            // It fits once the row before it is gone.
+            $engine->query("INSERT INTO a (id, n, body) VALUES (3, 3, '$body')");
+            self::fail('The disk is full.');
+        } catch (QueryException $e) {
+            self::assertSame([1114, 'HY000'], [$e->errno, $e->sqlState]);
+        }
+        $engine->query('ROLLBACK');
+
+        self::assertFalse($engine->inTransaction());
+        self::assertSame([[1, 1]], $engine->query('SELECT id, n FROM a')->rows);
+    }
+
+    public function testAnErrorOfTheStatementKeepsTheTransaction(): void
+    {
+        $engine = self::withUsers();
+        $engine->query('START TRANSACTION');
+        $engine->query("INSERT INTO mdl_user (name) VALUES ('a')");
+        foreach (["INSERT INTO mdl_user (name) VALUES ('a')", 'INSERT INTO mdl_user (name) VALUES (NULL)', 'SELECT nothing FROM mdl_user'] as $sql) {
+            try {
+                $engine->query($sql);
+                self::fail($sql);
+            } catch (QueryException) {
+                self::assertTrue($engine->inTransaction(), $sql);
+            }
+        }
+        $engine->query('COMMIT');
+
+        self::assertSame([['a']], $engine->query('SELECT name FROM mdl_user')->rows);
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function bothPaths(): iterable
+    {
+        yield 'direct' => [true];
+        yield 'translated' => [false];
+    }
+
+    /** Whatever part of the library meets it: the adapters only know this exception. */
+    public function testADatabaseThatAnotherConnectionLocksIsAMysqlError(): void
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'shim');
+        try {
+            Engine::open($path, ['translator' => MYSQL_SHIM_TRANSLATOR])->query('CREATE TABLE a (id INT PRIMARY KEY)');
+            $engine = Engine::open($path, ['translator' => MYSQL_SHIM_TRANSLATOR, 'pragmas' => ['busy_timeout = 1']]);
+            $other = new \PDO('sqlite:' . $path);
+            foreach (['before the translator is loaded', 'after it'] as $when) {
+                $other->exec('BEGIN EXCLUSIVE');
+                foreach (['INSERT INTO a (id) VALUES (1)', 'SELECT * FROM a', 'SHOW TABLES', 'DROP TABLE a', 'START TRANSACTION',
+                    'INSERT INTO a (id) VALUES (1) ON DUPLICATE KEY UPDATE id = 2'] as $sql) {
+                    try {
+                        $engine->query($sql);
+                        self::fail($sql);
+                    } catch (QueryException $e) {
+                        self::assertSame([1205, 'HY000'], [$e->errno, $e->sqlState], $sql . ' ' . $when);
+                    }
+                }
+                $other->exec('ROLLBACK');
+                self::assertSame([['a']], $engine->query('SHOW TABLES')->rows);
+            }
+            self::assertSame(1, $engine->pdo()->query('PRAGMA busy_timeout')->fetchColumn());
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function testADatabaseThatCannotBeWrittenIsAMysqlError(): void
+    {
+        $engine = self::withUsers();
+        $engine->pdo()->exec('PRAGMA query_only = 1');
+        foreach (["INSERT INTO mdl_user (name) VALUES ('a')", 'DELETE FROM mdl_user', 'CREATE TABLE b (id INT)'] as $sql) {
+            try {
+                $engine->query($sql);
+                self::fail($sql);
+            } catch (QueryException $e) {
+                self::assertSame([1290, 'HY000'], [$e->errno, $e->sqlState], $sql);
+            }
+        }
     }
 
     public function testMissingTableIsAMysqlError(): void

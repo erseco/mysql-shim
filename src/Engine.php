@@ -22,6 +22,9 @@ final class Engine
         'longtext' => true, 'json' => true,
     ];
 
+    /** The errors after which SQLite may undo the whole transaction: no memory, interrupted, input or output, full disk. */
+    private const ENDS_THE_TRANSACTION = [7, 9, 10, 13];
+
     private readonly \Closure $translatorFactory;
     private readonly bool $passthrough;
     private readonly ?string $sqlMode;
@@ -96,14 +99,15 @@ final class Engine
 
         $factory = static function (\PDO $pdo) use ($loader, $path, $database, $version): \WP_MySQL_On_SQLite {
             require_once $loader;
-            // The translator defaults to WAL; keep whatever the connection already uses.
+            // The translator has its own defaults; keep whatever the connection already uses.
             $journal = strtoupper((string) $pdo->query('PRAGMA journal_mode')->fetchColumn());
+            $timeout = (int) $pdo->query('PRAGMA busy_timeout')->fetchColumn();
 
             return new \WP_MySQL_On_SQLite(
                 'mysql-on-sqlite:path=' . $path . ';dbname=' . $database,
                 null,
                 null,
-                ['sqlite_pdo' => $pdo, 'sqlite_journal_mode' => $journal] + ($version === null ? [] : ['mysql_version' => $version]),
+                ['sqlite_pdo' => $pdo, 'sqlite_journal_mode' => $journal, 'sqlite_busy_timeout' => $timeout] + ($version === null ? [] : ['mysql_version' => $version]),
             );
         };
 
@@ -114,6 +118,15 @@ final class Engine
      * @throws QueryException When the statement fails.
      */
     public function query(string $sql): Result
+    {
+        try {
+            return $this->answer($sql);
+        } catch (\PDOException $e) {
+            throw QueryException::from($e);
+        }
+    }
+
+    private function answer(string $sql): Result
     {
         $this->ids->start();
         $sql = self::withoutVersion($sql);
@@ -149,8 +162,12 @@ final class Engine
                     ++$this->stats['direct'];
 
                     return $result;
-                } catch (\PDOException) {
+                } catch (\PDOException $e) {
                     // SQLite undoes a failed statement. The translator gives the MySQL verdict.
+                    if (in_array($e->errorInfo[1] ?? null, self::ENDS_THE_TRANSACTION, true)) {
+                        $this->endLostTransaction();
+                        throw $e;
+                    }
                 }
             }
         }
@@ -233,6 +250,18 @@ final class Engine
         $rows = $statement->rowCount();
 
         return Result::done($rows, $kind === PassthroughPolicy::INSERT ? $this->ids->after($scan->skeleton, $rows) : $this->ids->given());
+    }
+
+    /**
+     * The translator would run the statement again outside the transaction that SQLite has undone. Undoing it here
+     * does no harm if it was, and tells the translator, which only asks SQLite from PHP 8.4.
+     */
+    private function endLostTransaction(): void
+    {
+        try {
+            $this->translator?->query('ROLLBACK');
+        } catch (\PDOException) {
+        }
     }
 
     /** With autocommit off, a transaction starts with the first statement after the previous one. */

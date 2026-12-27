@@ -20,9 +20,9 @@ if ($trace === '' || !is_file($engine)) {
 
 $source = (string) file_get_contents($engine);
 foreach ([
-    ['public function query(string $sql): Result', "public function query(string \$sql): Result\n    {\n        return Trace::record(\$this, \$sql, \$this->answer(...));\n    }\n\n    private function answer(string \$sql): Result"],
+    ['return $this->answer($sql);', 'return Trace::record($this, $sql, $this->answer(...));'],
     ['return $this->query($sql);', 'return $this->answer($sql);'],
-    ['} catch (\PDOException) {', "} catch (\\PDOException \$e) {\n                    Trace::\$refused = \$e->getMessage();"],
+    ['// SQLite undoes a failed statement. The translator gives the MySQL verdict.', 'Trace::$refused = $e->getMessage();'],
 ] as [$from, $to]) {
     if (substr_count($source, $from) !== 1) {
         fwrite(STDERR, "Not instrumented: Engine.php has changed, or it already is. Missing: $from\n");

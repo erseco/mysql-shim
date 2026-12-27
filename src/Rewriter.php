@@ -53,6 +53,9 @@ final class Rewriter
     /** What a statement that writes has when a value may need rounding: decimals or an expression. */
     private const ROUNDED = '~\d\.\d|\.\d|\bSELECT\b|[=,(]\s*(?!VALUES\b)[A-Za-z_]\w*\s*\(|=\s*\(~i';
 
+    /** An assignment after another one, whose value may have a column that the first one changed. */
+    private const ASSIGNED = '~,\s*' . self::NAME . '\s*=\s*(?!NULL\b|\?|\d+\s*(?:,|WHERE\b|$))~i';
+
     /** A string literal in the numbered skeleton: NUL, its index, NUL. */
     private const LITERAL = '\x00\d+\x00';
 
@@ -116,7 +119,7 @@ final class Rewriter
             return true;
         }
         $writes = isset($statement[2]);
-        if ($writes && preg_match(self::ROUNDED, $scan->skeleton) === 1) {
+        if ($writes && (preg_match(self::ROUNDED, $scan->skeleton) === 1 || preg_match(self::ASSIGNED, $scan->skeleton) === 1)) {
             return true;
         }
         foreach ($scan->literals as $literal) {

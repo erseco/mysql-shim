@@ -186,8 +186,9 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
   number.
 - The date that `DATE_ADD()` gives is not equal to one without zeros, as `'2024-1-6'`.
 - `INSERT()`, the function, and `XOR` are errors.
-- `UPDATE t SET a = 1, b = a` stores the old `a` in `b`, as standard SQL says.
-  MySQL stores 1.
+- A full disk undoes the whole transaction, and not only the statement that fails with
+  error 1114. When a row references another one twice, once with `ON DELETE CASCADE`,
+  which of the two foreign keys counts first may not be the same.
 - `ADD COLUMN … AFTER` and `FIRST` put the column at the end, which shows in
   `SELECT *` and in an `INSERT` without a list of columns. Dropping a column, an
   index or a foreign key that does not exist is not an error.
