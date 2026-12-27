@@ -1,0 +1,198 @@
+[
+  {
+    "app": "facturascripts",
+    "backend": "portable",
+    "core_zstd": 5025075,
+    "files": [
+      {
+        "name": "php-worker.bundle.js",
+        "bytes": 3740447,
+        "sha256": "b10fb1dcd170129e8e6bfda56e38068abeb50284ed2e4294e4cdd9e4057e279e",
+        "gzip9": 791512,
+        "brotli6": 229264
+      },
+      {
+        "name": "php_8_3-JEJT4WEZ.wasm",
+        "bytes": 18067183,
+        "sha256": "a972cfc5352ecd7b4bd8b93f23cbf5f2cc6bf4139165a2a6cef2d59e86032bee",
+        "gzip9": 6975532,
+        "brotli6": 5953231
+      }
+    ]
+  },
+  {
+    "app": "facturascripts",
+    "backend": "accelerated",
+    "core_zstd": 5024199,
+    "files": [
+      {
+        "name": "php-worker.bundle.js",
+        "bytes": 3740572,
+        "sha256": "74cc78ceab5fca737f20662788ed4f6291ab792f833acc90928b3cad4a567df4",
+        "gzip9": 791553,
+        "brotli6": 229316
+      },
+      {
+        "name": "bridge/manifest.json",
+        "bytes": 180,
+        "sha256": "3b99122819d305b1a71738412e8df5ab676ffb450e5d4a5a9a0afd680c2e86ad",
+        "gzip9": 142,
+        "brotli6": 126
+      },
+      {
+        "name": "bridge/mysql_sqlite_bridge-php8.3-jspi.so",
+        "bytes": 13727,
+        "sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+        "gzip9": 6496,
+        "brotli6": 6237
+      },
+      {
+        "name": "php_8_3-JEJT4WEZ.wasm",
+        "bytes": 18067183,
+        "sha256": "a972cfc5352ecd7b4bd8b93f23cbf5f2cc6bf4139165a2a6cef2d59e86032bee",
+        "gzip9": 6975532,
+        "brotli6": 5953231
+      }
+    ]
+  },
+  {
+    "app": "omeka-s",
+    "backend": "portable",
+    "core_zstd": 9978138,
+    "files": [
+      {
+        "name": "php-worker.bundle.js",
+        "bytes": 3866735,
+        "sha256": "445979400e8571c5276fe8d3640ca30b5d78e36a01241a280f1f115f3febdb99",
+        "gzip9": 824827,
+        "brotli6": 258991
+      },
+      {
+        "name": "intl-RG73DHLM.so",
+        "bytes": 5511013,
+        "sha256": "0d25067f43dfec2508b14a2afa06c0f8233b12464a3538752abb5ddeb2cef976",
+        "gzip9": 1517273,
+        "brotli6": 1331971
+      },
+      {
+        "name": "php_8_3-JEJT4WEZ.wasm",
+        "bytes": 18067183,
+        "sha256": "a972cfc5352ecd7b4bd8b93f23cbf5f2cc6bf4139165a2a6cef2d59e86032bee",
+        "gzip9": 6975532,
+        "brotli6": 5953231
+      }
+    ]
+  },
+  {
+    "app": "omeka-s",
+    "backend": "accelerated",
+    "core_zstd": 9978353,
+    "files": [
+      {
+        "name": "php-worker.bundle.js",
+        "bytes": 3866860,
+        "sha256": "2364fb76c06ae570fcee3674d4522e54a2df1db68679be68716adfb803849451",
+        "gzip9": 824879,
+        "brotli6": 259044
+      },
+      {
+        "name": "bridge/manifest.json",
+        "bytes": 180,
+        "sha256": "3b99122819d305b1a71738412e8df5ab676ffb450e5d4a5a9a0afd680c2e86ad",
+        "gzip9": 142,
+        "brotli6": 126
+      },
+      {
+        "name": "bridge/mysql_sqlite_bridge-php8.3-jspi.so",
+        "bytes": 13727,
+        "sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+        "gzip9": 6496,
+        "brotli6": 6237
+      },
+      {
+        "name": "intl-RG73DHLM.so",
+        "bytes": 5511013,
+        "sha256": "0d25067f43dfec2508b14a2afa06c0f8233b12464a3538752abb5ddeb2cef976",
+        "gzip9": 1517273,
+        "brotli6": 1331971
+      },
+      {
+        "name": "php_8_3-JEJT4WEZ.wasm",
+        "bytes": 18067183,
+        "sha256": "a972cfc5352ecd7b4bd8b93f23cbf5f2cc6bf4139165a2a6cef2d59e86032bee",
+        "gzip9": 6975532,
+        "brotli6": 5953231
+      }
+    ]
+  },
+  {
+    "app": "moodle",
+    "backend": "portable",
+    "core_zstd": 57263962,
+    "files": [
+      {
+        "name": "php-worker.bundle.js",
+        "bytes": 4014006,
+        "sha256": "eb21a3753da8e93abf408433b5635136753b6e73a7d8410ddcdb2e34957001b5",
+        "gzip9": 860518,
+        "brotli6": 289529
+      },
+      {
+        "name": "intl-RG73DHLM.so",
+        "bytes": 5511013,
+        "sha256": "0d25067f43dfec2508b14a2afa06c0f8233b12464a3538752abb5ddeb2cef976",
+        "gzip9": 1517273,
+        "brotli6": 1331971
+      },
+      {
+        "name": "php_8_3-JEJT4WEZ.wasm",
+        "bytes": 18067183,
+        "sha256": "a972cfc5352ecd7b4bd8b93f23cbf5f2cc6bf4139165a2a6cef2d59e86032bee",
+        "gzip9": 6975532,
+        "brotli6": 5953231
+      }
+    ]
+  },
+  {
+    "app": "moodle",
+    "backend": "accelerated",
+    "core_zstd": 57266378,
+    "files": [
+      {
+        "name": "php-worker.bundle.js",
+        "bytes": 4014256,
+        "sha256": "6e385b5e47b95ab81dd1d033bf59afe8b1f717ef0b407f2bafbcc4ae5339b1a7",
+        "gzip9": 860565,
+        "brotli6": 289574
+      },
+      {
+        "name": "bridge/manifest.json",
+        "bytes": 180,
+        "sha256": "3b99122819d305b1a71738412e8df5ab676ffb450e5d4a5a9a0afd680c2e86ad",
+        "gzip9": 142,
+        "brotli6": 126
+      },
+      {
+        "name": "bridge/mysql_sqlite_bridge-php8.3-jspi.so",
+        "bytes": 13727,
+        "sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+        "gzip9": 6496,
+        "brotli6": 6237
+      },
+      {
+        "name": "intl-RG73DHLM.so",
+        "bytes": 5511013,
+        "sha256": "0d25067f43dfec2508b14a2afa06c0f8233b12464a3538752abb5ddeb2cef976",
+        "gzip9": 1517273,
+        "brotli6": 1331971
+      },
+      {
+        "name": "php_8_3-JEJT4WEZ.wasm",
+        "bytes": 18067183,
+        "sha256": "a972cfc5352ecd7b4bd8b93f23cbf5f2cc6bf4139165a2a6cef2d59e86032bee",
+        "gzip9": 6975532,
+        "brotli6": 5953231
+      }
+    ]
+  }
+]

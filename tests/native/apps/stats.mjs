@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+
+const sorted = x => [...x].sort((a, b) => a - b);
+export function median(values) {
+  const x = sorted(values);
+  const mid = Math.floor(x.length / 2);
+  return x.length % 2 ? x[mid] : (x[mid - 1] + x[mid]) / 2;
+}
+
+export function stats(values) {
+  assert.ok(values.length > 0 && values.every(Number.isFinite));
+  const m = median(values);
+  return { n: values.length, median: m, p95: sorted(values)[Math.ceil(values.length * 0.95) - 1],
+    mad: median(values.map(value => Math.abs(m - value))) };
+}
+
+// Compare like-numbered blocks. For repeated warm requests the block median
+// is one observation. Never count them as independent browser starts.
+export function paired(control, candidate) {
+  assert.ok(control.length && control.length === candidate.length);
+  const delta = control.map((value, i) => value - candidate[i]);
+  const percent = control.every(x => x > 0) ? stats(delta.map((d, i) => 100 * d / control[i])) : null;
+  return { paired_reduction: stats(delta), paired_reduction_pct: percent,
+    pairs_lower: delta.filter(value => value > 0).length };
+}
