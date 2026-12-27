@@ -42,6 +42,11 @@ static PHP_FUNCTION(mysql_sqlite_bridge_stats)
     add_assoc_long(return_value, "comparisons", BRIDGE_G(comparisons));
     add_assoc_long(return_value, "functions", BRIDGE_G(functions));
     add_assoc_long(return_value, "unicode", BRIDGE_G(unicode));
+    add_assoc_long(return_value, "native_unicode", BRIDGE_G(native_unicode));
+    add_assoc_long(return_value, "native_folds", BRIDGE_G(native_folds));
+#ifdef BRIDGE_BENCH_LIBRARIES
+    add_assoc_long(return_value, "library_errors", BRIDGE_G(library_errors));
+#endif
 }
 
 static const zend_function_entry bridge_functions[] = {

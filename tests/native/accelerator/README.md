@@ -2,6 +2,8 @@
 
 Keep the portable implementation as the default. The largest gains here occur in large ASCII batches or functions called once per row. The three recorded applications spend much of their time elsewhere. This prototype changes no package source, application or production build.
 
+The [Unicode follow-up](../unicode/) adds an explicit `unicode` option alongside `collations`. The original five-option default stays unchanged. The Makefile now generates `weights.h` with the target PHP minor before compiling. Manual builds need that header beside `callbacks.c`.
+
 ## Run locally
 
 Use a disposable checkout, a C11 compiler, make, autoconf, pkg-config, PHP 8.1–8.5 with matching phpize and headers, PDO SQLite, mbstring, Composer, curl and unzip. Use the same SQLite library and headers as PDO. On Homebrew, check `otool -L "$(command -v php)"` and set `PKG_CONFIG_PATH="$(brew --prefix sqlite)/lib/pkgconfig"` for the Homebrew SQLite build. The optional live comparison also needs Docker and PDO MySQL.

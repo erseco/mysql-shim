@@ -16,6 +16,10 @@ enum operation { FOLD, LOWER, UPPER, SOUNDEX, OP_COUNT };
 
 ZEND_BEGIN_MODULE_GLOBALS(mysql_sqlite_bridge)
     zend_ulong scans, classifications, plain, comparisons, functions, unicode, connections;
+    zend_ulong native_unicode, native_folds;
+#ifdef BRIDGE_BENCH_LIBRARIES
+    zend_ulong library_errors;
+#endif
     zend_function *methods[OP_COUNT];
     int open_flags;
 ZEND_END_MODULE_GLOBALS(mysql_sqlite_bridge)

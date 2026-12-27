@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/native-accelerator.yml"
       - "tests/native/accelerator/**"
+      - "tests/native/unicode/**"
       - "tests/reference/**"
       - "tests/workload/**"
       - "src/**"
@@ -81,6 +82,7 @@ jobs:
           cd /tmp
           src=/source/tests/native/accelerator
           cp "$src"/*.c "$src"/*.h "$src"/config.m4 .
+          php /source/tests/native/unicode/generate.php > weights.h
           phpize
           ./configure --enable-mysql-sqlite-bridge
           make

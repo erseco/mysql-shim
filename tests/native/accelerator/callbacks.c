@@ -12,7 +12,7 @@ SQLITE_EXTENSION_INIT1
 # include <sqlite3.h>
 #endif
 
-enum { FUNCTIONS = 1, COLLATIONS = 2 };
+enum { FUNCTIONS = 1, COLLATIONS = 2, NATIVE_WEIGHTS = 4 };
 
 static const struct callback {
     const char *sql, *method;
@@ -23,6 +23,7 @@ static const struct callback {
     { "upper", "upper", UPPER },
     { "mysql_soundex", "soundex", SOUNDEX },
 };
+static const struct callback native_fold = { "mysql_fold", NULL, FOLD };
 
 /* SQLite's auto-extension list is process-wide. Leave other threads and nested PHP calls alone. */
 #if defined(BRIDGE_WASM) || defined(PHP_WIN32)
@@ -40,6 +41,11 @@ static unsigned char lower(unsigned char c)
 {
     return c >= 'A' && c <= 'Z' ? c + 32 : c;
 }
+
+#include "unicode.h"
+#ifdef BRIDGE_BENCH_LIBRARIES
+# include "libraries.h"
+#endif
 
 /* Reuse the exact PHP weights for non-ASCII, including contextual casing and invalid UTF-8. */
 static zend_string *unicode(enum operation op, const unsigned char *text, int len)
@@ -104,11 +110,12 @@ static int compare(void *db, int na, const void *a, int nb, const void *b)
     return difference;
 }
 
-static zend_string *convert(enum operation op, const unsigned char *text, int len)
+static zend_string *convert(const struct callback *callback, const unsigned char *text, int len)
 {
+    enum operation op = callback->op;
     for (int i = 0; i < len; i++) {
         if (text[i] & 0x80) {
-            return unicode(op, text, len);
+            return callback == &native_fold ? fold_string(text, len) : unicode(op, text, len);
         }
     }
 
@@ -182,7 +189,7 @@ static void scalar(sqlite3_context *ctx, int argc, sqlite3_value **argv)
         return;
     }
     int len = number ? (int)ZSTR_LEN(number) : sqlite3_value_bytes(arg);
-    zend_string *out = convert(op, text, len);
+    zend_string *out = convert(callback, text, len);
     if (number) zend_string_release(number);
     if (UNEXPECTED(!out)) {
         sqlite3_result_error(ctx, "Bridge text callback failed", -1);
@@ -207,8 +214,9 @@ static int install(sqlite3 *db, char **error, const sqlite3_api_routines *api)
 #endif
     if (flags & FUNCTIONS) {
         for (size_t i = 0; i < sizeof(callbacks) / sizeof(callbacks[0]); i++) {
-            int rc = sqlite3_create_function_v2(db, callbacks[i].sql, 1, SQLITE_UTF8,
-                (void *)&callbacks[i], scalar, NULL, NULL, NULL);
+            const struct callback *callback = i == FOLD && (flags & NATIVE_WEIGHTS) ? &native_fold : &callbacks[i];
+            int rc = sqlite3_create_function_v2(db, callback->sql, 1, SQLITE_UTF8,
+                (void *)callback, scalar, NULL, NULL, NULL);
             if (rc != SQLITE_OK) {
                 return rc;
             }
@@ -216,12 +224,22 @@ static int install(sqlite3 *db, char **error, const sqlite3_api_routines *api)
     }
     if (flags & COLLATIONS) {
         const char *names[] = { "mysql_fold", "utf8mb4_bin", "utf8mb3_bin", "utf8_bin", "ascii_bin", "latin1_bin" };
-        for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        for (size_t i = (flags & NATIVE_WEIGHTS) != 0; i < sizeof(names) / sizeof(names[0]); i++) {
             int rc = sqlite3_create_collation_v2(db, names[i], SQLITE_UTF8, db, i ? binary : compare, NULL);
             if (rc != SQLITE_OK) {
                 return rc;
             }
         }
+    }
+    if (flags & NATIVE_WEIGHTS) {
+        for (size_t i = 0; i < sizeof(folded_names) / sizeof(folded_names[0]); i++) {
+            int rc = sqlite3_create_collation_v2(db, folded_names[i].name, SQLITE_UTF8,
+                (void *)&folded_names[i], folded_compare, NULL);
+            if (rc != SQLITE_OK) return rc;
+        }
+#ifdef BRIDGE_BENCH_LIBRARIES
+        return benchmark_collations(db);
+#endif
     }
     return SQLITE_OK;
 }
@@ -248,10 +266,16 @@ PHP_FUNCTION(mysql_sqlite_bridge_open)
         zend_argument_value_error(1, "must be an explicit sqlite: DSN");
         RETURN_THROWS();
     }
-    if (flags <= 0 || flags > (FUNCTIONS | COLLATIONS)) {
-        zend_argument_value_error(2, "must enable functions (1), collations (2) or both (3)");
+    if (flags <= 0 || (flags > 3 && flags != 6 && flags != 7)) {
+        zend_argument_value_error(2, "must enable functions (1), collations (2) or both (3), optionally with native weights (6 or 7)");
         RETURN_THROWS();
     }
+#ifdef BRIDGE_BENCH_LIBRARIES
+    if (!zend_string_equals_literal(dsn, "sqlite::memory:")) {
+        zend_argument_value_error(1, "library comparisons require a disposable in-memory database");
+        RETURN_THROWS();
+    }
+#endif
 
     zend_class_entry *pdo = zend_hash_str_find_ptr(EG(class_table), ZEND_STRL("pdo"));
     if (!pdo || pdo->type != ZEND_INTERNAL_CLASS || opening) {
@@ -259,6 +283,7 @@ PHP_FUNCTION(mysql_sqlite_bridge_open)
         RETURN_THROWS();
     }
     for (size_t i = 0; i < ((flags & FUNCTIONS) ? OP_COUNT : 1); i++) {
+        if (i == FOLD && (flags & NATIVE_WEIGHTS)) continue;
         const char *class_name = i == FOLD ? "MysqlShim\\Accents" : "MysqlShim\\Functions";
         zend_string *name = zend_string_init(class_name, strlen(class_name), false);
         zend_class_entry *ce = zend_lookup_class(name);

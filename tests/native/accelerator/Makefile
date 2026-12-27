@@ -6,11 +6,12 @@ PHP ?= php
 RUN := $(PHP) -d extension=$(EXT) -d opcache.enable_cli=0 -d memory_limit=1G
 CFLAGS ?= -O2 -Wall -Wextra -Werror -Wno-unused-parameter
 
-.PHONY: build dist test bench reference memcheck
+.PHONY: build dist test unicode bench reference memcheck
 
 build:
 	mkdir -p $(BUILD)
-	cp bridge.c scanner.c callbacks.c php_mysql_sqlite_bridge.h config.m4 $(BUILD)
+	cp bridge.c scanner.c callbacks.c php_mysql_sqlite_bridge.h unicode.h config.m4 $(BUILD)
+	$(PHP) ../unicode/generate.php > $(BUILD)/weights.h
 	cd $(BUILD) && phpize && ./configure --enable-mysql-sqlite-bridge CFLAGS="$(CFLAGS)" $(CONFIGURE_FLAGS)
 	$(MAKE) -C $(BUILD)
 
@@ -21,13 +22,24 @@ dist:
 test: build dist
 	php $(ROOT)/tests/smoke.php "$(DIST)"
 	$(RUN) differential.php $(TRACES)
-	$(RUN) errors.php
+	$(RUN) ../unicode/errors.php
 	$(RUN) verify.php "$(DIST)"
 	php -d extension=$(EXT) -d opcache.enable_cli=1 verify.php "$(DIST)"
 	mkdir -p $(ROOT)/build/under-test
 	cp -R $(DIST)/src $(ROOT)/build/under-test/
 	if test -f $(ROOT)/translator/load.php; then cp -R $(DIST)/translator $(ROOT)/build/under-test/; fi
 	cd $(ROOT) && $(RUN) vendor/bin/phpunit --bootstrap tests/native/accelerator/bootstrap.php
+	$(MAKE) unicode
+
+unicode:
+	$(RUN) ../unicode/check.php "$(DIST)" hybrid
+	cd $(ROOT) && sh bin/build-dist.sh "$(DIST)-unicode"
+	php enable.php "$(DIST)-unicode" collations,unicode
+	php ../unicode/check.php "$(DIST)-unicode" php
+	$(RUN) ../unicode/check.php "$(DIST)-unicode" native
+	cd $(ROOT) && sh bin/build-dist.sh "$(DIST)-unicode-functions"
+	php enable.php "$(DIST)-unicode-functions" functions,collations,unicode
+	$(RUN) ../unicode/check.php "$(DIST)-unicode-functions" native-functions
 
 bench:
 	$(RUN) bench.php "$(EXT)"
