@@ -334,6 +334,17 @@ final class ExpressionsTest extends TestCase
                 "WITH q (i, k, d, m) AS (SELECT * FROM $from) SELECT 1 FROM q WHERE k + 0 > 5 AND (REPLACE(d, '-', '') + 0) > 3000 AND m > '5'",
             ];
         }
+        foreach (["JOIN (b JOIN c ON b.name = c.t AND day <> 'x') USING (day)", "NATURAL JOIN (b JOIN c ON b.name = c.t AND day <> 'x')", 'JOIN b USING (day)', 'NATURAL LEFT JOIN b'] as $join) {
+            $from = "(SELECT x, CONCAT(day, '') AS day FROM a) p $join";
+            yield "a column with two types that two tables share is the one of the first: $join" => [
+                "SELECT 1 FROM $from WHERE day > 5",
+                str_replace("day <> 'x'", "day COLLATE NOCASE <> 'x'", "SELECT 1 FROM $from WHERE day + 0 > 5"),
+            ];
+        }
+        yield 'a column of a union keeps its name' => [
+            'SELECT c.t, (c.t), `c`.`t`, ((t)) FROM c UNION SELECT bin, bin, bin, bin FROM c',
+            'SELECT c.t COLLATE `BINARY` AS `t`, (c.t) COLLATE `BINARY` AS `t`, `c`.`t` COLLATE `BINARY` AS `t`, ((t)) COLLATE `BINARY` AS `t` FROM c UNION SELECT bin, bin, bin, bin FROM c',
+        ];
         yield 'the second query of a union reads the names outside' => [
             'SELECT 1 FROM a WHERE EXISTS (SELECT 1 FROM (SELECT x AS day FROM a) q WHERE day > 5 UNION (SELECT 1 FROM b WHERE day = 20240105))',
             "SELECT 1 FROM a WHERE EXISTS (SELECT 1 FROM (SELECT x AS day FROM a) q WHERE day + 0 > 5 UNION SELECT 1 FROM b WHERE day = '2024-01-05')",

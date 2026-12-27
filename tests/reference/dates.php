@@ -259,6 +259,29 @@ return (static function (): array {
     }
 
     // The names that a query gives, in the subqueries of its HAVING and its ORDER BY.
+    // Columns that two tables share with different types, and names that a statement does not give.
+    $shared = [];
+    [$dates, $texts, $numbers] = ['(SELECT day, id FROM u) p', "(SELECT id AS i, CONCAT(day, '') AS day, name AS w FROM u) r", '(SELECT id AS j, id * 1000 AS v FROM u) s'];
+    foreach (['day = 20240105', "day = '2024-1-5'", 'day > 20240106', 'day <= 240105', 'day IN (20240105, 5)', 'day BETWEEN 3000 AND 20240105', 'day + 0 > 20240105', 'YEAR(day) = 2024', 'NOT day < 20240229'] as $condition) {
+        foreach (["$dates JOIN $texts USING (day)", "$dates NATURAL JOIN $texts", "$dates LEFT JOIN $texts USING (day)", "$dates JOIN ($texts JOIN $numbers ON i = j) USING (day)", "$dates JOIN ($numbers JOIN $texts ON i = j AND day <> 'x') USING (day)", "$dates NATURAL JOIN ($texts JOIN $numbers ON i = j AND day > '1')", "($dates JOIN $numbers ON id = j) JOIN $texts USING (day)"] as $from) {
+            $shared[] = "SELECT id FROM $from WHERE $condition";
+            $shared[] = "SELECT id, day FROM $from HAVING $condition";
+            $shared[] = "SELECT q.day FROM (SELECT p.day FROM $from) q WHERE $condition";
+        }
+        foreach (["$dates JOIN ($numbers JOIN $texts ON i = j) USING (day)" => 'day, id, j, v, i, w', "$dates JOIN ($texts JOIN $numbers ON i = j) USING (day)" => 'day, id, i, w, j, v', "$dates NATURAL JOIN ($texts JOIN $numbers ON i = j)" => 'day, id, i, w, j, v'] as $from => $names) {
+            $shared[] = "WITH z ($names) AS (SELECT * FROM $from) SELECT id, v FROM z WHERE $condition AND v > '900' AND w <> 5";
+        }
+        foreach (['(u.day)', 'u.day', '`u`.`day`', '((day))'] as $written) {
+            $shared[] = "SELECT q.day FROM (SELECT $written FROM u UNION SELECT u.ts FROM m u) q WHERE $condition";
+            $shared[] = "SELECT q.day FROM (SELECT DISTINCT $written FROM u WHERE $condition) q WHERE $condition";
+        }
+    }
+    foreach (['u.name', '`u`.`name`', '(u.name)', 'name'] as $written) {
+        $shared[] = "SELECT q.name FROM (SELECT $written FROM u UNION SELECT m.name FROM m) q";
+        $shared[] = "WITH q AS (SELECT $written FROM u UNION SELECT (m.name) FROM m) SELECT name FROM q WHERE name = 'ANA'";
+        $shared[] = "SELECT q.name FROM (SELECT DISTINCT $written FROM u WHERE id > '0') q WHERE q.name LIKE 'a%'";
+    }
+
     $given = [];
     foreach ([
         'n + 0' => ["c > '9'", 'c = 5', "c BETWEEN '5' AND '10'", "c IN ('5', 240101)"], 'day' => ['c = 20240105', 'c < 3000', 'c <= 20240229', "c IN ('2024-1-5', 20231231)"], 'made' => ['c > 20240105', "c <= '2024-01-05'", 'c = 20231231'],
@@ -350,6 +373,7 @@ return (static function (): array {
         'values of subqueries' => ['setup' => $tables, 'statements' => $values],
         'columns of subqueries' => ['setup' => $tables, 'statements' => $renamed],
         'names in subqueries' => ['setup' => $tables, 'statements' => $given],
+        'names that two tables share' => ['setup' => $tables, 'statements' => $shared],
         'stored' => ['setup' => $tables, 'statements' => $stored],
         'stored, not strict' => ['setup' => array_merge($tables, ["SET sql_mode = ''"]), 'statements' => $zeros],
         'stored, strict without NO_ZERO_IN_DATE' => ['setup' => array_merge($tables, ["SET sql_mode = 'STRICT_ALL_TABLES'"]), 'statements' => $zeros],

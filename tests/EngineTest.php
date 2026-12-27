@@ -449,6 +449,26 @@ final class EngineTest extends TestCase
         self::assertEquals([[3], [4]], $engine->query('SELECT u.id + 1 AS n FROM u JOIN m ON m.id = u.id GROUP BY u.id, m.n HAVING n > 50 ORDER BY 1')->rows);
     }
 
+    public function testAColumnThatTwoTablesShareIsTheOneOfTheFirst(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE a (id INT, day DATE, name VARCHAR(20)) COLLATE=utf8mb4_general_ci');
+        $engine->query('CREATE TABLE b (j INT, day VARCHAR(20), name VARCHAR(20) COLLATE utf8mb4_bin) COLLATE=utf8mb4_general_ci');
+        $engine->query('CREATE TABLE c (k INT, z DATE, w VARCHAR(20))');
+        $engine->query("INSERT INTO a VALUES (1, '2024-01-05', 'Ana'), (2, '2024-02-29', 'bob')");
+        $engine->query("INSERT INTO b VALUES (1, '2024-01-05', 'Ana'), (2, '2024-02-29', 'bob')");
+        $engine->query("INSERT INTO c VALUES (1, '2024-01-05', '-10'), (2, '2024-02-29', '10')");
+        $rows = static fn (string $sql): array => $engine->query($sql)->rows;
+
+        foreach (['JOIN b USING (day)', 'NATURAL JOIN b', "JOIN (b JOIN c ON j = k AND day <> 'x') USING (day)", "NATURAL JOIN (b JOIN c ON j = k AND day <> 'x')"] as $join) {
+            self::assertEquals([[1]], $rows("SELECT id FROM a $join WHERE day = 20240105"), $join);
+            self::assertEquals([[20240229]], $rows("SELECT day + 0 FROM a $join WHERE day > 20240106"), $join);
+        }
+        self::assertEquals([[1]], $rows("SELECT id FROM a JOIN b USING (name) WHERE name LIKE 'ANA'"));
+        self::assertEquals([[2, 10]], $rows('WITH q (day, i, j, n, k, z, w) AS (SELECT * FROM (SELECT day, id FROM a) p JOIN (b JOIN c ON j = k) USING (day)) SELECT i, w FROM q WHERE w > 9'));
+        self::assertEquals([['Ana'], ['bob']], $rows('SELECT q.name FROM (SELECT a.name FROM a UNION SELECT b.name FROM b) q ORDER BY 1'));
+    }
+
     public function testAQueryThatSqliteCannotReadIsReportedAsSuch(): void
     {
         $engine = self::engine();
