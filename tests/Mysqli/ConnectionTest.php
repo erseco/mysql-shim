@@ -286,9 +286,22 @@ final class ConnectionTest extends TestCase
         }
         self::assertSame(["SUM(IF(id = 1, x, 'ñ'))" => '752.56'], $connection->query("SELECT SUM(IF(id = 1, x, 'ñ')) FROM l")->fetch_assoc());
         self::assertSame(["SUM(x * LENGTH('ñ')) + (1)" => '1506.12'], $connection->query("SELECT SUM(x * LENGTH('ñ')) + (1) FROM l WHERE id = 1")->fetch_assoc());
-        $connection->query('CREATE TABLE f (y DOUBLE(10,2), z DOUBLE)');
+        // A column of another table with the name of this one, and decimals that do not come from ROUND().
+        $connection->query('CREATE TABLE f (x DOUBLE(10,2), z DOUBLE)');
         $connection->query('INSERT INTO f VALUES (0.1, 0.1), (0.2, 0.2)');
-        self::assertSame([['0.3', '0.30000000000000004']], $connection->query('SELECT SUM(y), SUM(z) FROM f')->fetch_all());
+        self::assertSame([['0.3', '0.3', '1.3', '0.30000000000000004', '0.6000000000000001']], $connection->query('SELECT SUM(x), SUM(x * 2) - SUM(x), SUM(x) + 1, SUM(z), SUM(x + z) FROM f')->fetch_all());
+        self::assertSame([['0.3']], $connection->query('SELECT SUM(v) FROM (SELECT x AS v FROM f) q')->fetch_all());
+        self::assertSame([['0.30000000000000004']], $connection->query('SELECT SUM(x) FROM l WHERE g = 2')->fetch_all());
+        self::assertSame([['0.30000000000000004']], $connection->query('SELECT SUM(IF(ROUND(x) < 1, x, 0)) FROM l WHERE g = 2')->fetch_all());
+        self::assertSame([['0.3', '0.30000000000000004']], $connection->query('SELECT SUM(IFNULL(ROUND(x, 2), 0)), MAX(x) + MIN(x) FROM l WHERE g = 2')->fetch_all());
+        self::assertSame([['0.3', '-0.3', '-0.3', '-0.30000000000000004']], $connection->query('SELECT SUM(CASE WHEN x > 0 THEN x ELSE 0 END), -SUM(x), SUM(-x), -SUM(z) FROM f')->fetch_all());
+        $connection->query('CREATE TABLE w (x DOUBLE(10,0))');
+        $connection->query('INSERT INTO w VALUES (3)');
+        self::assertSame([['0.3']], $connection->query('SELECT x * 0.1 FROM w')->fetch_all());
+        // From another database.
+        [$database] = $connection->query('SELECT DATABASE()')->fetch_row();
+        $connection->query('USE information_schema');
+        self::assertSame([['0.30000000000000004', '0.3']], $connection->query("SELECT SUM(z), SUM(x) FROM $database.f")->fetch_all());
     }
 
     public function testNumbersDoNotDependOnThePrecisionOfPhp(): void
