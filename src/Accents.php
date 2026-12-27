@@ -113,12 +113,12 @@ final class Accents
         // After a word or a sign that ends an expression, so that it is all that is on the left.
         $pattern = '~(?:^|[(,=]|\b(?:WHERE|AND|OR|NOT|ON|WHEN|THEN|ELSE|SELECT|DISTINCT|HAVING)\b|\|\||&&)\s*+\K(' . self::OPERAND . ')(\s+(?:NOT\s+)?LIKE\s+)(?!BINARY\b)(' . self::OPERAND . ')~i';
         $from = preg_match('~\bFROM\b~i', $sql, $match, PREG_OFFSET_CAPTURE) === 1 ? $match[0][1] : strlen($sql);
-        // The columns of a subquery, and the ones in HAVING, may have another name than the ones of the tables.
-        $hasAliases = preg_match('~\b(?:FROM|JOIN)\s*\(|\bWITH\b|\bHAVING\b~i', $sql) === 1;
 
-        return (string) preg_replace_callback($pattern, static function (array $m) use (&$literals, $schema, &$names, $sql, $from, $hasAliases): string {
+        return (string) preg_replace_callback($pattern, static function (array $m) use (&$literals, $schema, &$names, $sql, $from): string {
             [$text, $left, $like, $right] = [$m[0][0], $m[1][0], $m[3][0], $m[4][0]];
-            if ($schema->has('binary', Rewriter::names($hasAliases ? $sql : $left . ' ' . $right))) {
+            $compared = Rewriter::names($left . ' ' . $right);
+            // A name that the statement gives may be any of its columns.
+            if ($schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared)) {
                 return $text;
             }
             if (preg_match('~^(?:(?:LOWER|UPPER|LCASE|UCASE)\s*\(\s*)?\x00(\d+)\x00\s*\)?$~Di', $right, $literal) === 1) {
@@ -143,27 +143,45 @@ final class Accents
 
     private static function order(string $sql, Schema $schema): string
     {
-        if (preg_match('~\b(?:UNION|EXCEPT|INTERSECT|OVER|GROUP_CONCAT)\b~i', $sql) === 1) {
+        if (preg_match('~\b(?:UNION|EXCEPT|INTERSECT|OVER)\b~i', $sql) === 1) {
             // There, only the columns of the result, or the ones of the call, can be used.
             return $sql;
         }
-        $item = '(?:LOWER\s*\(\s*)?' . self::NAME . '\s*\)?(?:\s+(?:ASC|DESC)\b)?';
 
         return (string) preg_replace_callback(
-            '~\bORDER\s+BY\s+\K' . $item . '(?:\s*,\s*' . $item . ')*+(?=\s*(?:LIMIT\b|FOR\b|LOCK\b|\)|;|$))~i',
+            '~\bORDER\s+BY\s+\K(?:(?!\b(?:LIMIT|FOR|LOCK)\b)[^();]|(\((?:[^()]++|(?1))*+\)))++~i',
             static fn (array $list): string => (string) preg_replace_callback(
-                '~(?:^|,)\s*+\K(?:LOWER\s*\(\s*(' . self::NAME . ')\s*\)|(' . self::NAME . '))~i',
-                static function (array $m) use ($sql, $schema): string {
-                    $column = $m[2] ?? $m[1];
-                    $name = array_slice(Rewriter::names($column), -1);
-                    // What the query calls like that may be something else, and SQLite would not see it inside a call.
-                    $isAlias = preg_match('~(?:\bAS\s+|(?<!\bSELECT|\bDISTINCT|\bBY|\bWHERE|\bAND|\bOR|\bON|\bNOT)(?<=[\w`)])\s+)`?' . preg_quote($name[0], '~') . '`?\s*(?:,|\bFROM\b)~i', $sql) === 1;
-
-                    return $isAlias || !$schema->has('text', $name) || $schema->has('binary', $name) || $schema->has('number', $name) ? $m[0] : 'mysql_fold(' . $column . ')';
-                },
+                '~\G(\s*+)((?:[^(),]|(\((?:[^()]++|(?3))*+\)))+?)((?:\s+(?:ASC|DESC))?\s*(?:,|$))~i',
+                static fn (array $m): string => $m[1] . (self::isText($m[2], $sql, $schema) ? 'mysql_fold(' . $m[2] . ')' : $m[2]) . $m[4],
                 $list[0],
             ),
             $sql,
         );
+    }
+
+    /** Whether something to sort by is a column with text, or a function that gives one, without a binary collation. */
+    private static function isText(string $item, string $sql, Schema $schema): bool
+    {
+        if (preg_match('~^(?:GROUP_CONCAT|CONCAT|CONCAT_WS|TRIM|LOWER|UPPER|LCASE|UCASE)\s*\(~i', $item) === 1) {
+            return !$schema->has('binary', Rewriter::names($item));
+        }
+        $name = array_slice(Rewriter::names($item), -1);
+
+        // SQLite does not see the names that the query gives inside a call, but the column.
+        return preg_match('~^' . self::NAME . '$~D', $item) === 1 && !self::hasAlias($name, $sql)
+            && $schema->has('text', $name) && !$schema->has('binary', $name) && !$schema->has('number', $name);
+    }
+
+    /**
+     * Whether the statement gives one of these names to something.
+     *
+     * @param list<string> $names In lower case.
+     */
+    private static function hasAlias(array $names, string $sql): bool
+    {
+        // After AS, or right after a value: not after a word that comes before a column.
+        preg_match_all('~(?:\bAS\s+|(?<!\bSELECT|\bDISTINCT|\bBY|\bWHERE|\bAND|\bOR|\bON|\bNOT)(?<=[\w`)])\s+)(' . self::NAME . ')(?=\s*(?:,|\)|$|\bFROM\b))~i', $sql, $given);
+
+        return array_intersect($names, Rewriter::names(implode(' ', $given[1]))) !== [];
     }
 }

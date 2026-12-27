@@ -66,10 +66,27 @@ final class AccentsTest extends TestCase
         $ids = static fn (string $order): array => array_column($engine->query('SELECT id FROM p ORDER BY ' . $order)->rows, 0);
 
         self::assertSame([3, 2, 1], $ids('name'));
+        self::assertSame([3, 2, 1], $ids('name ASC, id DESC'));
+        self::assertSame([3, 2, 1], $ids("p.name ASC , id, CONCAT(code, ',') LIMIT 5"));
+        self::assertSame([3, 2, 1], $ids("CONCAT(name, 'x') ASC, id ASC"));
         self::assertSame([1, 2, 3], $ids('name DESC'));
         self::assertSame([2, 3, 1], $ids('code'), 'A binary collation.');
         // Another table has a text with that name: numbers stay in their order.
         self::assertSame([1, 2, 3], $ids('n'));
+    }
+
+    /** Another table has a binary column with the name of the key. */
+    public function testRowsAndTheirNumberAgree(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE api_key (id VARCHAR(32) COLLATE utf8mb4_bin PRIMARY KEY)');
+        $rows = "SELECT id FROM p WHERE name LIKE '%alv%' GROUP BY id";
+
+        self::assertSame([[2]], $engine->query($rows)->rows);
+        self::assertSame([[1]], $engine->query("SELECT COUNT(*) FROM ($rows) d")->rows);
+        self::assertSame([[1]], $engine->query("SELECT COUNT(*) AS k FROM (SELECT 1 AS x FROM p WHERE name LIKE '%alv%' GROUP BY id) d WHERE x > 0")->rows);
+        // The name of another column may hide a binary one.
+        self::assertSame([[3]], $engine->query("SELECT id FROM (SELECT id, code AS name FROM p) q WHERE name LIKE 'a'")->rows);
     }
 
     public function testTheNamesOfTheColumnsStay(): void
