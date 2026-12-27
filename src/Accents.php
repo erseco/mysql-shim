@@ -238,7 +238,7 @@ final class Accents
                         $end = substr($item[2], strlen($value));
 
                         // The collation that is written would count, and not the one that ignores the accents.
-                        return $item[1] . $sorted . (!str_contains($sorted, 'mysql_fold') ? $end : preg_replace('~^\s+COLLATE\s+\w+~i', '', $end)) . $item[4];
+                        return $item[1] . $sorted . ($sorted === $value || !str_contains($sorted, 'mysql_fold') ? $end : preg_replace('~^\s+COLLATE\s+\w+~i', '', $end)) . $item[4];
                     },
                     $list,
                 ) ?? $list);
