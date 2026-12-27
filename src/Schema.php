@@ -92,21 +92,21 @@ final class Schema
     /**
      * Whether some table has a column of a kind with one of these names. True when it is not known.
      *
-     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB.
+     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'fixed' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE; one with a number of decimals.
      * @param list<string>                            $names In lower case.
      */
     public function has(string $kind, array $names): bool
     {
         $this->refresh();
         if ($this->names === null) {
-            $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => []];
+            $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'fixed' => []];
             foreach (['main._wp_sqlite_mysql_information_schema_columns', 'temp._wp_sqlite_mysql_information_schema_tmp_columns'] as $i => $from) {
                 try {
                     $columns = $this->pdo->query("SELECT DISTINCT LOWER(column_name), CASE WHEN data_type IN ('date', 'datetime', 'timestamp', 'time') THEN 'date'"
                         . " WHEN data_type IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint', 'decimal', 'float', 'double') THEN 'number'"
                         . " WHEN data_type IN ('binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob')"
                         . " OR data_type LIKE 'geom%' OR data_type LIKE '%point' OR data_type LIKE '%linestring' OR data_type LIKE '%polygon' THEN 'bytes' ELSE 'text' END,"
-                        . " collation_name LIKE '%\\_bin' ESCAPE '\\', data_type IN ('float', 'double') FROM $from")->fetchAll(\PDO::FETCH_NUM);
+                        . " collation_name LIKE '%\\_bin' ESCAPE '\\', data_type IN ('float', 'double'), numeric_scale IS NOT NULL FROM $from")->fetchAll(\PDO::FETCH_NUM);
                 } catch (\PDOException) {
                     if ($i === 0) {
                         // The translator has not made its tables yet.
@@ -114,10 +114,13 @@ final class Schema
                     }
                     continue;
                 }
-                foreach ($columns as [$name, $type, $isBinary, $isDouble]) {
+                foreach ($columns as [$name, $type, $isBinary, $isDouble, $isFixed]) {
                     $found[$type][$name] = true;
                     if ($isDouble) {
                         $found['double'][$name] = true;
+                    }
+                    if ($isDouble && $isFixed) {
+                        $found['fixed'][$name] = true;
                     }
                     if ($isBinary) {
                         $found['binary'][$name] = true;

@@ -272,6 +272,10 @@ final class ConnectionTest extends TestCase
             'SELECT ROUND(SUM(x), 2) AS total FROM l HAVING total > 100' => [['992.54']],
             'SELECT SUM(x) FROM l HAVING SUM(x) > 100 AND AVG(x) > 1' => [['992.545']],
             'SELECT SUM(x) FROM l HAVING SUM(x) > 1000' => [],
+            'SELECT SUM(v) FROM (SELECT IFNULL(x, 3000000000) AS v FROM l WHERE id IN (1, 5)) q' => [['3000000752.56']],
+            'WITH q AS (SELECT x AS v FROM l WHERE id = 1 UNION ALL SELECT 3000000000) SELECT SUM(v) FROM q' => [['3000000752.56']],
+            // MariaDB shows 0.30, and MySQL every digit of the first one.
+            'SELECT SUM(ROUND(x, 2)), ROUND(x, 2) + ROUND(x, 1) FROM l WHERE g = 2 GROUP BY g' => [['0.3', '0.2']],
             // Only the main query, and all the ones of a UNION.
             'WITH q AS (SELECT SUM(x) AS s FROM l) SELECT 0.1 + 0.2 FROM q' => [['0.3']],
             'WITH q AS (SELECT g, x FROM l WHERE g = 1) SELECT SUM(x) FROM q' => [['992.2449999999999']],
@@ -281,6 +285,10 @@ final class ConnectionTest extends TestCase
             self::assertSame($rows, $connection->query($sql)->fetch_all(), $sql);
         }
         self::assertSame(["SUM(IF(id = 1, x, 'ñ'))" => '752.56'], $connection->query("SELECT SUM(IF(id = 1, x, 'ñ')) FROM l")->fetch_assoc());
+        self::assertSame(["SUM(x * LENGTH('ñ')) + (1)" => '1506.12'], $connection->query("SELECT SUM(x * LENGTH('ñ')) + (1) FROM l WHERE id = 1")->fetch_assoc());
+        $connection->query('CREATE TABLE f (y DOUBLE(10,2), z DOUBLE)');
+        $connection->query('INSERT INTO f VALUES (0.1, 0.1), (0.2, 0.2)');
+        self::assertSame([['0.3', '0.30000000000000004']], $connection->query('SELECT SUM(y), SUM(z) FROM f')->fetch_all());
     }
 
     public function testNumbersDoNotDependOnThePrecisionOfPhp(): void

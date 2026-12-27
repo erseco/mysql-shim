@@ -587,8 +587,9 @@ final class Expressions
                 $isStar = str_ends_with($written, '*');
                 $isColumn = isset($value['operand']['name']) && !$isStar;
                 if (($this->scopes[$this->scope]['outer'] ?? null) === 0 && count($this->doubles) >= $index && !$isStar) {
-                    // Every query of a UNION has to give one.
-                    $this->doubles[$index] = $value['operand'] !== null && $this->scale($value['operand']) === -1 && ($this->doubles[$index] ?? true);
+                    // Every query of a UNION has to give one. A DOUBLE(10,2) has two decimals, and in MariaDB ROUND(x, 2) too.
+                    $this->doubles[$index] = $value['operand'] !== null && $this->scale($value['operand']) === -1 && ($this->doubles[$index] ?? true)
+                        && preg_match('~\b(?:MYSQL_ROUND_DOUBLE|ROUND|TRUNCATE)\s*\(~i', $text) !== 1 && $this->schema?->has('fixed', Rewriter::names($text)) !== true;
                 }
                 $name = $isColumn ? self::lastPart($value['operand']['name']) : $this->nameOf($written);
                 $alias = $this->alias($value, $index, $isStar ? self::STAR . $written : $name);
@@ -597,8 +598,8 @@ final class Expressions
                 }
                 $isRenamed = $text !== $written || ($isColumn && str_starts_with($written, '('));
                 if ($alias === '' && preg_match('~^[\x01-\x7f]+$~D', $name) !== 1) {
-                    // The translator only takes names in ASCII. A sum is called like its function.
-                    return [(string) preg_replace('~\bMYSQL_(SUM|AVG)_DOUBLE\(~', '$1(', $text), $value];
+                    // The translator only takes names in ASCII. A sum is called like it is written, so SQLite adds it.
+                    return [(string) preg_replace(['~\bMYSQL_(SUM|AVG)_DOUBLE\(\(((?:[^()]++|\((?2)\))*+)\) \* 1\.0\)~', '~\bMYSQL_(SUM|AVG)_DOUBLE\(~'], ['$1($2)', '$1('], $text), $value];
                 }
 
                 return [$text . ($alias === '' && $isRenamed ? ' AS ' . self::quoted($name) : $alias), $value];
@@ -1436,7 +1437,7 @@ final class Expressions
         if ($scale === -1 && ($word === 'SUM' || $word === 'AVG') && !$isDistinct && $text === $opening . $inner . ')') {
             // The servers add in order. A window needs the function of SQLite.
             // Before PHP 8.4, a function gets an integer in 32 bits.
-            $value = self::value('MYSQL_' . $word . '_DOUBLE(' . (isset($only['name']) ? $inner : '(' . $inner . ') * 1.0') . ')', $kind);
+            $value = self::value('MYSQL_' . $word . '_DOUBLE(' . ($only !== null && $this->storages($only) === ['REAL'] ? $inner : '(' . $inner . ') * 1.0') . ')', $kind);
         }
         if ($scale !== null) {
             return ($this->rounded($word, $arguments['items']) ?? $value) + ['scale' => $scale];
