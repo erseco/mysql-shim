@@ -1,10 +1,10 @@
 {
-    "name": "erseco/mysql-shim",
-    "description": "MySQL dialect on SQLite for PHP-WASM playgrounds: a mysqli lookalike and a Doctrine DBAL driver that send statements straight to SQLite and fall back to the WordPress MySQL-on-SQLite translator.",
+    "name": "erseco/mysql-sqlite-bridge",
+    "description": "Run PHP applications written for MySQL on a SQLite file, without a MySQL server: a connection like mysqli and a Doctrine DBAL 2.13 driver, for native PHP and WebAssembly. Unofficial, built on the WordPress MySQL-on-SQLite translator.",
     "type": "library",
     "license": "GPL-2.0-or-later",
     "homepage": "https://github.com/erseco/mysql-shim",
-    "keywords": ["mysql", "sqlite", "mysqli", "doctrine", "php-wasm"],
+    "keywords": ["mysql", "sqlite", "mysqli", "doctrine", "dbal", "php-wasm", "webassembly", "compatibility"],
     "authors": [
         {
             "name": "Ernesto Serrano",

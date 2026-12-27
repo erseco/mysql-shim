@@ -12,7 +12,7 @@ VERSION=${1:?Usage: $0 <version> <target directory>}
 mkdir -p "${2:?Usage: $0 <version> <target directory>}"
 TARGET=$(CDPATH= cd -- "$2" && pwd)
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-NAME="mysql-shim-$VERSION"
+NAME="mysql-sqlite-bridge-$VERSION"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
