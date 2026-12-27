@@ -323,7 +323,7 @@ final class Engine
         for ($i = 0, $count = $statement->columnCount(); $i < $count; ++$i) {
             $meta = $statement->getColumnMeta($i);
             // Result::read() takes the quotes of a string off.
-            if (($meta['table'] ?? '') === '' && $meta['name'][0] !== "'" && !str_contains($sql, strtr($meta['name'], $names))) {
+            if (($meta['table'] ?? '') === '' && !str_starts_with($meta['name'], "'") && !str_contains($sql, strtr($meta['name'], $names))) {
                 return false;
             }
         }

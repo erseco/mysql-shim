@@ -346,7 +346,8 @@ final class EngineTest extends TestCase
         self::assertSame([['a', 'other'], [['Q', null]]], [($result = $engine->query('SELECT * FROM t WHERE a = "Q"'))->columns, $result->rows]);
         self::assertSame([['LOWER(a)', 'a'], [['q', 'Q']]], [($result = $engine->query('SELECT LOWER(a), a FROM t WHERE a = "Q"'))->columns, $result->rows]);
         self::assertSame([["it's", 'a'], [["it's", 'Q']]], [($result = $engine->query('SELECT "it\'s", a FROM t'))->columns, $result->rows]);
-        $before += 3;
+        self::assertSame([['', 'a'], [['q', 'Q']]], [($result = $engine->query('SELECT LOWER("Q") AS `` , a FROM t'))->columns, $result->rows]);
+        $before += 4;
         self::assertSame($before + 3, $engine->stats()['direct']);
         foreach (['LOWER("Q")' => 'q', 'CONCAT(a, "x")' => 'Qx', 'UPPER(a /* c */)' => 'Q'] as $item => $value) {
             $result = $engine->query("SELECT a, $item FROM t");
