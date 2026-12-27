@@ -1,0 +1,50 @@
+name: Experimental mysqlnd backend
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/native-mysqlnd.yml"
+      - "tests/native/mysqlnd/**"
+      - "tests/reference/**"
+      - "src/**"
+      - "translator/**"
+      - "bin/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plugin:
+    name: Official mysqli and pdo_mysql on PHP ${{ matrix.php }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.1", "8.2", "8.3", "8.4", "8.5"]
+        os: [ubuntu-latest]
+        include:
+          - php: "8.4"
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mysqli, pdo_mysql, pdo_sqlite, mbstring, opcache
+          coverage: none
+      - name: Build the plugin separately from the package
+        run: |
+          sh bin/build-dist.sh "$RUNNER_TEMP/bridge"
+          sh tests/native/mysqlnd/build.sh "$RUNNER_TEMP/native"
+      - name: Verify the two stock drivers and replay every reference group
+        run: |
+          module="$RUNNER_TEMP/native/modules/mysqlnd_bridge.so"
+          for opcache in 0 1; do
+            php -d mysqli.allow_persistent=0 -d opcache.enable_cli=$opcache -d extension="$module" \
+              tests/native/mysqlnd/check.php "$RUNNER_TEMP/bridge" "$opcache"
+          done
+          php -d mysqli.allow_persistent=0 -d memory_limit=1G -d extension="$module" \
+            tests/native/mysqlnd/corpus.php "$RUNNER_TEMP/bridge"

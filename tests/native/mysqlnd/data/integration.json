@@ -1,0 +1,281 @@
+{
+  "moodle53": [
+    {
+      "installSeconds": 133
+    },
+    {
+      "backend": "mysqlnd",
+      "phase": "exercise",
+      "php": "8.4.29",
+      "driver": "mysqli_native_moodle_database",
+      "tables": 499,
+      "routes": {
+        "direct": 256,
+        "translated": 35,
+        "canned": 1
+      },
+      "boot_ms": 897.371375,
+      "admin_auth_ms": 66.924084,
+      "total_ms": 1142.71975,
+      "peak_php_bytes": 55050240
+    },
+    {
+      "backend": "mysqlnd",
+      "phase": "reopen",
+      "php": "8.4.29",
+      "driver": "mysqli_native_moodle_database",
+      "tables": 499,
+      "routes": {
+        "direct": 20,
+        "translated": 2,
+        "canned": 0
+      },
+      "boot_ms": 179.49525,
+      "admin_auth_ms": 62.5,
+      "total_ms": 248.751,
+      "peak_php_bytes": 27262976
+    }
+  ],
+  "facturascripts": [
+    {
+      "phase": "install",
+      "php": "8.4.29",
+      "module": "mysqlnd_bridge",
+      "version": "0.1.0-dev",
+      "tables": null,
+      "routes": null,
+      "elapsed_ms": 217.289125
+    },
+    {
+      "phase": "wizard",
+      "php": "8.4.29",
+      "module": "mysqlnd_bridge",
+      "version": "0.1.0-dev",
+      "tables": null,
+      "routes": null,
+      "elapsed_ms": 3815.830543
+    },
+    {
+      "phase": "init",
+      "php": "8.4.29",
+      "module": "mysqlnd_bridge",
+      "version": "0.1.0-dev",
+      "tables": 47,
+      "routes": {
+        "direct": 198,
+        "translated": 233,
+        "canned": 70
+      },
+      "elapsed_ms": 960.543501
+    },
+    {
+      "phase": "reopen",
+      "php": "8.4.29",
+      "module": "mysqlnd_bridge",
+      "version": "0.1.0-dev",
+      "tables": 47,
+      "routes": {
+        "direct": 10,
+        "translated": 1,
+        "canned": 0
+      },
+      "elapsed_ms": 119.239791
+    }
+  ],
+  "moodle45": [
+    {
+      "installSeconds": 109
+    },
+    {
+      "backend": "mysqlnd",
+      "phase": "exercise",
+      "php": "8.3.38",
+      "driver": "mysqli_native_moodle_database",
+      "tables": 494,
+      "routes": {
+        "direct": 187,
+        "translated": 32,
+        "canned": 1
+      },
+      "boot_ms": 1389.571959,
+      "admin_auth_ms": 97.693083,
+      "total_ms": 1847.501084,
+      "peak_php_bytes": 52953088
+    },
+    {
+      "backend": "mysqlnd",
+      "phase": "reopen",
+      "php": "8.3.38",
+      "driver": "mysqli_native_moodle_database",
+      "tables": 494,
+      "routes": {
+        "direct": 20,
+        "translated": 2,
+        "canned": 0
+      },
+      "boot_ms": 294.153125,
+      "admin_auth_ms": 87.8495,
+      "total_ms": 393.070208,
+      "peak_php_bytes": 25165824
+    }
+  ],
+  "omeka": [
+    {
+      "backend": "mysqlnd",
+      "phase": "install",
+      "php": "8.4.29",
+      "omeka": "4.3.0",
+      "boot_ms": 358.682792,
+      "total_ms": 1290.664125,
+      "cpu_ms": 1202.465,
+      "addons": true,
+      "peak_php_bytes": 27375944,
+      "stats": {
+        "direct": 415,
+        "translated": 51,
+        "canned": 0
+      },
+      "client": "mysqlnd 8.4.29",
+      "driver": "Doctrine\\DBAL\\Driver\\PDO\\Connection"
+    },
+    {
+      "backend": "mysqlnd",
+      "phase": "Common",
+      "php": "8.4.29",
+      "omeka": "4.3.0",
+      "boot_ms": 87.073084,
+      "total_ms": 740.418584,
+      "cpu_ms": 729.665,
+      "addons": true,
+      "peak_php_bytes": 20020520,
+      "stats": {
+        "direct": 5,
+        "translated": 38,
+        "canned": 0
+      },
+      "client": "mysqlnd 8.4.29",
+      "driver": "Doctrine\\DBAL\\Driver\\PDO\\Connection",
+      "login_ms": 408.184542
+    },
+    {
+      "backend": "mysqlnd",
+      "phase": "EasyAdmin",
+      "php": "8.4.29",
+      "omeka": "4.3.0",
+      "boot_ms": 106.379125,
+      "total_ms": 571.506959,
+      "cpu_ms": 563.863,
+      "addons": true,
+      "peak_php_bytes": 21638376,
+      "stats": {
+        "direct": 93,
+        "translated": 11,
+        "canned": 0
+      },
+      "client": "mysqlnd 8.4.29",
+      "driver": "Doctrine\\DBAL\\Driver\\PDO\\Connection",
+      "login_ms": 394.748834
+    },
+    {
+      "backend": "mysqlnd",
+      "phase": "Mapping",
+      "php": "8.4.29",
+      "omeka": "4.3.0",
+      "boot_ms": 180.107375,
+      "total_ms": 711.031625,
+      "cpu_ms": 693.5219999999999,
+      "addons": true,
+      "peak_php_bytes": 20765808,
+      "stats": {
+        "direct": 4,
+        "translated": 7,
+        "canned": 0
+      },
+      "client": "mysqlnd 8.4.29",
+      "driver": "Doctrine\\DBAL\\Driver\\PDO\\Connection",
+      "login_ms": 453.565292
+    },
+    {
+      "backend": "mysqlnd",
+      "phase": "exercise",
+      "php": "8.4.29",
+      "omeka": "4.3.0",
+      "boot_ms": 127.075625,
+      "total_ms": 672.15075,
+      "cpu_ms": 662.298,
+      "addons": true,
+      "peak_php_bytes": 28215016,
+      "stats": {
+        "direct": 48,
+        "translated": 20,
+        "canned": 0
+      },
+      "client": "mysqlnd 8.4.29",
+      "driver": "Doctrine\\DBAL\\Driver\\PDO\\Connection",
+      "login_ms": 377.445125,
+      "first_write_ms": 52.909875,
+      "read_resources_ms": 8.976959
+    },
+    {
+      "backend": "mysqlnd",
+      "phase": "reopen",
+      "php": "8.4.29",
+      "omeka": "4.3.0",
+      "boot_ms": 167.174958,
+      "total_ms": 622.475209,
+      "cpu_ms": 616.716,
+      "addons": true,
+      "peak_php_bytes": 24386016,
+      "stats": {
+        "direct": 9,
+        "translated": 2,
+        "canned": 0
+      },
+      "client": "mysqlnd 8.4.29",
+      "driver": "Doctrine\\DBAL\\Driver\\PDO\\Connection",
+      "login_ms": 381.457001,
+      "read_resources_ms": 28.04825
+    },
+    {
+      "backend": "mysqlnd",
+      "phase": "http",
+      "requests_ms": {
+        "GET /api/items": [
+          435.678834
+        ],
+        "GET /s/test/page/intro": [
+          207.6725
+        ],
+        "GET /login": [
+          145.046959
+        ],
+        "POST /login": [
+          638.501208
+        ],
+        "GET /admin": [
+          91.931501
+        ],
+        "GET /admin/easy-admin": [
+          138.590791
+        ],
+        "GET /admin/system-info": [
+          249.898916
+        ],
+        "GET /admin/item/add": [
+          135.51375
+        ],
+        "POST /admin/item/add": [
+          199.483584
+        ],
+        "GET /api/media": [
+          54.65925
+        ],
+        "GET /admin/item": [
+          104.920083,
+          75.26075,
+          80.886125
+        ]
+      }
+    }
+  ]
+}

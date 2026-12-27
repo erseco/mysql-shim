@@ -1,0 +1,100 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MysqlShim\Tests\Mysqlnd;
+
+use MysqlShim\Engine;
+use MysqlShim\ParameterBinder;
+use MysqlShim\QueryException;
+use MysqlShim\SqlScanner;
+
+final class Session
+{
+    public static ?\WeakReference $last = null;
+    private array $pending = [];
+
+    public readonly Engine $engine;
+
+    private function __construct(
+        private readonly string $path,
+        private readonly string $database,
+        private readonly bool $installer,
+    ) {
+        if (!$installer) {
+            $this->engine = $this->connect();
+        }
+        self::$last = \WeakReference::create($this);
+    }
+
+    public static function open(string $database): ?self
+    {
+        $path = getenv('MYSQL_SQLITE_BRIDGE_PATH', true);
+        $target = getenv('MYSQL_SQLITE_BRIDGE_DBNAME', true);
+        $installer = $database === '' && defined('MYSQL_SQLITE_BRIDGE_INSTALL') && MYSQL_SQLITE_BRIDGE_INSTALL === true;
+        if (!$path || ($path !== ':memory:' && !str_starts_with($path, '/')) || str_contains($path, ';')
+            || !$target || !preg_match('/^[a-zA-Z0-9_]+$/D', $target)
+            || ($installer ? $path === ':memory:' : $database !== $target)) {
+            return null;
+        }
+
+        return new self($path, $target, $installer);
+    }
+
+    private function connect(): Engine
+    {
+        $options = defined('MYSQL_SQLITE_BRIDGE_OPTIONS') ? MYSQL_SQLITE_BRIDGE_OPTIONS : [];
+
+        return Engine::open($this->path, ['database' => $this->database, 'mysql_version' => 80400]
+            + $options + ['pragmas' => ['journal_mode = WAL', 'synchronous = NORMAL']]);
+    }
+
+    public function countParams(string $sql): int
+    {
+        $count = 0;
+        SqlScanner::replaceOutsideLiterals($sql, static function (string $plain) use (&$count): string {
+            $count += substr_count($plain, '?');
+
+            return $plain;
+        });
+
+        return $count;
+    }
+
+    /** A null statement advances a batch. Only an explicit mysqli multi_query enables it. */
+    public function run(?string $sql, array|bool $params): array
+    {
+        try {
+            if ($sql !== null) {
+                $statements = str_contains($sql, ';') ? SqlScanner::split($sql) : [$sql];
+                if (!$statements || ($params !== true && count($statements) !== 1)) {
+                    throw new QueryException('Expected one statement', '42000', 1064);
+                }
+                $this->pending = array_reverse($statements);
+            }
+            $sql = array_pop($this->pending) ?? throw new QueryException('No next result', 'HY000', 2014);
+            // The FacturaScripts installer starts with no selected database.
+            if ($this->installer) {
+                if ($params === false && $sql === "CREATE DATABASE IF NOT EXISTS $this->database") {
+                    try {
+                        $this->engine ??= $this->connect();
+                    } catch (\PDOException) {
+                        throw new QueryException('Could not create the configured database', 'HY000', 1006);
+                    }
+
+                    return [false, 0, [], [], 0, 0, false];
+                }
+                if ($params !== false || !isset($this->engine) || $sql !== "SHOW TABLES FROM $this->database") {
+                    throw new QueryException('No database selected', '3D000', 1046);
+                }
+            }
+            $result = $this->engine->query(is_array($params) ? ParameterBinder::bind($sql, $params) : $sql);
+
+            return [$this->engine->inTransaction(), 0, $result->columns, $result->rows, $result->affectedRows, $result->insertId, (bool) $this->pending];
+        } catch (QueryException $error) {
+            $this->pending = [];
+
+            return [isset($this->engine) && $this->engine->inTransaction(), $error->errno, $error->sqlState, $error->getMessage()];
+        }
+    }
+}
