@@ -6,6 +6,7 @@ namespace MysqlShim\Tests;
 
 use MysqlShim\Collations;
 use MysqlShim\Engine;
+use MysqlShim\QueryException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -20,6 +21,50 @@ final class CollationsTest extends TestCase
         $engine->query("INSERT INTO t VALUES (1, 'oca'), (2, 'ñu'), (3, 'Nz'), (4, 'nz'), (5, 'llano'), (6, 'luz'), (7, 'año'), (8, 'ano'), (9, 'Ano'), (10, 'cz'), (11, 'ch')");
 
         self::assertSame($expected, implode(' ', array_column($engine->query("SELECT name FROM t ORDER BY name COLLATE $name, id")->rows, 0)));
+    }
+
+    /** An error may have a text of the user inside. It was tried again without end. */
+    public function testATextThatLooksLikeTheError(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (d DATE)');
+        foreach (["INSERT INTO t (d) VALUES ('no such collation sequence: utf8_x')", 'SELECT d FROM t ORDER BY `no such collation sequence: utf8_x`', "SELECT 'a' = 'A' COLLATE utf8mb4_uca1400_ai_cs"] as $sql) {
+            try {
+                $engine->query($sql);
+                self::fail($sql);
+            } catch (QueryException $e) {
+                self::assertNotSame(0, $e->errno);
+            }
+        }
+    }
+
+    /** The copy of a child needs a collation that this connection has not seen, when its parent has its new name. */
+    public function testTheParentOfATableWithACollationIsRenamed(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'shim');
+        try {
+            $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+            $engine->query('CREATE TABLE a (id INT PRIMARY KEY)');
+            $engine->query("CREATE TABLE k (a_id INT, code VARCHAR(9), CONSTRAINT f FOREIGN KEY (a_id) REFERENCES a (id), CHECK (code COLLATE utf8mb4_bin <> 'x'))");
+            $engine->query('INSERT INTO a VALUES (1)');
+            $engine->query("INSERT INTO k VALUES (1, 'y')");
+            unset($engine);
+            $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+            $engine->query('RENAME TABLE a TO b');
+            self::assertSame([[1, 'y']], $engine->query('SELECT b.id, k.code FROM b JOIN k ON k.a_id = b.id')->rows);
+        } finally {
+            unset($engine);
+            unlink($file);
+        }
+    }
+
+    /** The names of latin1 are not valid for a text in utf8mb4 on a server: MySQL says this of a text in latin1. */
+    public function testLatin1(): void
+    {
+        self::assertSame(
+            [[0, 0, 1, 0, 1]],
+            Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR])->query("SELECT 'a' = 'á' COLLATE latin1_general_ci, 'a' = 'ä' COLLATE latin1_swedish_ci, 'a' = 'á' COLLATE latin1_swedish_ci, 'a' = 'A' COLLATE utf8mb4_ja_0900_as_cs_ks, 'a' = 'A' COLLATE latin1_general_ci")->rows,
+        );
     }
 
     /** The name is not in the statement that needs it, or it is a string. */

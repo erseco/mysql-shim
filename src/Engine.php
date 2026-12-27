@@ -43,6 +43,8 @@ final class Engine
     private bool $informationSchema = false;
     /** Whether SQLite has the functions of Geometry, which few applications use. */
     private bool $hasGeometry = false;
+    /** @var array<string, true> The collations that SQLite has asked for. */
+    private array $collations = [];
     /** @var array{direct: int, translated: int, canned: int} */
     private array $stats = ['direct' => 0, 'translated' => 0, 'canned' => 0];
 
@@ -200,7 +202,7 @@ final class Engine
         try {
             return $this->translate($sql, $scan, $doubles);
         } catch (QueryException $e) {
-            if (Collations::learn($this->pdo, $e->getMessage())) {
+            if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
                 // The first time does not count.
                 --$this->stats['translated'];
                 $this->ids->start();
@@ -346,6 +348,10 @@ final class Engine
         ++$this->stats['translated'];
         try {
             if (SchemaChanges::handles($verb)) {
+                if ($verb === 'RENAME') {
+                    // Half of it may be done when a table needs a collation.
+                    Collations::learnAll($this->pdo, $this->collations);
+                }
                 if ($translator->inTransaction() && SchemaChanges::commits($skeleton)) {
                     $translator->query('COMMIT');
                     $this->applyForeignKeyChecks($translator);
