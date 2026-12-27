@@ -33,6 +33,7 @@ final class QueryException extends \RuntimeException
         'cannot store' => [1366, 'HY000'],
         'database or disk is full' => [1114, 'HY000'],
         'database is locked' => [1205, 'HY000'],
+        'Invalid GIS data' => [3037, '22023'],
         'readonly database' => [1290, 'HY000'],
         'Incorrect date value' => [1292, '22007'],
         'Incorrect datetime value' => [1292, '22007'],

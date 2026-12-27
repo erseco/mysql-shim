@@ -41,6 +41,8 @@ final class Engine
     private ?bool $foreignKeys = null;
     /** After USE information_schema. SQLite would look for its tables among the ones of the user. */
     private bool $informationSchema = false;
+    /** Whether SQLite has the functions of Geometry, which few applications use. */
+    private bool $hasGeometry = false;
     /** @var array{direct: int, translated: int, canned: int} */
     private array $stats = ['direct' => 0, 'translated' => 0, 'canned' => 0];
 
@@ -325,6 +327,11 @@ final class Engine
         if (preg_match('~\bWITH\s+ROLLUP\b~i', $skeleton) === 1) {
             // The translator would leave the totals out without a word.
             throw new QueryException("This version of MySQL on SQLite doesn't yet support 'WITH ROLLUP'", '42000', 1235);
+        }
+
+        if (!$this->hasGeometry && preg_match('~\bST_\w+\s*\(~i', $skeleton) === 1) {
+            Geometry::register($this->pdo);
+            $this->hasGeometry = true;
         }
 
         ++$this->stats['translated'];
