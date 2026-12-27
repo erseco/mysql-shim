@@ -68,6 +68,8 @@ final class Calls
             $name === 'ELT' && $count > 1 => self::elt($arguments),
             $name === 'STRCMP' && $count === 2 => self::strcmp($arguments[0], $arguments[1]),
             $name === 'TRUNCATE' && $count === 2, $name === 'ROUND' && $count > 0 && $count < 3 => 'CAST(' . self::php($name, $arguments) . ' AS NUMERIC)',
+            // A DOUBLE, which is rounded in another way: see Expressions.
+            $name === 'MYSQL_ROUND_DOUBLE' => 'mysql_round_double(CAST(' . $arguments[0] . ' AS REAL), CAST(' . ($arguments[1] ?? '0') . ' AS INTEGER))',
             // The integer division of MySQL: see Expressions.
             $name === 'MYSQL_DIV' && $count === 2 => 'CAST(' . $arguments[0] . ' / ' . $arguments[1] . ' AS INTEGER)',
             $name === 'FROM_UNIXTIME' && $count === 1 => 'DATETIME(' . $arguments[0] . " + 0, 'unixepoch')",

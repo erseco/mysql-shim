@@ -42,7 +42,7 @@ final class Rewriter
         '~\bBY\b[^;]*(?:[<>=]|\b(?:IN|BETWEEN)\b)~i',
         // Bytes, which are not compared like a text.
         '~\bBINARY\b~i', '~_bin\s+(?:NOT|LIKE|REGEXP|RLIKE)\b~i', '~\b(?:[xb]|_\w+)\s*\?~i', '~\b\d+\.?\d*[eE][+-]?\d~',
-        '~\b(?:CAST|CONVERT|LOWER|UPPER|LCASE|UCASE|JSON_EXTRACT|GREATEST|LEAST|FIELD|STRCMP)\s*\(~i', '~\b(?:DATE|TIME|TIMESTAMP)\s*\?~i',
+        '~\b(?:CAST|CONVERT|ROUND|FORMAT|LOWER|UPPER|LCASE|UCASE|JSON_EXTRACT|GREATEST|LEAST|FIELD|STRCMP)\s*\(~i', '~\b(?:DATE|TIME|TIMESTAMP)\s*\?~i',
         '~\bCOUNT\s*\(\s*DISTINCT\b[^()]*,~i',
     ];
 

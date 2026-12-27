@@ -50,6 +50,8 @@ final class Functions
                 -1,
             );
         }
+        // As a number: a text would not have all its digits.
+        self::define($pdo, 'mysql_round_double', self::roundDouble(...), 2);
         self::define($pdo, 'mysql_uuid', self::uuid(...), 0, false);
         // SQLite's GROUP_CONCAT cannot take DISTINCT and a separator together.
         if ($pdo instanceof \Pdo\Sqlite) {
@@ -631,6 +633,26 @@ final class Functions
         }
 
         return Numbers::text(round((float) $number, $digits));
+    }
+
+    /**
+     * ROUND() of a DOUBLE, as the server does it: in binary, where 1.005 * 100 is less than 100.5, and with a tie
+     * to the even number.
+     */
+    public static function roundDouble(?float $number, ?int $digits): ?float
+    {
+        if ($number === null || $digits === null) {
+            return null;
+        }
+        $power = 10.0 ** max(-30, min(30, $digits));
+        $scaled = $number * $power;
+        $whole = floor($scaled);
+        $rest = $scaled - $whole;
+        if ($rest > 0.5 || ($rest === 0.5 && fmod($whole, 2.0) !== 0.0)) {
+            ++$whole;
+        }
+
+        return is_finite($scaled) ? $whole / $power : $number;
     }
 
     /**
