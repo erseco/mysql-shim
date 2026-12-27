@@ -21,6 +21,22 @@ use PHPUnit\Framework\TestCase;
 
 final class DriverTest extends TestCase
 {
+    public function testRequestedUnbufferedQueryReleasesItsStatement(): void
+    {
+        $connection = (new Driver())->connect(['path' => ':memory:', 'dbname' => 'omeka'], null, null, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $connection->exec('CREATE TABLE stream_test (id INT PRIMARY KEY, label VARCHAR(50))');
+        $connection->exec("INSERT INTO stream_test VALUES (1, 'café'), (2, 'Zoe')");
+        self::assertTrue($connection->setAttribute(1000, false));
+        self::assertSame(1, $connection->exec("INSERT INTO stream_test VALUES (3, 'Ada')"));
+        $statement = $connection->query('SELECT id, label FROM stream_test ORDER BY id');
+        self::assertSame([1, 'café'], $statement->fetch(FetchMode::NUMERIC));
+        self::assertSame(0, $statement->rowCount());
+        self::assertTrue($statement->closeCursor());
+        self::assertFalse($statement->fetch());
+        self::assertTrue($connection->setAttribute(1000, true));
+        self::assertSame([[1, 'café'], [2, 'Zoe'], [3, 'Ada']], $connection->query('SELECT id, label FROM stream_test ORDER BY id')->fetchAll(FetchMode::NUMERIC));
+    }
+
     public function testTheOptionsMayComeFromAnIniFile(): void
     {
         $options = parse_ini_string("passthrough = 0\nmysql_version = 80036") + ['translator' => MYSQL_SHIM_TRANSLATOR];

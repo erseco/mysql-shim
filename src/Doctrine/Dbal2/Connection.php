@@ -7,6 +7,7 @@ namespace MysqlShim\Doctrine\Dbal2;
 use Doctrine\DBAL\Driver\Connection as DriverConnection;
 use Doctrine\DBAL\Driver\ServerInfoAwareConnection;
 use Doctrine\DBAL\ParameterType;
+use MysqlShim\Cursor;
 use MysqlShim\Engine;
 use MysqlShim\ParameterBinder;
 use MysqlShim\QueryException;
@@ -18,14 +19,32 @@ use MysqlShim\SqlScanner;
  */
 final class Connection implements DriverConnection, ServerInfoAwareConnection
 {
+    // PDO::MYSQL_ATTR_USE_BUFFERED_QUERY is absent when pdo_mysql is not loaded.
+    private const MYSQL_BUFFERED_QUERY = 1000;
+
     private int $lastInsertId = 0;
     private ?QueryException $lastError = null;
+    private bool $buffered = true;
 
     public function __construct(private readonly Engine $engine) {}
 
     public function engine(): Engine
     {
         return $this->engine;
+    }
+
+    public function cursor(string $sql): Cursor
+    {
+        try {
+            return $this->engine->cursor($sql);
+        } catch (QueryException $error) {
+            throw Exception::from($error);
+        }
+    }
+
+    public function buffered(): bool
+    {
+        return $this->buffered;
     }
 
     /**
@@ -208,6 +227,9 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
      */
     public function setAttribute(int $attribute, mixed $value): bool
     {
+        if ($attribute === self::MYSQL_BUFFERED_QUERY) {
+            $this->buffered = (bool) $value;
+        }
         return true;
     }
 

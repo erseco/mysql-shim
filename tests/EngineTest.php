@@ -20,6 +20,64 @@ final class EngineTest extends TestCase
         return Engine::open(':memory:', $options + ['translator' => MYSQL_SHIM_TRANSLATOR]);
     }
 
+    public function testCursorConsumesOneStatementAndReleasesItOnEarlyStop(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY, label VARCHAR(50))');
+        $engine->query("INSERT INTO stream_test VALUES (1, 'café'), (2, 'Zoe')");
+        $before = $engine->stats();
+        $cursor = $engine->cursor('SELECT id, label FROM stream_test ORDER BY id');
+        self::assertSame(['id', 'label'], $cursor->columns);
+        self::assertSame($before['direct'] + 1, $engine->stats()['direct']);
+        self::assertSame([1, 'café'], $cursor->fetch());
+        $cursor->close();
+        self::assertFalse($cursor->fetch());
+        self::assertSame([[2]], $engine->query('SELECT COUNT(*) FROM stream_test')->rows);
+        self::assertSame([[1, 'café'], [2, 'Zoe']], iterator_to_array($engine->cursor('SELECT id, label FROM stream_test ORDER BY id')));
+        self::assertSame([[1, 'café'], [2, 'Zoe']], $engine->query('SELECT id, label FROM stream_test ORDER BY id')->rows);
+        $before = $engine->stats()['translated'];
+        self::assertSame([['café,Zoe']], iterator_to_array($engine->cursor('SELECT GROUP_CONCAT(label ORDER BY id) FROM stream_test')));
+        self::assertSame($before + 1, $engine->stats()['translated']);
+        $this->expectException(\MysqlShim\QueryException::class);
+        $engine->cursor('DELETE FROM stream_test');
+    }
+
+    public function testCursorDoesNotMaterializeRowsBeforeFetch(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $engine->query('INSERT INTO stream_test VALUES (1), (2), (3)');
+        $visits = 0;
+        $engine->pdo()->sqliteCreateFunction('observe_row', static function (int $id) use (&$visits): int {
+            ++$visits;
+            return $id;
+        }, 1);
+        $cursor = $engine->cursor('SELECT observe_row(id) FROM stream_test');
+        self::assertLessThanOrEqual(1, $visits);
+        self::assertSame([1], $cursor->fetch());
+        self::assertLessThanOrEqual(2, $visits);
+        $cursor->close();
+        self::assertLessThan(3, $visits);
+        self::assertSame([[3]], $engine->query('SELECT COUNT(*) FROM stream_test')->rows);
+    }
+
+    public function testCursorReportsFetchErrorsAndReleasesTheStatement(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $engine->query('INSERT INTO stream_test VALUES (1), (2)');
+        $cursor = $engine->cursor('SELECT abs(CASE WHEN id = 2 THEN -9223372036854775808 ELSE id END) FROM stream_test');
+        self::assertSame([1], $cursor->fetch());
+        try {
+            $cursor->fetch();
+            self::fail('The second row should fail');
+        } catch (\MysqlShim\QueryException $error) {
+            self::assertSame('HY000', $error->sqlState);
+        }
+        self::assertFalse($cursor->fetch());
+        self::assertSame([[2]], $engine->query('SELECT COUNT(*) FROM stream_test')->rows);
+    }
+
     private static function withUsers(array $options = []): Engine
     {
         $engine = self::engine($options);

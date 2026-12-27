@@ -139,7 +139,26 @@ final class Engine
         }
     }
 
-    private function answer(string $sql): Result
+    /** Consume a SELECT once, on this connection, without retaining its rows. */
+    public function cursor(string $sql): Cursor
+    {
+        $scan = SqlScanner::scan($sql);
+        if (preg_match('~^\s*SELECT\b~i', $scan->skeleton) !== 1 || count(SqlScanner::split($sql)) !== 1) {
+            throw new QueryException('A cursor requires one SELECT statement', '42000', 1235);
+        }
+        try {
+            $result = $this->answer($sql, true);
+        } catch (\PDOException $error) {
+            throw QueryException::from($error);
+        }
+        if (!$result instanceof Cursor) {
+            throw new QueryException('This SELECT cannot be streamed', 'HY000', 1235);
+        }
+
+        return $result;
+    }
+
+    private function answer(string $sql, bool $stream = false): Result|Cursor
     {
         $this->ids->start();
         $sql = self::withoutVersion($sql);
@@ -176,10 +195,10 @@ final class Engine
             return $answer;
         }
 
-        return $this->run($sql, $scan);
+        return $this->run($sql, $scan, $stream);
     }
 
-    private function run(string $sql, ScannedSql $scan): Result
+    private function run(string $sql, ScannedSql $scan, bool $stream = false): Result|Cursor
     {
         [$original, $originalScan, $doubles, $isPlain, $kind] = [$sql, $scan, [], false, ''];
         if ($this->lexical) {
@@ -204,7 +223,7 @@ final class Engine
 
         if ($kind !== '' && !$this->informationSchema && $this->mayRunDirectly($kind, $scan)) {
             try {
-                $result = $this->runDirectly($kind, $sql, $scan, $doubles);
+                $result = $this->runDirectly($kind, $sql, $scan, $doubles, $stream);
                 if ($result !== null) {
                     ++$this->stats['direct'];
 
@@ -212,7 +231,7 @@ final class Engine
                 }
             } catch (\PDOException $e) {
                 if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
-                    return $this->run($original, $originalScan);
+                    return $this->run($original, $originalScan, $stream);
                 }
                 // SQLite undoes a failed statement. The translator gives the MySQL verdict.
                 if (in_array($e->errorInfo[1] ?? null, self::ENDS_THE_TRANSACTION, true)) {
@@ -223,14 +242,14 @@ final class Engine
         }
 
         try {
-            return $this->translate($sql, $scan, $doubles);
+            return $this->translate($sql, $scan, $doubles, $stream);
         } catch (QueryException $e) {
             if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
                 // The first time does not count.
                 --$this->stats['translated'];
                 $this->ids->start();
 
-                return $this->run($original, $originalScan);
+                return $this->run($original, $originalScan, $stream);
             }
             if (!$this->lexical || !str_contains($e->getMessage(), 'cannot store REAL value in INTEGER column')) {
                 throw $e;
@@ -239,7 +258,7 @@ final class Engine
             $this->ids->start();
             $rounded = Rewriter::rewrite($original, $originalScan, $this->schema, true);
 
-            return $this->translate($rounded, SqlScanner::scan($rounded));
+            return $this->translate($rounded, SqlScanner::scan($rounded), [], $stream);
         }
     }
 
@@ -311,7 +330,7 @@ final class Engine
      *
      * @return Result|null Null when the translator has to answer.
      */
-    private function runDirectly(string $kind, string $sql, ScannedSql $scan, array $doubles): ?Result
+    private function runDirectly(string $kind, string $sql, ScannedSql $scan, array $doubles, bool $stream = false): Result|Cursor|null
     {
         $names = [];
         $sqlite = PassthroughPolicy::concatenated((string) $scan->sqlite, $names);
@@ -324,7 +343,7 @@ final class Engine
                 return null;
             }
 
-            return Result::read($statement, $doubles, $names);
+            return Result::read($statement, $doubles, $names, $stream);
         }
         $rows = $statement->rowCount();
 
@@ -383,7 +402,7 @@ final class Engine
     }
 
     /** @param list<bool> $doubles See Result::read(). */
-    private function translate(string $sql, ScannedSql $scan, array $doubles = []): Result
+    private function translate(string $sql, ScannedSql $scan, array $doubles = [], bool $stream = false): Result|Cursor
     {
         $translator = $this->translator();
         $skeleton = $scan->skeleton;
@@ -440,7 +459,7 @@ final class Engine
         }
 
         if ($statement->columnCount() > 0) {
-            return Result::read($statement, $doubles);
+            return Result::read($statement, $doubles, [], $stream);
         }
 
         $rows = $statement->rowCount();
