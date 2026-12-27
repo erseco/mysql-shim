@@ -93,6 +93,18 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t\t?? \$this->translate_sequence( \$node->get_children() );\n\t\t}\n\t}\n\n"
             . "\t/**\n\t * Translate MySQL date arithmetic",
     ],
+    // ADDDATE() and SUBDATE() with an INTERVAL are other names of DATE_ADD() and DATE_SUB(). With a number, see Calls.
+    'add-date-function' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\tcase WP_MySQL_Lexer::DATE_SUB_SYMBOL:\n\t\t\t\t\$nodes = \$node->get_child_nodes();\n\t\t\t\treturn \$this->translate_interval_arithmetic(\n"
+            . "\t\t\t\t\t\$this->translate( \$nodes[0] ),\n\t\t\t\t\tarray( array( WP_MySQL_Lexer::DATE_SUB_SYMBOL === \$child->id, \$nodes[1], \$nodes[2] ) )\n",
+        'to' => "\t\t\tcase WP_MySQL_Lexer::DATE_SUB_SYMBOL:\n"
+            . "\t\t\t// mysql-shim: add-date-function.\n"
+            . "\t\t\tcase WP_MySQL_Lexer::ADDDATE_SYMBOL:\n\t\t\tcase WP_MySQL_Lexer::SUBDATE_SYMBOL:\n"
+            . "\t\t\t\t\$nodes = \$node->get_child_nodes();\n\t\t\t\treturn \$this->translate_interval_arithmetic(\n"
+            . "\t\t\t\t\t\$this->translate( \$nodes[0] ),\n"
+            . "\t\t\t\t\tarray( array( in_array( \$child->id, array( WP_MySQL_Lexer::DATE_SUB_SYMBOL, WP_MySQL_Lexer::SUBDATE_SYMBOL ), true ), \$nodes[1], \$nodes[2] ) )\n",
+    ],
     // TRIM(LEADING 'x' FROM y), which upstream passes on to SQLite as it is.
     'trim-function' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
