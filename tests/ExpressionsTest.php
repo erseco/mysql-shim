@@ -819,10 +819,10 @@ final class ExpressionsTest extends TestCase
 
     public function testRoundsExpressionsInIntegerColumnsOnlyWhenAsked(): void
     {
-        $sql = "UPDATE a SET n = n * 1.3, x = n * 1.3, d = 1, id = '5' WHERE n * 1.3 > 2";
+        $sql = "UPDATE a SET x = n * 1.3, n = n * 1.3, d = 1, id = '5' WHERE n * 1.3 > 2";
 
         self::assertSame($sql, self::rewrite($sql));
-        self::assertSame("UPDATE a SET n = ROUND(n * 1.3, 0), x = n * 1.3, d = 1, id = '5' WHERE n * 1.3 > 2", self::rewrite($sql, true));
+        self::assertSame("UPDATE a SET x = n * 1.3, n = ROUND(n * 1.3, 0), d = 1, id = '5' WHERE n * 1.3 > 2", self::rewrite($sql, true));
         // Without anything else to rewrite.
         self::assertSame('UPDATE a SET n = ROUND(r, 0)', self::rewrite('UPDATE a SET n = r', true));
         self::assertSame('UPDATE a SET n = r /*!40000 */', self::rewrite('UPDATE a SET n = r /*!40000 */', true));
