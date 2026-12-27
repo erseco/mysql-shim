@@ -1,0 +1,541 @@
+Three speedups of the parser that wait for upstream, on top of the patches of patch-translator.php.
+The pull requests with their measurements are in the fork erseco/sqlite-database-integration:
+  #4 Select grammar branches by the next token
+  #5 Copy the trees of repeated list items
+  #6 Reuse syntax trees of statements with the same token IDs
+They need the pull request 667 of WordPress, which is merged and comes after 3.2.1. It is here too.
+Remove what a new version of the translator has.
+
+diff --git a/mysql/class-wp-mysql-parser.php b/mysql/class-wp-mysql-parser.php
+index 0417085..a09e2cf 100644
+--- a/mysql/class-wp-mysql-parser.php
++++ b/mysql/class-wp-mysql-parser.php
+@@ -24,6 +24,15 @@ class WP_MySQL_Parser extends WP_Parser {
+ 		$this->current_ast = null;
+ 	}
+ 
++	/**
++	 * Get the token stream of this parser.
++	 *
++	 * @return array<WP_Parser_Token> The parser tokens.
++	 */
++	public function get_tokens(): array {
++		return $this->tokens;
++	}
++
+ 	/**
+ 	 * Parse the next query from the input SQL string.
+ 	 *
+diff --git a/mysql/class-wp-mysql-token.php b/mysql/class-wp-mysql-token.php
+index e15ca8a..2a8deb3 100644
+--- a/mysql/class-wp-mysql-token.php
++++ b/mysql/class-wp-mysql-token.php
+@@ -189,6 +189,19 @@ class WP_MySQL_Token extends WP_Parser_Token {
+ 		return $value;
+ 	}
+ 
++	/**
++	 * Point this token at the source text of another token with the same ID.
++	 *
++	 * @param WP_MySQL_Token $token The token to copy the source from.
++	 */
++	public function copy_source( WP_MySQL_Token $token ): void {
++		$this->start  = $token->start;
++		$this->length = $token->length;
++		$this->input  = $token->input;
++
++		$this->sql_mode_no_backslash_escapes_enabled = $token->sql_mode_no_backslash_escapes_enabled;
++	}
++
+ 	/**
+ 	 * Get the token representation as a string.
+ 	 *
+diff --git a/parser/class-wp-parser-grammar.php b/parser/class-wp-parser-grammar.php
+index 0c96aa8..97fc445 100644
+--- a/parser/class-wp-parser-grammar.php
++++ b/parser/class-wp-parser-grammar.php
+@@ -5,7 +5,7 @@
+  *
+  * This class represents a parser grammar that can be consumed by WP_Parser.
+  * It loads a compressed grammar from a PHP array, inflates it to an internal
+- * representation, and precomputes a lookup table for quick branch selection.
++ * representation, and selects the branches of a rule that a token can start.
+  *
+  * @TODO: Add more details about the grammar implementation.
+  *
+@@ -31,10 +31,26 @@ class WP_Parser_Grammar {
+ 	public $rules;
+ 	public $rule_names;
+ 	public $fragment_ids;
+-	public $lookahead_is_match_possible = array();
+ 	public $lowest_non_terminal_id;
+ 	public $highest_terminal_id;
+ 
++	/**
++	 * Map each repetition fragment to its item rule ID and whether it allows zero items.
++	 *
++	 * @var array<int, array{int, bool}>
++	 */
++	public $repetitions = array();
++
++	/**
++	 * Branches that can match when a token comes next, by rule ID and token ID.
++	 *
++	 * This is filled on demand by "get_branches()". A process needs only a small
++	 * part of all the combinations.
++	 *
++	 * @var array<int, array<int, array<int, int[]>>>
++	 */
++	public $branches_by_token = array();
++
+ 	public function __construct( array $rules ) {
+ 		$this->inflate( $rules );
+ 	}
+@@ -47,6 +63,38 @@ class WP_Parser_Grammar {
+ 		return array_search( $rule_name, $this->rule_names, true );
+ 	}
+ 
++	/**
++	 * Get the branches of a rule that can match when the given token comes next.
++	 *
++	 * A branch is left out when its first symbol is another token, or a rule that
++	 * has no branch for the token. The parser would try such a branch and fail.
++	 * The order of the branches is preserved.
++	 *
++	 * @param  int $rule_id  The ID of a non-terminal rule.
++	 * @param  int $token_id The ID of the next token.
++	 * @return array<int, int[]> The branches that can match.
++	 */
++	public function get_branches( $rule_id, $token_id ): array {
++		if ( isset( $this->branches_by_token[ $rule_id ][ $token_id ] ) ) {
++			return $this->branches_by_token[ $rule_id ][ $token_id ];
++		}
++
++		$branches = array();
++		foreach ( $this->rules[ $rule_id ] as $branch ) {
++			$first_id = $branch[0];
++			if (
++				$first_id === $token_id
++				|| self::EMPTY_RULE_ID === $first_id
++				|| ( $first_id > $this->highest_terminal_id && $this->get_branches( $first_id, $token_id ) )
++			) {
++				$branches[] = $branch;
++			}
++		}
++
++		$this->branches_by_token[ $rule_id ][ $token_id ] = $branches;
++		return $branches;
++	}
++
+ 	/**
+ 	 * Inflate the grammar to an internal representation optimized for parsing.
+ 	 *
+@@ -85,55 +133,14 @@ class WP_Parser_Grammar {
+ 		foreach ( $grammar['grammar'] as $rule_index => $branches ) {
+ 			$rule_id                 = $rule_index + $grammar['rules_offset'];
+ 			$this->rules[ $rule_id ] = $branches;
+-		}
+ 
+-		/**
+-		 * Compute a rule => [token => true] lookup table for each rule
+-		 * that starts with a terminal OR with another rule that already
+-		 * has a lookahead mapping.
+-		 *
+-		 * This is similar to left-factoring the grammar, even if not quite
+-		 * the same.
+-		 *
+-		 * This enables us to quickly bail out from checking branches that
+-		 * cannot possibly match the current token. This increased the parser
+-		 * speed by a whopping 80%!
+-		 *
+-		 * @TODO: Explore these possible next steps:
+-		 *
+-		 * * Compute a rule => [token => branch[]] list lookup table and only
+-		 *   process the branches that have a chance of matching the current token.
+-		 * * Actually left-factor the grammar as much as possible. This, however,
+-		 *   could inflate the serialized grammar size.
+-		 */
+-		// 5 iterations seem to give us all the speed gains we can get from this.
+-		for ( $i = 0; $i < 5; $i++ ) {
+-			foreach ( $grammar['grammar'] as $rule_index => $branches ) {
+-				$rule_id = $rule_index + $grammar['rules_offset'];
+-				if ( isset( $this->lookahead_is_match_possible[ $rule_id ] ) ) {
+-					continue;
+-				}
+-				$rule_lookup                                   = array();
+-				$first_symbol_can_be_expanded_to_all_terminals = true;
+-				foreach ( $branches as $branch ) {
+-					$terminals                   = false;
+-					$branch_starts_with_terminal = $branch[0] < $this->lowest_non_terminal_id;
+-					if ( $branch_starts_with_terminal ) {
+-						$terminals = array( $branch[0] );
+-					} elseif ( isset( $this->lookahead_is_match_possible[ $branch[0] ] ) ) {
+-						$terminals = array_keys( $this->lookahead_is_match_possible[ $branch[0] ] );
+-					}
+-
+-					if ( false === $terminals ) {
+-						$first_symbol_can_be_expanded_to_all_terminals = false;
+-						break;
+-					}
+-					foreach ( $terminals as $terminal ) {
+-						$rule_lookup[ $terminal ] = true;
+-					}
+-				}
+-				if ( $first_symbol_can_be_expanded_to_all_terminals ) {
+-					$this->lookahead_is_match_possible[ $rule_id ] = $rule_lookup;
++			// Recognize the expansions of X+ and X* from convert-grammar.php.
++			if ( isset( $this->fragment_ids[ $rule_id ] ) && ( $branches[0][1] ?? null ) === $rule_id ) {
++				$item_id      = $branches[0][0];
++				$one_or_more  = array( array( $item_id, $rule_id ), array( $item_id ) );
++				$zero_or_more = array_merge( $one_or_more, array( array( self::EMPTY_RULE_ID ) ) );
++				if ( $branches === $one_or_more || $branches === $zero_or_more ) {
++					$this->repetitions[ $rule_id ] = array( $item_id, $branches === $zero_or_more );
+ 				}
+ 			}
+ 		}
+diff --git a/parser/class-wp-parser-node.php b/parser/class-wp-parser-node.php
+index c64c83d..b8c6f8d 100644
+--- a/parser/class-wp-parser-node.php
++++ b/parser/class-wp-parser-node.php
+@@ -101,7 +101,27 @@ class WP_Parser_Node {
+ 	 * ]
+ 	 */
+ 	public function merge_fragment( $node ) {
+-		$this->children = array_merge( $this->children, $node->children );
++		foreach ( $node->children as $child ) {
++			$this->children[] = $child;
++		}
++	}
++
++	/**
++	 * Copy this tree, using other tokens in the place of its own.
++	 *
++	 * @param  WP_Parser_Token[] $tokens   The tokens to use.
++	 * @param  int               $position The position of the first token to use.
++	 *                                     It is moved after the last one.
++	 * @return WP_Parser_Node              The copy.
++	 */
++	public function copy_with_tokens( array $tokens, int &$position ): WP_Parser_Node {
++		$copy = clone $this;
++		foreach ( $this->children as $i => $child ) {
++			$copy->children[ $i ] = $child instanceof WP_Parser_Node
++				? $child->copy_with_tokens( $tokens, $position )
++				: $tokens[ $position++ ];
++		}
++		return $copy;
+ 	}
+ 
+ 	/**
+diff --git a/parser/class-wp-parser.php b/parser/class-wp-parser.php
+index 72f4ed8..e4078e5 100644
+--- a/parser/class-wp-parser.php
++++ b/parser/class-wp-parser.php
+@@ -15,6 +15,16 @@ class WP_Parser {
+ 	protected $tokens;
+ 	protected $position;
+ 
++	/**
++	 * The furthest token position that the parser has reached.
++	 *
++	 * The parser reads only the token at the current position. Therefore, what it
++	 * did so far can't depend on any token after this one.
++	 *
++	 * @var int
++	 */
++	private $furthest_position = 0;
++
+ 	public function __construct( WP_Parser_Grammar $grammar, array $tokens ) {
+ 		$this->grammar  = $grammar;
+ 		$this->tokens   = $tokens;
+@@ -29,38 +39,42 @@ class WP_Parser {
+ 	}
+ 
+ 	private function parse_recursive( $rule_id ) {
++		// Invalid input can end the token stream before the EOF token.
++		if ( $this->position >= count( $this->tokens ) ) {
++			return false;
++		}
++
+ 		$is_terminal = $rule_id <= $this->grammar->highest_terminal_id;
+ 		if ( $is_terminal ) {
+-			if ( $this->position >= count( $this->tokens ) ) {
+-				return false;
+-			}
+-
+ 			if ( WP_Parser_Grammar::EMPTY_RULE_ID === $rule_id ) {
+ 				return true;
+ 			}
+ 
+ 			if ( $this->tokens[ $this->position ]->id === $rule_id ) {
+ 				++$this->position;
++				if ( $this->position > $this->furthest_position ) {
++					$this->furthest_position = $this->position;
++				}
+ 				return $this->tokens[ $this->position - 1 ];
+ 			}
+ 			return false;
+ 		}
+ 
+-		$branches = $this->grammar->rules[ $rule_id ];
+-		if ( ! count( $branches ) ) {
++		// Try only the branches that can match the current token.
++		$token_id = $this->tokens[ $this->position ]->id;
++		$branches = $this->grammar->branches_by_token[ $rule_id ][ $token_id ]
++			?? $this->grammar->get_branches( $rule_id, $token_id );
++		if ( ! $branches ) {
+ 			return false;
+ 		}
+ 
+-		// Bail out from processing the current branch if none of its rules can
+-		// possibly match the current token.
+-		if ( isset( $this->grammar->lookahead_is_match_possible[ $rule_id ] ) ) {
+-			$token_id = $this->tokens[ $this->position ]->id;
+-			if (
+-				! isset( $this->grammar->lookahead_is_match_possible[ $rule_id ][ $token_id ] ) &&
+-				! isset( $this->grammar->lookahead_is_match_possible[ $rule_id ][ WP_Parser_Grammar::EMPTY_RULE_ID ] )
+-			) {
+-				return false;
+-			}
++		// When only the empty "ε" branch is left, the rule matches no tokens.
++		if ( WP_Parser_Grammar::EMPTY_RULE_ID === $branches[0][0] ) {
++			return true;
++		}
++
++		if ( isset( $this->grammar->repetitions[ $rule_id ] ) ) {
++			return $this->parse_repetition( $rule_id );
+ 		}
+ 
+ 		$rule_name         = $this->grammar->rule_names[ $rule_id ];
+@@ -123,4 +137,71 @@ class WP_Parser {
+ 
+ 		return $node;
+ 	}
++
++	/**
++	 * Parse a repetition without recursing once per item. Inlining a nested
++	 * fragment for each suffix of a long VALUES list would copy its children
++	 * a quadratic number of times.
++	 *
++	 * Items often repeat the token IDs of the previous one, such as the rows of
++	 * a VALUES list. The parser reads nothing else, so it would build the same
++	 * tree again. In that case, copy the tree of the previous item instead.
++	 *
++	 * @param int $rule_id Repetition fragment ID.
++	 * @return WP_Parser_Node|bool The matched items, true for an empty match, or false on failure.
++	 */
++	private function parse_repetition( $rule_id ) {
++		list( $item_id, $allow_empty ) = $this->grammar->repetitions[ $rule_id ];
++
++		$node = new WP_Parser_Node( $rule_id, $this->grammar->rule_names[ $rule_id ] );
++		$item = null;
++		while ( true ) {
++			$start             = $this->position;
++			$furthest_position = $this->furthest_position;
++			if ( $item instanceof WP_Parser_Node && $this->has_same_token_ids( $previous_start, $read_length ) ) {
++				$item = $item->copy_with_tokens( $this->tokens, $this->position );
++			} else {
++				$this->furthest_position = $start;
++				$item                    = $this->parse_recursive( $item_id );
++
++				// The token at the furthest position was read, too.
++				$read_length = $this->furthest_position - $start + 1;
++			}
++			$this->furthest_position = max( $furthest_position, $start + $read_length - 1 );
++			$previous_start          = $start;
++
++			if ( false === $item || true === $item ) {
++				// An empty match consumes no tokens, so it cannot be repeated.
++				break;
++			}
++
++			if ( isset( $this->grammar->fragment_ids[ $item_id ] ) ) {
++				$node->merge_fragment( $item );
++			} else {
++				$node->append_child( $item );
++			}
++		}
++
++		return $node->has_child() ? $node : ( $allow_empty || true === $item );
++	}
++
++	/**
++	 * Check whether the tokens at the current position have the same IDs as
++	 * the tokens at an earlier position.
++	 *
++	 * @param  int  $start  The earlier position.
++	 * @param  int  $length The number of tokens to compare.
++	 * @return bool         Whether all the token IDs are the same.
++	 */
++	private function has_same_token_ids( int $start, int $length ): bool {
++		if ( $this->position + $length > count( $this->tokens ) ) {
++			return false;
++		}
++		for ( $i = 0; $i < $length; $i++ ) {
++			if ( $this->tokens[ $start + $i ]->id !== $this->tokens[ $this->position + $i ]->id ) {
++				return false;
++			}
++		}
++		return true;
++	}
+ }
+diff --git a/sqlite/class-wp-mysql-on-sqlite.php b/sqlite/class-wp-mysql-on-sqlite.php
+index 46fe8f5..97e555d 100644
+--- a/sqlite/class-wp-mysql-on-sqlite.php
++++ b/sqlite/class-wp-mysql-on-sqlite.php
+@@ -499,6 +499,25 @@ class WP_MySQL_On_SQLite extends PDO {
+ 		'BLOB'    => array( 'BLOB', 252, null, 0 ),
+ 	);
+ 
++	/**
++	 * The maximum size of the syntax tree cache, in bytes.
++	 */
++	private const AST_CACHE_MAX_SIZE = 4 * 1024 * 1024;
++
++	/**
++	 * The maximum size of one entry of the syntax tree cache, in bytes.
++	 *
++	 * It keeps a few long statements from emptying the cache.
++	 */
++	private const AST_CACHE_MAX_ENTRY_SIZE = 512 * 1024;
++
++	/**
++	 * The approximate memory that a syntax tree takes per token, in bytes.
++	 *
++	 * It depends on the statement and the PHP version, from about 1100 to 1900.
++	 */
++	private const AST_CACHE_BYTES_PER_TOKEN = 1400;
++
+ 	/**
+ 	 * The version of the MySQL server that the driver is configured for.
+ 	 *
+@@ -536,6 +555,22 @@ class WP_MySQL_On_SQLite extends PDO {
+ 	 */
+ 	private $mysql_parser = null;
+ 
++	/**
++	 * Syntax trees of recent statements, the least recently used first.
++	 *
++	 * The key is the sequence of token IDs of the statement.
++	 *
++	 * @var array<string, array{ key: string, ast: WP_Parser_Node, tokens: WP_MySQL_Token[], size: int }>
++	 */
++	private $ast_cache = array();
++
++	/**
++	 * The approximate size of the syntax tree cache, in bytes.
++	 *
++	 * @var int
++	 */
++	private $ast_cache_size = 0;
++
+ 	/**
+ 	 * The main database name.
+ 	 *
+@@ -1117,16 +1152,8 @@ class WP_MySQL_On_SQLite extends PDO {
+ 
+ 		try {
+ 			// Parse the MySQL query.
+-			$parser = $this->create_parser( $query );
+-			$parser->next_query();
+-			$ast = $parser->get_query_ast();
+-			if ( null === $ast ) {
+-				throw $this->new_driver_exception( 'Failed to parse the MySQL query.' );
+-			}
+-
+-			if ( $parser->next_query() ) {
+-				throw $this->new_driver_exception( 'Multi-query is not supported.' );
+-			}
++			$parsed_statement = $this->parse_statement( $query );
++			$ast              = $parsed_statement['ast'];
+ 
+ 			/*
+ 			 * Determine if we need to wrap the translated queries in a transaction.
+@@ -1214,6 +1241,7 @@ class WP_MySQL_On_SQLite extends PDO {
+ 			}
+ 			$this->error_code = '00000';
+ 			$this->error_info = array( '00000', null, null );
++			$this->cache_ast( $parsed_statement );
+ 			return $stmt;
+ 		} catch ( Throwable $e ) {
+ 			/*
+@@ -1651,6 +1679,80 @@ class WP_MySQL_On_SQLite extends PDO {
+ 		return $this->connection->query( $sql, $params );
+ 	}
+ 
++	/**
++	 * Parse a MySQL statement, or reuse the syntax tree of an earlier statement
++	 * with the same sequence of token IDs.
++	 *
++	 * The parser reads only token IDs, so the trees of the two statements differ
++	 * only in the source text of their tokens.
++	 *
++	 * A reused tree changes in place. Therefore, it leaves the cache here, and
++	 * "cache_ast()" returns it when the statement has finished. A nested query
++	 * can't change the tree meanwhile, and a failed statement discards it.
++	 *
++	 * @param  string $query The MySQL statement.
++	 * @return array{ key: string, ast: WP_Parser_Node, tokens: WP_MySQL_Token[], size: int }
++	 *                       The entry for the syntax tree cache.
++	 * @throws WP_MySQL_On_SQLite_Exception When the query is not a single valid statement.
++	 */
++	private function parse_statement( string $query ): array {
++		$parser = $this->create_parser( $query );
++		$tokens = $parser->get_tokens();
++		$key    = implode( ',', array_column( $tokens, 'id' ) );
++		$size   = strlen( $query ) + count( $tokens ) * self::AST_CACHE_BYTES_PER_TOKEN;
++
++		if ( isset( $this->ast_cache[ $key ] ) ) {
++			$entry = $this->ast_cache[ $key ];
++			unset( $this->ast_cache[ $key ] );
++			$this->ast_cache_size -= $entry['size'];
++
++			foreach ( $entry['tokens'] as $i => $token ) {
++				$token->copy_source( $tokens[ $i ] );
++			}
++			$entry['size'] = $size;
++			return $entry;
++		}
++
++		$parser->next_query();
++		$ast = $parser->get_query_ast();
++		if ( null === $ast ) {
++			throw $this->new_driver_exception( 'Failed to parse the MySQL query.' );
++		}
++
++		if ( $parser->next_query() ) {
++			throw $this->new_driver_exception( 'Multi-query is not supported.' );
++		}
++
++		return array(
++			'key'    => $key,
++			'ast'    => $ast,
++			'tokens' => $tokens,
++			'size'   => $size,
++		);
++	}
++
++	/**
++	 * Keep the syntax tree of a finished statement for the next one with the
++	 * same token IDs. Nothing can use the tree after this.
++	 *
++	 * @param array{ key: string, ast: WP_Parser_Node, tokens: WP_MySQL_Token[], size: int } $entry
++	 *        The entry, as returned by "parse_statement()".
++	 */
++	private function cache_ast( array $entry ): void {
++		// A nested query with the same token IDs may have added its own tree.
++		if ( $entry['size'] > self::AST_CACHE_MAX_ENTRY_SIZE || isset( $this->ast_cache[ $entry['key'] ] ) ) {
++			return;
++		}
++
++		$this->ast_cache[ $entry['key'] ] = $entry;
++		$this->ast_cache_size            += $entry['size'];
++		while ( $this->ast_cache_size > self::AST_CACHE_MAX_SIZE ) {
++			$oldest                = reset( $this->ast_cache );
++			$this->ast_cache_size -= $oldest['size'];
++			unset( $this->ast_cache[ $oldest['key'] ] );
++		}
++	}
++
+ 	/**
+ 	 * Create a lazy MySQL-compatible column metadata resolver.
+ 	 *
