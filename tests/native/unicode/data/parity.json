@@ -1,0 +1,400 @@
+{
+  "labels": 67,
+  "shared_digests": {
+    "utf8mb4_general_ci": "75fb91a08aa0de3691aa8db15187ccdab46b031a609339112dc3e5ba13f0fb93",
+    "utf8mb4_unicode_ci": "75fb91a08aa0de3691aa8db15187ccdab46b031a609339112dc3e5ba13f0fb93",
+    "utf8mb4_0900_ai_ci": "75fb91a08aa0de3691aa8db15187ccdab46b031a609339112dc3e5ba13f0fb93",
+    "utf8mb4_unicode_520_ci": "75fb91a08aa0de3691aa8db15187ccdab46b031a609339112dc3e5ba13f0fb93",
+    "utf8mb4_bin": "2c52ab6542e6e0f277b636c4f56b5a3d5fa57dbee593849596b0ef7bd4fbfb69",
+    "utf8_unicode_ci": "2cb9ec06e3975526aab4886cb9ef5957b3050ba6bd0412de339dc81697a820da",
+    "utf8mb4_spanish_ci": "257dc70d2648b8db81197573650505076f20fa498b5558dba06244a964864ce6",
+    "utf8mb4_spanish2_ci": "069388a47dec2a4e6acba76a8e48d23b9ae50c2736707aacc45c8daf7f58122b",
+    "utf8mb4_es_0900_ai_ci": "257dc70d2648b8db81197573650505076f20fa498b5558dba06244a964864ce6",
+    "utf8mb4_es_trad_0900_ai_ci": "069388a47dec2a4e6acba76a8e48d23b9ae50c2736707aacc45c8daf7f58122b",
+    "mysql_fold": "75fb91a08aa0de3691aa8db15187ccdab46b031a609339112dc3e5ba13f0fb93",
+    "utf8mb4_general_ci/like": "601810b3f187f4ce94ffe3036c0f75f9a3f2cd5af00acd0c694e4371562c6517",
+    "utf8mb4_unicode_ci/like": "601810b3f187f4ce94ffe3036c0f75f9a3f2cd5af00acd0c694e4371562c6517",
+    "utf8mb4_0900_ai_ci/like": "601810b3f187f4ce94ffe3036c0f75f9a3f2cd5af00acd0c694e4371562c6517",
+    "utf8mb4_unicode_520_ci/like": "601810b3f187f4ce94ffe3036c0f75f9a3f2cd5af00acd0c694e4371562c6517",
+    "utf8mb4_bin/like": "32206f9c60f3efdbe86c88cdbfe368c3f0374e4e589cf3312e366b92556e4436",
+    "utf8_unicode_ci/like": "601810b3f187f4ce94ffe3036c0f75f9a3f2cd5af00acd0c694e4371562c6517",
+    "utf8mb4_spanish_ci/like": "601810b3f187f4ce94ffe3036c0f75f9a3f2cd5af00acd0c694e4371562c6517",
+    "utf8mb4_spanish2_ci/like": "601810b3f187f4ce94ffe3036c0f75f9a3f2cd5af00acd0c694e4371562c6517",
+    "utf8mb4_es_0900_ai_ci/like": "601810b3f187f4ce94ffe3036c0f75f9a3f2cd5af00acd0c694e4371562c6517",
+    "utf8mb4_es_trad_0900_ai_ci/like": "601810b3f187f4ce94ffe3036c0f75f9a3f2cd5af00acd0c694e4371562c6517"
+  },
+  "cli": {
+    "portable": {
+      "mode": "php",
+      "php": "8.4.29",
+      "sqlite": "3.55.0",
+      "scalars": 0,
+      "stats": [],
+      "extra": {
+        "utf8mb4_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "utf8mb4_es_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "utf8mb4_es_trad_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ]
+      }
+    },
+    "hybrid": {
+      "mode": "hybrid",
+      "php": "8.4.29",
+      "sqlite": "3.55.0",
+      "scalars": 0,
+      "stats": {
+        "extension": "mysql_sqlite_bridge",
+        "version": "0.1.0-dev",
+        "php_api": 20240924,
+        "php_version": "8.4.29",
+        "sqlite_callbacks": true,
+        "scans": 100,
+        "classifications": 108,
+        "plain": 90,
+        "connections": 11,
+        "comparisons": 22768,
+        "functions": 2450,
+        "unicode": 14382
+      },
+      "extra": {
+        "utf8mb4_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "utf8mb4_es_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "utf8mb4_es_trad_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ]
+      }
+    },
+    "u6": {
+      "mode": "native",
+      "php": "8.4.29",
+      "sqlite": "3.55.0",
+      "scalars": 0,
+      "stats": {
+        "extension": "mysql_sqlite_bridge",
+        "version": "0.1.0-dev",
+        "php_api": 20240924,
+        "php_version": "8.4.29",
+        "sqlite_callbacks": true,
+        "scans": 133,
+        "classifications": 164,
+        "plain": 118,
+        "connections": 16,
+        "comparisons": 150700,
+        "functions": 0,
+        "unicode": 0,
+        "native_unicode": 136646,
+        "native_folds": 0
+      },
+      "extra": {
+        "utf8mb4_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "utf8mb4_es_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "utf8mb4_es_trad_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ]
+      }
+    },
+    "u7": {
+      "mode": "native-functions",
+      "php": "8.4.29",
+      "sqlite": "3.55.0",
+      "scalars": 1112064,
+      "stats": {
+        "extension": "mysql_sqlite_bridge",
+        "version": "0.1.0-dev",
+        "php_api": 20240924,
+        "php_version": "8.4.29",
+        "sqlite_callbacks": true,
+        "scans": 100,
+        "classifications": 100,
+        "plain": 86,
+        "connections": 11,
+        "comparisons": 123825,
+        "functions": 2799,
+        "unicode": 0,
+        "native_unicode": 112329,
+        "native_folds": 1565
+      },
+      "extra": {
+        "utf8mb4_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "utf8mb4_es_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "utf8mb4_es_trad_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ]
+      }
+    },
+    "fallback": {
+      "mode": "php",
+      "php": "8.4.29",
+      "sqlite": "3.55.0",
+      "scalars": 0,
+      "stats": [],
+      "extra": {
+        "utf8mb4_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "utf8mb4_es_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "utf8mb4_es_trad_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ]
+      }
+    },
+    "opcache": {
+      "mode": "native-functions",
+      "php": "8.4.29",
+      "sqlite": "3.55.0",
+      "scalars": 1112064,
+      "stats": {
+        "extension": "mysql_sqlite_bridge",
+        "version": "0.1.0-dev",
+        "php_api": 20240924,
+        "php_version": "8.4.29",
+        "sqlite_callbacks": true,
+        "scans": 100,
+        "classifications": 100,
+        "plain": 86,
+        "connections": 11,
+        "comparisons": 123825,
+        "functions": 2799,
+        "unicode": 0,
+        "native_unicode": 112329,
+        "native_folds": 1565
+      },
+      "extra": {
+        "utf8mb4_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "utf8mb4_es_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "utf8mb4_es_trad_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ]
+      }
+    },
+    "cli83-u6": {
+      "mode": "native",
+      "php": "8.3.38",
+      "sqlite": "3.55.0",
+      "scalars": 0,
+      "stats": {
+        "extension": "mysql_sqlite_bridge",
+        "version": "0.1.0-dev",
+        "php_api": 20230831,
+        "php_version": "8.3.38",
+        "sqlite_callbacks": true,
+        "scans": 133,
+        "classifications": 164,
+        "plain": 118,
+        "connections": 16,
+        "comparisons": 150700,
+        "functions": 0,
+        "unicode": 0,
+        "native_unicode": 136646,
+        "native_folds": 0
+      },
+      "extra": {
+        "utf8mb4_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          -1
+        ],
+        "utf8mb4_es_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          -1
+        ],
+        "utf8mb4_es_trad_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          -1
+        ]
+      }
+    },
+    "cli83-u7": {
+      "mode": "native-functions",
+      "php": "8.3.38",
+      "sqlite": "3.55.0",
+      "scalars": 1112064,
+      "stats": {
+        "extension": "mysql_sqlite_bridge",
+        "version": "0.1.0-dev",
+        "php_api": 20230831,
+        "php_version": "8.3.38",
+        "sqlite_callbacks": true,
+        "scans": 100,
+        "classifications": 100,
+        "plain": 86,
+        "connections": 11,
+        "comparisons": 123825,
+        "functions": 2799,
+        "unicode": 0,
+        "native_unicode": 112329,
+        "native_folds": 1565
+      },
+      "extra": {
+        "utf8mb4_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          -1
+        ],
+        "utf8mb4_es_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          -1
+        ],
+        "utf8mb4_es_trad_0900_ai_ci": [
+          1,
+          1,
+          1,
+          1,
+          -1
+        ]
+      }
+    }
+  },
+  "upgrade": {
+    "portable": {
+      "writer": {
+        "php": "8.3.38",
+        "sqlite": "3.55.0",
+        "native": false,
+        "integrity": "ok"
+      },
+      "reader": {
+        "php": "8.4.29",
+        "sqlite": "3.55.0",
+        "integrity": "non-unique entry in index ix",
+        "indexed": [
+          1
+        ],
+        "scan": [
+          1,
+          2
+        ],
+        "reindex": "23000"
+      }
+    },
+    "native": {
+      "writer": {
+        "php": "8.3.38",
+        "sqlite": "3.55.0",
+        "native": true,
+        "integrity": "ok"
+      },
+      "reader": {
+        "php": "8.4.29",
+        "sqlite": "3.55.0",
+        "integrity": "non-unique entry in index ix",
+        "indexed": [
+          1
+        ],
+        "scan": [
+          1,
+          2
+        ],
+        "reindex": "23000"
+      }
+    }
+  }
+}
