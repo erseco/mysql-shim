@@ -80,7 +80,7 @@ static enum_func_status bridge_connect(MYSQLND_CONN_DATA *conn, MYSQLND_CSTRING 
     return PASS;
 }
 
-static void bridge_free(MYSQLND_CONN_DATA *conn)
+static void bridge_detach(MYSQLND_CONN_DATA *conn)
 {
     void **data = mysqlnd_plugin_get_plugin_connection_data_data(conn, slot);
     if (data && *data) {
@@ -89,6 +89,18 @@ static void bridge_free(MYSQLND_CONN_DATA *conn)
         zval_ptr_dtor(&ctx->session);
         efree(ctx);
     }
+}
+
+/* A buffered result may keep the mysqlnd handle alive after the client disconnects. */
+static enum_func_status bridge_close(MYSQLND_CONN_DATA *conn)
+{
+    bridge_detach(conn);
+    return base->send_close(conn);
+}
+
+static void bridge_free(MYSQLND_CONN_DATA *conn)
+{
+    bridge_detach(conn);
     base->free_contents(conn);
 }
 
@@ -258,6 +270,8 @@ static MYSQLND_RES *bridge_store(MYSQLND_CONN_DATA *conn)
     MYSQLND_RES *result = conn->current_result;
     if (result) {
         conn->current_result = NULL;
+        /* PHP 8.1 mysqli reads result->conn for error reporting. The stock destructor drops this ref. */
+        result->conn = conn->m->get_reference(conn);
         UPSERT_STATUS_SET_AFFECTED_ROWS(conn->upsert_status, result->stored_data->row_count);
     }
     return result;
@@ -412,6 +426,7 @@ PHP_MINIT_FUNCTION(mysqlnd_bridge)
     hooks.next_result = bridge_next;
     hooks.store_result = bridge_store;
     hooks.use_result = bridge_unbuffered;
+    hooks.send_close = bridge_close;
     hooks.free_contents = bridge_free;
     mysqlnd_conn_data_set_methods(&hooks);
     stmt_base = mysqlnd_stmt_get_methods();

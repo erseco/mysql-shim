@@ -28,7 +28,7 @@ On Linux, repeat the functional check under `USE_ZEND_ALLOC=0 valgrind --leak-ch
 * Both clients must use `bridge.invalid`, no credentials and port 3306 or the default. The bootstrap must require `Session.php`, set a local `MYSQL_SQLITE_BRIDGE_PATH` (absolute or `:memory:`) and set `MYSQL_SQLITE_BRIDGE_DBNAME` to the exact database identifier. No other host falls through. `mysqli_init` uses the persistent allocator, so disable mysqli pooling. Persistent PDO is rejected. Only CLI and the loopback test server are used.
 * A connection owns one PHP session and one Engine. Direct SQL, the WordPress translator and transaction inspection all use that Engine. The read-only test reference is weak. The recursion guard rejects a second query while a callback runs. The plugin never replays a failed statement. Explicit `multi_query` consumes one statement at a time, stops on error and reports pending results. Ordinary batches are rejected before execution.
 * The isolated FacturaScripts installer alone defines `MYSQL_SQLITE_BRIDGE_INSTALL` for a connection without a selected database. It may create the configured file using exactly `CREATE DATABASE IF NOT EXISTS <configured name>` and then list its tables. No SQL argument supplies a file path. The ordinary runtime requires a selected database.
-* A prepared statement owns a Zend string. Execution takes fresh values from mysqlnd's bindings. Each buffered result holds the original numeric row array until its release callback runs. The mysqlnd pool owns the column metadata and cursor. Stock PDO and mysqli retain their normal connection and statement objects. Test coverage includes result lifetime after close, changing bound variables, a literal question mark, a zero byte, errors, rollback, nested result handling and a second client checking isolation.
+* A prepared statement owns a Zend string. Execution takes fresh values from mysqlnd's bindings. Each buffered result holds the original numeric row array until its release callback runs. The mysqlnd pool owns the column metadata and cursor. The first PHP 8.1 build crashed because mysqli consults the connection even on a buffered fetch. When transferring a result, keep a mysqlnd reference until the stock destructor runs. Detach the SQLite session on client close so a retained row buffer cannot keep a transaction open. Stock PDO and mysqli retain their normal connection and statement objects. Test coverage includes result lifetime after close, changing bound variables, a literal question mark, a zero byte, errors, rollback, nested result handling and a second client checking isolation.
 
 ## Limits
 
@@ -40,7 +40,7 @@ This prototype uses the existing PHP binder and translator, one buffered array p
 
 On the library at `3c08a10e6c434af2dc368ac6776fbc926cb02e3d`, `corpus.php` compared 24,735 statements per frontend with the PHP engine, including 73 matching errors each. The fixture checks column names, values and types, affected rows, insert IDs, transaction state, errors and route counts. This comparison checks the adapters, not equivalence to a live MySQL server.
 
-[Raw lookup samples](data/lookup.json) use PHP 8.4.29, SQLite 3.55.0, macOS ARM64, no CLI OPcache, warmed in-memory connections, 1,000 rows, one discarded round and 30 rounds alternating order. Each pair is wall nanoseconds and CPU microseconds for 100 checked lookups. The host was busy. Do not extrapolate these microseconds per lookup to an application speedup.
+[Initial lookup samples](data/lookup.json) use PHP 8.4.29, SQLite 3.55.0, macOS ARM64, no CLI OPcache, warmed in-memory connections, 1,000 rows, one discarded round and 30 rounds alternating order. Each pair is wall nanoseconds and CPU microseconds for 100 checked lookups. The host was busy. Do not extrapolate these microseconds per lookup to an application speedup.
 
 | Path | Wall median | Wall p95 | CPU median |
 | --- | ---: | ---: | ---: |
@@ -49,6 +49,8 @@ On the library at `3c08a10e6c434af2dc368ac6776fbc926cb02e3d`, `corpus.php` compa
 | mysqli text | 45.04 | 99.26 | 38.78 |
 | PDO bound | 52.54 | 228.53 | 42.44 |
 | mysqli bound | 50.67 | 130.22 | 40.98 |
+
+[The repeat after fixing PHP 8.1 result ownership](data/lookup-ref.json) gave CPU medians of 31.56 µs for the Engine, 40.16 µs for PDO text, 36.78 µs for mysqli text, 39.02 µs for bound PDO and 38.23 µs for bound mysqli. The wall medians ranged from 60.87 to 92.42 µs under contention. Neither run supports choosing the plugin for speed.
 
 [Application observations](data/integration.json) are individual Linux ARM64 runs for compatibility. The other driver experiments provide the application fixtures. Pass this branch's `Session.php` to their `mysqlnd` mode, with the plugin loaded and pooling disabled.
 
