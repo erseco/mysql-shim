@@ -150,7 +150,7 @@ final class Accents
             $offset = $at + strlen($text);
             $compared = Rewriter::names($left . ' ' . $right);
             // A name that the statement gives may be any of its columns.
-            if ($schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared)) {
+            if ($schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared) || self::isBytes($left, $schema) || self::isBytes($right, $schema)) {
                 return $text;
             }
             if (preg_match('~^(?:(?:LOWER|UPPER|LCASE|UCASE)\s*\(\s*)?\x00(\d+)\x00\s*\)?$~Di', $right, $literal) === 1) {
@@ -364,6 +364,14 @@ final class Accents
         // SQLite does not see the names that the query gives inside a call, but the column.
         return self::isColumn($item) && !self::hasAlias($name, $sql)
             && $schema->has('text', $name) && !$schema->has('binary', $name) && !$schema->has('number', $name);
+    }
+
+    /** Whether it is a column with bytes. When another table has a text with that name, it is not known. */
+    private static function isBytes(string $item, Schema $schema): bool
+    {
+        $name = array_slice(Rewriter::names($item), -1);
+
+        return self::isColumn($item) && $schema->has('bytes', $name) && !$schema->has('text', $name);
     }
 
     private static function isColumn(string $text): bool
