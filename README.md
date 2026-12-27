@@ -200,7 +200,10 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
   `RENAME TO` among other changes, `= ANY (…)`, `> ALL (…)`, `DEFAULT` in a list of values, `INSERT INTO t () VALUES ()`,
   `@variable := value` inside a query, `EXTRACT()` of two parts
   (`YEAR_MONTH`), generated columns, the date `0000-00-00`,
-  and the spatial functions (`ST_GeomFromText()` and the rest).
+  and the spatial functions, except the ones that store a geometry and read it back:
+  `ST_GeomFromText()`, `ST_PointFromText()`, `ST_AsBinary()`, `ST_AsText()`,
+  `ST_GeometryType()`, `ST_SRID()`, `ST_X()` and `ST_Y()`. The column itself gives the
+  geometry as a text, and any text can be stored in it.
 - There are no views, triggers, routines or events. `information_schema` has
   their tables, empty.
 - `MATCH … AGAINST` matches whole words and word prefixes, with `+`, `-` and
