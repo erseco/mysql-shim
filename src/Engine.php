@@ -192,7 +192,11 @@ final class Engine
                     $scan = SqlScanner::scan($sql);
                 }
                 $kind = $this->passthrough ? PassthroughPolicy::directKind($scan) ?? '' : '';
-                if ($isPlain && $shape !== null && count($this->schema->plain) < self::STATEMENTS) {
+                if ($isPlain && $shape !== null) {
+                    if (count($this->schema->plain) >= self::STATEMENTS) {
+                        // The ones of an import, which do not come back, must not keep the others out.
+                        $this->schema->plain = [];
+                    }
                     $this->schema->plain[$shape] = $kind;
                 }
             }

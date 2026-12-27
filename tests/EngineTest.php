@@ -727,8 +727,9 @@ final class EngineTest extends TestCase
 
         $schema->plain = array_fill(0, 999, '');
         $engine->query('SELECT id FROM mdl_user');
-        $engine->query('SELECT age FROM mdl_user');
         self::assertCount(1000, $schema->plain);
+        $engine->query('SELECT age FROM mdl_user');
+        self::assertSame(['0SELECT age FROM mdl_user' => 'SELECT'], $schema->plain);
     }
 
     /** A column of the same name has another type from then on. */
