@@ -19,7 +19,7 @@ static MYSQLND_CLASS_METHODS_TYPE(mysqlnd_conn_data) *base, hooks;
 
 typedef struct {
     zval session;
-    bool running, multi;
+    bool running, multi, streaming;
 } bridge_connection;
 
 typedef struct {
@@ -122,15 +122,9 @@ static void bridge_release(MYSQLND_RES *result)
     buf->release(result);
 }
 
-static enum_func_status bridge_fetch(MYSQLND_RES *result, zval **row, unsigned int flags, bool *fetched)
+static enum_func_status bridge_copy(MYSQLND_RES *result, bridge_rows *buf, zval *values,
+    zval **row, size_t *lengths, bool *fetched)
 {
-    MYSQLND_RES_BUFFERED *cursor = result->stored_data;
-    bridge_rows *buf = *mysqlnd_plugin_get_plugin_result_data(result, slot);
-    *fetched = false;
-    if (cursor->current_row >= cursor->row_count) {
-        return PASS;
-    }
-    zval *values = zend_hash_index_find(Z_ARRVAL(buf->rows), cursor->current_row++);
     if (!values || Z_TYPE_P(values) != IS_ARRAY || !zend_array_is_list(Z_ARRVAL_P(values)) ||
         zend_hash_num_elements(Z_ARRVAL_P(values)) != result->field_count) {
         return FAIL;
@@ -158,11 +152,103 @@ static enum_func_status bridge_fetch(MYSQLND_RES *result, zval **row, unsigned i
             } else {
                 ZVAL_COPY(field, value);
             }
-            cursor->lengths[i] = Z_TYPE_P(field) == IS_STRING ? Z_STRLEN_P(field) : 0;
+            lengths[i] = Z_TYPE_P(field) == IS_STRING ? Z_STRLEN_P(field) : 0;
         }
     }
     *fetched = true;
     return PASS;
+}
+
+static enum_func_status bridge_fetch(MYSQLND_RES *result, zval **row, unsigned int flags, bool *fetched)
+{
+    MYSQLND_RES_BUFFERED *cursor = result->stored_data;
+    bridge_rows *buf = *mysqlnd_plugin_get_plugin_result_data(result, slot);
+    *fetched = false;
+    if (cursor->current_row >= cursor->row_count) {
+        return PASS;
+    }
+    zval *values = zend_hash_index_find(Z_ARRVAL(buf->rows), cursor->current_row++);
+    return bridge_copy(result, buf, values, row, cursor->lengths, fetched);
+}
+
+/* The result holds the only reference to the SQLite cursor. No statement is replayed. */
+static bool bridge_read(MYSQLND_RES *result, bridge_rows *buf, bool all, zval *out)
+{
+    MYSQLND_CONN_DATA *conn = result->conn;
+    bridge_connection *ctx = *mysqlnd_plugin_get_plugin_connection_data_data(conn, slot);
+    if (!ctx || ctx->running) {
+        reject(conn, 2014, "No live session or commands out of sync");
+        return false;
+    }
+    zval mode;
+    ZVAL_BOOL(&mode, all);
+    ctx->running = true;
+    zend_call_method_with_2_params(NULL, buf->session_ce, NULL, "read", out, &buf->rows, &mode);
+    /* A user-defined SQLite function may release the frontend during a fetch.
+       The result still owns the mysqlnd connection, but the session may be gone. */
+    if (ctx != *mysqlnd_plugin_get_plugin_connection_data_data(conn, slot)) {
+        zval_ptr_dtor(out);
+        reject(conn, 2014, "Session closed during cursor fetch");
+        return false;
+    }
+    ctx->running = false;
+    if (EG(exception) || (Z_TYPE_P(out) != IS_ARRAY && (all || Z_TYPE_P(out) != IS_FALSE))) {
+        zval_ptr_dtor(out);
+        reject(conn, 1105, "SQLite cursor failed");
+        return false;
+    }
+    return true;
+}
+
+/* No native protocol packet exists to signal that the lengths are valid. */
+static const size_t *bridge_lengths(const MYSQLND_RES_UNBUFFERED *cursor)
+{
+    return cursor->row_count && !cursor->eof_reached ? cursor->lengths : NULL;
+}
+
+static enum_func_status bridge_stream(MYSQLND_RES *result, zval **row, unsigned int flags, bool *fetched)
+{
+    MYSQLND_RES_UNBUFFERED *cursor = result->unbuf;
+    *fetched = false;
+    if (cursor->eof_reached) {
+        return PASS;
+    }
+    bridge_rows *buf = *mysqlnd_plugin_get_plugin_result_data(result, slot);
+    /* mysqlnd skips unread rows on close. SQLite can release the statement immediately. */
+    bool ok = true;
+    if (row) {
+        zval values;
+        ZVAL_UNDEF(&values);
+        ok = bridge_read(result, buf, false, &values);
+        if (ok && Z_TYPE(values) == IS_ARRAY) {
+            ok = bridge_copy(result, buf, &values, row, cursor->lengths, fetched) == PASS;
+            zval_ptr_dtor(&values);
+            if (ok) {
+                ++cursor->row_count;
+                return PASS;
+            }
+            reject(result->conn, 1105, "Invalid cursor row");
+        }
+    }
+
+    cursor->eof_reached = true;
+    zval_ptr_dtor(&buf->rows);
+    ZVAL_UNDEF(&buf->rows);
+    MYSQLND_CONN_DATA *conn = result->conn;
+    bridge_connection *ctx = *mysqlnd_plugin_get_plugin_connection_data_data(conn, slot);
+    if (ctx) {
+        ctx->streaming = false;
+        if (ok) {
+            UPSERT_STATUS_SET_AFFECTED_ROWS(conn->upsert_status, cursor->row_count);
+        }
+    }
+    return ok ? PASS : FAIL;
+}
+
+static void bridge_buffer(MYSQLND_RES *result, zval *rows)
+{
+    result->stored_data = mysqlnd_result_buffered_init(result, result->field_count, NULL);
+    result->stored_data->row_count = zend_hash_num_elements(Z_ARRVAL_P(rows));
 }
 
 /* The pool owns the cursor and column metadata. The PHP row array is shared until the result is freed. */
@@ -172,8 +258,9 @@ static MYSQLND_RES *bridge_result(zval *names, zval *rows, zval *computed, zend_
     MYSQLND_RES *result = mysqlnd_result_init(count);
     result->type = MYSQLND_RES_NORMAL;
     result->meta = mysqlnd_result_meta_init(result, count);
-    result->stored_data = mysqlnd_result_buffered_init(result, count, NULL);
-    result->stored_data->row_count = zend_hash_num_elements(Z_ARRVAL_P(rows));
+    if (Z_TYPE_P(rows) == IS_ARRAY) {
+        bridge_buffer(result, rows);
+    }
     bridge_rows *buf = result->memory_pool->get_chunk(result->memory_pool, sizeof(*buf));
     *mysqlnd_plugin_get_plugin_result_data(result, slot) = buf;
     ZVAL_COPY(&buf->rows, rows);
@@ -203,7 +290,7 @@ static MYSQLND_RES *bridge_result(zval *names, zval *rows, zval *computed, zend_
 static enum_func_status bridge_run(MYSQLND_CONN_DATA *conn, zval *query, zval *params)
 {
     bridge_connection *ctx = *mysqlnd_plugin_get_plugin_connection_data_data(conn, slot);
-    if (!ctx || ctx->running || conn->current_result ||
+    if (!ctx || ctx->running || ctx->streaming || conn->current_result ||
         (Z_TYPE_P(query) != IS_NULL && conn->m->more_results(conn))) {
         return reject(conn, 2014, "No live session or commands out of sync");
     }
@@ -230,7 +317,8 @@ static enum_func_status bridge_run(MYSQLND_CONN_DATA *conn, zval *query, zval *p
         SET_CLIENT_ERROR(conn->error_info, Z_LVAL_P(ITEM(1)), Z_STRVAL_P(ITEM(2)), Z_STRVAL_P(ITEM(3)));
         status = FAIL;
     } else if (Z_TYPE_P(ITEM(2)) != IS_ARRAY || !zend_array_is_list(Z_ARRVAL_P(ITEM(2))) ||
-        Z_TYPE_P(ITEM(3)) != IS_ARRAY || zend_hash_num_elements(Z_ARRVAL(reply)) != 8 || Z_TYPE_P(ITEM(7)) != IS_ARRAY ||
+        (Z_TYPE_P(ITEM(3)) != IS_ARRAY && !(Z_TYPE_P(ITEM(3)) == IS_OBJECT && Z_TYPE_P(params) == IS_FALSE)) ||
+        zend_hash_num_elements(Z_ARRVAL(reply)) != 8 || Z_TYPE_P(ITEM(7)) != IS_ARRAY ||
         Z_TYPE_P(ITEM(4)) != IS_LONG || Z_TYPE_P(ITEM(5)) != IS_LONG) {
         status = reject(conn, 1105, "Invalid compatibility engine result");
     } else if ((conn->field_count = zend_hash_num_elements(Z_ARRVAL_P(ITEM(2))))) {
@@ -283,25 +371,54 @@ static enum_func_status bridge_next(MYSQLND_CONN_DATA *conn)
     return bridge_run(conn, &query, &params);
 }
 
-static MYSQLND_RES *bridge_store(MYSQLND_CONN_DATA *conn)
+static MYSQLND_RES *bridge_take(MYSQLND_CONN_DATA *conn)
 {
     MYSQLND_RES *result = conn->current_result;
     if (result) {
         conn->current_result = NULL;
         /* PHP 8.1 mysqli reads result->conn for error reporting. The stock destructor drops this ref. */
         result->conn = conn->m->get_reference(conn);
-        UPSERT_STATUS_SET_AFFECTED_ROWS(conn->upsert_status, result->stored_data->row_count);
     }
+    return result;
+}
+
+static MYSQLND_RES *bridge_store(MYSQLND_CONN_DATA *conn)
+{
+    MYSQLND_RES *result = bridge_take(conn);
+    if (!result) {
+        return NULL;
+    }
+    if (!result->stored_data) {
+        bridge_rows *buf = *mysqlnd_plugin_get_plugin_result_data(result, slot);
+        zval rows;
+        ZVAL_UNDEF(&rows);
+        if (!bridge_read(result, buf, true, &rows)) {
+            result->m.free_result(result, true);
+            return NULL;
+        }
+        zval_ptr_dtor(&buf->rows);
+        ZVAL_COPY_VALUE(&buf->rows, &rows);
+        bridge_buffer(result, &buf->rows);
+    }
+    UPSERT_STATUS_SET_AFFECTED_ROWS(conn->upsert_status, result->stored_data->row_count);
     return result;
 }
 
 static MYSQLND_RES *bridge_unbuffered(MYSQLND_CONN_DATA *conn)
 {
-    MYSQLND_RES *result = bridge_store(conn);
+    MYSQLND_RES *result = bridge_take(conn);
+    bridge_connection *ctx = *mysqlnd_plugin_get_plugin_connection_data_data(conn, slot);
+    if (result && !result->stored_data && ctx) {
+        ctx->streaming = true;
+        result->unbuf = mysqlnd_result_unbuffered_init(result, result->field_count, NULL);
+        result->unbuf->m.fetch_lengths = bridge_lengths;
+        result->m.fetch_row = bridge_stream;
+        return result;
+    }
     if (result) {
         result->m.free_result(result, true);
     }
-    reject(conn, 1235, "Unbuffered results are unsupported");
+    reject(conn, 1235, "Unbuffered results require a supported table export");
     return NULL;
 }
 
@@ -318,7 +435,7 @@ static enum_func_status bridge_prepare(MYSQLND_STMT *s, const char *sql, size_t 
     MYSQLND_STMT_DATA *stmt = s->data;
     bridge_connection *ctx = *mysqlnd_plugin_get_plugin_connection_data_data(stmt->conn, slot);
     void **data = mysqlnd_plugin_get_plugin_stmt_data(s, slot);
-    if (!ctx || ctx->running || *data) {
+    if (!ctx || ctx->running || ctx->streaming || *data) {
         return stmt_error(stmt, 2014, "Need a live session and a new statement handle");
     }
     zval query, count;

@@ -49,6 +49,18 @@ jobs:
           php -d mysqli.allow_persistent=0 -d memory_limit=1G -d extension="$module" \
             tests/native/mysqlnd/corpus.php "$RUNNER_TEMP/bridge"
 
+      - name: Verify the optional table cursor and its buffered alternative
+        run: |
+          cp -R "$RUNNER_TEMP/bridge" "$RUNNER_TEMP/export"
+          patch -d "$RUNNER_TEMP/export" -p1 --fuzz=0 <tests/native/mysqlnd/cursor.patch
+          module="$RUNNER_TEMP/native/modules/mysqlnd_bridge.so"
+          for opcache in 0 1; do
+            php -d mysqli.allow_persistent=0 -d opcache.enable_cli=$opcache -d extension="$module" \
+              tests/native/mysqlnd/cursor.php "$RUNNER_TEMP/export"
+          done
+          php -d mysqli.allow_persistent=0 -d extension="$module" -d memory_limit=256M \
+            tests/native/mysqlnd/memory.php "$RUNNER_TEMP/export"
+
   alpine:
     name: PHP 8.1 Alpine buffered-result regression
     runs-on: ubuntu-latest
@@ -60,7 +72,10 @@ jobs:
       - name: Build both official frontends and exercise disconnects on musl
         run: |
           sh bin/build-dist.sh "$RUNNER_TEMP/bridge"
+          cp -R "$RUNNER_TEMP/bridge" "$RUNNER_TEMP/export"
+          patch -d "$RUNNER_TEMP/export" -p1 --fuzz=0 <tests/native/mysqlnd/cursor.patch
           docker run --rm -v "$PWD/tests/native/mysqlnd:/src:ro" -v "$RUNNER_TEMP/bridge:/dist:ro" \
+            -v "$RUNNER_TEMP/export:/export:ro" \
             php:8.1-cli-alpine@sha256:7949370448b0b4d9787776dc5968e0fd8d48763292344b5fbf21539441228a98 \
             sh -ec '
               apk add --no-cache $PHPIZE_DEPS
@@ -69,5 +84,7 @@ jobs:
               for opcache in 0 1; do
                 php -d extension=/tmp/test/modules/mysqlnd_bridge.so -d mysqli.allow_persistent=0 \
                   -d opcache.enable_cli=$opcache /src/check.php /dist "$opcache"
+                php -d extension=/tmp/test/modules/mysqlnd_bridge.so -d mysqli.allow_persistent=0 \
+                  -d opcache.enable_cli=$opcache /src/cursor.php /export
               done
             '

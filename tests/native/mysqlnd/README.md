@@ -2,6 +2,8 @@
 
 Yes, in an isolated CLI. Keep this experiment out of the shipped library. It preserves the official classes and extension checks but changes every mysqlnd connection in the process. It depends on internal C structures and has no speed advantage on the measured primary-key lookup.
 
+The [table cursor experiment](cursors.md) extends this baseline for one EasyAdmin export. It requires a separate patch applied only to a disposable library copy. The measurements below describe the original buffered backend.
+
 ## Reproduce
 
 Use a disposable PHP with mysqlnd, mysqli, pdo_mysql, pdo_sqlite and mbstring, the matching development headers, phpize, Autoconf, a C compiler and Make. Run from the repository root. Load the plugin only with `-d extension`. Never install it in a shared configuration.
@@ -38,7 +40,7 @@ On Linux, repeat the functional check under `USE_ZEND_ALLOC=0 valgrind --leak-ch
 
 The public plugin hooks are only part of the implementation. Result pools, field roots, statement states, error and status macros, and ABI-specific function pointers couple this code to [mysqlnd internals](https://github.com/php/php-src/tree/3cd8faf10048afcc923239fb2c576811f187ffdc/ext/mysqlnd). A PHP source fork would still need these representations and the network-state checks in both frontends. It would also require a PHP build per release. The working plugin made such a fork unnecessary for this slice.
 
-This prototype uses the existing PHP binder and translator, one buffered array per result, generic string metadata, utf8mb4 and a simulated server version. It does not implement full field types, asynchronous and streaming I/O, alternate charsets, authentication, server switching, persistent sessions, binary long-data streaming, procedures or server administration. Unbuffered text queries return error 1235. Native prepared PDO does not send the same unbuffered signal and still materializes its results. Do not rely on mysqlnd network statistics. Frontend availability in JavaScript runtimes remains a separate requirement.
+This prototype uses the existing PHP binder and translator, one buffered array per result, generic string metadata, utf8mb4 and a simulated server version. It does not implement full field types, asynchronous and streaming I/O, alternate charsets, authentication, server switching, persistent sessions, binary long-data streaming, procedures or server administration. Without the optional cursor patch, unbuffered text queries return error 1235. Native prepared PDO does not send the same unbuffered signal and still materializes its results. Do not rely on mysqlnd network statistics. Frontend availability in JavaScript runtimes remains a separate requirement.
 
 ## Evidence
 

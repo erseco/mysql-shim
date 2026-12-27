@@ -1,0 +1,232 @@
+{
+  "baseline": "7e7cea50ff155777200bf789a33a9b8343d28f7d",
+  "pluginBase": "67e81375c1843a01a26e8b757941d4e6e31fea1c",
+  "wasmRunner": "66e854a688f86666fd932d364d909c5196c16299",
+  "sources": {
+    "bridge.c": "49fa17e5f9d4fc7ae28279c4d3969ddf6b4c857242423cba613854c7472040aa",
+    "Session.php": "f8ed020604e0a44e9c5ab9e40c682b4e742979e9565f12fd2000c89f35b8c52b",
+    "cursor.patch": "a7260cefc2883f3f1b75242f5ba6e2037b5e3efc6e16637e98738345e6f182eb",
+    "cursor.php": "be7c0ef82c7c418839faa20653b9a05405910afa5e178721ca0d2e5eea9a95b2",
+    "memory.php": "3325d62b2d0918078cc31740912d169abc4857a16d400ddaddbde274d9db26bb"
+  },
+  "heap": {
+    "macOS_arm64": {
+      "php": "8.4.29",
+      "sqlite": "3.55.0",
+      "samples": {
+        "store": {
+          "rows": 20000,
+          "pulls": 0,
+          "extraPeakPhpBytes": 30474024
+        },
+        "stream": {
+          "rows": 20000,
+          "pulls": 20001,
+          "extraPeakPhpBytes": 23384
+        }
+      }
+    },
+    "Debian_arm64": {
+      "php": "8.4.29",
+      "sqlite": "3.46.1",
+      "samples": {
+        "store": {
+          "rows": 20000,
+          "pulls": 0,
+          "extraPeakPhpBytes": 30474024
+        },
+        "stream": {
+          "rows": 20000,
+          "pulls": 20001,
+          "extraPeakPhpBytes": 23384
+        }
+      }
+    }
+  },
+  "alpine": [
+    {
+      "php": "8.1.34",
+      "opcache": [
+        0,
+        1
+      ],
+      "reopensPerRun": 100,
+      "cursor": "PASS"
+    },
+    {
+      "php": "8.2.37",
+      "opcache": [
+        0,
+        1
+      ],
+      "reopensPerRun": 100,
+      "cursor": "PASS"
+    },
+    {
+      "php": "8.3.38",
+      "opcache": [
+        0,
+        1
+      ],
+      "reopensPerRun": 100,
+      "cursor": "PASS"
+    },
+    {
+      "php": "8.4.29",
+      "opcache": [
+        0,
+        1
+      ],
+      "reopensPerRun": 100,
+      "cursor": "PASS"
+    },
+    {
+      "php": "8.5.14",
+      "opcache": [
+        0,
+        1
+      ],
+      "reopensPerRun": 100,
+      "cursor": "PASS"
+    }
+  ],
+  "valgrind": {
+    "php": "8.4.29",
+    "allocations": 139094,
+    "frees": 139094,
+    "errors": 0,
+    "leaks": 0
+  },
+  "fpm": {
+    "requests": 30,
+    "workers": 1,
+    "openCursor": true,
+    "rollback": "PASS"
+  },
+  "jspi": {
+    "node": [
+      "stock",
+      "8.3.37",
+      "3.51.0",
+      "PASS"
+    ],
+    "chromium": [
+      "dynamic-both",
+      "8.3.37",
+      "3.51.0",
+      "PASS"
+    ],
+    "firefox": [
+      "dynamic-both",
+      "8.3.37",
+      "3.51.0",
+      "PASS"
+    ],
+    "webkit": [
+      "dynamic-both",
+      "8.3.37",
+      "3.51.0",
+      "PASS"
+    ],
+    "chrome": [
+      "dynamic-both",
+      "8.3.37",
+      "3.51.0",
+      "PASS"
+    ]
+  },
+  "moduleFields": [
+    "bytes",
+    "gzip9",
+    "brotli6"
+  ],
+  "cost": {
+    "/mysqlnd/manifest.json": [
+      204,
+      157,
+      137
+    ],
+    "/mysqlnd/mysqlnd-php8.3-jspi.so": [
+      146109,
+      54738,
+      49309
+    ],
+    "/mysqli/manifest.json": [
+      201,
+      158,
+      141
+    ],
+    "/mysqli/mysqli-php8.3-jspi.so": [
+      110396,
+      29146,
+      26591
+    ],
+    "/pdo_mysql/manifest.json": [
+      210,
+      161,
+      141
+    ],
+    "/pdo_mysql/pdo_mysql-php8.3-jspi.so": [
+      16324,
+      6988,
+      6686
+    ],
+    "/mysqlnd_bridge/manifest.json": [
+      228,
+      168,
+      152
+    ],
+    "/mysqlnd_bridge/mysqlnd_bridge-php8.3-jspi.so": [
+      10275,
+      4800,
+      4727
+    ],
+    "Session.php": [
+      5800,
+      2017,
+      1910
+    ],
+    "PHP delta over unmodified Engine.php and Result.php": [
+      250,
+      63,
+      67
+    ]
+  },
+  "easyAdmin": {
+    "version": "3.4.55",
+    "app": "4.3.0",
+    "host": "796d258ca6d53cabcb17c04f55fb413f57df9679",
+    "phpWasm": "3.1.71",
+    "playwright": "1.66.1",
+    "worker": "78d46b09f63b3d3a3033542ab3128b314f00d4a512939f2779d3eba177593dc3",
+    "probe": "15af2c028eff21ec9f31c72fb10b70c19fc07d28a5e99e217dfd6fa9deede2e5",
+    "session": "f8ed020604e0a44e9c5ab9e40c682b4e742979e9565f12fd2000c89f35b8c52b",
+    "modules": [
+      {
+        "name": "mysqlnd",
+        "version": "8.3.37",
+        "bytes": 146109,
+        "sha256": "a3e1c61996997430ae9aeae5ad13d84b3a86a08b1924316b2625a9a65330ef25"
+      },
+      {
+        "name": "pdo_mysql",
+        "version": "8.3.37",
+        "bytes": 16324,
+        "sha256": "1bbc912ec6875d838d122944c73055e3cc9c3a7ba925b3ba0480493546f23d20"
+      },
+      {
+        "name": "mysqlnd_bridge",
+        "version": "0.1.0-dev",
+        "bytes": 10275,
+        "sha256": "6852834f95fbe58ad7fab7cea5ec1c8e697514f57537b2c125e46f1df61f9f48"
+      }
+    ],
+    "scope": "EasyAdmin exports the synthetic item table in PHP",
+    "results": {
+      "chromium": "PASS",
+      "firefox": "PASS",
+      "webkit": "PASS",
+      "chrome": "PASS"
+    }
+  }
+}

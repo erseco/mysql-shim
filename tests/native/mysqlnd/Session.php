@@ -13,6 +13,7 @@ use MysqlShim\SqlScanner;
 final class Session
 {
     public static ?\WeakReference $last = null;
+    public static int $pulls = 0;
     private array $pending = [];
 
     public readonly Engine $engine;
@@ -63,6 +64,24 @@ final class Session
         return Numbers::text($value, $exact);
     }
 
+    /** Read the original statement once. PDO SQLite before 8.5 can report an error as a short result. */
+    public static function read(\PDOStatement $cursor, bool $all): array|false|null
+    {
+        try {
+            if (!$all) {
+                ++self::$pulls;
+            }
+            $data = $all ? $cursor->fetchAll(\PDO::FETCH_NUM) : $cursor->fetch(\PDO::FETCH_NUM);
+            if (($all || $data === false) && !in_array($cursor->errorCode(), [null, \PDO::ERR_NONE], true)) {
+                return null;
+            }
+
+            return $data;
+        } catch (\PDOException) {
+            return null;
+        }
+    }
+
     public function countParams(string $sql): int
     {
         $count = 0;
@@ -106,9 +125,23 @@ final class Session
                     throw new QueryException('No database selected', '3D000', 1046);
                 }
             }
-            $result = $this->engine->query(is_array($params) ? ParameterBinder::bind($sql, $params) : $sql);
+            // The caller chooses store_result or use_result only after mysqli_real_query.
+            // Keep the statement open just for the form used by EasyAdmin's table export.
+            $deferred = $params === false && str_starts_with($sql, 'SELECT * FROM `')
+                && preg_match('~^SELECT \* FROM `[A-Za-z0-9_]+`$~D', $sql) === 1
+                && property_exists($this->engine, 'deferRows');
+            if ($deferred) {
+                $this->engine->deferRows = true;
+            }
+            try {
+                $result = $this->engine->query(is_array($params) ? ParameterBinder::bind($sql, $params) : $sql);
+            } finally {
+                if ($deferred) {
+                    $this->engine->deferRows = false;
+                }
+            }
 
-            return [$this->engine->inTransaction(), 0, $result->columns, $result->rows, $result->affectedRows, $result->insertId, (bool) $this->pending, $result->computed];
+            return [$this->engine->inTransaction(), 0, $result->columns, $result->cursor ?? $result->rows, $result->affectedRows, $result->insertId, (bool) $this->pending, $result->computed];
         } catch (QueryException $error) {
             $this->pending = [];
 

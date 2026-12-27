@@ -1,0 +1,30 @@
+--- a/src/Engine.php
++++ b/src/Engine.php
+@@ -16,2 +16,4 @@
+ {
++    public bool $deferRows = false;
++
+     /** MySQL column types the translator stores without rewriting the value. */
+@@ -313,3 +315,3 @@
+
+-            return Result::read($statement, $doubles, $names);
++            return Result::read($statement, $doubles, $names, $this->deferRows);
+         }
+--- a/src/Result.php
++++ b/src/Result.php
+@@ -22,2 +22,3 @@
+         public readonly array $computed = [],
++        public readonly ?\PDOStatement $cursor = null,
+     ) {}
+@@ -45,3 +46,3 @@
+      */
+-    public static function read(\PDOStatement $statement, array $doubles = [], array $names = []): self
++    public static function read(\PDOStatement $statement, array $doubles = [], array $names = [], bool $deferRows = false): self
+     {
+@@ -57,2 +58,6 @@
+
++        if ($deferRows) {
++            return new self(true, $columns, [], 0, 0, $computed, $statement);
++        }
++
+         // An error in the middle of the rows. Before PHP 8.5 it does not throw: fetchAll() returns the ones it had.
