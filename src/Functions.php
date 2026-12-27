@@ -21,8 +21,8 @@ final class Functions
     private const STOP_WORD = '~(?<!' . self::WORD . ')(?:' . self::STOP_WORDS . ')(?!' . self::WORD . ')~u';
     private const STOP_MARK = "\x01";
 
-    /** @var array{string, bool, list<array{string, list<string>}>} The last full-text query and its terms: it is the same for every row. */
-    private static array $search = ['', false, []];
+    /** @var array<string, list<array{string, list<string>}>> The terms of the last full-text queries: they are the same for every row. */
+    private static array $searches = [];
 
     /** The PHP functions Calls may use: they get text, and never a NULL. */
     private const TEXT_FUNCTIONS = [
@@ -271,8 +271,9 @@ final class Functions
      */
     private static function searchTerms(string $query, bool $boolean): array
     {
-        if (self::$search[0] === $query && self::$search[1] === $boolean) {
-            return self::$search[2];
+        $key = ($boolean ? '+' : ' ') . $query;
+        if (isset(self::$searches[$key])) {
+            return self::$searches[$key];
         }
         // Up to a space or an operator it is one word for the signs, although the index has the parts of "don't".
         preg_match_all('~([+\-]?)(?:"([^"]*)"|([^\s"()<>\~@%*+\-]+)(\*?))~u', mb_scrub($query, 'UTF-8'), $terms, PREG_SET_ORDER);
@@ -290,7 +291,8 @@ final class Functions
                 ? [self::searchPattern($words, $start, $term[2] !== '')]
                 : array_map(static fn (string $word): string => self::searchPattern([$word], $start, false), array_values($parts))];
         }
-        self::$search = [$query, $boolean, $list];
+        // A statement has few of them, and a long process may see many.
+        self::$searches = [$key => $list] + array_slice(self::$searches, 0, 9, true);
 
         return $list;
     }
