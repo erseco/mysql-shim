@@ -74,6 +74,10 @@ final class EngineTest extends TestCase
         yield 'an index that does not exist' => ['DROP INDEX nope ON mdl_user', 1091, '42000'];
         yield 'something that does not parse' => ['SELECT 1 FROM', 1064, '42000'];
         yield 'a text in a number' => ["INSERT INTO mdl_user (name, age) VALUES ('x', 'abc')", 1366, 'HY000'];
+        yield 'a column that cannot be written' => ['INSERT INTO mdl_user (nope) VALUES (1)', 1054, '42S22'];
+        yield 'queries that do not match' => ['SELECT 1 UNION SELECT 1, 2', 1222, '21000'];
+        yield 'two columns for one value' => ['SELECT (SELECT 1, 2)', 1241, '21000'];
+        yield 'an aggregate in WHERE' => ['SELECT id FROM mdl_user WHERE SUM(id) > 1', 1111, 'HY000'];
         yield 'a parent that does not exist' => ['INSERT INTO child VALUES (99)', 1452, '23000'];
         yield 'a parent that will not exist' => ['UPDATE child SET parent_id = 99', 1452, '23000'];
         yield 'a parent that is needed' => ['DELETE FROM mdl_user', 1451, '23000'];

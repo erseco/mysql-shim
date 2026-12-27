@@ -19,9 +19,13 @@ final class QueryException extends \RuntimeException
     /** Other messages of SQLite and of the translator, with the MySQL number and state. */
     private const MESSAGES = [
         'no such column' => [1054, '42S22'],
+        'Unknown column' => [1054, '42S22'],
         'ambiguous column name' => [1052, '23000'],
         'no such function' => [1305, '42000'],
         'no such index' => [1091, '42000'],
+        'number of result columns' => [1222, '21000'],
+        'sub-select returns' => [1241, '21000'],
+        'misuse of aggregate' => [1111, 'HY000'],
         'syntax error' => [1064, '42000'],
         'unrecognized token' => [1064, '42000'],
         'Failed to parse the MySQL query' => [1064, '42000'],
