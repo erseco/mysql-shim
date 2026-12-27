@@ -246,6 +246,36 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t\$modifiers[] = \"'floor'\";\n"
             . "\t\t\t}\n",
     ],
+    // Upstream leaves the collation of a column out of SHOW CREATE TABLE. A dump loses it, and so do RENAME TABLE and
+    // CREATE TABLE ... LIKE here, which make a table from that text: see MysqlShim\SchemaChanges.
+    'show-create-collation' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$sql .= ' ' . \$column['COLUMN_TYPE'];\n",
+        'to' => "\t\t\t\$sql .= ' ' . \$column['COLUMN_TYPE'];\n"
+            . "\t\t\t// mysql-shim: show-create-collation.\n"
+            . "\t\t\tif ( null !== \$column['COLLATION_NAME'] && \$column['COLLATION_NAME'] !== \$table_info['TABLE_COLLATION'] ) {\n"
+            . "\t\t\t\t\$sql .= ' CHARACTER SET ' . \$column['CHARACTER_SET_NAME'] . ' COLLATE ' . \$column['COLLATION_NAME'];\n"
+            . "\t\t\t}\n",
+    ],
+    // Upstream reads the values of an INSERT by position, and drops the ones that have no column. From pull request #688,
+    // commit 5f0792e: here in two pieces, for a query and for a list of values.
+    'insert-query-value-count' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t'SELECT * FROM (' . \$this->translate( \$expr ) . ') LIMIT 1'\n\t\t\t);\n\t\t\t\$stmt->execute();\n",
+        'to' => "\t\t\t\t'SELECT * FROM (' . \$this->translate( \$expr ) . ') LIMIT 1'\n\t\t\t);\n\t\t\t\$stmt->execute();\n"
+            . "\t\t\t// mysql-shim: insert-query-value-count.\n"
+            . "\t\t\t\\MysqlShim\\Calls::checkValueCounts( array( \$stmt->columnCount() ), count( \$insert_list ) );\n",
+    ],
+    'insert-value-count' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\$select_list[] = 'column' . ( \$position + 1 );\n\t\t\t}\n",
+        'to' => "\t\t\t\t\$select_list[] = 'column' . ( \$position + 1 );\n\t\t\t}\n"
+            . "\t\t\t// mysql-shim: insert-value-count.\n"
+            . "\t\t\tif ( 'insertFromConstructor' === \$node->rule_name ) {\n"
+            . "\t\t\t\t\$shim_rows = \$node->get_first_child_node( 'insertValues' )->get_first_child_node( 'valueList' )->get_child_nodes( 'values' );\n"
+            . "\t\t\t\t\\MysqlShim\\Calls::checkValueCounts( array_map( array( \\MysqlShim\\Calls::class, 'countValues' ), \$shim_rows ), count( \$insert_list ) );\n"
+            . "\t\t\t}\n",
+    ],
     // Upstream turns the word into AUTOINCREMENT everywhere, so a column with that name, such as the
     // one of information_schema.TABLES, is not found.
     'auto-increment-name' => [

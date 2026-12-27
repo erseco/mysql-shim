@@ -4,7 +4,12 @@ Upstream is [WordPress/sqlite-database-integration](https://github.com/WordPress
 This library installs its release 3.2.1. A patch leaves `bin/patch-translator.php`
 when a release has the fix and the library moves to it.
 
-Checked on 2026-12-26 against trunk `13cf432`.
+Checked on 2026-12-27 against trunk `13cf432`: every patch still applies there, and none is unnecessary yet.
+
+**Before moving to the release after 3.2.1**, take the rewriting of `GROUP_CONCAT(x SEPARATOR s)` out of `Rewriter` in the
+same commit. That release translates it ([#637](https://github.com/WordPress/sqlite-database-integration/pull/637)), and reads
+the `GROUP_CONCAT(x, s)` that `Rewriter` writes as two values: `1/2` becomes `1/,2/`, without an error. The rewriting of
+`GROUP_CONCAT(DISTINCT x SEPARATOR s)` has to stay, because upstream refuses it.
 
 | Patch | Effect without it | Upstream |
 |---|---|---|
@@ -17,6 +22,8 @@ Checked on 2026-12-26 against trunk `13cf432`.
 | `delete-with-alias` | `DELETE a FROM t AS a` fails | [#665](https://github.com/WordPress/sqlite-database-integration/pull/665), open |
 | `binary-column-collation`, `table-collation`, `column-default-collation` | `_bin` columns ignore case | [#456](https://github.com/WordPress/sqlite-database-integration/issues/456), no PR |
 | `substring-function` | Position 0 and some negative positions give other text | Not reported yet |
+| `insert-value-count`, `insert-query-value-count` | `INSERT INTO t (a) VALUES (1, 2)` stores the row and drops the 2 | [#688](https://github.com/WordPress/sqlite-database-integration/pull/688), open, by us; taken from commit `5f0792e` |
+| `show-create-collation` | `SHOW CREATE TABLE` leaves out `COLLATE utf8mb4_bin`, and a renamed table loses it | Not reported yet |
 | `function-calls`, `keyword-function-calls` | Hooks for `Calls`, the functions that upstream lacks | Partly in open PRs, such as [#583](https://github.com/WordPress/sqlite-database-integration/pull/583) |
 | `empty-information-schema-tables` | Tables such as `VIEWS` do not exist | Not reported yet |
 

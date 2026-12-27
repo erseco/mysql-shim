@@ -4606,5 +4606,60 @@
                 ["ÁLVAREZ, Íñigo"]
             ]
         }
+    ],
+    "collations of the columns": [
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        "done",
+        "error 1062",
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["COUNT(*)"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["COLUMN_NAME", "COLLATION_NAME"],
+            "rows": [
+                ["id", null],
+                ["s", "utf8mb4_bin"],
+                ["u", "utf8mb4_unicode_ci"]
+            ]
+        },
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        "error 1136",
+        "error 1136",
+        "error 1136",
+        {
+            "columns": ["COUNT(*)"],
+            "rows": [
+                ["2"]
+            ]
+        }
     ]
 }
