@@ -53,3 +53,24 @@ jobs:
         run: make build-wasm
       - run: node_modules/.bin/playwright install --with-deps chromium firefox webkit
       - run: make test-wasm
+      - name: Check out the application protocol independently from this extension
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: erseco/mysql-shim
+          ref: 500b18f5c0495fa36640d68967240d4db96f2405
+          path: build/app-probes
+          sparse-checkout: tests/native/apps
+          persist-credentials: false
+      - name: Check out the pinned FacturaScripts Playground
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: erseco/facturascripts-playground
+          ref: 6c99723e57d2859622ae6ecc010426ee53b34312
+          persist-credentials: false
+          path: build/app-source
+      - name: Verify the portable and accelerated FacturaScripts workflows
+        working-directory: .
+        run: |
+          BRIDGE_ROOT="$GITHUB_WORKSPACE" MODULE="$GITHUB_WORKSPACE/build/native-wasm/O2" \
+            ENABLE="$GITHUB_WORKSPACE/tests/native/accelerator/enable.php" \
+            sh build/app-probes/tests/native/apps/facturascripts.sh build/app-source build/app-test
