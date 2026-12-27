@@ -180,6 +180,7 @@ final class Engine
     {
         [$original, $originalScan, $doubles] = [$sql, $scan, []];
         if ($this->lexical) {
+            $this->schema->refresh();
             $sql = Rewriter::rewrite($original, $scan, $this->schema, false, $doubles);
             if ($sql !== $original) {
                 $scan = SqlScanner::scan($sql);

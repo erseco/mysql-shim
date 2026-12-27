@@ -88,12 +88,14 @@ final class SchemaTest extends TestCase
     public function testTheNamesOfTheDates(): void
     {
         $schema = new Schema(mysql_shim_test_pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
+        $schema->about('SELECT id FROM t');
         self::assertTrue($schema->has('date', ['id']), 'The translator has not made its tables: it is not known.');
 
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
         $engine->query('CREATE TABLE t (id INT, Day DATE, made DATETIME, ts TIMESTAMP NULL, at TIME, y YEAR, name TEXT)');
         $schema = new Schema($engine->pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
         $dates = static fn (): array => array_values(array_filter(['id', 'day', 'made', 'ts', 'at', 'y', 'name', 'other'], static fn (string $name): bool => $schema->has('date', ['x', $name])));
+        $schema->about('SELECT * FROM t, u');
         self::assertSame(['day', 'made', 'ts', 'at'], $dates());
         self::assertFalse($schema->has('date', []));
 
@@ -101,6 +103,52 @@ final class SchemaTest extends TestCase
         self::assertSame(['day', 'made', 'ts', 'at'], $dates());
         $schema->forget();
         self::assertSame(['day', 'made', 'ts', 'at', 'other'], $dates());
+        $schema->about('SELECT * FROM U');
+        self::assertSame(['other'], $dates());
+    }
+
+    /** The kinds of the column "c" that a statement may read. */
+    public function testOnlyTheTablesOfTheStatementCount(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        foreach (['Whole' => 'INT', 'dbl' => 'DOUBLE', '2024' => 'DATE', 'a``b' => 'VARCHAR(9) COLLATE utf8mb4_bin', 'bytes_1' => 'BLOB', 'one two' => 'TEXT'] as $table => $type) {
+            $engine->query("CREATE TABLE `$table` (id INT, c $type)");
+        }
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
+        foreach ([
+            'SELECT c FROM whole' => ['number'],
+            'UPDATE main.WHOLE SET c = 5' => ['number'],
+            'SELECT c FROM (SELECT * FROM dbl) q' => ['number', 'double'],
+            'SELECT c FROM `2024`' => ['date'],
+            'SELECT c FROM `a``b`' => ['text', 'binary'],
+            'SELECT c FROM bytes_1' => ['bytes'],
+            'SELECT c FROM `one two`' => ['text'],
+            'SELECT 1 FROM Whole, `one two` WHERE id IN (SELECT id FROM `2024`)' => ['date', 'text', 'number'],
+            'SELECT c FROM one JOIN two JOIN wholes' => [],
+        ] as $statement => $kinds) {
+            $schema->about($statement);
+            self::assertSame($kinds, array_values(array_filter(['date', 'text', 'binary', 'number', 'bytes', 'double'], static fn (string $kind): bool => $schema->has($kind, ['c']))), $statement);
+        }
+    }
+
+    /** A request asks about the same tables again and again. */
+    public function testATableIsReadOnce(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE a (c DATE)');
+        $engine->query('CREATE TABLE b (c DATE)');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
+        $schema->about('SELECT c FROM a');
+        self::assertTrue($schema->has('date', ['c']));
+        $engine->pdo()->exec("UPDATE _wp_sqlite_mysql_information_schema_columns SET data_type = 'int'");
+
+        $schema->about('SELECT c FROM b');
+        self::assertFalse($schema->has('date', ['c']));
+        $schema->about('SELECT b.c FROM a JOIN b');
+        self::assertTrue($schema->has('date', ['c']));
+        self::assertTrue($schema->has('number', ['c']));
+        $schema->forget();
+        self::assertFalse($schema->has('date', ['c']));
     }
 
     public function testWhatAnotherConnectionChanges(): void

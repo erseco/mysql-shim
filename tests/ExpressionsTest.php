@@ -981,7 +981,7 @@ final class ExpressionsTest extends TestCase
         $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
         $columns = ['n', 't.d', 's', '`a text`', 't . s', 'b', '`t`.`b`', 'made', 'h', '(s)', '(b)', 'LOWER(b)', "CONCAT(s, 'x')", 'COALESCE(b, s)', 'q.s',
             'BINARY s', "BINARY 'A'", "x'41'", "_binary'A'", "_utf8mb4 'A'", "'A'", 's COLLATE utf8mb4_bin'];
-        $conditions = ['%s > 5', '%s<5', '%s <> 5', '%s >= -5', '%s <= .5', '%s BETWEEN 1 AND 5', '%s NOT BETWEEN n AND 5', '%s = 5', '%s IN (1, 5)', "%s > '5'", '%s < n', 'n > %s', '%s < made', '%s > 20240105',
+        $conditions = ['%s > 5', '%s<5', '%s <> 5', '%s >= -5', '%s <= .5', '%s BETWEEN 1 AND 5', '%s NOT BETWEEN n AND 5', '%s = 5', '%s IN (1, 5)', "%s > '5'", '%s < n', 'n > %s', '%s < made', '%s > 20240105', '%s > TRUE', '%s NOT BETWEEN false AND n',
             "n > 5 AND %s = 'x'", "s LIKE 'a' AND 'x' = %s", "%s = _binary'x'", "b'1' = %s", 's LIKE %s', 's not rlike %s',
             "%s LIKE 'a%%'", "%s NOT LIKE 'a%%'", "%s\nLIKE 'a'", "%s REGEXP 'a'", '%s NOT RLIKE s', "'a' LIKE %s", '%s IS NULL'];
         $queries = ['SELECT id FROM t WHERE %s', "SELECT id FROM t WHERE n = 1 AND (%s OR s = 'x')", 'DELETE FROM t WHERE %s', 'UPDATE t SET n = 1 WHERE %s', 'SELECT t.id FROM t JOIN t q ON %s',

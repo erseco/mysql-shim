@@ -50,7 +50,7 @@ final class Rewriter
     private const COUNTED = '~^\s*SELECT\s+COUNT\s*\(\s*\*\s*\)(?:\s+(?:AS\s+)?[\w`]+)?\s+FROM\s*(\((?:[^()]++|(?1))*+\))\s*(?:AS\s+)?[\w`]+\s*;?\s*$~iD';
 
     /** A number that a column may be compared with: it only matters if the column has text or dates. */
-    private const WITH_NUMBER = '~(' . self::NAME . ')\s*(?:[<>]=?|(?:NOT\s+)?BETWEEN(?:\s+\S+\s+AND)?)[\s<>=]*[-\d.]~i';
+    private const WITH_NUMBER = '~(' . self::NAME . ')\s*(?:[<>]=?|(?:NOT\s+)?BETWEEN(?:\s+\S+\s+AND)?)[\s<>=]*(?:[-\d.]|(?:TRUE|FALSE)\b)~i';
 
     /** Two columns that may be dates, and a number that may be one. */
     private const WITH_DATE = ['~(?:[<>]=?|\bBETWEEN\b)\s*[A-Za-z_`]~i', '~\b0*(?:\d\d)?\d\d[01]\d[0-3]\d(?:\d{6})?\b~'];
@@ -65,6 +65,9 @@ final class Rewriter
 
     /** A string that may be a date. */
     private const DATE = '~^(?:\d{4}-\d{1,2}-\d{1,2}|\d{8}(?:\d{6})?$)~D';
+
+    /** A string with a number that may need rounding. */
+    private const DECIMAL = '~^-?\d*(?:\.\d+(?:e[+-]?\d+)?|\.?e[+-]?\d+)$~Di';
 
     /** What a statement that writes has when a value may need rounding: decimals or an expression. */
     private const ROUNDED = '~\d\.\d|\.\d|\bSELECT\b|[=,(]\s*(?!VALUES\b)[A-Za-z_]\w*\s*\(|=\s*\(~i';
@@ -91,7 +94,7 @@ final class Rewriter
         $doubles = [];
         $skeleton = $scan->skeleton;
         $constructs = preg_match(self::TRIGGER, $skeleton) === 1;
-        $expressions = ($roundIntegers && !str_contains($skeleton, '/*!')) || self::hasExpressions($scan, $schema);
+        $expressions = self::hasExpressions($scan, $schema) || ($roundIntegers && !str_contains($skeleton, '/*!'));
         $hasTexts = $schema !== null && preg_match('~\b(?:LIKE|ORDER\s+BY)\b~i', $skeleton) === 1 && preg_match(self::STATEMENT, $skeleton) === 1 && !str_contains($skeleton, '/*!');
         if ((!$constructs && !$expressions && !$hasTexts) || !$scan->terminated || str_contains($skeleton, "\0")) {
             return $sql;
@@ -115,7 +118,6 @@ final class Rewriter
             $rewritten = Accents::ignore($rewritten, $literals, $schema, $names);
         }
         if ($expressions || $names !== []) {
-            $schema?->refresh();
             $rewritten = Expressions::rewrite($rewritten, $literals, $schema, $roundIntegers, $names, $doubles);
         }
         if ($rewritten === $numbered) {
@@ -132,8 +134,9 @@ final class Rewriter
     /** Whether a statement may have something for Expressions to change. The schema tells the columns that are dates. */
     public static function hasExpressions(ScannedSql $scan, ?Schema $schema = null): bool
     {
-        // What an executable comment holds is code or not depending on the version: leave it to the translator.
         $skeleton = $scan->skeleton;
+        $schema?->about($skeleton);
+        // What an executable comment holds is code or not depending on the version: leave it to the translator.
         if (preg_match(self::STATEMENT, $skeleton, $statement) !== 1 || str_contains($skeleton, '/*!')) {
             return false;
         }
@@ -148,10 +151,8 @@ final class Rewriter
         if ($writes && (preg_match(self::ROUNDED, $skeleton) === 1 || preg_match(self::ASSIGNED, $skeleton) === 1)) {
             return true;
         }
-        foreach ($scan->literals as $literal) {
-            if (preg_match(self::DATE, $literal) === 1 || ($writes && preg_match('~^-?\d*(?:\.\d+(?:e[+-]?\d+)?|\.?e[+-]?\d+)$~Di', $literal) === 1)) {
-                return true;
-            }
+        if (preg_grep(self::DATE, $scan->literals) !== [] || ($writes && preg_grep(self::DECIMAL, $scan->literals) !== [])) {
+            return true;
         }
         // The rest depends on the columns, and a pass takes longer than most statements.
         if ($schema !== null && preg_match_all('~\b(?:SUM|AVG)\s*(\((?:[^()]++|(?1))*+\))~i', $skeleton, $added) > 0 && $schema->has('double', self::names(implode(' ', $added[1])))) {

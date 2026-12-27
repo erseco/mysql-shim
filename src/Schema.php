@@ -15,6 +15,13 @@ final class Schema
     /** How many answers to keep. An installation asks for the same few again and again. */
     private const ANSWERS = 32;
 
+    /** Where the translator writes about the tables, and about the temporary ones once there is one. */
+    private const SAVED = 'main._wp_sqlite_mysql_information_schema_';
+    private const SAVED_TEMPORARY = 'temp._wp_sqlite_mysql_information_schema_tmp_';
+
+    /** The columns of some tables there. All have the same schema, and without it SQLite does not use the index. */
+    private const COLUMNS = '%1$scolumns WHERE table_schema = (SELECT table_schema FROM %1$scolumns LIMIT 1) AND table_name IN (%2$s)';
+
     /** The tables of information_schema that only change with the ones they describe. The others count rows. */
     private const DESCRIPTIONS = '(?:FROM|JOIN)\s+`?information_schema`?\s*\.\s*`?(?:COLUMNS|STATISTICS|KEY_COLUMN_USAGE|TABLE_CONSTRAINTS|REFERENTIAL_CONSTRAINTS)\b';
 
@@ -26,7 +33,15 @@ final class Schema
     private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
-    /** @var array{date: array<string, true>, text: array<string, true>, binary: array<string, true>, number: array<string, true>, bytes: array<string, true>}|null */
+    /** @var list<string> The constants above that there are tables for. */
+    private array $saved = [];
+    /** @var array<string, int>|null All the tables, by name in lower case. */
+    private ?array $tables = null;
+    /** @var array<string, array<string, array<string, true>>> The columns of a table by kind: see has(). */
+    private array $kinds = [];
+    /** The statement that has() is asked about. */
+    private string $statement = '';
+    /** @var array<string, array<string, true>>|null The columns of all its tables, by kind. */
     private ?array $names = null;
     /** @var array<string, Result> The last answers about the tables, the oldest first. */
     private array $answers = [];
@@ -88,49 +103,74 @@ final class Schema
     /** @return array<string, array{type: string, scale: int|null, extra: string}> */
     private function described(string $table): array
     {
-        return $this->types[$table] ??= ($this->isTemporary($table) ? null : $this->records('main._wp_sqlite_mysql_information_schema_columns', $table))
+        return $this->types[$table] ??= ($this->isTemporary($table) ? null : $this->records(self::SAVED, $table))
             ?? $this->columns($table);
     }
 
+    /** Which statement has() is asked about from now on. refresh() comes first, once for each statement. */
+    public function about(string $skeleton): void
+    {
+        $this->statement = $skeleton;
+        $this->names = null;
+    }
+
     /**
-     * Whether some table has a column of a kind with one of these names. True when it is not known.
+     * Whether some table of the statement has a column of a kind with one of these names. True when it is not known.
      *
      * @param 'date'|'text'|'binary'|'number'|'bytes'|'double' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE.
      * @param list<string>                            $names In lower case.
      */
     public function has(string $kind, array $names): bool
     {
-        $this->refresh();
-        if ($this->names === null) {
-            $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => []];
-            foreach (['main._wp_sqlite_mysql_information_schema_columns', 'temp._wp_sqlite_mysql_information_schema_tmp_columns'] as $i => $from) {
-                try {
-                    $columns = $this->pdo->query("SELECT DISTINCT LOWER(column_name), CASE WHEN data_type IN ('date', 'datetime', 'timestamp', 'time') THEN 'date'"
-                        . " WHEN data_type IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint', 'decimal', 'float', 'double') THEN 'number'"
-                        . " WHEN data_type IN ('binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob')"
-                        . " OR data_type LIKE 'geom%' OR data_type LIKE '%point' OR data_type LIKE '%linestring' OR data_type LIKE '%polygon' THEN 'bytes' ELSE 'text' END,"
-                        . " collation_name LIKE '%\\_bin' ESCAPE '\\', data_type IN ('float', 'double') FROM $from")->fetchAll(\PDO::FETCH_NUM);
-                } catch (\PDOException) {
-                    if ($i === 0) {
-                        // The translator has not made its tables yet.
-                        return true;
-                    }
-                    continue;
-                }
-                foreach ($columns as [$name, $type, $isBinary, $isDouble]) {
-                    $found[$type][$name] = true;
-                    if ($isDouble) {
-                        $found['double'][$name] = true;
-                    }
-                    if ($isBinary) {
-                        $found['binary'][$name] = true;
-                    }
-                }
-            }
-            $this->names = $found;
+        try {
+            $this->names ??= $this->named();
+        } catch (\PDOException) {
+            // The translator has not made its tables yet.
+            return true;
         }
 
-        return array_intersect_key(array_flip($names), $this->names[$kind]) !== [];
+        return array_intersect_key(array_flip($names), $this->names[$kind] ?? []) !== [];
+    }
+
+    /**
+     * The columns of the tables that the statement names, by kind. A database may have thousands of columns, and a
+     * request only uses a few tables.
+     *
+     * @return array<string, array<string, true>>
+     */
+    private function named(): array
+    {
+        if ($this->tables === null) {
+            $this->saved = [self::SAVED, ...($this->isTemporary(substr(self::SAVED_TEMPORARY, 5) . 'columns') ? [self::SAVED_TEMPORARY] : [])];
+            $names = array_map(static fn (string $from): string => "SELECT LOWER(table_name) FROM {$from}tables", $this->saved);
+            $this->tables = array_flip($this->pdo->query(implode(' UNION ', $names))->fetchAll(\PDO::FETCH_COLUMN));
+        }
+        // Any word may be a table.
+        $tables = array_intersect_key(array_flip(Rewriter::names($this->statement)), $this->tables);
+        $new = array_keys(array_diff_key($tables, $this->kinds));
+        $kinds = array_fill_keys($new, []);
+        foreach ($new === [] ? [] : $this->saved as $from) {
+            $columns = $this->pdo->query("SELECT LOWER(table_name), LOWER(column_name), CASE WHEN data_type IN ('date', 'datetime', 'timestamp', 'time') THEN 'date'"
+                . " WHEN data_type IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint', 'decimal', 'float', 'double') THEN 'number'"
+                . " WHEN data_type IN ('binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob')"
+                . " OR data_type LIKE 'geom%' OR data_type LIKE '%point' OR data_type LIKE '%linestring' OR data_type LIKE '%polygon' THEN 'bytes' ELSE 'text' END,"
+                . " collation_name LIKE '%\\_bin' ESCAPE '\\', data_type IN ('float', 'double') FROM " . sprintf(self::COLUMNS, $from, implode(', ', array_map($this->pdo->quote(...), $new))))->fetchAll(\PDO::FETCH_NUM);
+            foreach ($columns as [$table, $name, $kind, $isBinary, $isDouble]) {
+                foreach ([$kind, ...($isBinary ? ['binary'] : []), ...($isDouble ? ['double'] : [])] as $kind) {
+                    $kinds[$table][$kind][$name] = true;
+                }
+            }
+        }
+        $this->kinds += $kinds;
+
+        $names = [];
+        foreach (array_intersect_key($this->kinds, $tables) as $table) {
+            foreach ($table as $kind => $columns) {
+                $names[$kind] = ($names[$kind] ?? []) + $columns;
+            }
+        }
+
+        return $names;
     }
 
     /**
@@ -142,7 +182,7 @@ final class Schema
     {
         try {
             return self::byName($this->pdo->query(
-                "SELECT column_name, data_type, numeric_scale, extra FROM $from WHERE table_name = " . $this->pdo->quote($table) . ' COLLATE NOCASE ORDER BY ordinal_position',
+                'SELECT column_name, data_type, numeric_scale, extra FROM ' . sprintf(self::COLUMNS, $from, $this->pdo->quote($table)) . ' ORDER BY ordinal_position',
             )->fetchAll(\PDO::FETCH_NUM));
         } catch (\PDOException) {
             return null;
@@ -195,7 +235,7 @@ final class Schema
     {
         // What describes a table does not know the temporary one that hides it.
         return $this->columns[$table] ??= $this->isTemporary($table)
-            ? $this->records('temp._wp_sqlite_mysql_information_schema_tmp_columns', $table) ?? []
+            ? $this->records(self::SAVED_TEMPORARY, $table) ?? []
             : self::byName(($this->describe)($table));
     }
 
@@ -267,6 +307,8 @@ final class Schema
         $this->columns = [];
         $this->types = [];
         $this->binary = [];
+        $this->tables = null;
+        $this->kinds = [];
         $this->names = null;
         $this->answers = [];
     }
