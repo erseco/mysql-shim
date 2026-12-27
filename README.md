@@ -261,7 +261,12 @@ composer test             # PHPUnit
 composer lint             # coding standard; composer fix applies it
 composer analyse          # PHPStan
 composer mutation         # Infection; needs pcov or Xdebug
+composer mutation -- --git-diff-lines --git-diff-base=origin/main   # only the lines that change, as in a pull request
 ```
+
+A pull request only has mutants for the lines of `src/` that it changes, and `main` for all the code.
+To test all of it before a merge, for example with a new version of Infection, run the
+workflow by hand: `gh workflow run ci.yml --ref <branch>`.
 
 Every change to what a statement does needs a test that runs it on both paths
 (`passthrough` on and off) and expects the same rows: see the equivalence

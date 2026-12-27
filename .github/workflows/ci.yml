@@ -81,8 +81,44 @@ jobs:
           use_oidc: true
           fail_ci_if_error: false
 
+  mutation-changes:
+    name: Mutation testing (changed lines)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    # A few minutes, unless a pull request changes most of the code: all of it takes almost three hours in one job.
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # The merge and its parents: the first one is the base.
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "8.4"
+          extensions: pdo_sqlite, mbstring
+          coverage: pcov
+          # Some mutants never stop asking for memory.
+          ini-values: memory_limit=512M
+      - run: composer install --no-interaction --no-progress
+      # The same minimum score as for the whole code. A change without PHP in src/ has nothing to test.
+      - name: Run Infection
+        run: |
+          # Infection leaves out a file with a new name.
+          git config diff.renames false
+          composer mutation -- --no-progress --logger-github=false --git-diff-lines --git-diff-base=HEAD^1 --ignore-msi-with-no-mutations
+      - if: always()
+        run: cat build/infection-summary.log >> "$GITHUB_STEP_SUMMARY" || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: infection-changes
+          path: build/infection*.log
+          if-no-files-found: ignore
+
+  # The whole code, after each merge. It takes more than an hour.
   mutation:
     name: Mutation testing (${{ matrix.part }})
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     # The part of Expressions takes about an hour.
     timeout-minutes: 100
