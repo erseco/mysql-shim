@@ -22,7 +22,7 @@ final class Rewriter
 
     /**
      * A cheap test for what Expressions may change: anything but plain columns compared
-     * with literals. It may be wrong only by saying yes.
+     * with literals or with each other. It may be wrong only by saying yes.
      */
     private const EXPRESSIONS = '~^\s*\(|<=>|\|\||&&|!(?!=)|[/%&|^+]|<<|>>'
         . '|\*(?!\s*(?:FROM\b|[,)]|$))|[\w`)?]\s*-|-\s*[^\d\s.]'
@@ -31,13 +31,22 @@ final class Rewriter
         . '|(?:\b(?:FROM|JOIN)|,|\()\s*\(\s*SELECT\b'
         // The result of a call, a string or a number on the left.
         . '|(?:[)?]|\bEND|(?<![\w`.])\d+(?:\.\d*)?|\bNULL|\bTRUE|\bFALSE|_bin|_ci)\s*(?:[<>=]|!=|(?:NOT\s+)?(?:IN|BETWEEN)\b)'
-        // A string on the left of a call, and a number that a text column may be compared with.
-        . '|(?:[<>]=?|\bBETWEEN(?:\s+\S+\s+AND)?)\s*[-\d.]|(?:(?:[<>=]|\bBETWEEN(?:\s+\S+\s+AND)?)\s*(?:`?\w+`?\s*)?|\bIN\s*\([^()]*)\('
+        // Something on the left of a call.
+        . '|(?:(?:[<>=]|\bBETWEEN(?:\s+\S+\s+AND)?)\s*(?:`?\w+`?\s*)?|\bIN\s*\([^()]*)\('
         // A comparison in ORDER BY or GROUP BY, where a date may have an alias.
-        . '|\bBY\b[^;]*(?:=|\b(?:IN|BETWEEN)\b)'
-        // Two columns that may be dates, a number that may be one, and what depends on the column.
-        . '|(?:[<>]=?|\bBETWEEN\b)\s*[A-Za-z_`]|\b0*(?:\d\d)?\d\d[01]\d[0-3]\d(?:\d{6})?\b|\b\d+\.?\d*[eE][+-]?\d|\b(?:LIKE|REGEXP|RLIKE)\b'
+        . '|\bBY\b[^;]*(?:[<>=]|\b(?:IN|BETWEEN)\b)'
+        // Bytes, which are not compared like a text.
+        . '|\bBINARY\b|_bin\s+(?:NOT|LIKE|REGEXP|RLIKE)\b|\b(?:[xb]|_\w+)\s*\?|\b\d+\.?\d*[eE][+-]?\d'
         . '|\b(?:CAST|CONVERT|LOWER|UPPER|LCASE|UCASE|JSON_EXTRACT|GREATEST|LEAST|FIELD|STRCMP)\s*\(|\b(?:DATE|TIME|TIMESTAMP)\s*\?|\bCOUNT\s*\(\s*DISTINCT\b[^()]*,~i';
+
+    /** How many rows a query has: nothing uses its columns. */
+    private const COUNTED = '~^\s*SELECT\s+COUNT\s*\(\s*\*\s*\)(?:\s+(?:AS\s+)?[\w`]+)?\s+FROM\s*(\((?:[^()]++|(?1))*+\))\s*(?:AS\s+)?[\w`]+\s*;?\s*$~iD';
+
+    /** A number that a column may be compared with: it only matters if the column has text or dates. */
+    private const WITH_NUMBER = '~(' . self::NAME . ')\s*(?:[<>]=?|(?:NOT\s+)?BETWEEN(?:\s+\S+\s+AND)?)[\s<>=]*[-\d.]~i';
+
+    /** Two columns that may be dates, and a number that may be one. */
+    private const WITH_DATE = '~(?:[<>]=?|\bBETWEEN\b)\s*[A-Za-z_`]|\b0*(?:\d\d)?\d\d[01]\d[0-3]\d(?:\d{6})?\b~i';
 
     /** The names in a comparison. They only matter if one is a date: a search by a key has to stay cheap. */
     private const NAMES = '~' . self::NAME . '(?=\s*(?:!?=|(?:NOT\s+)?(?:IN|BETWEEN)\b))|=\s*' . self::NAME . '|\bIN\s*\([^()]*|\bAND\s+' . self::NAME . '~i';
@@ -111,15 +120,19 @@ final class Rewriter
     public static function hasExpressions(ScannedSql $scan, ?Schema $schema = null): bool
     {
         // What an executable comment holds is code or not depending on the version: leave it to the translator.
-        if (preg_match(self::STATEMENT, $scan->skeleton, $statement) !== 1 || str_contains($scan->skeleton, '/*!')) {
+        $skeleton = $scan->skeleton;
+        if (preg_match(self::STATEMENT, $skeleton, $statement) !== 1 || str_contains($skeleton, '/*!')) {
             return false;
         }
-        if (preg_match(self::EXPRESSIONS, $scan->skeleton) === 1
-            || (preg_match(self::COMPARED, $scan->skeleton) === 1 && preg_match(self::TEXT, $scan->skeleton) === 1)) {
+        if (preg_match(self::COUNTED, $skeleton, $counted) === 1) {
+            $skeleton = trim(substr($counted[1], 1, -1));
+        }
+        if (preg_match(self::EXPRESSIONS, $skeleton) === 1
+            || (preg_match(self::COMPARED, $skeleton) === 1 && preg_match(self::TEXT, $skeleton) === 1)) {
             return true;
         }
         $writes = isset($statement[2]);
-        if ($writes && (preg_match(self::ROUNDED, $scan->skeleton) === 1 || preg_match(self::ASSIGNED, $scan->skeleton) === 1)) {
+        if ($writes && (preg_match(self::ROUNDED, $skeleton) === 1 || preg_match(self::ASSIGNED, $skeleton) === 1)) {
             return true;
         }
         foreach ($scan->literals as $literal) {
@@ -127,13 +140,37 @@ final class Rewriter
                 return true;
             }
         }
-        if ($schema !== null && preg_match_all(self::NAMES, $scan->skeleton, $compared) > 0) {
-            preg_match_all('~(?|`((?:[^`]|``)+)`|([\w$\x80-\xff]+))~', strtolower(implode(' ', $compared[0])), $names);
-
-            return $schema->hasDate(str_replace('``', '`', $names[1]));
+        // The rest depends on the columns, and a pass takes longer than most statements.
+        if (preg_match('~\b(?:LIKE|REGEXP|RLIKE)\b~i', $skeleton) === 1) {
+            preg_match_all('~(\S+)\s+(?:NOT\s+)?(?:LIKE|REGEXP|RLIKE)\b~i', $skeleton, $matched);
+            // With something else than names, any of the columns may be in it.
+            $isPlain = $matched[1] !== [] && preg_match('~^(?:' . self::NAME . '\s?)+$~D', implode(' ', $matched[1])) === 1;
+            if ($schema === null || $schema->has('binary', self::names($isPlain ? implode(' ', $matched[1]) : $skeleton))) {
+                return true;
+            }
+        }
+        if (preg_match(self::WITH_DATE, $skeleton) === 1) {
+            $names = self::names($skeleton);
+            if ($writes || $schema === null || $schema->has('date', $names) || $schema->has('binary', $names)) {
+                return true;
+            }
+        }
+        if (preg_match_all(self::WITH_NUMBER, $skeleton, $compared) > 0) {
+            $names = self::names(implode(' ', $compared[1]));
+            if ($schema === null || $schema->has('text', $names) || $schema->has('date', $names)) {
+                return true;
+            }
         }
 
-        return false;
+        return $schema !== null && preg_match_all(self::NAMES, $skeleton, $compared) > 0 && $schema->has('date', self::names(implode(' ', $compared[0])));
+    }
+
+    /** @return list<string> The names in a piece of a statement, in lower case, and its other words. */
+    private static function names(string $sql): array
+    {
+        preg_match_all('~(?|`((?:[^`]|``)+)`|([\w$\x80-\xff]+))~', strtolower($sql), $names);
+
+        return str_replace('``', '`', $names[1]);
     }
 
     /** @param list<string> $literals Changed in place when a pattern is rewritten. */

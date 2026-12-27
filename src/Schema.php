@@ -26,8 +26,8 @@ final class Schema
     private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
-    /** @var array<string, true>|null */
-    private ?array $dates = null;
+    /** @var array{date: array<string, true>, text: array<string, true>, binary: array<string, true>}|null */
+    private ?array $names = null;
     /** @var array<string, Result> The last answers about the tables, the oldest first. */
     private array $answers = [];
     private int $version = -1;
@@ -73,29 +73,38 @@ final class Schema
     }
 
     /**
-     * Whether some table has a date or a time with one of these names. True when it is not known.
+     * Whether some table has a column of a kind with one of these names. True when it is not known.
      *
-     * @param list<string> $names In lower case.
+     * @param 'date'|'text'|'binary' $kind  A date or a time; what is not a number; what has a binary collation.
+     * @param list<string>           $names In lower case.
      */
-    public function hasDate(array $names): bool
+    public function has(string $kind, array $names): bool
     {
         $this->refresh();
-        if ($this->dates === null) {
-            $dates = [];
+        if ($this->names === null) {
+            $found = ['date' => [], 'text' => [], 'binary' => []];
             foreach (['main._wp_sqlite_mysql_information_schema_columns', 'temp._wp_sqlite_mysql_information_schema_tmp_columns'] as $i => $from) {
                 try {
-                    array_push($dates, ...$this->pdo->query("SELECT LOWER(column_name) FROM $from WHERE data_type IN ('date', 'datetime', 'timestamp', 'time')")->fetchAll(\PDO::FETCH_COLUMN));
+                    $columns = $this->pdo->query("SELECT DISTINCT LOWER(column_name), data_type IN ('date', 'datetime', 'timestamp', 'time'), collation_name LIKE '%\\_bin' ESCAPE '\\'"
+                        . " FROM $from WHERE data_type NOT IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint', 'decimal', 'float', 'double')")->fetchAll(\PDO::FETCH_NUM);
                 } catch (\PDOException) {
                     if ($i === 0) {
                         // The translator has not made its tables yet.
                         return true;
                     }
+                    continue;
+                }
+                foreach ($columns as [$name, $isDate, $isBinary]) {
+                    $found[$isDate ? 'date' : 'text'][$name] = true;
+                    if ($isBinary) {
+                        $found['binary'][$name] = true;
+                    }
                 }
             }
-            $this->dates = array_fill_keys($dates, true);
+            $this->names = $found;
         }
 
-        return array_intersect_key(array_flip($names), $this->dates) !== [];
+        return array_intersect_key(array_flip($names), $this->names[$kind]) !== [];
     }
 
     /**
@@ -228,7 +237,7 @@ final class Schema
         $this->columns = [];
         $this->types = [];
         $this->binary = [];
-        $this->dates = null;
+        $this->names = null;
         $this->answers = [];
     }
 }
