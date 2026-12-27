@@ -68,6 +68,36 @@ final class GeometryTest extends TestCase
         );
     }
 
+    /** MySQL has the longitude first in the bytes. MariaDB does not change the order. */
+    public function testTheLatitudeIsFirstInTheText(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE m (g GEOMETRY)');
+        $engine->query("INSERT INTO m VALUES (ST_GeomFromText('LINESTRING(28 -16,1 2)', 4326)), (ST_GeomFromText('POINT(28 -16)', 4326))");
+
+        self::assertSame(
+            [
+                ['E6100000010200000002000000' . '00000000000030C00000000000003C40' . '0000000000000040000000000000F03F', 'LINESTRING(28 -16,1 2)', '4326'],
+                ['E61000000101000000' . '00000000000030C00000000000003C40', 'POINT(28 -16)', '4326'],
+            ],
+            $engine->query('SELECT HEX(g), ST_AsText(g), ST_SRID(g) FROM m')->rows,
+        );
+        self::assertSame([[28.0]], $engine->query("SELECT ST_X(g) FROM m WHERE ST_GeometryType(g) = 'POINT'")->rows);
+    }
+
+    /** What a dump of MySQL has, and what is not a geometry. */
+    public function testTheBytesOfAnotherServer(): void
+    {
+        $point = '00000000' . '0101000000' . '000000000000F03F0000000000000040';
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+
+        self::assertSame([['POINT(1 2)']], $engine->query("SELECT ST_AsText(x'$point')")->rows);
+        foreach (['', '00', '00000000', substr($point, 0, -2), $point . '00', str_replace('0101000000', '0001000000', $point), str_replace('0101000000', '0109000000', $point),
+            str_replace('0101000000', '0100000000', $point), '00000000' . '0102000000' . 'FFFFFFFF', '00000000' . '0104000000' . '01000000' . '01', bin2hex('POINT(1 2)')] as $bytes) {
+            $this->assertRefused("SELECT ST_AsText(x'$bytes')", 3037, '22023');
+        }
+    }
+
     public function testAWrongGeometryAfterTheFirstRow(): void
     {
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
