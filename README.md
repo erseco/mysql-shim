@@ -39,7 +39,9 @@ Used by [moodle-playground](https://github.com/ateeducacion/moodle-playground),
 
 ## Requirements
 
-PHP 8.1 or later, with `pdo_sqlite` and `mbstring`.
+PHP 8.1 or later with integers of 64 bits, which PHP-WASM has, and `pdo_sqlite`, `mbstring` and
+`ctype`. SQLite 3.37 or later; the last day of a month in `DATE_ADD()` needs 3.46. The Doctrine
+driver is for DBAL 2.13, and does not work with DBAL 3 or 4.
 
 ## Entry points
 
@@ -233,19 +235,30 @@ To repeat it: [`tests/workload/bench.php`](tests/workload/bench.php), and
   quoted phrases in boolean mode. There is no relevance weighting, stop-word
   list or minimum word length.
 
-## Installing it into an application
+## Installing
+
+The package is not on Packagist yet, so Composer has to know the repository:
+
+```sh
+composer config repositories.mysql-shim vcs https://github.com/erseco/mysql-shim
+composer require erseco/mysql-shim:dev-main
+```
+
+Not a version: v0.2.0 and the ones before it install without an error, but without the translator, and
+do not work through Composer.
+
+The translator is in the package, in `translator/`, with the fixes already in place. Nothing is
+downloaded or changed later, and it needs no script, plugin or other package. See [how it is
+distributed](docs/adr/0003-distribute-the-patched-translator.md).
+
+Without Composer:
 
 ```sh
 bin/build-dist.sh <target-directory>
 ```
 
-writes `autoload.php`, `src/` and `translator/` into the target. The translator
-is downloaded from its GitHub release, checked against a pinned SHA-256 and
-patched by `bin/patch-translator.php`; each patch replaces one exact piece of
-upstream source and fails if that source has changed. `require` the target's
-`autoload.php` before the first query. The script exits with 3 when the download
-fails, so that a build can go on without the library; any other failure is an
-error.
+copies `autoload.php`, `src/` and `translator/` into the target. `require` the target's `autoload.php`
+before the first query.
 
 With Xdebug on, a long statement can go over `xdebug.max_nesting_level` (256) in
 the translator, and fails with error 1105. Raise it, or set `xdebug.mode=off`.
@@ -256,7 +269,7 @@ Each release has the same copy as a ZIP, with its `SHA256SUMS`.
 ## Development
 
 ```sh
-composer install          # also patches the translator in vendor/
+composer install
 composer test             # PHPUnit
 composer lint             # coding standard; composer fix applies it
 composer analyse          # PHPStan
@@ -267,6 +280,12 @@ composer mutation -- --git-diff-lines --git-diff-base=origin/main   # only the l
 A pull request only has mutants for the lines of `src/` that it changes, and `main` for all the code.
 To test all of it before a merge, for example with a new version of Infection, run the
 workflow by hand: `gh workflow run ci.yml --ref <branch>`.
+
+`translator/` is the pinned release of the WordPress translator with our patches. Nobody edits it by
+hand: change `bin/patch-translator.php` and the date in it, or the version in `bin/build-translator.sh`,
+run `bin/build-translator.sh` and commit the result. CI builds it again and compares every byte.
+
+`tests/consumer/run.sh` installs the last commit as an unrelated project does, in nine ways, and uses it.
 
 Every change to what a statement does needs a test that runs it on both paths
 (`passthrough` on and off) and expects the same rows: see the equivalence
@@ -293,6 +312,6 @@ php tests/reference/record-dates.php 'mysql:host=127.0.0.1;port=33999' 'mysql:ho
 ## Licence
 
 [GPL-2.0-or-later](LICENSE), like the translator, so that a fix can move there. The
-translator is a separate work by the WordPress contributors. `bin/build-dist.sh`
-downloads and patches it, so a built copy holds both, and its README.txt keeps the
-translator's notice.
+translator is a separate work by the WordPress contributors, and `translator/` holds it with our
+changes. Its [README.txt](translator/README.txt) says the version, the authors and where its grammar
+comes from.
