@@ -126,8 +126,10 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
 ## Known differences from MySQL
 
 - One connection: named locks are always granted; nothing ever blocks.
-- Text comparison is case-insensitive for ASCII only, and never
-  accent-insensitive. Columns declared with a `_bin` collation, and what is
+- `LIKE` and `ORDER BY` ignore the case and the accents, as in MySQL. `=`, `IN`,
+  `GROUP BY`, `DISTINCT` and unique keys only ignore the case of ASCII letters:
+  `name = 'Jose'` does not find `José`. So does an `ORDER BY` in a `UNION`, or by a
+  name that the query gives. Columns declared with a `_bin` collation, and what is
   computed from them, are case-sensitive. When such a column is compared with an
   ordinary one with `=` or `IN`, and nothing is computed, the one on the left
   decides. Rows, as in `(a, b) = (1, 'x')`, are compared byte by byte. A `UNION`

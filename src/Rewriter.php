@@ -90,7 +90,8 @@ final class Rewriter
         $skeleton = $scan->skeleton;
         $constructs = preg_match(self::TRIGGER, $skeleton) === 1;
         $expressions = ($roundIntegers && !str_contains($skeleton, '/*!')) || self::hasExpressions($scan, $schema);
-        if ((!$constructs && !$expressions) || !$scan->terminated || str_contains($skeleton, "\0")) {
+        $hasTexts = $schema !== null && preg_match('~\b(?:LIKE|ORDER\s+BY)\b~i', $skeleton) === 1 && preg_match(self::STATEMENT, $skeleton) === 1 && !str_contains($skeleton, '/*!');
+        if ((!$constructs && !$expressions && !$hasTexts) || !$scan->terminated || str_contains($skeleton, "\0")) {
             return $sql;
         }
         $parts = explode('?', $skeleton);
@@ -108,6 +109,9 @@ final class Rewriter
         // What the constructs were, by what they have become: a column without an alias is called like that.
         $names = [];
         $rewritten = $constructs ? self::constructs($numbered, $literals, $names) : $numbered;
+        if ($hasTexts) {
+            $rewritten = Accents::ignore($rewritten, $literals, $schema, $names);
+        }
         if ($expressions || $names !== []) {
             $schema?->refresh();
             $rewritten = Expressions::rewrite($rewritten, $literals, $schema, $roundIntegers, $names);
@@ -184,7 +188,7 @@ final class Rewriter
     }
 
     /** @return list<string> The names in a piece of a statement, in lower case, and its other words. */
-    private static function names(string $sql): array
+    public static function names(string $sql): array
     {
         preg_match_all('~(?|`((?:[^`]|``)+)`|([\w$\x80-\xff]+))~', strtolower($sql), $names);
 

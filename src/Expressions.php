@@ -582,7 +582,8 @@ final class Expressions
                 }
                 $isRenamed = $text !== $written || ($isColumn && str_starts_with($written, '('));
 
-                return [$text . ($alias === '' && $isRenamed && $name !== '' && !str_contains($name, "\0") ? ' AS ' . self::quoted($name) : $alias), $value];
+                // The translator only takes names in ASCII.
+                return [$text . ($alias === '' && $isRenamed && preg_match('~^[\x01-\x7f]+$~D', $name) === 1 ? ' AS ' . self::quoted($name) : $alias), $value];
             case 'BY':
             case 'ORDER BY':
                 $value = $this->expression();

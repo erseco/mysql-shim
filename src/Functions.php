@@ -37,6 +37,8 @@ final class Functions
         // How MySQL compares a value with a string that holds a number: see Expressions.
         self::define($pdo, 'mysql_compare', [self::class, 'compare'], 2);
         self::define($pdo, 'mysql_compare', [self::class, 'compare'], 3);
+        // A text to search and to sort without its accents: see Accents.
+        self::define($pdo, 'mysql_fold', [Accents::class, 'fold'], 1);
         // LIKE pattern ESCAPE 'x', for a pattern that is not a literal: see the rewriter.
         self::define($pdo, 'like_escape', [self::class, 'likeEscape'], 2);
         // MATCH (columns) AGAINST (words): see the rewriter.
