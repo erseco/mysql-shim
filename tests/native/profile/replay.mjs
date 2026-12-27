@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
@@ -18,6 +18,17 @@ if (!trace || !/^\w+$/.test(database) ||
     (accelerator || driver) !== (modules.length > 0)) {
   throw Error('replay.mjs cli|8.3 library|wordpress|sqlite|cache|profile|accelerator|pdo|mysqlnd|php-mysqli|mysqli|mysqlnd-mysqli <copy> <dbname> <trace.jsonl> [extension.so|manifest.json ...]');
 }
+// Different JSPI builds can have byte-identical manifests. Fingerprint the actual binaries.
+const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex');
+const binaries = wasm ? modules.map(path => {
+  const { artifacts } = JSON.parse(readFileSync(path, 'utf8'));
+  const [artifact] = artifacts;
+  if (artifacts.length !== 1 || artifact.phpVersion !== runtime || !/^[\w.-]+\.so$/.test(artifact.sourcePath)) {
+    throw Error('Expected one local JSPI side module for PHP ' + runtime);
+  }
+  return join(dirname(path), artifact.sourcePath);
+}) : modules;
+const moduleSha256 = binaries.map(digest);
 const entry = fileURLToPath(new URL('request.php', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'bridge-'));
 const copy = wasm ? '/copy' : resolve(source);
@@ -112,9 +123,10 @@ try {
   if (accelerator && !requests.some(r => r.extension?.scans || r.extension?.classifications || r.extension?.connections)) {
     throw Error('Loaded accelerator did no work in this session');
   }
+  if (binaries.some((file, i) => digest(file) !== moduleSha256[i])) throw Error('Module changed during replay');
   console.log(JSON.stringify({
     runtime, backend, database, verify, accelerator,
-    moduleSha256: modules.map(path => createHash('sha256').update(readFileSync(path)).digest('hex')),
+    moduleSha256, manifestSha256: wasm ? modules.map(digest) : undefined,
     cpu: cpus()[0].model, node: process.version,
     sha256: checksum.digest('hex'), runtimeMs, initialBytes, requests,
   }));
