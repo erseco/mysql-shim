@@ -6,6 +6,7 @@ namespace MysqlShim\Tests;
 
 use MysqlShim\Engine;
 use MysqlShim\QueryException;
+use MysqlShim\Result;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -654,6 +655,16 @@ final class EngineTest extends TestCase
 
         $this->expectException(QueryException::class);
         $engine->query('SHOW COLUMNS FROM t');
+    }
+
+    public function testTheNamesOfTheColumnsComeFromSqlite(): void
+    {
+        $rows = self::withUsers()->pdo()->query("SELECT id, name AS id, COUNT(*), 'it''s' FROM mdl_user");
+        $result = Result::read(new \WP_MySQL_On_SQLite_Statement($rows, '', static fn (): array => throw new \LogicException('It asks two queries for each column.')));
+
+        self::assertSame(['id', 'id', 'COUNT(*)', "it's"], $result->columns);
+        self::assertSame([false, false, true, true], $result->computed);
+        self::assertSame([[null, null, 0, "it's"]], $result->rows);
     }
 
     public function testWhatAnotherConnectionChangesIsNoticed(): void
