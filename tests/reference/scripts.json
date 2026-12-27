@@ -5841,6 +5841,60 @@
             ]
         },
         {
+            "columns": ["id", "name", "name"],
+            "rows": [
+                ["1", "zeta", "zeta"],
+                ["4", "Ñora", "Ñora"],
+                ["3", "Burgos", "Burgos"],
+                ["2", "Álava", "Álava"]
+            ]
+        },
+        {
+            "columns": ["id", "id"],
+            "rows": [
+                ["4", "4"],
+                ["3", "3"],
+                ["2", "2"],
+                ["1", "1"]
+            ]
+        },
+        {
+            "columns": ["id", "end"],
+            "rows": [
+                ["2", "Álava"],
+                ["3", "burgos"],
+                ["1", "zeta"]
+            ]
+        },
+        {
+            "columns": ["end", "id"],
+            "rows": [
+                ["a", "2"],
+                ["a", "3"],
+                ["b", "1"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["on", "name LIKE 'z%'"],
+            "rows": [
+                ["1", "1"]
+            ]
+        },
+        {
+            "columns": ["set", "name LIKE 'z%'"],
+            "rows": [
+                ["2", "1"]
+            ]
+        },
+        {
+            "columns": ["GROUP_CONCAT(selected ORDER BY name LIKE 'z%')"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
             "columns": ["id", "MIN(name)"],
             "rows": [
                 ["1", "zeta"],

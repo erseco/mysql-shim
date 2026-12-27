@@ -179,11 +179,13 @@ final class Accents
     /** Whether what comes next is part of what a query gives, and not of a condition. */
     private static function isSelected(string $before): bool
     {
+        // A column may be called like a clause.
+        $before = (string) preg_replace('~`[^`]*`|\.\s*\w+~', '', $before);
         do {
             $before = (string) preg_replace('~\([^()]*+\)~', '', $before, -1, $groups);
         } while ($groups > 0);
         // Out of the calls, which may have an ORDER BY of their own.
-        while (($open = strrpos($before, '(')) !== false && stripos($before, 'SELECT', $open) === false) {
+        while (($open = strrpos($before, '(')) !== false && preg_match('~\G\(\s*SELECT\b~i', $before, $query, 0, $open) !== 1) {
             $before = substr($before, 0, $open);
         }
 
@@ -254,14 +256,15 @@ final class Accents
     private static function sorted(string $value, string $sql, ?array $query, Schema $schema): string
     {
         $isName = preg_match('~^(?:`[^`]*`|[\w$\x80-\xff]++)$~D', $value) === 1;
-        if ($query !== null && $isName && count(array_keys(array_column($query['items'], 1), strtolower(trim($value, '`')), true)) > 1) {
+        $named = array_filter($query['items'] ?? [], static fn (array $item): bool => $isName && $item[1] === strtolower(trim($value, '`')));
+        if (count(array_unique(array_column($named, 0))) > 1) {
             // Two items with that name: it is for SQLite to choose.
             return $value;
         }
         $meant = $query === null || !$isName ? null : self::meant($value, $query['items']);
         if ($meant !== null) {
             // The names that the query gives do not count for what it reads.
-            return self::isText($meant, $query['from'], $schema) ? 'mysql_fold(' . $meant . ')' : $value;
+            return self::isText($meant, $query['from'], $schema) ? 'mysql_fold(' . $meant . ')' : (count($named) > 1 ? $meant : $value);
         }
         if (!self::isText($value, $sql, $schema)) {
             return $value;
@@ -319,9 +322,9 @@ final class Accents
     {
         $text = trim((string) preg_replace('~^\s*(?:(?:ALL|DISTINCT|DISTINCTROW|HIGH_PRIORITY|STRAIGHT_JOIN|SQL_\w+)\s+)+~i', '', $text));
         // After an operator it is not a name, as in a AND b, nor is the end of a CASE or of an INTERVAL.
-        if (preg_match('~^(.*?[\w$`)\x00\x80-\xff])\s+(?:AS\s+)?(`[^`]*`|[\w$\x80-\xff]+)$~Dis', $text, $match) === 1
-            && preg_match('~(?:^|[^\w$\x80-\xff])(?:AND|OR|XOR|NOT|DIV|MOD|LIKE|REGEXP|RLIKE|IS|IN|BINARY|COLLATE|INTERVAL\s+\S+)$~Di', $match[1]) !== 1 && strcasecmp($match[2], 'END') !== 0) {
-            return [$match[1], strtolower(trim($match[2], '`'))];
+        if (preg_match('~^(.*?[\w$`)\x00\x80-\xff])\s+(AS\s+)?(`[^`]*`|[\w$\x80-\xff]+)$~Dis', $text, $match) === 1
+            && preg_match('~(?:^|[^\w$\x80-\xff])(?:AND|OR|XOR|NOT|DIV|MOD|LIKE|REGEXP|RLIKE|IS|IN|BINARY|COLLATE|INTERVAL\s+\S+)$~Di', $match[1]) !== 1 && ($match[2] !== '' || strcasecmp($match[3], 'END') !== 0)) {
+            return [$match[1], strtolower(trim($match[3], '`'))];
         }
 
         return [$text, preg_match('~^' . self::NAME . '$~D', $text) === 1 ? (string) array_slice(Rewriter::names($text), -1)[0] : ''];
