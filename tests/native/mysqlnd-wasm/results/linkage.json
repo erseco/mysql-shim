@@ -1,0 +1,102 @@
+{
+  "compiler": "@php-wasm/compile-extension 3.1.72, Emscripten 4.0.19 -O2, upstream wasm-opt -Oz",
+  "source": {
+    "php_src": "ab4b18847bcc7bd11eaafb557ad8ba43410a4dc8",
+    "playground": "baf0247dacde173b27df990fe8b7bd1b93588cd6",
+    "php": "8.3.37",
+    "api": 20230831,
+    "plugin": "67e81375c1843a01a26e8b757941d4e6e31fea1c",
+    "harness": "3300a3be2b8d29d81e76f3723afd28b88007d6a8"
+  },
+  "host": {
+    "platform": "darwin",
+    "release": "25.4.0",
+    "arch": "arm64",
+    "cpu": "Apple M5",
+    "node": "v26.15.1",
+    "zlib": "1.2.12",
+    "brotli": "1.2.1"
+  },
+  "build": {
+    "seconds": 103.84,
+    "compilerImage": "warm Docker cache",
+    "concurrentWork": true,
+    "matchesPreviousBytes": true
+  },
+  "compression": {
+    "gzipLevel": 9,
+    "brotliQuality": 6
+  },
+  "artifacts": {
+    "mysqlnd": {
+      "module": {
+        "sha256": "a3e1c61996997430ae9aeae5ad13d84b3a86a08b1924316b2625a9a65330ef25",
+        "bytes": 146109,
+        "gzip_bytes": 54738,
+        "brotli_bytes": 49309
+      },
+      "manifest": {
+        "sha256": "477fbcdd3dbeb33d89b35dcecdc01aab21f6e22bfa3ee61273befa1cf89ad21b",
+        "bytes": 204,
+        "gzip_bytes": 157,
+        "brotli_bytes": 137
+      },
+      "imports": 163,
+      "sqliteImports": []
+    },
+    "mysqli": {
+      "module": {
+        "sha256": "39e1d3431bb6faa4f5bb256ce53f3fa257e83574038a41b672453e3ebf62bcad",
+        "bytes": 110396,
+        "gzip_bytes": 29146,
+        "brotli_bytes": 26591
+      },
+      "manifest": {
+        "sha256": "aed35f136bd2c5369b39428650700918ed0902bb7eed7d3e7f6eb636a4878ed2",
+        "bytes": 201,
+        "gzip_bytes": 158,
+        "brotli_bytes": 141
+      },
+      "imports": 263,
+      "sqliteImports": []
+    },
+    "pdo_mysql": {
+      "module": {
+        "sha256": "1bbc912ec6875d838d122944c73055e3cc9c3a7ba925b3ba0480493546f23d20",
+        "bytes": 16324,
+        "gzip_bytes": 6988,
+        "brotli_bytes": 6686
+      },
+      "manifest": {
+        "sha256": "d0ef3f5cd340b3d790c3d5fe1f2793fcc5f73a2ab3ae6b94917a7e5c4a306709",
+        "bytes": 210,
+        "gzip_bytes": 161,
+        "brotli_bytes": 141
+      },
+      "imports": 65,
+      "sqliteImports": []
+    },
+    "mysqlnd_bridge": {
+      "module": {
+        "sha256": "1c652e2af6ee0fb8b2cf662a9dc74eeebc462dcd4bb39ca19765a98a7ef229fa",
+        "bytes": 9121,
+        "gzip_bytes": 4351,
+        "brotli_bytes": 4234
+      },
+      "manifest": {
+        "sha256": "96dc99964b36dce2ed7c139012bc2edf118ad692e383282b4900c0ac450f3267",
+        "bytes": 228,
+        "gzip_bytes": 168,
+        "brotli_bytes": 152
+      },
+      "imports": 40,
+      "sqliteImports": []
+    }
+  },
+  "session": {
+    "sha256": "0a7518c501a45778996de414a97a5ed0c1bbf36fed0a65508f0853ee9a703e70",
+    "bytes": 4443,
+    "gzip_bytes": 1590,
+    "brotli_bytes": 1492
+  }
+}

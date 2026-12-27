@@ -1,0 +1,65 @@
+name: Experimental PHP-WASM mysqlnd frontends
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/native-mysqlnd-wasm.yml
+      - autoload.php
+      - bin/**
+      - src/**
+      - tests/native/mysqlnd/**
+      - tests/native/mysqlnd-wasm/**
+      - tests/reference/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-mysqlnd-wasm-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  jspi:
+    name: Official mysqlnd, mysqli and PDO MySQL on PHP 8.3 JSPI
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HARNESS: ${{ github.workspace }}/build/wasm-harness/tests/native/wasm
+    defaults:
+      run:
+        working-directory: tests/native/mysqlnd-wasm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Read the browser harness and locked dependencies from the accelerator experiment
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: 3300a3be2b8d29d81e76f3723afd28b88007d6a8
+          persist-credentials: false
+          path: build/wasm-harness
+          sparse-checkout: |
+            tests/native/accelerator
+            tests/native/wasm
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "8.4"
+          extensions: pdo_sqlite, mbstring
+          coverage: none
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26.15.1"
+          cache: npm
+          cache-dependency-path: build/wasm-harness/tests/native/wasm/package-lock.json
+      - run: make setup fixtures
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: modules
+        with:
+          path: build/wasm-mysqlnd/8.3
+          key: mysqlnd-jspi-3.1.72-php8.3.37-api20230831-emscripten4.0.19-sqlite3.51.0-O2-${{ hashFiles('tests/native/mysqlnd/*.c', 'tests/native/mysqlnd/*.h', 'tests/native/mysqlnd/config.m4', 'tests/native/mysqlnd-wasm/*.c', 'tests/native/mysqlnd-wasm/Makefile', 'tests/native/mysqlnd-wasm/build.sh', 'build/wasm-harness/tests/native/wasm/package-lock.json') }}
+      - if: steps.modules.outputs.cache-hit != 'true'
+        run: make dynamic
+      - run: build/wasm-mysqlnd/runner/node_modules/.bin/playwright install --with-deps chromium firefox webkit
+        working-directory: .
+      - run: make check browsers corpus
