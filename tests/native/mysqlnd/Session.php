@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MysqlShim\Tests\Mysqlnd;
 
 use MysqlShim\Engine;
+use MysqlShim\Numbers;
 use MysqlShim\ParameterBinder;
 use MysqlShim\QueryException;
 use MysqlShim\SqlScanner;
@@ -41,12 +42,25 @@ final class Session
         return new self($path, $target, $installer);
     }
 
+    public function __destruct()
+    {
+        // Engine callbacks form cycles. Release a writer at disconnect, before cycle collection.
+        if (isset($this->engine) && $this->engine->inTransaction()) {
+            $this->engine->query('ROLLBACK');
+        }
+    }
+
     private function connect(): Engine
     {
         $options = defined('MYSQL_SQLITE_BRIDGE_OPTIONS') ? MYSQL_SQLITE_BRIDGE_OPTIONS : [];
 
         return Engine::open($this->path, ['database' => $this->database, 'mysql_version' => 80400]
             + $options + ['pragmas' => ['journal_mode = WAL', 'synchronous = NORMAL']]);
+    }
+
+    public static function number(float $value, bool $exact): string
+    {
+        return Numbers::text($value, $exact);
     }
 
     public function countParams(string $sql): int
@@ -66,13 +80,17 @@ final class Session
     {
         try {
             if ($sql !== null) {
-                $statements = str_contains($sql, ';') ? SqlScanner::split($sql) : [$sql];
-                if (!$statements || ($params !== true && count($statements) !== 1)) {
-                    throw new QueryException('Expected one statement', '42000', 1064);
+                if (str_contains($sql, ';')) {
+                    $statements = SqlScanner::split($sql);
+                    if (!$statements || ($params !== true && count($statements) !== 1)) {
+                        throw new QueryException('Expected one statement', '42000', 1064);
+                    }
+                    $this->pending = array_reverse($statements);
+                    $sql = array_pop($this->pending);
                 }
-                $this->pending = array_reverse($statements);
+            } else {
+                $sql = array_pop($this->pending) ?? throw new QueryException('No next result', 'HY000', 2014);
             }
-            $sql = array_pop($this->pending) ?? throw new QueryException('No next result', 'HY000', 2014);
             // The FacturaScripts installer starts with no selected database.
             if ($this->installer) {
                 if ($params === false && $sql === "CREATE DATABASE IF NOT EXISTS $this->database") {
@@ -82,7 +100,7 @@ final class Session
                         throw new QueryException('Could not create the configured database', 'HY000', 1006);
                     }
 
-                    return [false, 0, [], [], 0, 0, false];
+                    return [false, 0, [], [], 0, 0, false, []];
                 }
                 if ($params !== false || !isset($this->engine) || $sql !== "SHOW TABLES FROM $this->database") {
                     throw new QueryException('No database selected', '3D000', 1046);
@@ -90,7 +108,7 @@ final class Session
             }
             $result = $this->engine->query(is_array($params) ? ParameterBinder::bind($sql, $params) : $sql);
 
-            return [$this->engine->inTransaction(), 0, $result->columns, $result->rows, $result->affectedRows, $result->insertId, (bool) $this->pending];
+            return [$this->engine->inTransaction(), 0, $result->columns, $result->rows, $result->affectedRows, $result->insertId, (bool) $this->pending, $result->computed];
         } catch (QueryException $error) {
             $this->pending = [];
 

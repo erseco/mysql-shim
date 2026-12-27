@@ -48,3 +48,26 @@ jobs:
           done
           php -d mysqli.allow_persistent=0 -d memory_limit=1G -d extension="$module" \
             tests/native/mysqlnd/corpus.php "$RUNNER_TEMP/bridge"
+
+  alpine:
+    name: PHP 8.1 Alpine buffered-result regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build both official frontends and exercise disconnects on musl
+        run: |
+          sh bin/build-dist.sh "$RUNNER_TEMP/bridge"
+          docker run --rm -v "$PWD/tests/native/mysqlnd:/src:ro" -v "$RUNNER_TEMP/bridge:/dist:ro" \
+            php:8.1-cli-alpine@sha256:7949370448b0b4d9787776dc5968e0fd8d48763292344b5fbf21539441228a98 \
+            sh -ec '
+              apk add --no-cache $PHPIZE_DEPS
+              docker-php-ext-install -j2 mysqli pdo_mysql
+              sh /src/build.sh /tmp/test
+              for opcache in 0 1; do
+                php -d extension=/tmp/test/modules/mysqlnd_bridge.so -d mysqli.allow_persistent=0 \
+                  -d opcache.enable_cli=$opcache /src/check.php /dist "$opcache"
+              done
+            '

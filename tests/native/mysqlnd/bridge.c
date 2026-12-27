@@ -23,7 +23,8 @@ typedef struct {
 } bridge_connection;
 
 typedef struct {
-    zval rows;
+    zval rows, computed;
+    zend_class_entry *session_ce;
     bool native;
     func_mysqlnd_res__free_result_contents release;
 } bridge_rows;
@@ -117,6 +118,7 @@ static void bridge_release(MYSQLND_RES *result)
 {
     bridge_rows *buf = *mysqlnd_plugin_get_plugin_result_data(result, slot);
     zval_ptr_dtor(&buf->rows);
+    zval_ptr_dtor(&buf->computed);
     buf->release(result);
 }
 
@@ -138,9 +140,23 @@ static enum_func_status bridge_fetch(MYSQLND_RES *result, zval **row, unsigned i
         for (unsigned int i = 0; i < result->field_count; i++) {
             zval *value = zend_hash_index_find(Z_ARRVAL_P(values), i);
             zval *field = &result->row_data[i];
-            ZVAL_COPY(field, value);
-            if (!buf->native && Z_TYPE_P(field) != IS_NULL) {
-                convert_to_string(field);
+            if (!buf->native && Z_TYPE_P(value) == IS_DOUBLE) {
+                /* Match the PHP adapter even if an application changes precision. */
+                zval exact, *computed = zend_hash_index_find(Z_ARR(buf->computed), i);
+                ZVAL_BOOL(&exact, computed && !zend_is_true(computed));
+                ZVAL_UNDEF(field);
+                zend_call_method_with_2_params(NULL, buf->session_ce, NULL, "number", field, value, &exact);
+                if (UNEXPECTED(EG(exception) || Z_TYPE_P(field) != IS_STRING)) {
+                    for (unsigned int j = 0; j <= i; j++) {
+                        zval_ptr_dtor(&result->row_data[j]);
+                        ZVAL_UNDEF(&result->row_data[j]);
+                    }
+                    return FAIL;
+                }
+            } else if (!buf->native && Z_TYPE_P(value) == IS_LONG) {
+                ZVAL_STR(field, zend_long_to_str(Z_LVAL_P(value)));
+            } else {
+                ZVAL_COPY(field, value);
             }
             cursor->lengths[i] = Z_TYPE_P(field) == IS_STRING ? Z_STRLEN_P(field) : 0;
         }
@@ -150,7 +166,7 @@ static enum_func_status bridge_fetch(MYSQLND_RES *result, zval **row, unsigned i
 }
 
 /* The pool owns the cursor and column metadata. The PHP row array is shared until the result is freed. */
-static MYSQLND_RES *bridge_result(zval *names, zval *rows, bool native)
+static MYSQLND_RES *bridge_result(zval *names, zval *rows, zval *computed, zend_class_entry *ce, bool native)
 {
     unsigned int count = zend_hash_num_elements(Z_ARRVAL_P(names));
     MYSQLND_RES *result = mysqlnd_result_init(count);
@@ -161,6 +177,8 @@ static MYSQLND_RES *bridge_result(zval *names, zval *rows, bool native)
     bridge_rows *buf = result->memory_pool->get_chunk(result->memory_pool, sizeof(*buf));
     *mysqlnd_plugin_get_plugin_result_data(result, slot) = buf;
     ZVAL_COPY(&buf->rows, rows);
+    ZVAL_COPY(&buf->computed, computed);
+    buf->session_ce = ce;
     buf->native = native;
     buf->release = result->m.free_result_contents;
     result->m.free_result_contents = bridge_release;
@@ -212,12 +230,12 @@ static enum_func_status bridge_run(MYSQLND_CONN_DATA *conn, zval *query, zval *p
         SET_CLIENT_ERROR(conn->error_info, Z_LVAL_P(ITEM(1)), Z_STRVAL_P(ITEM(2)), Z_STRVAL_P(ITEM(3)));
         status = FAIL;
     } else if (Z_TYPE_P(ITEM(2)) != IS_ARRAY || !zend_array_is_list(Z_ARRVAL_P(ITEM(2))) ||
-        Z_TYPE_P(ITEM(3)) != IS_ARRAY || zend_hash_num_elements(Z_ARRVAL(reply)) != 7 ||
+        Z_TYPE_P(ITEM(3)) != IS_ARRAY || zend_hash_num_elements(Z_ARRVAL(reply)) != 8 || Z_TYPE_P(ITEM(7)) != IS_ARRAY ||
         Z_TYPE_P(ITEM(4)) != IS_LONG || Z_TYPE_P(ITEM(5)) != IS_LONG) {
         status = reject(conn, 1105, "Invalid compatibility engine result");
     } else if ((conn->field_count = zend_hash_num_elements(Z_ARRVAL_P(ITEM(2))))) {
         conn->last_query_type = QUERY_SELECT;
-        conn->current_result = bridge_result(ITEM(2), ITEM(3),
+        conn->current_result = bridge_result(ITEM(2), ITEM(3), ITEM(7), Z_OBJCE(ctx->session),
             conn->options->int_and_float_native || Z_TYPE_P(params) == IS_ARRAY);
     } else {
         conn->last_query_type = QUERY_UPSERT;
@@ -340,6 +358,8 @@ static enum_func_status bridge_execute(MYSQLND_STMT *s)
     MYSQLND_STMT_DATA *stmt = s->data;
     MYSQLND_CONN_DATA *conn = stmt->conn;
     zend_string *sql = *mysqlnd_plugin_get_plugin_stmt_data(s, slot);
+    UPSERT_STATUS_RESET(stmt->upsert_status);
+    UPSERT_STATUS_SET_AFFECTED_ROWS_TO_ERROR(stmt->upsert_status);
     if (!sql || bridge_reset(s) == FAIL) {
         return stmt_error(stmt, 2030, "Statement not prepared");
     }
@@ -353,6 +373,11 @@ static enum_func_status bridge_execute(MYSQLND_STMT *s)
         }
         zval param;
         ZVAL_COPY_DEREF(&param, &stmt->param_bind[i].zv);
+        if (stmt->param_bind[i].type == MYSQL_TYPE_LONG_BLOB || Z_TYPE(param) > IS_STRING) {
+            zval_ptr_dtor(&param);
+            zval_ptr_dtor(&params);
+            return stmt_error(stmt, 1235, "Long data and non-scalar parameters are unsupported");
+        }
         if (Z_TYPE(param) != IS_NULL) {
             switch (stmt->param_bind[i].type) {
                 case MYSQL_TYPE_VAR_STRING: convert_to_string(&param); break;
@@ -413,7 +438,13 @@ static enum_func_status bridge_stmt_free(MYSQLND_STMT *s, bool implicit)
 
 PHP_MINIT_FUNCTION(mysqlnd_bridge)
 {
-    if (strcmp(sapi_module.name, "cli") && strcmp(sapi_module.name, "cli-server")) {
+    const char *worker = getenv("MYSQL_SQLITE_BRIDGE_FPM_TEST");
+    if (strcmp(sapi_module.name, "cli") && strcmp(sapi_module.name, "cli-server")
+        && (strcmp(sapi_module.name, "fpm-fcgi") || !worker || strcmp(worker, "1"))
+#ifdef __EMSCRIPTEN__
+        && strcmp(sapi_module.name, "wasm") && strcmp(sapi_module.name, "uwsgi")
+#endif
+    ) {
         return FAILURE;
     }
     slot = mysqlnd_plugin_register();
