@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const [runtime, copy, instrumented, cached] = process.argv.slice(2);
+const here = path => fileURLToPath(new URL(path, import.meta.url));
+function replay(backend, path) {
+  const output = execFileSync(process.execPath, [
+    here('replay.mjs'), runtime, backend, path, 'sampledb', here('sample.jsonl'),
+  ], { env: { ...process.env, VERIFY: '1' } });
+  const { requests } = JSON.parse(output);
+  assert.deepEqual(requests.map(r => r.statements), [5, 4]);
+  assert.deepEqual(requests.map(r => r.rows), [0, 6]);
+  assert.deepEqual(requests.map(r => r.transaction), [false, false]);
+  assert.deepEqual(requests[1].errors, { '23000/1062': 1 });
+  assert.equal(requests[1].answers[0], requests[1].answers[3]);
+  assert.ok(requests[1].stats.direct && requests[1].stats.translated);
+  assert.ok(Object.keys(requests[1].stored).length > 0);
+  if (runtime !== 'cli') assert.ok(requests[1].linearBytes > 0);
+  return requests;
+}
+const plain = replay('library', copy);
+const measured = replay('profile', instrumented);
+const reuse = replay('cache', cached);
+assert.equal(reuse[1].stats.statementHits, 1);
+for (const [i, request] of measured.entries()) {
+  assert.deepEqual(request.answers, plain[i].answers);
+  assert.deepEqual(reuse[i].answers, plain[i].answers);
+  assert.deepEqual(reuse[i].stored, plain[i].stored);
+  assert.deepEqual(request.stored, plain[i].stored);
+  assert.deepEqual(request.stats, plain[i].stats);
+  assert.ok(request.profile.calls.prepare > 0);
+  assert.ok(request.profile.ms.scan > 0);
+  assert.equal(plain[i].profile, null);
+}
+console.log('PASS', runtime, plain[0].php, plain[0].sqlite, 'integer bytes', plain[0].intBytes);

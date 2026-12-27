@@ -1,0 +1,182 @@
+<?php
+
+declare(strict_types=1);
+
+use MysqlShim\Engine;
+use MysqlShim\QueryException;
+use MysqlShim\Result;
+
+// The runner owns a fresh directory, a database file and one batch of SQL per request.
+[$backend, $copy, $database, $verify, $last, $batch, $metrics] = json_decode(
+    file_get_contents('batch.json'),
+    true,
+    512,
+    JSON_THROW_ON_ERROR,
+);
+$path = getcwd() . '/session.sqlite';
+$wordpress = $backend === 'wordpress';
+$sqliteOnly = $backend === 'sqlite';
+if ($metrics && count($metrics) !== count($batch)) {
+    throw new RuntimeException('Each statement needs a metric');
+}
+$native = $backend === 'accelerator';
+$pdoDriver = $backend === 'pdo';
+$mysqlnd = $backend === 'mysqlnd';
+if ($mysqlnd !== (phpversion('mysqlnd_bridge') === '0.1.0-dev')) {
+    throw new RuntimeException('Unexpected mysqlnd backend');
+}
+if ($native !== extension_loaded('mysql_sqlite_bridge')) {
+    throw new RuntimeException('Unexpected extension configuration');
+}
+$batch = array_map(static fn (string $encoded): string => base64_decode($encoded, true), $batch);
+$cpu = static function (): ?float {
+    if (PHP_SAPI !== 'cli' || !function_exists('getrusage')) {
+        return null;
+    }
+    $usage = getrusage();
+
+    return ($usage['ru_utime.tv_sec'] + $usage['ru_stime.tv_sec']) * 1000
+        + ($usage['ru_utime.tv_usec'] + $usage['ru_stime.tv_usec']) / 1000;
+};
+$before = $cpu();
+$started = hrtime(true);
+if (!$sqliteOnly) {
+    require $copy . ($wordpress ? '/load.php' : '/autoload.php');
+}
+if ($pdoDriver || $mysqlnd) {
+    require $copy . '/Session.php';
+    putenv("MYSQL_SQLITE_BRIDGE_PATH=$path");
+    putenv("MYSQL_SQLITE_BRIDGE_DBNAME=$database");
+}
+if ($pdoDriver) {
+    $scheme = phpversion('pdo_mysql') === '0.1.0-dev' ? 'mysql' : 'mysql_sqlite';
+    if (phpversion('pdo_' . $scheme) !== '0.1.0-dev') {
+        throw new RuntimeException('Unexpected PDO extension');
+    }
+    define('MYSQL_SQLITE_BRIDGE_OPTIONS', [
+        'mysql_version' => 80400, 'pragmas' => ['journal_mode = WAL', 'synchronous = NORMAL'],
+    ]);
+}
+$loaded = hrtime(true);
+if ($sqliteOnly) {
+    $driver = $pdo = new PDO('sqlite:' . $path);
+    $pdo->exec('PRAGMA journal_mode = WAL');
+    $pdo->exec('PRAGMA synchronous = NORMAL');
+} elseif ($wordpress) {
+    $driver = new WP_MySQL_On_SQLite('mysql-on-sqlite:path=' . $path . ';dbname=' . $database, null, null, [
+        'mysql_version' => 80400, 'sqlite_journal_mode' => 'WAL', 'sqlite_synchronous' => 'NORMAL',
+    ]);
+    $pdo = $driver->get_sqlite_pdo();
+} elseif ($mysqlnd) {
+    $driver = new PDO("mysql:host=bridge.invalid;dbname=$database");
+    $session = MysqlShim\Tests\Mysqlnd\Session::$last->get();
+    $pdo = $session->engine->pdo();
+} elseif ($pdoDriver) {
+    $driver = new PDO("$scheme:host=localhost;dbname=$database");
+    $pdo = $driver->getAttribute(10001);
+} else {
+    $driver = Engine::open($path, [
+        'database' => $database, 'mysql_version' => 80400,
+        'pragmas' => ['journal_mode = WAL', 'synchronous = NORMAL'],
+    ]);
+    $pdo = $driver->pdo();
+}
+$connected = hrtime(true);
+$errors = $answers = [];
+$rows = 0;
+$samples = [];
+foreach ($batch as $i => $sql) {
+    if ($metrics) {
+        $start = hrtime(true);
+    }
+    try {
+        $result = $driver->query($sql);
+        if ($result instanceof Result) {
+            $data = $result->rows;
+            $columns = $result->columns;
+            $affected = $result->affectedRows;
+            $id = $result->insertId;
+        } else {
+            $columns = [];
+            for ($i = 0; $i < $result->columnCount(); ++$i) {
+                $columns[] = $result->getColumnMeta($i)['name'];
+            }
+            $data = $columns ? $result->fetchAll(PDO::FETCH_NUM) : [];
+            $affected = $columns ? 0 : $result->rowCount();
+            $id = (int) $driver->lastInsertId();
+        }
+        $rows += count($data);
+        if ($metrics) {
+            $samples[$metrics[$i]][] = hrtime(true) - $start;
+        }
+        if ($verify) {
+            $answers[] = hash('sha256', serialize([$columns, $data, $affected, $id]));
+        }
+        unset($data, $result);
+    } catch (QueryException|PDOException $e) {
+        if ($metrics) {
+            throw $e;
+        }
+        $number = $e instanceof QueryException ? $e->errno : ($e->errorInfo[1] ?? 0);
+        $state = $e instanceof QueryException ? $e->sqlState : $e->getCode();
+        $key = "$state/$number";
+        $errors[$key] = ($errors[$key] ?? 0) + 1;
+        if ($verify) {
+            $answers[] = $key;
+        }
+    }
+}
+$finished = hrtime(true);
+$cpuMs = $before === null ? null : $cpu() - $before;
+$peak = memory_get_peak_usage();
+$stats = $wordpress || $sqliteOnly ? [] : ($pdoDriver ? $driver->getAttribute(10000) : ($mysqlnd ? $session->engine : $driver)->stats());
+$profile = class_exists('MysqlShim\\Profile', false) ? MysqlShim\Profile::report() : null;
+if (($backend === 'profile') !== ($profile !== null)) {
+    throw new RuntimeException('Profile instrumentation must be isolated from timing runs');
+}
+if (($backend === 'cache') !== property_exists($driver, 'statementHits')) {
+    throw new RuntimeException('Unexpected statement cache configuration');
+}
+if ($backend === 'cache') {
+    $stats['statementHits'] = $driver->statementHits;
+}
+$extension = $native ? mysql_sqlite_bridge_stats() : ($pdoDriver ? ['driver' => $scheme] : null);
+if ($native && !array_sum(array_intersect_key($extension, array_flip(['scans', 'classifications', 'connections'])))) {
+    throw new RuntimeException('Loaded accelerator did no work');
+}
+$sqlite = $pdo->getAttribute(PDO::ATTR_SERVER_VERSION);
+$journal = $pdo->query('PRAGMA journal_mode')->fetchColumn();
+$sync = (int) $pdo->query('PRAGMA synchronous')->fetchColumn();
+if ($journal !== 'wal' || $sync !== 1) {
+    throw new RuntimeException('Unexpected SQLite durability');
+}
+$transaction = $driver->inTransaction();
+unset($driver, $pdo, $session);
+gc_collect_cycles();
+$stored = [];
+if ($last && $verify) {
+    // Reopen after shutdown of the last connection. Include duplicate rows and sort without relying on scan order.
+    $pdo = new PDO('sqlite:' . $path);
+    $tables = $pdo->query("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name")->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($tables as $table) {
+        $hashes = [];
+        $name = '"' . str_replace('"', '""', $table) . '"';
+        foreach ($pdo->query('SELECT * FROM ' . $name . ' NOT INDEXED', PDO::FETCH_ASSOC) as $row) {
+            if ($table === '_wp_sqlite_mysql_information_schema_tables') {
+                // Creation times differ because each replay creates its own tables.
+                unset($row['CREATE_TIME']);
+            }
+            $hashes[] = hash('sha256', serialize($row), true);
+        }
+        sort($hashes, SORT_STRING);
+        $stored[hash('sha256', $table)] = hash('sha256', implode('', $hashes));
+    }
+}
+echo json_encode([
+    'php' => PHP_VERSION, 'sqlite' => $sqlite, 'intBytes' => PHP_INT_SIZE,
+    'opcache' => function_exists('opcache_get_status') && opcache_get_status(false) !== false,
+    'peakRss' => PHP_SAPI === 'cli' ? (getrusage()['ru_maxrss'] ?? null) : null,
+    'extensionVersion' => phpversion($pdoDriver ? 'pdo_' . $scheme : ($mysqlnd ? 'mysqlnd_bridge' : 'mysql_sqlite_bridge')) ?: null,
+    'autoloadMs' => ($loaded - $started) / 1e6, 'connectMs' => ($connected - $loaded) / 1e6,
+    'queryMs' => ($finished - $connected) / 1e6, 'peakBytes' => $peak, 'statements' => count($batch),
+] + compact('cpuMs', 'errors', 'rows', 'stats', 'profile', 'extension', 'answers', 'stored', 'transaction', 'samples'), JSON_THROW_ON_ERROR);

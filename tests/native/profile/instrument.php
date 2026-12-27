@@ -1,0 +1,144 @@
+<?php
+
+declare(strict_types=1);
+
+// Usage: php instrument.php <installed copy> <new directory> [cache]
+[, $source, $target] = $argv + [1 => '', 2 => ''];
+$source = $source === '' ? false : realpath($source);
+$parent = realpath(dirname($target));
+if (!$source || !$parent || $target === '' || str_starts_with($parent . '/', $source . '/')
+    || !is_file($source . '/autoload.php') || !is_file($source . '/translator/load.php')
+    || file_exists($target) || !mkdir($target, 0700)) {
+    throw new RuntimeException('Supply an installed library and an unused output path');
+}
+foreach (['src', 'translator'] as $directory) {
+    $root = $source . '/' . $directory;
+    mkdir($target . '/' . $directory);
+    $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
+    foreach ($files as $file) {
+        $dest = $target . '/' . $directory . substr($file->getPathname(), strlen($root));
+        if ($file->isLink() || !($file->isDir() ? mkdir($dest) : copy($file->getPathname(), $dest))) {
+            throw new RuntimeException('Copy failed');
+        }
+    }
+}
+copy($source . '/autoload.php', $target . '/autoload.php');
+if (isset($argv[3])) {
+    if ($argv[3] !== 'cache') {
+        throw new RuntimeException('Unknown experiment');
+    }
+    $path = $target . '/src/Engine.php';
+    $code = file_get_contents($path);
+    $needle = '$statement = $this->pdo->query(';
+    $read = 'return Result::read($statement, $doubles';
+    $member = 'final class Engine' . "\n" . '{';
+    foreach ([$needle, $member] as $string) {
+        if (substr_count($code, $string) !== 1) {
+            throw new RuntimeException('Check the direct execution path on this revision');
+        }
+    }
+    $code = str_replace($member, $member . <<<'PHP'
+
+    private array $idle = [];
+    public int $statementHits = 0;
+
+    private function take(string $kind, string $sql): \PDOStatement
+    {
+        if ($kind !== PassthroughPolicy::SELECT || !isset($this->idle[$sql])) {
+            return $this->pdo->query($sql);
+        }
+        ++$this->statementHits;
+        $stmt = $this->idle[$sql];
+        unset($this->idle[$sql]);
+        $stmt->execute();
+
+        return $stmt;
+    }
+
+PHP, $code);
+    $code = str_replace($needle, '$statement = $this->take($kind, ', $code);
+    $offset = strpos($code, $read, strpos($code, '$statement = $this->take('));
+    if ($offset === false || $offset > strpos($code, '$rows = $statement->rowCount();')) {
+        throw new RuntimeException('Cannot find SELECT materialization');
+    }
+    $end = strpos($code, ';', $offset) + 1;
+    $code = substr_replace($code, <<<'PHP'
+
+            $statement->closeCursor();
+            if (count($this->idle) >= 32) {
+                unset($this->idle[array_key_first($this->idle)]);
+            }
+            $this->idle[$statement->queryString] = $statement;
+
+            return $result;
+PHP, $end, 0);
+    $code = substr_replace($code, '$result = ', $offset, strlen('return '));
+    if (!file_put_contents($path, $code)) {
+        throw new RuntimeException('Could not write experiment');
+    }
+    exit;
+}
+copy(__DIR__ . '/Profile.php', $target . '/src/Profile.php');
+require $target . '/autoload.php';
+require $target . '/translator/load.php';
+
+$methods = [
+    'Engine' => ['runDirectly' => 'direct', 'translate' => 'translate', 'translator' => 'lazyLoad', 'mayRunDirectly' => 'policy'],
+    'SqlScanner' => ['scan' => 'scan'],
+    'CannedAnswers' => ['answer' => 'canned'],
+    'PassthroughPolicy' => ['directKind' => 'classify'],
+    'Schema' => ['remember' => 'metadata', 'has' => 'types', 'columns' => 'columns'],
+    'Rewriter' => ['rewrite' => 'rewrite', 'names' => 'names', 'matches' => 'matches'],
+    'Expressions' => ['rewrite' => 'expressions', '__construct' => 'tokenize', 'matchParentheses' => 'balance'],
+    'Result' => ['read' => 'read'],
+    'QueryException' => ['from' => 'errors'],
+    'WP_MySQL_On_SQLite' => ['query' => 'wordpress', 'parse_statement' => 'ast'],
+    'WP_MySQL_Lexer' => ['remaining_tokens' => 'lex'],
+    'WP_Parser' => ['parse' => 'parse'],
+    'WP_MySQL_On_SQLite_Statement' => ['getColumnMetadata' => 'columnMeta'],
+];
+foreach ($methods as $class => $probes) {
+    $class = str_starts_with($class, 'WP_') ? $class : 'MysqlShim\\' . $class;
+    foreach ($probes as $method => $key) {
+        $reflection = new ReflectionMethod($class, $method);
+        $file = $reflection->getFileName();
+        if (!str_starts_with($file, realpath($target) . '/')) {
+            throw new RuntimeException('Probes must only touch the disposable copy');
+        }
+        $lines = file($file);
+        $start = $reflection->getStartLine() - 1;
+        $end = $reflection->getEndLine() - 1;
+        while ($start < $end && !str_contains($lines[$start], '{')) {
+            ++$start;
+        }
+        if ($start >= $end || trim($lines[$end]) !== '}') {
+            throw new RuntimeException("Cannot instrument $class::$method");
+        }
+        // Keep original line numbers for the other methods of this class.
+        $lines[$start] = rtrim($lines[$start]) . ' $priorNs = \MysqlShim\Profile::$accounted; $enteredNs = hrtime(true); try {' . "\n";
+        $lines[$end] = '} finally { \MysqlShim\Profile::end(' . var_export($key, true) . ', $enteredNs, $priorNs); }' . $lines[$end];
+        if (!file_put_contents($file, implode('', $lines))) {
+            throw new RuntimeException("Cannot write $file");
+        }
+    }
+}
+$replace = static function (string $file, string $from, string $to) use ($target): void {
+    $path = $target . '/' . $file . '.php';
+    $source = str_replace($from, $to, file_get_contents($path), $count);
+    if ($count !== 1 || !file_put_contents($path, $source)) {
+        throw new RuntimeException("Check the probe in $file against this revision");
+    }
+};
+$replace('src/Engine', '$this->pdo->query(', 'Profile::query($this->pdo, ');
+$replace('src/Engine', '// SQLite undoes a failed statement.', 'Profile::count("refused"); // SQLite undoes a failed statement.');
+$replace('src/Functions', '->createFunction($name, $function,', '->createFunction($name, Profile::callback("fn:$name", $function),');
+$replace('src/Functions', '->sqliteCreateFunction($name, $function,', '->sqliteCreateFunction($name, Profile::callback("fn:$name", $function),');
+$replace('src/Collations', '->createCollation($name, $compare)', '->createCollation($name, Profile::callback("cmp:$name", $compare))');
+$replace('src/Collations', '->sqliteCreateCollation($name, $compare)', '->sqliteCreateCollation($name, Profile::callback("cmp:$name", $compare))');
+$replace('src/Schema', '$answer ??= $ask();', 'if ($answer !== null) Profile::count("metadataHit"); $answer ??= $ask();');
+$replace('translator/sqlite/class-wp-mysql-on-sqlite', '$entry = $this->ast_cache[ $key ];', '\MysqlShim\Profile::count("astHit"); $entry = $this->ast_cache[ $key ];');
+$replace(
+    'translator/sqlite/class-wp-sqlite-connection',
+    '$stmt = $this->pdo->prepare( $sql );' . "\n\t\t" . '$stmt->execute( $params );',
+    '$stmt = \MysqlShim\Profile::query($this->pdo, $sql, $params);',
+);

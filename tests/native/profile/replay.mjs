@@ -1,0 +1,115 @@
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpus, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+
+const [runtime, backend, source, database, trace, moduleFile] = process.argv.slice(2);
+const verify = process.env.VERIFY === '1';
+const opcache = process.env.OPCACHE === '1';
+const wasm = runtime !== 'cli';
+if (!trace || !/^\w+$/.test(database) ||
+    !['library', 'wordpress', 'sqlite', 'cache', 'profile', 'accelerator', 'pdo', 'mysqlnd'].includes(backend) ||
+    (['pdo', 'mysqlnd'].includes(backend) && wasm) ||
+    ['accelerator', 'pdo', 'mysqlnd'].includes(backend) !== Boolean(moduleFile)) {
+  throw Error('replay.mjs cli|8.3 library|wordpress|sqlite|cache|profile|accelerator|pdo|mysqlnd <copy> <dbname> <trace.jsonl> [extension.so|manifest.json]');
+}
+const entry = fileURLToPath(new URL('request.php', import.meta.url));
+const dir = mkdtempSync(join(tmpdir(), 'bridge-'));
+const copy = wasm ? '/copy' : resolve(source);
+const requests = [];
+const checksum = createHash('sha256');
+let php, heap, runtimeMs;
+try {
+  if (wasm) {
+    const { loadNodeRuntime } = await import('@php-wasm/node');
+    const { PHP, setPhpIniEntries, __private__dont__use } = await import('@php-wasm/universal');
+    const extensions = moduleFile ? [{ source: { format: 'manifest', manifestUrl: resolve(moduleFile) } }] : [];
+    const start = performance.now();
+    php = new PHP(await loadNodeRuntime(runtime, { extensions, emscriptenOptions: { processId: 1 } }));
+    await php.setSapiName('uwsgi');
+    await setPhpIniEntries(php, {
+      memory_limit: '1024M', 'opcache.enable': opcache ? '1' : '0', 'opcache.jit': '0',
+      'opcache.file_cache': '/internal/shared/opcache', 'opcache.file_cache_only': '1',
+      'opcache.file_update_protection': '0',
+    });
+    runtimeMs = performance.now() - start;
+    // The pinned runtime exposes linear memory only on its internal Emscripten object.
+    heap = () => php[__private__dont__use]?.HEAPU8?.byteLength ?? null;
+    function install(dir, dest) {
+      php.mkdir(dest);
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        const target = dest + '/' + entry.name;
+        if (entry.isDirectory()) install(path, target);
+        else if (entry.isFile()) php.writeFile(target, readFileSync(path));
+        else throw Error('Expected a standalone installation without symlinks');
+      }
+    }
+    install(resolve(source), copy);
+    php.mkdir('/session');
+    php.chdir('/session');
+    php.writeFile('/session/request.php', readFileSync(entry));
+  }
+  if (!wasm) writeFileSync(join(dir, 'request.php'), readFileSync(entry));
+  const initialBytes = heap?.();
+  let current, batch = [], metrics = [];
+  async function run(last) {
+    const input = JSON.stringify([backend, copy, database, verify, last, batch, metrics]);
+    if (wasm) php.writeFile('/session/batch.json', input);
+    else writeFileSync(join(dir, 'batch.json'), input);
+    const start = performance.now();
+    const cpu = process.cpuUsage();
+    let output;
+    if (wasm) {
+      const result = await php.run({ scriptPath: '/session/request.php' });
+      if (result.errors || result.exitCode !== 0) throw Error('PHP-WASM request failed at batch ' + requests.length);
+      output = result.text;
+    } else {
+      const flags = ['-d', 'memory_limit=1G', '-d', 'opcache.enable_cli=' + Number(opcache), '-d', 'opcache.jit=0'];
+      if (moduleFile) flags.push('-d', 'extension=' + resolve(moduleFile));
+      const child = spawnSync(process.env.PHP || 'php', [...flags, 'request.php'], {
+        cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+      });
+      if (child.error) throw child.error;
+      if (child.stderr && process.env.SYNTHETIC_DEBUG === '1') process.stderr.write(child.stderr);
+      if (child.status !== 0 || child.stderr) throw Error('PHP request failed at batch ' + requests.length + ' (' + (child.signal || child.status) + ')');
+      output = child.stdout;
+    }
+    const wallMs = performance.now() - start;
+    const used = process.cpuUsage(cpu);
+    const data = JSON.parse(output);
+    if (data.opcache !== opcache) throw Error('Requested OPcache mode is unavailable');
+    if (data.statements !== batch.length) throw Error('Incomplete replay');
+    if (wasm) data.cpuMs = (used.user + used.system) / 1000;
+    requests.push({ ...data, wallMs, linearBytes: heap?.() });
+    batch = [];
+    metrics = [];
+  }
+  const stream = createReadStream(trace);
+  stream.on('data', chunk => checksum.update(chunk));
+  for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
+    const row = JSON.parse(line);
+    if (typeof row.request !== 'string' || (!('sql' in row) && !('base64' in row))) {
+      throw Error('Expected request and SQL from tests/workload/instrument.php');
+    }
+    if (current !== row.request && batch.length) await run(false);
+    current = row.request;
+    if (row.metric !== undefined) {
+      if (!/^[a-zA-Z]+$/.test(row.metric)) throw Error('Invalid metric');
+      metrics.push(row.metric);
+    }
+    batch.push(row.base64 ?? Buffer.from(row.sql).toString('base64'));
+  }
+  if (!batch.length) throw Error('Empty trace');
+  await run(true);
+  console.log(JSON.stringify({
+    runtime, backend, database, verify, cpu: cpus()[0].model, node: process.version,
+    sha256: checksum.digest('hex'), runtimeMs, initialBytes, requests,
+  }));
+} finally {
+  php?.exit();
+  rmSync(dir, { recursive: true, force: true });
+}
