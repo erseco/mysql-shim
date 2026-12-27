@@ -1,0 +1,73 @@
+name: Native accelerator experiment
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/native-accelerator.yml"
+      - "tests/native/accelerator/**"
+      - "tests/reference/**"
+      - "tests/workload/**"
+      - "src/**"
+      - "bin/**"
+      - "composer.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  accelerator:
+    name: PHP ${{ matrix.php }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.1", "8.2", "8.3", "8.4", "8.5"]
+        os: [ubuntu-latest]
+        include:
+          - php: "8.4"
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_sqlite, mbstring
+          coverage: none
+      - name: Install build tools and the same test dependencies as portable CI
+        run: |
+          if ! pkg-config --exists sqlite3; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libsqlite3-dev
+          fi
+          composer remove --dev --no-update friendsofphp/php-cs-fixer phpstan/phpstan infection/infection
+          composer update --no-interaction --no-progress
+      - name: Build, test a portable copy, check counters and run the complete library suite
+        run: make -C tests/native/accelerator test
+      - name: Build and verify the scanner without a SQLite link
+        if: matrix.php == '8.4'
+        run: |
+          make -C tests/native/accelerator build BUILD="$RUNNER_TEMP/scanner" CONFIGURE_FLAGS=--disable-bridge-sqlite
+          module="$RUNNER_TEMP/scanner/modules/mysql_sqlite_bridge.so"
+          php -d "extension=$module" tests/native/accelerator/differential.php
+          php -d "extension=$module" tests/smoke.php build/native-dist
+      - name: Smoke test PHP 8.4 with musl
+        if: matrix.os == 'ubuntu-24.04-arm'
+        run: |
+          docker run --rm -i -v "$PWD/tests:/source/tests:ro" -v "$PWD/src:/source/src:ro" \
+            -v "$PWD/autoload.php:/source/autoload.php:ro" -v "$PWD/build/native-dist:/copy:ro" \
+            php:8.4-cli-alpine@sha256:c9d55046ede7de592a7af08e95bad3d634c9872042ecc4dfc6c86309dc7a3f0e sh -e <<'SH'
+          apk add --no-cache $PHPIZE_DEPS sqlite-dev
+          cd /tmp
+          src=/source/tests/native/accelerator
+          cp "$src"/*.c "$src"/*.h "$src"/config.m4 .
+          phpize
+          ./configure --enable-mysql-sqlite-bridge
+          make
+          php -d extension=/tmp/modules/mysql_sqlite_bridge.so "$src/errors.php"
+          php -d extension=/tmp/modules/mysql_sqlite_bridge.so "$src/differential.php"
+          php -d extension=/tmp/modules/mysql_sqlite_bridge.so "$src/verify.php" /copy
+          SH
