@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace MysqlShim\Tests;
 
+use MysqlShim\Engine;
+use MysqlShim\Expressions;
 use MysqlShim\Rewriter;
+use MysqlShim\ScannedSql;
 use MysqlShim\Schema;
 use MysqlShim\SqlScanner;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -839,6 +842,37 @@ final class ExpressionsTest extends TestCase
         }
     }
 
+    /** A date and any other value, in any order and place, so that the answer does not depend on the rest of the statement. */
+    public function testTheQuickTestSeesEveryComparisonOfADate(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (id INT, `the day` DATE, made DATETIME, at TIME, n INT, s TEXT)');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
+        $dates = ['`the day`', 't.made', 'at', 't . made', '`t` . `the day`', '(made)', 'DATE(made)', 'NOW()'];
+        $others = ['n', 't.n', '`n`', '(n)', 's', 'id', '0', '5', '-5', '1.5', '20240105', "'5'", "'2024-1-5'", 'NULL', 'TRUE', 'n + 1', ...$dates];
+        $wrong = [];
+        foreach ($dates as $date) {
+            foreach ($others as $other) {
+                foreach ([[$date, $other], [$other, $date]] as [$a, $b]) {
+                    foreach (["$a = $b", "$a=$b", "$a != $b", "$a<>$b", "$a < $b", "$a <=> $b", "$a IN ($b)", "$a NOT IN(7, $b)", "$a IN ($b, 'x')", "$a BETWEEN $b AND 9", "$a NOT BETWEEN 'a' AND $b"] as $condition) {
+                        foreach (["SELECT s FROM t WHERE $condition", "DELETE FROM t WHERE id > 1 AND $condition", "SELECT s FROM t ORDER BY $condition", 'SELECT `the day` AS d, n AS k FROM t ORDER BY ' . str_replace(['`the day`', 't.n'], ['d', 'k'], $condition)] as $sql) {
+                            $scan = SqlScanner::scan($sql);
+                            if (!Rewriter::hasExpressions($scan, $schema) && self::numbered($scan) !== self::expressions($scan, $schema)) {
+                                $wrong[] = $sql;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self::assertSame([], $wrong);
+
+        // It has to say no to a search without dates, which is most of them.
+        foreach (['SELECT made FROM t WHERE id = 5 ORDER BY made', "SELECT * FROM t JOIN t u ON t.id = u.n WHERE t.s = 'x' AND u.id IN (1, 2)", 'SELECT `the day` FROM t WHERE n IN (id, 5) AND s IS NULL'] as $sql) {
+            self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan($sql), $schema), $sql);
+        }
+    }
+
     /** The quick test may only say no to a statement that would come out as it went in. */
     #[DataProvider('statementProvider')]
     public function testTheQuickTestMissesNothing(string $sql): void
@@ -850,12 +884,24 @@ final class ExpressionsTest extends TestCase
             return;
         }
 
+        self::assertSame(self::numbered($scan), self::expressions($scan, self::schema()));
+    }
+
+    private static function numbered(ScannedSql $scan): string
+    {
         $parts = explode('?', $scan->skeleton);
         $numbered = array_shift($parts);
         foreach ($parts as $i => $part) {
             $numbered .= "\0" . $i . "\0" . $part;
         }
+
+        return $numbered;
+    }
+
+    private static function expressions(ScannedSql $scan, Schema $schema): string
+    {
         $literals = $scan->literals;
-        self::assertSame($numbered, \MysqlShim\Expressions::rewrite($numbered, $literals, self::schema()));
+
+        return Expressions::rewrite(self::numbered($scan), $literals, $schema);
     }
 }

@@ -134,17 +134,21 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
   whose first query has `DISTINCT`, `GROUP BY`, `HAVING` or `LIMIT` compares the
   texts like that query, although another one has a `_bin` column. Older versions
   of SQLite, such as 3.46, ignore the `DISTINCT` of the other queries.
-- `=` between a `DATE` column and a `DATETIME` column is never true, not even at
-  midnight. What gives values of both, such as `UNION` or `COALESCE()`, shows the
-  `DATE` without a time, and `DISTINCT` takes it for another value.
+- What gives values of a `DATE` and a `DATETIME`, such as `UNION` or `COALESCE()`,
+  shows the `DATE` without a time, and `DISTINCT` takes it for another value.
+- A date in a row, or next to `IN (SELECT …)`, is only equal to a value of its own
+  type: `day IN (SELECT n FROM t)` does not find the number 20240105.
+- A `TIME` is compared with a `DATE` or a `DATETIME` as text. For MySQL it is a time
+  of today.
+- `DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second,
+  not even as `DATETIME(3)`. It is dropped and not rounded.
 - A date is compared as text with a text that is not a constant, such as a
   `VARCHAR` column, or whose year has two digits, as in `'240101'`. MySQL reads a
   date in that text.
 - `=` between a date and a number of less than six digits is never true, and MySQL
-  reads `0` as `0000-00-00` and `101` as `2000-01-01`. The other comparisons do. It
-  is not true either between a `TIME` and a number.
-- A number that is computed, as in `made > 20240100 + 5`, is compared with a
-  `DATETIME` as a number, and MySQL reads a date in it if it does not change.
+  reads `0` as `0000-00-00` and `101` as `2000-01-01`. The other comparisons do.
+- A number that is computed, as in `made > 20240100 + 5`, or that is in a column,
+  is compared with a `DATETIME` as a number, and MySQL reads a date in some of them.
 - `day BETWEEN 20240101 AND 99999999` gives the later days. MySQL gives none, as
   for any limit that is not a date, or a time for a `TIME`.
 - A comparison never fails: MySQL in strict mode refuses an `UPDATE` or a `DELETE`
@@ -161,7 +165,7 @@ PHP 8.4 CLI without opcache and SQLite 3.55. Both on Apple silicon.
 - `UNION` may keep the last of two texts that are equal except for the case.
 - A string is a number for a comparison only when all of it is one. MySQL also
   reads `'12abc'` as 12 and `'abc'` as 0.
-- Two columns of different types, and a text column with `=` or `IN` and a
+- Two columns of different types that are not dates, and a text column with `=` or `IN` and a
   number (`code = 5` does not find `'05'`), are compared by SQLite's rules, so
   that indexes can be used.
 - `GROUP BY … WITH ROLLUP` is refused. So is a function that is in neither

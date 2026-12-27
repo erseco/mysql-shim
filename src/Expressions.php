@@ -49,7 +49,7 @@ final class Expressions
     private const TOKENS = '~\s+(*MARK:space)'
         . '|\x00\d+\x00(*MARK:literal)'
         . '|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w$\x80-\xff])(*MARK:number)'
-        . '|@{0,2}(?:`(?:[^`]|``)*`|[\w$\x80-\xff]+)(?:\.(?:`(?:[^`]|``)*`|[\w$\x80-\xff]+|\*))*(*MARK:word)'
+        . '|@{0,2}(?:`(?:[^`]|``)*`|[\w$\x80-\xff]+)(?:\.(?:`(?:[^`]|``)*`|[\w$\x80-\xff]+|\*)|\s*\.\s*(?:`(?:[^`]|``)*`|[A-Za-z_$\x80-\xff][\w$\x80-\xff]*|\*))*(*MARK:word)'
         . '|(?:<=>|<>|!=|<=|>=|(?<![<>])=|<(?!<)|>(?!>))(*MARK:comparator)'
         . '|(?:<<|>>|\|\||&&|:=|.)(*MARK:sign)~s';
 
@@ -1721,6 +1721,7 @@ final class Expressions
         $kind = $this->kind($left);
         $number = $this->number($left);
         $list = $this->tokens[$start];
+        $others = '';
         $isMixed = $isBinary = false;
         while ($this->at < $close) {
             if ($this->tokens[$this->at] === ',') {
@@ -1739,6 +1740,10 @@ final class Expressions
             if ($value['operand'] !== null) {
                 [$column, $item] = $this->matchDates($left, $value['operand']);
                 $value = $column === $left ? ['text' => $item['text'], 'kind' => $item['kind'], 'operand' => $item] : $value;
+                if ($column !== $left) {
+                    // The date is written in another way for this item.
+                    $others .= $not === '' ? ' OR ' . $this->compare($left, ' = ', '=', $item) : ' AND ' . $this->compare($left, ' <> ', '<>', $item);
+                }
             }
             $isBinary = $isBinary || $this->isBinary($value['operand']);
             $itemNumber = $this->number($value['operand']);
@@ -1759,7 +1764,7 @@ final class Expressions
             // SQLite does not look at the collations of a list.
             $collation = $number === null ? $this->collationFor($left, ['kind' => self::LITERAL, 'binary' => $isBinary]) : '';
 
-            return $left['text'] . $collation . $operator . $list;
+            return $others === '' ? $left['text'] . $collation . $operator . $list : '(' . $left['text'] . $collation . $operator . $list . $others . ')';
         }
 
         // SQLite converts neither side for a list: the string is looked up as such, and as a number.
@@ -2410,7 +2415,7 @@ final class Expressions
     /** @return array{string|null, string} What a name has before its last part, and that part without its quotes, which may have dots. */
     private static function parts(string $name): array
     {
-        preg_match_all('~`(?:[^`]|``)*`|[^.`]+~', $name, $parts);
+        preg_match_all('~`(?:[^`]|``)*`|[^.`\s]+~', $name, $parts);
         $last = (string) array_pop($parts[0]);
 
         return [$parts[0] === [] ? null : implode('.', $parts[0]), $last !== '' && $last[0] === '`' ? str_replace('``', '`', substr($last, 1, -1)) : $last];

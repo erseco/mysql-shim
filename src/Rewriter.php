@@ -32,10 +32,16 @@ final class Rewriter
         // The result of a call, a string or a number on the left.
         . '|(?:[)?]|\bEND|(?<![\w`.])\d+(?:\.\d*)?|\bNULL|\bTRUE|\bFALSE|_bin|_ci)\s*(?:[<>=]|!=|(?:NOT\s+)?(?:IN|BETWEEN)\b)'
         // A string on the left of a call, and a number that a text column may be compared with.
-        . '|(?:[<>]=?|\bBETWEEN(?:\s+\S+\s+AND)?)\s*[-\d.]|(?:[<>=]|\bBETWEEN(?:\s+\S+\s+AND)?)\s*(?:`?\w+`?\s*)?\('
+        . '|(?:[<>]=?|\bBETWEEN(?:\s+\S+\s+AND)?)\s*[-\d.]|(?:(?:[<>=]|\bBETWEEN(?:\s+\S+\s+AND)?)\s*(?:`?\w+`?\s*)?|\bIN\s*\([^()]*)\('
+        // A comparison in ORDER BY or GROUP BY, where a date may have an alias.
+        . '|\bBY\b[^;]*(?:=|\b(?:IN|BETWEEN)\b)'
         // Two columns that may be dates, a number that may be one, and what depends on the column.
         . '|(?:[<>]=?|\bBETWEEN\b)\s*[A-Za-z_`]|\b0*(?:\d\d)?\d\d[01]\d[0-3]\d(?:\d{6})?\b|\b\d+\.?\d*[eE][+-]?\d|\b(?:LIKE|REGEXP|RLIKE)\b'
         . '|\b(?:CAST|CONVERT|LOWER|UPPER|LCASE|UCASE|JSON_EXTRACT|GREATEST|LEAST|FIELD|STRCMP)\s*\(|\b(?:DATE|TIME|TIMESTAMP)\s*\?|\bCOUNT\s*\(\s*DISTINCT\b[^()]*,~i';
+
+    /** The names in a comparison. They only matter if one is a date: a search by a key has to stay cheap. */
+    private const NAMES = '~' . self::NAME . '(?=\s*(?:!?=|(?:NOT\s+)?(?:IN|BETWEEN)\b))|=\s*' . self::NAME . '|\bIN\s*\([^()]*|\bAND\s+' . self::NAME . '~i';
+    private const NAME = '(?:`[^`]*`|[\w$\x80-\xff]++)(?:\s*\.\s*(?:`[^`]*`|[\w$\x80-\xff]++))*';
 
     /** Where the rows are compared with each other, and a function that may give text: it needs a collation. */
     private const COMPARED = '~\b(?:BY|DISTINCT|MAX|MIN)\b~i';
@@ -64,7 +70,7 @@ final class Rewriter
     {
         $skeleton = $scan->skeleton;
         $constructs = preg_match(self::TRIGGER, $skeleton) === 1;
-        $expressions = ($roundIntegers && !str_contains($skeleton, '/*!')) || self::hasExpressions($scan);
+        $expressions = ($roundIntegers && !str_contains($skeleton, '/*!')) || self::hasExpressions($scan, $schema);
         if ((!$constructs && !$expressions) || !$scan->terminated || str_contains($skeleton, "\0")) {
             return $sql;
         }
@@ -97,8 +103,8 @@ final class Rewriter
         );
     }
 
-    /** Whether a statement may have something for Expressions to change. */
-    public static function hasExpressions(ScannedSql $scan): bool
+    /** Whether a statement may have something for Expressions to change. The schema tells the columns that are dates. */
+    public static function hasExpressions(ScannedSql $scan, ?Schema $schema = null): bool
     {
         // What an executable comment holds is code or not depending on the version: leave it to the translator.
         if (preg_match(self::STATEMENT, $scan->skeleton, $statement) !== 1 || str_contains($scan->skeleton, '/*!')) {
@@ -116,6 +122,11 @@ final class Rewriter
             if (preg_match(self::DATE, $literal) === 1 || ($writes && preg_match('~^-?\d*\.\d+$~D', $literal) === 1)) {
                 return true;
             }
+        }
+        if ($schema !== null && preg_match_all(self::NAMES, $scan->skeleton, $compared) > 0) {
+            preg_match_all('~(?|`([^`]+)`|([\w$\x80-\xff]+))~', strtolower(implode(' ', $compared[0])), $names);
+
+            return $schema->hasDate($names[1]);
         }
 
         return false;

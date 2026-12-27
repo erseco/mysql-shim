@@ -20,6 +20,8 @@ final class Schema
     private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
+    /** @var array<string, true>|null */
+    private ?array $dates = null;
     /** Whether a value that does not fit its column is an error. The engine keeps it up to date. */
     public bool $strict = true;
     /** Whether a date may have a month or a day that is zero. The engine keeps it up to date too. */
@@ -59,6 +61,31 @@ final class Schema
             ?? $this->columns($table);
 
         return $this->types[$table][strtolower($column)]['type'] ?? null;
+    }
+
+    /**
+     * Whether some table has a date or a time with one of these names. True when it is not known.
+     *
+     * @param list<string> $names In lower case.
+     */
+    public function hasDate(array $names): bool
+    {
+        if ($this->dates === null) {
+            $dates = [];
+            foreach (['main._wp_sqlite_mysql_information_schema_columns', 'temp._wp_sqlite_mysql_information_schema_tmp_columns'] as $i => $from) {
+                try {
+                    array_push($dates, ...$this->pdo->query("SELECT LOWER(column_name) FROM $from WHERE data_type IN ('date', 'datetime', 'timestamp', 'time')")->fetchAll(\PDO::FETCH_COLUMN));
+                } catch (\PDOException) {
+                    if ($i === 0) {
+                        // The translator has not made its tables yet.
+                        return true;
+                    }
+                }
+            }
+            $this->dates = array_fill_keys($dates, true);
+        }
+
+        return array_intersect_key(array_flip($names), $this->dates) !== [];
     }
 
     /**
@@ -139,5 +166,6 @@ final class Schema
         $this->columns = [];
         $this->types = [];
         $this->binary = [];
+        $this->dates = null;
     }
 }

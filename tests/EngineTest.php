@@ -548,6 +548,36 @@ final class EngineTest extends TestCase
         self::assertSame([1, 2], $ids('SELECT id FROM u WHERE COALESCE(day, made) = 20240105 ORDER BY id'));
     }
 
+    public function testTwoColumnsWithADate(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine(['passthrough' => $passthrough]);
+            $engine->query('CREATE TABLE t (id INT, day DATE, made DATETIME, tm TIME, n BIGINT)');
+            $engine->query("INSERT INTO t VALUES (1, '2024-01-05', '2024-01-05 10:20:30', '10:20:30', 20240105), (2, '2024-02-29', '2024-02-29 00:00:00', '00:00:05', 5), (3, NULL, NULL, NULL, NULL)");
+            foreach ([
+                'day = n' => [1], 'n = day' => [1], 't . day = `n`' => [1], 'day != n' => [2], 'NOT day = n' => [2], 'day = made' => [2], 'tm = n' => [2], 'tm = 5' => [2], 'tm IN (5)' => [2],
+                'day IN (n)' => [1], 'day IN (5, n)' => [1], 'day IN (made, n)' => [1, 2], 'day NOT IN (n)' => [2], 'day NOT IN (n, made)' => [], 'day NOT IN (n, NULL)' => [], 'NOT day IN (n)' => [2], 'day IN (n) IS NULL' => [3], 'n IN (day, tm)' => [1, 2],
+                't . day > 20240105' => [2], 't. day + 1 > 20240106' => [2], '`t` . `day` IN (n)' => [1],
+            ] as $condition => $ids) {
+                // The same by itself and with something else that is rewritten.
+                foreach (["SELECT id FROM t WHERE $condition ORDER BY id", "SELECT id FROM t WHERE ($condition) AND 1 + 1 = 2 ORDER BY id", "SELECT id FROM t WHERE id IN (SELECT id FROM t WHERE $condition) ORDER BY id"] as $sql) {
+                    self::assertEquals($ids, array_column($engine->query($sql)->rows, 0), $sql);
+                }
+            }
+            self::assertEquals([[1, 1]], $engine->query('SELECT t.id, u.id FROM t JOIN t u ON t.day = u.n')->rows);
+            $engine->query('DELETE FROM t WHERE day = n');
+            self::assertEquals([[2], [3]], $engine->query('SELECT id FROM t ORDER BY id')->rows);
+        }
+    }
+
+    public function testATimeIsStoredWithoutTheFractionOfASecond(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE t (id INT, made DATETIME(3))');
+        $engine->query("INSERT INTO t VALUES (1, 20240105102030.75), (2, '2024-01-05 10:20:30.75')");
+        self::assertEquals([['2024-01-05 10:20:30', 2]], $engine->query('SELECT made, COUNT(*) FROM t GROUP BY made')->rows);
+    }
+
     public function testADateWrittenWithDecimals(): void
     {
         $engine = self::engine();

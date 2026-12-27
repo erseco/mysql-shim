@@ -258,6 +258,33 @@ return (static function (): array {
         }
     }
 
+    // Two columns, and nothing else in the statement that needs a change.
+    $columns = [];
+    foreach (['day', 'made', 'tm', 'n', 'x.day', '`tm`', 'x . made', '(day)', 'DATE(made)'] as $left) {
+        foreach (['day', 'made', 'tm', 'n', 'x.n', '`x` . `day`', '(n)', '0', '5', '-5', '3000', '20240105.5', 'NULL'] as $right) {
+            // A time next to a date is a time of today, so the answer changes every day.
+            if (preg_match('~tm\b.*(?:day|made|2024)|(?:day|made).*tm\b~', "$left $right") === 1) {
+                continue;
+            }
+            foreach (["$left = $right", "$left != $right", "$left<>$right", "NOT $left = $right", "$left < $right", "$left IN ($right)", "$left NOT IN ($right)", "$left IN (7, $right, 20240105)", "$left NOT IN ($right, 5)", "$left BETWEEN $right AND n", "$left NOT BETWEEN 5 AND $right"] as $condition) {
+                $columns[] = "SELECT id FROM x WHERE $condition";
+                $columns[] = "SELECT id, $condition AS c FROM x";
+                $columns[] = "SELECT id FROM x ORDER BY $condition, id";
+                $columns[] = ["DELETE FROM x WHERE $condition", 'SELECT id FROM x'];
+            }
+        }
+    }
+    foreach (['day', 'made', 'tm', 'n'] as $left) {
+        foreach (['day', 'made', 'tm', 'n'] as $right) {
+            $columns[] = "SELECT x.id, y.id AS o FROM x JOIN x y ON x.$left = y.$right";
+            $columns[] = "SELECT x.id, y.id AS o FROM x LEFT JOIN x y ON y.$left IN (x.$right) AND y.id > x.id";
+            $columns[] = "SELECT id FROM x WHERE EXISTS (SELECT 1 FROM b WHERE x.$left = x.$right)";
+            $columns[] = "SELECT id, $left AS a, $right b FROM x ORDER BY a = b, id";
+            $columns[] = "SELECT id, $left AS a FROM x ORDER BY a IN (5, $right) DESC, id";
+            $columns[] = "SELECT MAX(id), $left IN ($right) AS c FROM x GROUP BY c ORDER BY c IN (1), 1";
+        }
+    }
+
     // The names that a query gives, in the subqueries of its HAVING and its ORDER BY.
     // Columns that two tables share with different types, and names that a statement does not give.
     $shared = [];
@@ -373,6 +400,8 @@ return (static function (): array {
         'between' => ['setup' => $tables, 'statements' => $between],
         'places' => ['setup' => $tables, 'statements' => $combine($places)],
         'writes' => ['setup' => $tables, 'statements' => $combine($writes)],
+        'two columns' => ['setup' => [$tables[0], $tables[3], $tables[6], 'CREATE TABLE x (id INT PRIMARY KEY, day DATE, made DATETIME, tm TIME, n BIGINT, KEY d (day), KEY m (n)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci',
+            "INSERT INTO x VALUES (1, '2024-01-05', '2024-01-05 10:20:30', '10:20:30', 20240105), (2, '2024-02-29', '2024-02-29 00:00:00', '00:00:05', 5), (3, '1999-06-01', NULL, NULL, 102030), (4, '2024-02-29', '2024-02-29 10:00:00', '10:00:00', 20240229100000), (5, NULL, '1999-06-01 08:00:00', '00:00:00', NULL)"], 'statements' => $columns],
         'around' => ['setup' => $tables, 'statements' => $around],
         'values of subqueries' => ['setup' => $tables, 'statements' => $values],
         'columns of subqueries' => ['setup' => $tables, 'statements' => $renamed],
