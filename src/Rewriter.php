@@ -172,7 +172,17 @@ final class Rewriter
             }
         }
 
-        return $hasDate && preg_match_all(self::NAMES, $skeleton, $compared) > 0 && $schema->has('date', self::names(implode(' ', $compared[0])));
+        $hasBytes = $schema !== null && $schema->has('bytes', $names);
+        if ($hasBytes && strpbrk($skeleton, '<>') !== false) {
+            return true;
+        }
+        if (($hasDate || $hasBytes) && preg_match_all(self::NAMES, $skeleton, $compared) > 0) {
+            $names = self::names(implode(' ', $compared[0]));
+
+            return $schema->has('date', $names) || $schema->has('bytes', $names);
+        }
+
+        return false;
     }
 
     /** @param list<string> $patterns */

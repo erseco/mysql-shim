@@ -4803,5 +4803,117 @@
                 ["2"]
             ]
         }
+    ],
+    "bytes and texts": [
+        "done",
+        "done",
+        {
+            "columns": ["v"],
+            "rows": [
+                ["user.1"]
+            ]
+        },
+        {
+            "columns": ["v"],
+            "rows": []
+        },
+        {
+            "columns": ["v"],
+            "rows": [
+                ["Ñ"]
+            ]
+        },
+        {
+            "columns": ["v"],
+            "rows": [
+                ["other"],
+                ["user.1"]
+            ]
+        },
+        {
+            "columns": ["v"],
+            "rows": [
+                ["other"]
+            ]
+        },
+        {
+            "columns": ["v"],
+            "rows": [
+                ["user.1"]
+            ]
+        },
+        {
+            "columns": ["v"],
+            "rows": [
+                ["other"],
+                ["user.1"]
+            ]
+        },
+        {
+            "columns": ["v"],
+            "rows": [
+                ["other"],
+                ["Ñ"]
+            ]
+        },
+        {
+            "columns": ["v"],
+            "rows": [
+                ["user.1"]
+            ]
+        },
+        {
+            "columns": ["v"],
+            "rows": [
+                ["user.1"]
+            ]
+        },
+        {
+            "columns": ["v"],
+            "rows": [
+                ["Ñ"],
+                ["other"],
+                ["user.1"]
+            ]
+        },
+        {
+            "columns": ["v"],
+            "rows": [
+                ["other"]
+            ]
+        },
+        {
+            "columns": ["k"],
+            "rows": [
+                ["user.1"]
+            ]
+        },
+        {
+            "columns": ["v"],
+            "rows": [
+                ["other"]
+            ]
+        },
+        {
+            "columns": ["x'41' = 'A'", "x'41' = 'a'", "'A' = x'41'", "x'41' IN ('B', 'A')", "'b' > x'41'"],
+            "rows": [
+                ["1", "0", "1", "1", "1"]
+            ]
+        },
+        {
+            "columns": ["v"],
+            "rows": [
+                ["user.1"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["v"],
+            "rows": [
+                ["Ñ"],
+                ["z"]
+            ]
+        }
     ]
 }

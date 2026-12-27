@@ -1283,7 +1283,7 @@ final class Expressions
             // _utf8mb4'text', N'text', x'ff'.
             $isBinary = in_array($word, ['X', 'B'], true);
 
-            return self::value($token . $this->tokens[$this->at++], self::TEXT) + ['collated' => $isBinary, 'binary' => $isBinary];
+            return self::value($token . $this->tokens[$this->at++], self::TEXT) + ['collated' => $isBinary, 'binary' => $isBinary] + ($word === 'X' ? ['bytes' => true] : []);
         }
         if (in_array($word, ['DATE', 'TIME', 'TIMESTAMP'], true) && ($this->types[$this->next()] ?? '') === 'literal') {
             // DATE '2024-01-05'.
@@ -1892,6 +1892,9 @@ final class Expressions
         if ($this->schema === null) {
             return [$left, $right];
         }
+        if ($this->isBytes($left) !== $this->isBytes($right)) {
+            return $this->isBytes($left) ? $this->matchBytes($left, $right) : array_reverse($this->matchBytes($right, $left));
+        }
         // Most comparisons end here, without asking for the type of any column.
         if ($this->dateIn($right) === null && $this->dateIn($left) === null
             && !(isset($left['name']) && isset($right['name'])) && !isset($left['date']) && !isset($right['date'])
@@ -1910,6 +1913,29 @@ final class Expressions
         }
 
         return [$left, $right];
+    }
+
+    /** Whether SQLite has a value as a BLOB, which is never equal to a text for it. */
+    private function isBytes(array $value): bool
+    {
+        return isset($value['name']) ? $this->storages($value) === ['BLOB'] : isset($value['bytes']);
+    }
+
+    /** @return array{array, array} */
+    private function matchBytes(array $bytes, array $other): array
+    {
+        if (isset($other['literal'])) {
+            // So that an index can still be used.
+            return [$bytes, ['text' => 'x' . $this->add(bin2hex($this->literals[$other['literal']])), 'kind' => self::TEXT, 'collated' => true, 'binary' => true, 'bytes' => true]];
+        }
+
+        if (!self::isText($this->resolved($other))) {
+            return [$bytes, $other];
+        }
+        // x'41' is compared like the column on the other side, and a column of bytes byte by byte.
+        $isColumn = isset($bytes['name']);
+
+        return [['text' => 'CAST(' . $bytes['text'] . ' AS CHAR)' . ($isColumn ? self::BYTES : ''), 'kind' => self::TEXT, 'collated' => true, 'binary' => $isColumn], $other];
     }
 
     /** @return array{array, array} */

@@ -51,7 +51,8 @@ final class Engine
     public function __construct(private readonly \PDO $pdo, callable $translatorFactory, array $options = [])
     {
         $this->translatorFactory = $translatorFactory(...);
-        $this->passthrough = $options['passthrough'] ?? true;
+        // An application may read its options from an INI file, where everything is a text.
+        $this->passthrough = (bool) ($options['passthrough'] ?? true);
         $this->sqlMode = $options['sql_mode'] ?? null;
         $this->canned = new CannedAnswers($options['variables'] ?? []);
         $this->schema = new Schema($pdo, fn (string $table): array => $this->translator()->query(
@@ -84,7 +85,7 @@ final class Engine
             throw new \InvalidArgumentException('The "translator" option must be the path of the translator\'s load.php.');
         }
         $database = $options['database'] ?? 'moodle';
-        $version = $options['mysql_version'] ?? null;
+        $version = isset($options['mysql_version']) ? (int) $options['mysql_version'] : null;
 
         // From PHP 8.4, connect() returns the class that has the methods Functions needs.
         $pdo = method_exists(\PDO::class, 'connect') ? \PDO::connect('sqlite:' . $path) : new \PDO('sqlite:' . $path);
