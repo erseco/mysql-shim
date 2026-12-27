@@ -565,6 +565,10 @@ final class EngineTest extends TestCase
                 }
             }
             self::assertEquals([[1, 1]], $engine->query('SELECT t.id, u.id FROM t JOIN t u ON t.day = u.n')->rows);
+            // SQLite has a limit of 1000 levels in an expression.
+            $many = implode(', ', range(1300, 3300));
+            self::assertEquals([[1]], $engine->query("SELECT id FROM t WHERE day IN ($many, n)")->rows);
+            self::assertEquals([[1]], $engine->query("SELECT id FROM t WHERE tm NOT IN ($many, n)")->rows);
             $engine->query('DELETE FROM t WHERE day = n');
             self::assertEquals([[2], [3]], $engine->query('SELECT id FROM t ORDER BY id')->rows);
         }

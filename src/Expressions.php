@@ -1715,13 +1715,13 @@ final class Expressions
         }
 
         // The items one by one, to change some.
-        [$left] = $this->dated($left);
+        [$left, $type] = $this->dated($left);
         $close = $this->closing[$start];
         ++$this->at;
         $kind = $this->kind($left);
         $number = $this->number($left);
         $list = $this->tokens[$start];
-        $others = '';
+        $written = $others = [];
         $isMixed = $isBinary = false;
         while ($this->at < $close) {
             if ($this->tokens[$this->at] === ',') {
@@ -1740,9 +1740,11 @@ final class Expressions
             if ($value['operand'] !== null) {
                 [$column, $item] = $this->matchDates($left, $value['operand']);
                 $value = $column === $left ? ['text' => $item['text'], 'kind' => $item['kind'], 'operand' => $item] : $value;
-                if ($column !== $left) {
-                    // The date is written in another way for this item.
-                    $others .= $not === '' ? ' OR ' . $this->compare($left, ' = ', '=', $item) : ' AND ' . $this->compare($left, ' <> ', '<>', $item);
+                if ($column !== $left && ($type === 'time' || ($item['kind'] !== self::NUMBER && !isset($item['literal'])))) {
+                    // The date is written in another way for this item, which goes in a list of its own. A constant is
+                    // not a date if it gets here, but 5 may be a time.
+                    $written[$column['kind']] = $column['text'];
+                    $others[$column['kind']][] = $this->number($item) ?? $item['text'];
                 }
             }
             $isBinary = $isBinary || $this->isBinary($value['operand']);
@@ -1764,7 +1766,12 @@ final class Expressions
             // SQLite does not look at the collations of a list.
             $collation = $number === null ? $this->collationFor($left, ['kind' => self::LITERAL, 'binary' => $isBinary]) : '';
 
-            return $others === '' ? $left['text'] . $collation . $operator . $list : '(' . $left['text'] . $collation . $operator . $list . $others . ')';
+            $text = $left['text'] . $collation . $operator . $list;
+            foreach ($others as $form => $items) {
+                $text .= ($not === '' ? ' OR ' : ' AND ') . $written[$form] . $operator . '(' . implode(', ', $items) . ')';
+            }
+
+            return $others === [] ? $text : '(' . $text . ')';
         }
 
         // SQLite converts neither side for a list: the string is looked up as such, and as a number.
