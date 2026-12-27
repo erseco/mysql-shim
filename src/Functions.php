@@ -224,7 +224,7 @@ final class Functions
      */
     public static function fulltextMatch(mixed $query, mixed $mode, mixed ...$columns): float
     {
-        $text = self::foldWords(implode(' ', array_map('strval', array_filter($columns, static fn (mixed $c): bool => $c !== null))));
+        $text = self::foldWords(implode(' ', $columns));
         $boolean = $mode === 'BOOLEAN';
         preg_match_all('~([+\-]?)(?:"([^"]*)"|([\p{L}\p{N}_\x27]+)\*?)~u', self::foldWords((string) $query), $terms, PREG_SET_ORDER);
 
@@ -259,10 +259,12 @@ final class Functions
     /** Marks of their own, as the vowels of Arabic, count here as an accent does. LIKE does tell them apart. */
     private static function foldWords(string $text): string
     {
-        $folded = (string) Accents::fold($text);
+        /** @var string $folded */
+        $folded = Accents::fold($text);
+        /** @var string $plain Most texts have only ASCII by now, and this runs for each row. */
+        $plain = preg_match('~[\x80-\xff]~', $folded) === 1 ? preg_replace('~\p{Mn}+~u', '', $folded) : $folded;
 
-        // Most texts have only ASCII by now, and this runs for each row.
-        return preg_match('~[\x80-\xff]~', $folded) === 1 ? (string) preg_replace('~\p{Mn}+~u', '', $folded) : $folded;
+        return $plain;
     }
 
     /**
