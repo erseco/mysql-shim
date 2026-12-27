@@ -54,6 +54,9 @@ final class TranslatorPatchTest extends TestCase
         self::assertStringContainsString('// mysql-shim: table-collation.', $builder);
         self::assertStringContainsString('// mysql-shim: column-default-collation.', $builder);
         self::assertStringContainsString(TRANSLATOR_PATCHES['drop-table-constraints']['from'], $builder);
+        // Many patches change this file, and it says once that it is not the one of upstream.
+        self::assertStringStartsWith(TRANSLATOR_NOTICE, $patched);
+        self::assertSame(1, substr_count($patched, TRANSLATOR_NOTICE));
 
         self::assertSame([], patch_translator($this->directory));
         self::assertSame($patched, file_get_contents($this->directory . '/sqlite/class-wp-mysql-on-sqlite.php'));

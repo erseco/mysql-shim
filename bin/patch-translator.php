@@ -15,6 +15,9 @@ declare(strict_types=1);
 
 const TRANSLATOR_VERSION = '3.2.1';
 
+/** Section 2a of the GPL asks for a notice, with the date, in every file that changes. Move the date when a fix does. */
+const TRANSLATOR_NOTICE = "<?php\n// Changed by the authors of mysql-shim on 2026-12-27: see README.txt.\n";
+
 const TRANSLATOR_PATCHES = [
     // Upstream creates every text column case-insensitive ("@TODO: Respect the actual
     // column and index collation"). A column declared with a binary collation must
@@ -394,7 +397,8 @@ function patch_translator(string $directory): array
         if (substr_count($source, $patch['from']) !== 1) {
             throw new RuntimeException("Cannot apply \"$name\": the upstream text was not found exactly once in $file.");
         }
-        file_put_contents($file, str_replace($patch['from'], $patch['to'], $source));
+        $source = str_replace($patch['from'], $patch['to'], $source);
+        file_put_contents($file, str_starts_with($source, TRANSLATOR_NOTICE) ? $source : TRANSLATOR_NOTICE . substr($source, strlen("<?php\n")));
         $applied[] = $name;
     }
 
