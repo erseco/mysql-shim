@@ -106,6 +106,10 @@ final class Session
                     throw new QueryException('No database selected', '3D000', 1046);
                 }
             }
+            // Text protocol has no bindings. SQLite would silently substitute NULL.
+            if (!is_array($params) && str_contains($sql, '?') && $this->countParams($sql) > 0) {
+                throw new QueryException('Unexpected parameter marker', '42000', 1064);
+            }
             $result = $this->engine->query(is_array($params) ? ParameterBinder::bind($sql, $params) : $sql);
 
             return [$this->engine->inTransaction(), 0, $result->columns, $result->rows, $result->affectedRows, $result->insertId, (bool) $this->pending, $result->computed];

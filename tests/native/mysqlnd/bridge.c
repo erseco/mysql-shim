@@ -209,7 +209,6 @@ static enum_func_status bridge_run(MYSQLND_CONN_DATA *conn, zval *query, zval *p
     }
     SET_EMPTY_ERROR(conn->error_info);
     UPSERT_STATUS_SET_AFFECTED_ROWS_TO_ERROR(conn->upsert_status);
-    UPSERT_STATUS_SET_LAST_INSERT_ID(conn->upsert_status, 0);
     conn->field_count = 0;
     zval reply;
     ZVAL_UNDEF(&reply);
@@ -234,6 +233,7 @@ static enum_func_status bridge_run(MYSQLND_CONN_DATA *conn, zval *query, zval *p
         Z_TYPE_P(ITEM(4)) != IS_LONG || Z_TYPE_P(ITEM(5)) != IS_LONG) {
         status = reject(conn, 1105, "Invalid compatibility engine result");
     } else if ((conn->field_count = zend_hash_num_elements(Z_ARRVAL_P(ITEM(2))))) {
+        UPSERT_STATUS_SET_LAST_INSERT_ID(conn->upsert_status, 0);
         conn->last_query_type = QUERY_SELECT;
         conn->current_result = bridge_result(ITEM(2), ITEM(3), ITEM(7), Z_OBJCE(ctx->session),
             conn->options->int_and_float_native || Z_TYPE_P(params) == IS_ARRAY);
