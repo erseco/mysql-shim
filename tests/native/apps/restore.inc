@@ -8,13 +8,38 @@ if (isset($_POST['recovery'])) {
         $source = '/persist/mutable/db/omeka.mysql.sqlite';
         $copy = '/persist/mutable/db/recovered.sqlite';
         $manifest = '/persist/mutable/db/recovered.json';
-        $ini = OMEKA_PATH . '/config/database.ini';
+        $native = defined('RECOVERY_SESSION');
+        $expected = $phase === 'verify' ? $copy : $source;
+        $option = $native ? PDO::MYSQL_ATTR_USE_BUFFERED_QUERY : 1000;
+        $modules = $library['diagnostics']['database']['modules'];
+        if ($native) {
+            if ($modules !== ['pdo_mysql' => PHP_VERSION, 'mysqlnd' => 'mysqlnd ' . PHP_VERSION, 'mysqlnd_bridge' => '0.1.0-dev']
+                || hash_file('sha256', '/bridge-session.php') !== RECOVERY_SESSION
+                || getenv('MYSQL_SQLITE_BRIDGE_PATH', true) !== $expected
+                || getenv('MYSQL_SQLITE_BRIDGE_DBNAME', true) !== 'omeka') {
+                throw new RuntimeException('Unexpected mysqlnd fixture');
+            }
+            $engine = $session->engine;
+            $check = static function ($db, MysqlShim\Tests\Mysqlnd\Session $live, string $file): void {
+                $mysql = $db->getWrappedConnection();
+                $before = array_sum($live->engine->stats());
+                if (!$mysql instanceof PDO || $mysql->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql'
+                    || get_class($db->getDriver()) !== 'Doctrine\DBAL\Driver\PDO\MySQL\Driver'
+                    || $live->engine->pdo()->query('PRAGMA database_list')->fetchColumn(2) !== $file
+                    || (int) $mysql->query('SELECT 1')->fetchColumn() !== 1
+                    || array_sum($live->engine->stats()) !== $before + 1) {
+                    throw new RuntimeException('Unexpected live session');
+                }
+            };
+            $check($connection, $session, $expected);
+        } elseif (!$wrapped instanceof MysqlShim\Doctrine\Dbal2\Connection || $modules) {
+            throw new RuntimeException('Unexpected portable fixture');
+        }
         if (!in_array($phase, ['backup', 'verify', 'select-copy'], true)
-            || !$auth->hasIdentity() || !$wrapped instanceof MysqlShim\Doctrine\Dbal2\Connection
-            || $wrapped->getAttribute(1000) !== true || $library['diagnostics']['database']['modules']
+            || !$auth->hasIdentity() || $wrapped->getAttribute($option) !== true
             || $library['sha256'] !== 'INSTALLED_SHA'
-            || $engine->pdo()->query('PRAGMA database_list')->fetchColumn(2) !== ($phase === 'verify' ? $copy : $source)
-            || is_link($copy) || is_link($manifest) || !is_file($source) || getenv('OMEKA_DB_CONNECTION_URL')) {
+            || $engine->pdo()->query('PRAGMA database_list')->fetchColumn(2) !== $expected
+            || is_link($source) || is_link($copy) || is_link($manifest) || !is_file($source) || getenv('OMEKA_DB_CONNECTION_URL')) {
             throw new RuntimeException('Unexpected fixture');
         }
         foreach (['Common', 'EasyAdmin'] as $name) {
@@ -48,8 +73,7 @@ if (isset($_POST['recovery'])) {
                 throw new RuntimeException('Unexpected item or media');
             }
         }
-        $snapshot = static function ($db): array {
-            $pdo = $db->getWrappedConnection()->engine()->pdo();
+        $snapshot = static function ($db, PDO $pdo): array {
             $tables = $db->executeQuery("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'omeka' AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME")->fetchFirstColumn();
             $state = ['tables' => $tables, 'keys' => [], 'rows' => [], 'digests' => []];
             foreach ($tables as $table) {
@@ -98,26 +122,54 @@ if (isset($_POST['recovery'])) {
                 }
             }
             $engine->pdo()->setAttribute(PDO::ATTR_STATEMENT_CLASS, [RecoveryStatement::class]);
+            $before = $native ? MysqlShim\Tests\Mysqlnd\Session::$pulls : 0;
             (new EasyAdmin\Job\DatabaseBackup($job, $services))->perform();
             $step = 'archive';
             $files = glob($backup);
-            if (count($files) !== 1 || RecoveryStatement::$pulls !== 2 || $wrapped->getAttribute(1000) !== true) {
+            if ($native) {
+                $result['nativePulls'] = MysqlShim\Tests\Mysqlnd\Session::$pulls - $before;
+            }
+            if (count($files) !== 1 || RecoveryStatement::$pulls !== 2 || $wrapped->getAttribute($option) !== true
+                || ($native && $result['nativePulls'] < 2)) {
                 throw new RuntimeException('Unexpected or buffered export');
             }
             $result['pulls'] = RecoveryStatement::$pulls;
             $statements = MysqlShim\SqlScanner::split(gzdecode(file_get_contents($files[0])));
             $step = 'inspect';
-            $state = $snapshot($connection);
+            $state = $snapshot($connection, $engine->pdo());
             $step = 'target';
             // Restore the guest's own new gzip only. Never accept a dump or path as input.
             $params = $connection->getParams();
-            if ($params['path'] !== $source || isset($params['pdo']) || isset($params['url']) || is_file($copy)) {
+            if (isset($params['pdo']) || isset($params['url']) || file_exists($copy)) {
                 throw new RuntimeException('Unsafe target');
             }
-            $params['path'] = $copy;
-            $target = Doctrine\DBAL\DriverManager::getConnection($params);
-            $handle = $target->getWrappedConnection()->engine()->pdo();
-            if ($handle->query('PRAGMA database_list')->fetchColumn(2) !== $copy
+            if ($native) {
+                if (($params['host'] ?? '') !== 'bridge.invalid' || ($params['dbname'] ?? '') !== 'omeka'
+                    || ($params['driver'] ?? '') !== 'pdo_mysql' || isset($params['driverClass']) || isset($params['path'])) {
+                    throw new RuntimeException('Unsafe mysqlnd target');
+                }
+                // #44 binds the path when the connection opens.
+                putenv('MYSQL_SQLITE_BRIDGE_PATH=' . $copy);
+                try {
+                    $target = Doctrine\DBAL\DriverManager::getConnection($params);
+                    $target->connect();
+                    $saved = MysqlShim\Tests\Mysqlnd\Session::$last->get();
+                } finally {
+                    putenv('MYSQL_SQLITE_BRIDGE_PATH=' . $source);
+                }
+                $check($target, $saved, $copy);
+                $check($connection, $session, $source);
+                $handle = $saved->engine->pdo();
+                unset($saved);
+            } else {
+                if ($params['path'] !== $source) {
+                    throw new RuntimeException('Unsafe portable target');
+                }
+                $params['path'] = $copy;
+                $target = Doctrine\DBAL\DriverManager::getConnection($params);
+                $handle = $target->getWrappedConnection()->engine()->pdo();
+            }
+            if ($handle === $engine->pdo() || $handle->query('PRAGMA database_list')->fetchColumn(2) !== $copy
                 || $handle->query("SELECT 1 FROM sqlite_master WHERE name='item'")->fetch()) {
                 throw new RuntimeException('Expected fresh target');
             }
@@ -126,24 +178,33 @@ if (isset($_POST['recovery'])) {
                 $target->executeStatement($statement);
             }
             $step = 'compare';
-            if ($state !== $snapshot($target)) {
+            if ($state !== $snapshot($target, $handle)) {
                 throw new RuntimeException('Restored content differs');
             }
             $target->close();
+            unset($handle);
             $result['statements'] = count($statements);
             file_put_contents($manifest, json_encode($state, JSON_THROW_ON_ERROR));
         } else {
             $step = 'reopen';
             $state = json_decode(file_get_contents($manifest), true, 512, JSON_THROW_ON_ERROR);
-            if ($phase === 'verify' && $state !== $snapshot($connection)) {
+            if ($phase === 'verify' && $state !== $snapshot($connection, $engine->pdo())) {
                 throw new RuntimeException('Reopened content differs');
             }
         }
         if ($phase !== 'verify') {
             // Only in this disposable guest. The standard loader writes the original ini again on boot.
             $step = 'switch';
-            $config = str_replace($source, $copy, file_get_contents($ini), $count);
-            if ($count !== 1 || !is_file($copy) || !file_put_contents($ini, $config)) {
+            if ($native) {
+                $selector = '/internal/shared/preload/zz-recovery.php';
+                $config = "<?php\nputenv('MYSQL_SQLITE_BRIDGE_PATH=$copy');\n";
+                $valid = !file_exists($selector);
+            } else {
+                $selector = OMEKA_PATH . '/config/database.ini';
+                $config = str_replace($source, $copy, file_get_contents($selector), $count);
+                $valid = $count === 1;
+            }
+            if (!$valid || !is_file($copy) || is_link($copy) || file_put_contents($selector, $config) !== strlen($config)) {
                 throw new RuntimeException('Expected a separate restored file');
             }
             $auth->clearIdentity();

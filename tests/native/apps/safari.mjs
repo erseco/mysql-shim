@@ -157,7 +157,7 @@ async function fixture(stages, row, run) {
 
   // No external proxy. The staged FacturaScripts routes even its same-origin ZIP through this endpoint.
   let origin, foreignWasm = false;
-  const received = new Set();
+  const received = new Set(), payloads = new Set();
   const server = createServer((req, res) => {
     try {
       assert(origin && req.headers.host === new URL(origin).host && ["GET", "HEAD"].includes(req.method));
@@ -181,6 +181,7 @@ async function fixture(stages, row, run) {
       if (path.endsWith(".wasm") && path !== wasm) foreignWasm = true;
       const data = assets.get(path) ?? read(path.slice(1));
       if (assets.has(path) && req.method === "GET") received.add(path);
+      if (req.method === "GET" && /\.(?:wasm|so)$/u.test(path)) payloads.add(data.length);
       res.writeHead(200, {
         "Content-Type": mime[extname(path)] ?? "application/octet-stream", "Content-Length": data.length,
         "Cache-Control": "no-store",
@@ -199,6 +200,9 @@ async function fixture(stages, row, run) {
       : "/?blueprint=" + payload.toString("base64url"));
     await run({ origin, url, nd, app });
     assert(received.size === assets.size && !foreignWasm);
+    // sizes.mjs requires a unique local artifact for each binary length.
+    row.payloads = [...payloads].sort((a, b) => a - b);
+    assert(row.payloads.includes(meta.static?.wasm.bytes ?? assets.get(wasm).length));
     row.wasm_sha256 = expected;
     row.mode = nd ? "static-asyncify" : "stock-asyncify";
   } finally {

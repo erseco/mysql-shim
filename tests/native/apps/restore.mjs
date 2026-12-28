@@ -1,4 +1,4 @@
-// Opt-in local Omeka recovery. Start from the disposable portable #46 export
+// Opt-in local Omeka recovery. Start from a qualified disposable #46 or #44 export
 // fixture, never a checkout or an installed site. No archive leaves the guest.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -12,8 +12,13 @@ const [, , source, output, ...browsers] = process.argv;
 assert.ok(browsers.length && browsers.every(b => ["chromium", "chrome", "firefox", "webkit"].includes(b)));
 const { dir, path, metadata: meta, fixture, change } = stage(source, output);
 assert.ok(meta.app === "omeka-s" && meta.release === "4.3.0" && meta.runtime === "3.1.71" && !meta.instrumented);
-verifyRecovery(meta);
+const session = verifyRecovery(meta);
 const hash = file => createHash("sha256").update(readFileSync(file)).digest("hex");
+const modules = session ? meta.modules.map(({name, sha256}) => {
+  const file = "dist/experimental/" + name + "/" + name + "-php8.3-jspi.so";
+  assert.equal(hash(path(file)), sha256);
+  return "/" + file;
+}) : [];
 const local = file => new URL(file, import.meta.url);
 const worker = "dist/php-worker.bundle.js";
 assert.equal(hash(path(worker)), meta.worker_sha256);
@@ -40,7 +45,8 @@ change("scripts/dev-server.mjs", "await proxyAddon(req, res, url);", [
 ].join("\n"));
 
 const header = "header('Content-Type: application/json');";
-change(fixture, header, read(local("restore.inc")).replace("INSTALLED_SHA", meta.installed_sha256) + "\n" + header);
+const prelude = session ? "const RECOVERY_SESSION = '" + session + "';\n" : "";
+change(fixture, header, prelude + read(local("restore.inc")).replace("INSTALLED_SHA", meta.installed_sha256) + "\n" + header);
 writeFileSync(path("tests/e2e/restore.spec.mjs"), read(local("restore.spec.mjs")));
 writeFileSync(path("restore.config.mjs"), [
   'import base from "./playwright.config.mjs";',
@@ -54,7 +60,7 @@ const requested = new Set();
 const assets = new Set();
 server.on("request", req => {
   const file = new URL(req.url, "http://localhost").pathname;
-  if (["/" + icu, "/dist/local-inputs/Common.zip", "/dist/local-inputs/EasyAdmin.zip"].includes(file)) assets.add(file);
+  if (["/" + icu, "/dist/local-inputs/Common.zip", "/dist/local-inputs/EasyAdmin.zip", ...modules].includes(file)) assets.add(file);
   if (/^\/dist\/php_8_3-[A-Z0-9]+\.wasm$/u.test(file)) requested.add(file.slice(1));
 });
 server.listen(0, "127.0.0.1");
@@ -76,10 +82,13 @@ try {
     const fact = result?.annotations?.find(a => a.type === "recovery");
     const wasm = requested.size === 1 ? hash(path([...requested][0])) : null;
     const mode = ["jspi", "asyncify"].find(m => wasm === hash(path("node_modules/@php-wasm/web-8-3/" + m + "/8_3_37/php_8_3.wasm")));
-    const ok = exit === 0 && result?.status === "passed" && fact && mode && assets.size === 3;
+    const proof = fact && JSON.parse(fact.description);
+    const ok = exit === 0 && result?.status === "passed" && proof && assets.size === 3 + modules.length
+      && (session ? mode === "jspi" && proof.nativePulls >= 2 : mode && !proof.nativePulls);
     console.log(JSON.stringify({ browser, mode, wasm, status: ok ? "PASS" : "FAIL",
+      ...(session && { label: meta.label, session: meta.session_sha256, guest: session, plugin: meta.modules.at(-1).sha256 }),
       backend: meta.backend, library: meta.library_revision, installed: meta.installed_sha256, fixtures: meta.plugins.inputs_sha256,
-      line: result?.errors?.[0]?.location?.line, ...(fact ? JSON.parse(fact.description) : {}) }));
+      line: result?.errors?.[0]?.location?.line, ...proof }));
     if (!ok) process.exitCode = 1;
   }
 } finally {

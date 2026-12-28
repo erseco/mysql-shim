@@ -11,14 +11,33 @@ export const read = file => readFileSync(file, "utf8");
 export function verifyRecovery(meta) {
   assert.equal(meta.revision, "796d258ca6d53cabcb17c04f55fb413f57df9679");
   assert.equal(meta.plugins?.export_mode, "stream");
-  assert.equal(meta.backend, "portable");
+  if (meta.backend === "mysqlnd") {
+    assert.equal(meta.plugins.original_backup_constant, true);
+    assert.deepEqual(meta.modules.map(m => [m.name, m.sha256]), [
+      ["mysqlnd", "a3e1c61996997430ae9aeae5ad13d84b3a86a08b1924316b2625a9a65330ef25"],
+      ["pdo_mysql", "1bbc912ec6875d838d122944c73055e3cc9c3a7ba925b3ba0480493546f23d20"],
+      ["mysqlnd_bridge", "9654e95d9f8da3537380c3348fa0e0803f4cc55282471a6a75f148a0c1b9d9d5"],
+    ], "Unexpected recovery modules");
+    // The guest copy includes driver.mjs's request counter.
+    if (meta.label === "cursor-fixed") {
+      assert.equal(meta.library_revision, "78478f9f29af769af458deb4254a974ed02e0e92");
+      assert.equal(meta.installed_sha256, "f1c4fa97a7ddb28db5a0dcd59c0b75e57b4dd81aff9f496e219e6817f26f3aff");
+      assert.equal(meta.session_sha256, "7bc38d15a57104a01e0683a9dbf53ea4ce107f755b5dac2bc971dd2fbc623f6b");
+      return "4535c9eb1bc77e11e1e12d16aefbdb6d332e3a881f1d76a262df8ae7d8236698";
+    }
+    assert.equal(meta.label, "thin-fixed");
+    assert.equal(meta.session_sha256, "aaa00bdf28d4707b97c4d50ed31246a1fbd021db630b3cf801723b3a89ff7082");
+  } else {
+    assert.equal(meta.backend, "portable");
+    assert.ok(["allportable", "portable-guard"].includes(meta.label));
+  }
   if (meta.label === "allportable") {
     assert.equal(meta.library_revision, "d31307a830a9d8b9f42a13e9b3907097ccd9e634");
     assert.equal(meta.installed_sha256, "2ff538af4905673b20bd7914381fe4a841a0d954f4a5646a9da673b2ff490534");
   } else {
-    assert.equal(meta.label, "portable-guard");
     assert.ok(["4b99873d077ac43246cf7aedcfeed07687918b3b", "e31190ed127adb0f06ed307a12adb90538012b22"].includes(meta.library_revision));
     assert.equal(meta.installed_sha256, "c7ceaac17b6b42e059525a2b3168df47f0e2fcc14105def1aac498326602c659");
+    if (meta.label === "thin-fixed") return "fc8baf3e4d947587af7d3943a85ad06c0297dd7ecea7dd3642dee30ef443a57c";
   }
 }
 

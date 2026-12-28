@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { check, measure, order, verifyBackend } from "./blocks.mjs";
 import { verifyRecovery } from "./stage.mjs";
 import { median, paired } from "./stats.mjs";
@@ -42,8 +48,16 @@ test("require the selected driver before and after reload, even without transfer
     linear_bytes: [65536], requests_ms: [1, 1, 1, 1], fetches: [{ type: "module", bytes: 0 }],
     warm: Array.from({ length: 4 }, () => ({ driver_calls: 1, connections: 0, scans: 0, classifications: 0 })) };
   verifyBackend(sample, source);
+  assert.throws(() => measure(sample, source), /Missing or inconsistent PHP WASM/);
+  sample.fetches.push({ type: "wasm", bytes: 0 });
+  assert.throws(() => measure(sample, source), /Missing or inconsistent PHP WASM/);
+  sample.fetches[1].bytes = 100;
   assert.throws(() => measure(sample, source), /Missing module/);
   assert.throws(() => verifyBackend(sample, { ...source, backend: "portable" }));
+  assert.throws(() => verifyBackend(sample, { ...source, backend: "mysqlnd-both" }));
+  assert.throws(() => verifyBackend(sample, { ...source, modules: [] }));
+  const wrong = { ...initial, driver: { ...initial.driver, version: "0.0.0" } };
+  assert.throws(() => verifyBackend({ ...sample, initial: wrong, reopened: wrong }, source));
   assert.throws(() => verifyBackend(sample, { ...source, app: "omeka-s" }));
   assert.throws(() => verifyBackend({ ...sample, reopened: { ...initial, driver: null } }, source));
   assert.throws(() => verifyBackend({ ...sample, reopened: { ...initial, statements: { direct: 0 } } }, source));
@@ -61,6 +75,10 @@ test("recovery requires the installed build that belongs to the selected revisio
     { library_revision: "0".repeat(40) }, { installed_sha256: "0".repeat(64) }]) {
     assert.throws(() => verifyRecovery({ ...stage, ...change }));
   }
+  const native = { ...stage, label: "thin-fixed", backend: "mysqlnd",
+    plugins: { export_mode: "stream", original_backup_constant: true }, modules: [] };
+  assert.throws(() => verifyRecovery(native), /Unexpected recovery modules/u);
+  assert.throws(() => verifyRecovery({ ...native, backend: "portable" }));
 });
 
 test("reject mixed releases, active instrumentation, driver-specific PHP or package changes", () => {
@@ -71,8 +89,12 @@ test("reject mixed releases, active instrumentation, driver-specific PHP or pack
     runtime: "3.1.71", playwright: "1.66.1", library_revision: "c".repeat(40),
     override_sha256: php, installed_sha256: php, bundle_sha256: "f".repeat(64),
   };
-  const client = { ...control, label: "stock", backend: "mysqlnd" };
+  const client = { ...control, label: "stock", backend: "mysqlnd",
+    modules: ["mysqlnd", "mysqli", "mysqlnd_bridge"].map(name => ({ name })) };
   check([control, client]);
+  assert.throws(() => check([control, { ...client, modules: undefined }]));
+  assert.throws(() => check([control, { ...client, backend: "mysqlnd+accelerated" }]));
+  assert.throws(() => check([control, { ...client, backend: "unknown", modules: undefined }]));
   const overlay = { ...client, expressions_revision: "e".repeat(40), override_sha256: changed,
     installed_sha256: changed, bundle_sha256: changed };
   check([control, overlay]);
@@ -84,10 +106,42 @@ test("reject mixed releases, active instrumentation, driver-specific PHP or pack
   ]) assert.throws(() => check([control, { ...client, ...update }]));
 });
 
+test("count static clients once and verify both the glue and the requested WASM", t => {
+  const dir = mkdtempSync(join(tmpdir(), "bridge-sizes-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "dist/asyncify"), { recursive: true });
+  const put = (file, value) => {
+    writeFileSync(join(dir, file), value);
+    return createHash("sha256").update(value).digest("hex");
+  };
+  const meta = { label: "static-asyncify", bundle_bytes: 100, modules: [{ name: "mysqli" }],
+    worker_sha256: put("dist/php-worker.bundle.js", "worker"),
+    static: { glue: { sha256: put("dist/asyncify/php_8_3.js", "glue") },
+      wasm: { sha256: put("dist/asyncify/php.wasm", "wasm") } } };
+  put("bridge.json", JSON.stringify(meta));
+  put("sample", JSON.stringify({ sources: [meta] }) + "\n" +
+    JSON.stringify({ label: meta.label, status: "PASS", activity: { payloads: [4, 4] } }));
+  const read = () => JSON.parse(execFileSync(process.execPath, [
+    fileURLToPath(new URL("./sizes.mjs", import.meta.url)), dir, join(dir, "sample"),
+  ], { encoding: "utf8", stdio: "pipe" }));
+  assert.equal(read().totals.bytes, 114);
+  put("dist/asyncify/php.wasm", "else");
+  assert.throws(read, /unexpected static WASM/);
+  put("dist/asyncify/php_8_3.js", "else");
+  assert.throws(read, /Unexpected Asyncify glue/);
+  const portable = { label: "main", bundle_bytes: 100, worker_sha256: meta.worker_sha256 };
+  put("bridge.json", JSON.stringify(portable));
+  put("sample", JSON.stringify({ sources: [portable] }) + "\n" +
+    JSON.stringify({ label: portable.label, status: "PASS", activity: { payloads: [] } }));
+  assert.throws(read, /Expected one PHP WASM binary/);
+});
+
 test("use request medians per block and leave zero baselines unscaled", () => {
   const pair = paired([[1, 2, 9], [3, 4, 100]].map(median), [[7, 1, 1], [1, 3, 5]].map(median));
   assert.equal(pair.paired_reduction_pct.n, 2);
   assert.equal(pair.paired_reduction_pct.median, 37.5);
   assert.equal(pair.paired_reduction_pct.mad, 12.5);
-  assert.equal(paired([0, 2], [1, 2]).paired_reduction_pct, null);
+  const mixed = paired([0, 2, 4], [1, 2, 3]);
+  assert.equal(mixed.paired_reduction_pct, null);
+  assert.deepEqual([mixed.pairs_lower, mixed.pairs_higher, mixed.pairs_equal], [1, 1, 1]);
 });

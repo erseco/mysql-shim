@@ -2,7 +2,7 @@
 // bodies, raw errors, SQL or synthetic account details in checked-in reports.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { measure, verifyBackend } from "./blocks.mjs";
+import { measure, verifyBackend, verifyModules } from "./blocks.mjs";
 
 const paths = process.argv.slice(2);
 assert.ok(paths.length, "qualification.mjs REPORT.json [...]");
@@ -46,6 +46,7 @@ for (const path of paths) {
   if (sample) {
     const verify = ["chromium", "chrome"].includes(browser) ? measure : verifyBackend;
     if (status === "PASS") verify(sample, report);
+    else verifyModules(report, sample.initial.database.modules, sample.initial.driver);
     const total = key => sample.warm.reduce((n, r) => n + (r[key] ?? 0), 0);
     out.runtime = { browser: sample.browser, php: sample.initial.php, sqlite: sample.initial.sqlite,
       integer_bytes: sample.initial.integer_bytes, driver: sample.initial.driver,

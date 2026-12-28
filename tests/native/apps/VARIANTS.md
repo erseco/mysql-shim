@@ -328,14 +328,14 @@ reported separately. The next three GETs yield 30 observations over ten
 cold contexts. Use the three-request median in each block for paired
 comparisons. Report medians and median absolute deviations, with the
 nearest-rank p95 only for n ≥ 20. A positive paired reduction means
-lower time or fewer bytes. Inverse median latency is serial throughput,
-not a concurrent capacity estimate.
+lower time or fewer bytes. Inverse median latency estimates serial throughput.
 
 The compact JSONL table includes one record per deployment, medians for
 all metrics and the paired results for dashboard, warm GET and workflow.
 `saved_mad_pct` is the median absolute deviation of paired percentage
-reductions in percentage points. `pairs_lower` counts strictly faster
-blocks. The default report retains each metric's full summary against the
+reductions in percentage points. `pairs_lower`, `pairs_higher` and
+`pairs_equal` separate faster, slower and tied blocks before rounding.
+The default report retains each metric's full summary against the
 selected control. All comparisons use the same raw elapsed times.
 
 The heap fields report the first, maximum and last observed WASM linear

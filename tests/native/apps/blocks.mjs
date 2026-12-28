@@ -24,6 +24,7 @@ export function check(sources) {
   assert.ok(sources.length >= 2 && new Set(sources.map(s => s.label)).size === sources.length);
   const distributions = new Map(), bundles = new Map();
   for (const candidate of sources) {
+    checkClients(candidate);
     assert.ok(candidate.label && !candidate.plugins && !candidate.static && candidate.instrumented === false,
       "Use a clean, unprofiled qualified stage");
     for (const name of ["app", "release", "mode", "runtime", "playwright"]) {
@@ -51,6 +52,37 @@ export function check(sources) {
   }
 }
 
+function checkClients(source) {
+  const frontend = source.app === "omeka-s" ? "pdo_mysql" : "mysqli";
+  const suffix = source.extension ? "+accelerated" : "";
+  const expected = {
+    [source.extension ? "accelerated" : "portable"]: [],
+    [frontend + suffix]: [frontend + "_sqlite"],
+    ["mysqlnd" + suffix]: ["mysqlnd", frontend, "mysqlnd_bridge"],
+    ["mysqlnd-both" + suffix]: ["mysqlnd", "mysqli", "pdo_mysql", "mysqlnd_bridge"],
+  };
+  if (!source.extension && source.app === "omeka-s") expected.sqlite = [];
+  assert.ok(Object.hasOwn(expected, source.backend), "Unexpected backend");
+  assert.deepEqual((source.modules ?? []).map(item => item.name), expected[source.backend], "Unexpected client modules");
+  if (source.extension) assert.equal(source.extension.name, "mysql_sqlite_bridge");
+}
+
+// Apply the same identity checks to live pages and saved comparison records.
+export function verifyModules(source, modules, driver) {
+  checkClients(source);
+  const loaded = [source.extension, ...(source.modules ?? [])].filter(Boolean);
+  assert.equal(Object.keys(modules).length, loaded.length, "Unexpected MySQL extensions on this runtime");
+  for (const item of loaded) {
+    const name = item.name.replace(/^(mysqli|pdo_mysql)_sqlite$/u, "$1");
+    assert.match(item.version, /^\d+\.\d+\.\d+[\w.-]*$/u);
+    assert.equal(modules[name], name === "mysqlnd" ? "mysqlnd " + item.version : item.version);
+  }
+  const last = source.modules?.at(-1);
+  const driverName = last?.name === "mysqlnd_bridge" ? last.name : source.backend.split("+")[0];
+  assert.deepEqual(driver ?? null, last ? { name: driverName, version: last.version } : null);
+  return loaded;
+}
+
 // Verify the guest independently of browser transfer telemetry.
 export function verifyBackend(sample, source) {
   const db = sample.initial.database;
@@ -69,22 +101,11 @@ export function verifyBackend(sample, source) {
     assert.ok(Object.values(routes).some(x => x > 0));
     assert.ok(Object.values(sample.reopened.statements).some(x => x > 0));
   }
-  const loaded = [source.extension, ...(source.modules ?? [])].filter(Boolean);
-  assert.equal(Object.keys(db.modules).length, loaded.length, "Unexpected MySQL extensions on this runtime");
+  const loaded = verifyModules(source, db.modules, sample.initial.driver);
   assert.deepEqual(sample.reopened.database.modules, db.modules);
   assert.deepEqual(sample.reopened.driver, sample.initial.driver);
-  assert.equal(Boolean(db.modules.mysqlnd_bridge), source.backend.startsWith("mysqlnd"));
-  if (source.backend.startsWith("mysqlnd")) {
-    assert.ok(db.modules.mysqlnd);
-    assert.ok(db.modules[source.app === "omeka-s" ? "pdo_mysql" : "mysqli"]);
-    assert.deepEqual(sample.initial.driver, { name: "mysqlnd_bridge", version: db.modules.mysqlnd_bridge });
-  }
-  for (const item of loaded) {
-    const name = item.name === "pdo_mysql_sqlite" ? "pdo_mysql" : item.name === "mysqli_sqlite" ? "mysqli" : item.name;
-    assert.equal(db.modules[name], name === "mysqlnd" ? "mysqlnd " + item.version : item.version);
-  }
   for (const warm of sample.warm) {
-    if (source.modules) assert.ok(warm.driver_calls > 0);
+    if (source.modules?.length) assert.ok(Number.isInteger(warm.driver_calls) && warm.driver_calls > 0);
     else assert.equal(warm.driver_calls ?? 0, 0);
     for (const key of ["connections", "scans", "classifications"]) {
       if (accelerated) assert.ok(warm[key] > 0);
@@ -96,19 +117,22 @@ export function verifyBackend(sample, source) {
 
 export function measure(sample, source) {
   const { db, routes, loaded } = verifyBackend(sample, source);
+  const interpreters = sample.fetches.filter(e => e.type === "wasm");
+  assert.ok(interpreters.length && interpreters.every(e =>
+    Number.isSafeInteger(e.bytes) && e.bytes > 0 && e.bytes === interpreters[0].bytes), "Missing or inconsistent PHP WASM");
   if (source.static) {
-    assert.ok(sample.fetches.some(e => e.type === "wasm" && e.bytes === source.static.wasm.bytes),
-      "Missing static interpreter");
+    assert.equal(interpreters[0].bytes, source.static.wasm.bytes, "Missing static interpreter");
   } else {
     for (const item of loaded) {
-      assert.ok(sample.fetches.some(e => e.type === "module" && e.bytes === item.bytes), "Missing module " + item.name);
+      assert.ok(item.bytes > 0 && sample.fetches.some(e => e.type === "module" && e.bytes === item.bytes),
+        "Missing module " + item.name);
     }
   }
   assert.ok(sample.fetches.some(e => e.type === "core" && e.bytes === source.bundle_bytes), "Unexpected app package");
   const metrics = {
     http_bytes: sample.network.http_bytes,
     http_unmeasured: sample.network.unmeasured,
-    wasm_fetch_ms: sample.fetches.find(e => e.type === "wasm").ms,
+    wasm_fetch_ms: interpreters[0].ms,
     runtime_ms: sample.starts_ms[0], extract_ms: sample.phases_ms.extract[0],
     login_ms: sample.phases_ms.login[0], boot_ms: sample.boot_ms, to_dashboard_ms: sample.to_dashboard_ms,
     first_get_ms: sample.requests_ms[0], warm_get_ms: sample.requests_ms.slice(1),
