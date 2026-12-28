@@ -149,8 +149,11 @@ final class Accents
             $at = (int) strpos($sql, $text, $offset);
             $offset = $at + strlen($text);
             $compared = Rewriter::names($left . ' ' . $right);
+            // The collation that the pattern names comes first. In utf8mb4_0900_as_ci the accents count.
+            $isNamed = preg_match('~\G\s+COLLATE\s+\w+(?<!_as)_ci\b~i', $sql, $collation, 0, $offset) === 1;
             // A name that the statement gives may be any of its columns.
-            if ($schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared) || self::isBytes($left, $schema) || self::isBytes($right, $schema)) {
+            $isGiven = self::hasAlias($compared, $sql);
+            if (!$isNamed && ($schema->has('binary', $isGiven ? Rewriter::names($sql) : $compared) || (!$isGiven && (self::isBytes($left, $schema) || self::isBytes($right, $schema))))) {
                 return $text;
             }
             if (preg_match('~^(?:(?:LOWER|UPPER|LCASE|UCASE)\s*\(\s*)?\x00(\d+)\x00\s*\)?$~Di', $right, $literal) === 1) {

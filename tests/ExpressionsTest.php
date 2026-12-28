@@ -798,7 +798,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'bytes like' => [
             "SELECT 1 FROM b WHERE raw LIKE 'a%' AND b.raw NOT LIKE name AND name LIKE raw AND raw REGEXP 'a' AND raw LIKE 'a%' COLLATE utf8mb4_unicode_ci AND raw = name",
-            "SELECT 1 FROM b WHERE CAST(raw AS CHAR) LIKE BINARY 'a%' AND CAST(b.raw AS CHAR) NOT LIKE BINARY name AND name LIKE BINARY raw AND raw REGEXP BINARY 'a' AND CAST(raw AS CHAR) LIKE 'a%' COLLATE utf8mb4_unicode_ci AND CAST(raw AS CHAR) COLLATE `BINARY` = name",
+            "SELECT 1 FROM b WHERE CAST(raw AS CHAR) LIKE BINARY 'a%' AND CAST(b.raw AS CHAR) NOT LIKE BINARY name AND name LIKE BINARY raw AND raw REGEXP BINARY 'a' AND mysql_fold(raw) LIKE 'a%' COLLATE utf8mb4_unicode_ci AND CAST(raw AS CHAR) COLLATE `BINARY` = name",
         ];
         yield 'binary column by another name' => [
             "SELECT CONCAT(bin, '') k, CONCAT(t, '') l FROM c HAVING k = 'a' AND l = 'a'",
