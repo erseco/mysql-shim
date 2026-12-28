@@ -1,0 +1,215 @@
+{
+  "source": "One synthetic Chromium workflow per release. Each verification replay uses the same SQL within that release. No clocks or application SQL included.",
+  "reference": "5206cc70f68469a26dfb3e27e752ac932615236f",
+  "targets": {
+    "cli": "PHP 8.4.29 SQLite 3.55.0",
+    "node": "PHP 8.3.37 SQLite 3.51.0"
+  },
+  "opcache": true,
+  "journal": "WAL",
+  "synchronous": "NORMAL",
+  "integerBytes": 8,
+  "sessions": {
+    "Moodle 4.5": {
+      "requests": 80,
+      "statements": 45142,
+      "rows": 1163023,
+      "errors": {
+        "42S02/1146": 5
+      },
+      "tables": 503,
+      "mainRoutes": {
+        "translated": 2287,
+        "direct": 32310,
+        "canned": 10545
+      },
+      "priorDifferences": {
+        "answers": {
+          "information_schema": 4098
+        },
+        "tables": [
+          "information_schema_columns"
+        ]
+      },
+      "vsMain": [
+        {
+          "candidates": [
+            "p33"
+          ],
+          "answerMismatches": 4098,
+          "storedTableMismatches": 1,
+          "status": "FAIL"
+        },
+        {
+          "candidates": [
+            "expressions",
+            "portable-guard",
+            "hybrid",
+            "compact",
+            "mysqlnd",
+            "expr-mysqlnd",
+            "combined",
+            "native-cursor",
+            "thin"
+          ],
+          "answerMismatches": 0,
+          "storedTableMismatches": 0,
+          "status": "PASS"
+        }
+      ]
+    },
+    "Moodle 5.3": {
+      "requests": 42,
+      "statements": 42960,
+      "rows": 1080875,
+      "errors": {
+        "42S02/1146": 5
+      },
+      "tables": 508,
+      "mainRoutes": {
+        "translated": 2198,
+        "direct": 30726,
+        "canned": 10036
+      },
+      "priorDifferences": {
+        "answers": {
+          "information_schema": 4030
+        },
+        "tables": [
+          "information_schema_columns"
+        ]
+      },
+      "vsMain": [
+        {
+          "candidates": [
+            "p33"
+          ],
+          "answerMismatches": 4030,
+          "storedTableMismatches": 1,
+          "status": "FAIL"
+        },
+        {
+          "candidates": [
+            "expressions",
+            "portable-guard",
+            "hybrid",
+            "compact",
+            "mysqlnd",
+            "expr-mysqlnd",
+            "combined",
+            "native-cursor",
+            "thin"
+          ],
+          "answerMismatches": 0,
+          "storedTableMismatches": 0,
+          "status": "PASS"
+        }
+      ]
+    },
+    "Omeka S 4.3.0": {
+      "requests": 34,
+      "statements": 1088,
+      "rows": 4883,
+      "errors": {
+        "42S02/1146": 1
+      },
+      "tables": 41,
+      "mainRoutes": {
+        "direct": 979,
+        "translated": 109
+      },
+      "priorDifferences": {
+        "answers": {},
+        "tables": [
+          "information_schema_columns"
+        ]
+      },
+      "vsMain": [
+        {
+          "candidates": [
+            "p33"
+          ],
+          "answerMismatches": 0,
+          "storedTableMismatches": 1,
+          "status": "FAIL"
+        },
+        {
+          "candidates": [
+            "expressions",
+            "portable-guard",
+            "hybrid",
+            "compact"
+          ],
+          "answerMismatches": 0,
+          "storedTableMismatches": 0,
+          "status": "PASS"
+        },
+        {
+          "candidates": [
+            "mysqlnd",
+            "expr-mysqlnd",
+            "combined",
+            "native-cursor",
+            "thin"
+          ],
+          "answerMismatches": 118,
+          "storedTableMismatches": 0,
+          "status": "FAIL"
+        }
+      ],
+      "fieldDiagnostics": {
+        "mainVsOfficialPDO": {
+          "clientInsertId": 118
+        },
+        "pr49VsOfficialPDO": "PASS",
+        "pr46And49OverlayVsOfficialPDO": "PASS"
+      }
+    },
+    "FacturaScripts 2026.85": {
+      "requests": 30,
+      "statements": 10906,
+      "rows": 22411,
+      "errors": {},
+      "tables": 92,
+      "mainRoutes": {
+        "direct": 7958,
+        "translated": 1055,
+        "canned": 1893
+      },
+      "priorDifferences": {
+        "answers": {
+          "SHOW": 87
+        },
+        "tables": [
+          "information_schema_columns"
+        ]
+      },
+      "vsMain": [
+        {
+          "candidates": [
+            "p33"
+          ],
+          "answerMismatches": 87,
+          "storedTableMismatches": 1,
+          "status": "FAIL"
+        },
+        {
+          "candidates": [
+            "expressions",
+            "portable-guard",
+            "hybrid",
+            "compact",
+            "mysqlnd",
+            "expr-mysqlnd",
+            "combined",
+            "native-cursor",
+            "thin"
+          ],
+          "answerMismatches": 0,
+          "storedTableMismatches": 0,
+          "status": "PASS"
+        }
+      ]
+    }
+  }
+}

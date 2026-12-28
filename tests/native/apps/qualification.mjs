@@ -2,7 +2,7 @@
 // bodies, raw errors, SQL or synthetic account details in checked-in reports.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { measure } from "./blocks.mjs";
+import { measure, verifyBackend, verifyModules } from "./blocks.mjs";
 
 const paths = process.argv.slice(2);
 assert.ok(paths.length, "qualification.mjs REPORT.json [...]");
@@ -33,10 +33,20 @@ for (const path of paths) {
     passed: tests.length - failed.length, total: tests.length, hashes };
   if (failed.length) out.failed = failed;
   if (plugins?.expire_hooks) out.expire_hooks = true;
-  if (scope === "export") out.original_constant = plugins.original_backup_constant;
+  if (scope === "export") {
+    out.original_constant = plugins.original_backup_constant;
+    for (const [key, value] of Object.entries(tests[0].operation ?? {})) {
+      assert.ok(["rows", "batches", "firstBatchPulls", "pulls", "driver_code"].includes(key));
+      assert.ok(Number.isInteger(value) || value === null);
+      out[key] = value;
+    }
+  }
   const sample = tests.find(test => test.sample)?.sample;
+  if (status === "PASS" && ["measurement", "suite"].includes(scope)) assert.ok(sample);
   if (sample) {
-    if (status === "PASS" && ["chromium", "chrome"].includes(browser)) measure(sample, report);
+    const verify = ["chromium", "chrome"].includes(browser) ? measure : verifyBackend;
+    if (status === "PASS") verify(sample, report);
+    else verifyModules(report, sample.initial.database.modules, sample.initial.driver);
     const total = key => sample.warm.reduce((n, r) => n + (r[key] ?? 0), 0);
     out.runtime = { browser: sample.browser, php: sample.initial.php, sqlite: sample.initial.sqlite,
       integer_bytes: sample.initial.integer_bytes, driver: sample.initial.driver,

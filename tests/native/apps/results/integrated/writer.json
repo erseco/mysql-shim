@@ -1,0 +1,106 @@
+{
+  "main": {
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ],
+    "library_revision": "5206cc70f68469a26dfb3e27e752ac932615236f",
+    "backend": "portable",
+    "original_constant": false,
+    "status": "PASS",
+    "hashes": {
+      "fixtures": "e907dd87766306b3dd917bf126da995d6b4dd740575c938b7c9adb5dc04d5198"
+    },
+    "rows": 20000,
+    "batches": 40,
+    "firstBatchPulls": 0,
+    "pulls": 0
+  },
+  "mysqlnd": {
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ],
+    "library_revision": "5206cc70f68469a26dfb3e27e752ac932615236f",
+    "backend": "mysqlnd",
+    "original_constant": true,
+    "status": "FAIL",
+    "hashes": {
+      "session": "0a7518c501a45778996de414a97a5ed0c1bbf36fed0a65508f0853ee9a703e70",
+      "fixtures": "e907dd87766306b3dd917bf126da995d6b4dd740575c938b7c9adb5dc04d5198",
+      "mysqlnd": "a3e1c61996997430ae9aeae5ad13d84b3a86a08b1924316b2625a9a65330ef25",
+      "pdo_mysql": "1bbc912ec6875d838d122944c73055e3cc9c3a7ba925b3ba0480493546f23d20",
+      "mysqlnd_bridge": "1c652e2af6ee0fb8b2cf662a9dc74eeebc462dcd4bb39ca19765a98a7ef229fa"
+    },
+    "driver_code": 1235
+  },
+  "native-cursor": {
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ],
+    "library_revision": "3a2e169b619c7127789a6ee3a5dbc747a7d5348e",
+    "backend": "mysqlnd",
+    "original_constant": true,
+    "status": "PASS",
+    "hashes": {
+      "session": "f8ed020604e0a44e9c5ab9e40c682b4e742979e9565f12fd2000c89f35b8c52b",
+      "fixtures": "e907dd87766306b3dd917bf126da995d6b4dd740575c938b7c9adb5dc04d5198",
+      "mysqlnd": "a3e1c61996997430ae9aeae5ad13d84b3a86a08b1924316b2625a9a65330ef25",
+      "pdo_mysql": "1bbc912ec6875d838d122944c73055e3cc9c3a7ba925b3ba0480493546f23d20",
+      "mysqlnd_bridge": "6852834f95fbe58ad7fab7cea5ec1c8e697514f57537b2c125e46f1df61f9f48"
+    },
+    "rows": 20000,
+    "batches": 40,
+    "firstBatchPulls": 500,
+    "pulls": 20001
+  },
+  "portable-guard": {
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ],
+    "library_revision": "4b99873d077ac43246cf7aedcfeed07687918b3b",
+    "backend": "portable",
+    "original_constant": false,
+    "status": "PASS",
+    "hashes": {
+      "fixtures": "e907dd87766306b3dd917bf126da995d6b4dd740575c938b7c9adb5dc04d5198"
+    },
+    "rows": 20000,
+    "batches": 40,
+    "firstBatchPulls": 500,
+    "pulls": 20001
+  },
+  "thin-guard": {
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ],
+    "library_revision": "4b99873d077ac43246cf7aedcfeed07687918b3b",
+    "backend": "mysqlnd",
+    "original_constant": true,
+    "status": "PASS",
+    "hashes": {
+      "session": "11ac69500ab5a2a52957df5748b552837232a1aa6da283d6548632423124d4a6",
+      "fixtures": "e907dd87766306b3dd917bf126da995d6b4dd740575c938b7c9adb5dc04d5198",
+      "mysqlnd": "a3e1c61996997430ae9aeae5ad13d84b3a86a08b1924316b2625a9a65330ef25",
+      "pdo_mysql": "1bbc912ec6875d838d122944c73055e3cc9c3a7ba925b3ba0480493546f23d20",
+      "mysqlnd_bridge": "6852834f95fbe58ad7fab7cea5ec1c8e697514f57537b2c125e46f1df61f9f48"
+    },
+    "rows": 20000,
+    "batches": 40,
+    "firstBatchPulls": 500,
+    "pulls": 20001
+  }
+}

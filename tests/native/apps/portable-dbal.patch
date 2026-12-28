@@ -1,0 +1,195 @@
+diff --git a/src/Doctrine/Dbal2/Connection.php b/src/Doctrine/Dbal2/Connection.php
+index 8f93804..8d6d978 100644
+--- a/src/Doctrine/Dbal2/Connection.php
++++ b/src/Doctrine/Dbal2/Connection.php
+@@ -25,2 +25,4 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
+     private int $lastInsertId = 0;
++    /** @var \WeakReference<Result>|null */
++    private ?\WeakReference $firstRowset = null;
+     private ?QueryException $lastError = null;
+@@ -43,2 +45,4 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
+         $this->lastError = null;
++        $this->firstRowset = null;
++        $this->lastInsertId = 0;
+
+@@ -86,2 +90,9 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
+
++        if (!$reportAll) {
++            // query() exposes the first ID until the statement releases its result.
++            // Give even a cached schema answer its own lifetime. Rows are shared.
++            $first = clone $first;
++            $this->firstRowset = \WeakReference::create($first);
++        }
++
+         return $first;
+@@ -102,5 +113,5 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
+         $this->lastError = null;
+-        if ($result->insertId !== 0) {
+-            $this->lastInsertId = $result->insertId;
+-        }
++        $this->firstRowset = null;
++        // PDO reports the current statement's ID. The engine keeps LAST_INSERT_ID() for the session.
++        $this->lastInsertId = $result->insertId;
+
+@@ -153,3 +164,3 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
+     {
+-        return (string) $this->lastInsertId;
++        return (string) ($this->firstRowset?->get()->insertId ?? $this->lastInsertId);
+     }
+@@ -215,3 +226,3 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
+     {
+-        return explode('-', (string) $this->run('SELECT VERSION()')->rows[0][0])[0];
++        return explode('-', (string) $this->getAttribute(\PDO::ATTR_SERVER_VERSION))[0];
+     }
+@@ -226,3 +237,3 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
+             self::MYSQL_BUFFERED_QUERY => $this->buffered,
+-            \PDO::ATTR_SERVER_VERSION => (string) $this->run('SELECT VERSION()')->rows[0][0],
++            \PDO::ATTR_SERVER_VERSION => (string) $this->engine->query('SELECT VERSION()')->rows[0][0],
+             \PDO::ATTR_CLIENT_VERSION => 'mysql-shim on SQLite ' . $this->engine->pdo()->getAttribute(\PDO::ATTR_SERVER_VERSION),
+diff --git a/src/Doctrine/Dbal2/Statement.php b/src/Doctrine/Dbal2/Statement.php
+index b446edc..a98962e 100644
+--- a/src/Doctrine/Dbal2/Statement.php
++++ b/src/Doctrine/Dbal2/Statement.php
+@@ -14,2 +14,3 @@ use MysqlShim\ParameterBinder;
+ use MysqlShim\QueryException;
++use MysqlShim\Result;
+ use MysqlShim\SqlScanner;
+@@ -30,4 +31,3 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
+     private array $columns = [];
+-    /** @var list<list<mixed>> */
+-    private array $rows = [];
++    private ?Result $result = null;
+     private ?Cursor $cursor = null;
+@@ -89,3 +89,3 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
+             && count(SqlScanner::split($sql)) === 1) {
+-            $this->rows = [];
++            $this->result = null;
+             $this->cursor = $this->connection->cursor($sql);
+@@ -98,3 +98,3 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
+         $this->columns = $result->columns;
+-        $this->rows = $result->rows;
++        $this->result = $result;
+         $this->affectedRows = $result->hasRows ? count($result->rows) : $result->affectedRows;
+@@ -137,3 +137,3 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
+         $this->cursor = null;
+-        $this->rows = [];
++        $this->result = null;
+         $this->position = 0;
+@@ -163,3 +163,3 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
+         }
+-        if (!isset($this->rows[$this->position])) {
++        if (!isset($this->result->rows[$this->position])) {
+             return false;
+@@ -167,3 +167,3 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
+
+-        return $this->shape($this->rows[$this->position++], $fetchMode ?? $this->fetchMode);
++        return $this->shape($this->result->rows[$this->position++], $fetchMode ?? $this->fetchMode);
+     }
+@@ -183,4 +183,4 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
+         }
+-        while (isset($this->rows[$this->position])) {
+-            $row = $this->rows[$this->position++];
++        while (isset($this->result->rows[$this->position])) {
++            $row = $this->result->rows[$this->position++];
+             $all[] = $mode === FetchMode::COLUMN ? ($row[(int) $fetchArgument] ?? null) : $this->shape($row, $mode);
+@@ -200,3 +200,3 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
+         }
+-        if (!isset($this->rows[$this->position])) {
++        if (!isset($this->result->rows[$this->position])) {
+             return false;
+@@ -204,3 +204,3 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
+
+-        return $this->rows[$this->position++][$columnIndex] ?? null;
++        return $this->result->rows[$this->position++][$columnIndex] ?? null;
+     }
+diff --git a/tests/Doctrine/Dbal2/DriverTest.php b/tests/Doctrine/Dbal2/DriverTest.php
+index 89ef8a8..48b3315 100644
+--- a/tests/Doctrine/Dbal2/DriverTest.php
++++ b/tests/Doctrine/Dbal2/DriverTest.php
+@@ -405,4 +405,86 @@ final class DriverTest extends TestCase
+     }
+
++    public function testUnbufferedReadClearsOnlyTheSuccessfulStatementId(): void
++    {
++        foreach ([true, false] as $direct) {
++            $connection = (new Driver())->connect(['path' => ':memory:', 'dbname' => 'omeka'], null, null, ['translator' => MYSQL_SHIM_TRANSLATOR, 'passthrough' => $direct]);
++            $connection->exec('CREATE TABLE stream_test (id INT AUTO_INCREMENT PRIMARY KEY, label VARCHAR(50))');
++            $connection->exec("INSERT INTO stream_test (label) VALUES ('first'), ('second')");
++            $connection->setAttribute(1000, false);
++            self::assertSame('1', $connection->lastInsertId());
++            try {
++                $connection->query('SELECT missing FROM stream_test');
++                self::fail('Opening a cursor with an unknown column must fail');
++            } catch (Exception $error) {
++                self::assertSame('42S22', $error->getSQLState());
++                self::assertSame('1', $connection->lastInsertId());
++            }
++            $statement = $connection->prepare('SELECT id FROM stream_test WHERE id > ? ORDER BY id');
++            $statement->execute([0]);
++            self::assertSame('0', $connection->lastInsertId());
++            self::assertNull($connection->errorCode());
++            self::assertSame(1, $statement->fetchColumn());
++            $statement->closeCursor();
++            self::assertSame('0', $connection->lastInsertId());
++            self::assertSame(1, $connection->query('SELECT LAST_INSERT_ID() FROM stream_test LIMIT 1')->fetchColumn());
++            $connection->setAttribute(1000, true);
++            self::assertSame(1, $connection->query('SELECT LAST_INSERT_ID()')->fetchColumn());
++            self::assertSame('0', $connection->lastInsertId());
++        }
++    }
++
++    public function testUnbufferedReadSupersedesTheFirstBatchResult(): void
++    {
++        $connection = self::driverConnection();
++        $connection->setAttribute(1000, false);
++        $batch = $connection->query("INSERT INTO item (title) VALUES ('a'); INSERT INTO item (title) VALUES ('b')");
++        $first = \WeakReference::create((new \ReflectionProperty($batch, 'result'))->getValue($batch));
++        self::assertSame('1', $connection->lastInsertId());
++        try {
++            $connection->query('SELECT missing FROM item');
++            self::fail('The failed read must preserve the open batch');
++        } catch (Exception $error) {
++            self::assertSame('42S22', $error->getSQLState());
++            self::assertSame('1', $connection->lastInsertId());
++        }
++        $stream = $connection->query('SELECT id FROM item');
++        self::assertSame('0', $connection->lastInsertId());
++        $batch->free();
++        self::assertNull($first->get());
++        self::assertSame('0', $connection->lastInsertId());
++        self::assertSame(1, $stream->fetchColumn());
++        $stream->free();
++        self::assertSame([[2]], $connection->engine()->query('SELECT LAST_INSERT_ID()')->rows);
++    }
++
++    public function testSwitchingBufferingReleasesBothResults(): void
++    {
++        $connection = self::driverConnection();
++        $connection->exec("INSERT INTO item (title) VALUES ('a'), ('b')");
++        $statement = $connection->query('SELECT id FROM item');
++        $result = new \ReflectionProperty($statement, 'result');
++        $cursor = new \ReflectionProperty($statement, 'cursor');
++        $old = \WeakReference::create($result->getValue($statement));
++        $connection->setAttribute(1000, false);
++        $statement->execute();
++        self::assertNull($old->get());
++        self::assertNull($result->getValue($statement));
++        $stream = \WeakReference::create($cursor->getValue($statement));
++        self::assertSame(1, $statement->fetchColumn());
++        $statement->free();
++        self::assertNull($stream->get());
++        self::assertFalse($statement->fetch());
++        $statement->execute();
++        $stream = \WeakReference::create($cursor->getValue($statement));
++        $connection->setAttribute(1000, true);
++        $statement->execute();
++        self::assertNull($stream->get());
++        self::assertSame([[1], [2]], $statement->fetchAllNumeric());
++        $last = \WeakReference::create($result->getValue($statement));
++        $statement->closeCursor();
++        self::assertNull($last->get());
++        $connection->engine()->pdo()->exec('DROP TABLE item');
++    }
++
+     public function testTheFirstInsertIdIsVisibleUntilTheBatchIsClosed(): void
+     {

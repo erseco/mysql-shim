@@ -52,7 +52,7 @@ for (const file of files) {
     data.results.forEach((request, i) => {
       const expected = reference.results[i];
       assert.equal(request.answers.length, expected.answers.length);
-      request.answers.forEach((answer, j) => assert.equal(answer, expected.answers[j], 'Request ' + i + ', SQL ' + j));
+      request.answers.forEach((answer, j) => assert.deepEqual(answer, expected.answers[j], 'Request ' + i + ', SQL ' + j));
       assert.equal(request.transaction, expected.transaction, 'Transaction ' + i);
       assert.deepEqual(request.errors, expected.errors);
       assert.deepEqual(request.stored, expected.stored);

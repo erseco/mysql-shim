@@ -1,7 +1,7 @@
 // Offline comparison. Positive reductions mean lower elapsed time or bytes.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { check, order } from "./blocks.mjs";
+import { check, order, verifyModules } from "./blocks.mjs";
 import { median, paired, stats } from "./stats.mjs";
 
 function summarize(path, baseline) {
@@ -24,12 +24,13 @@ function summarize(path, baseline) {
     assert.equal(row.metrics.warm_php_after_hook_ms.length, 3);
     assert.equal(row.activity.browser_errors, row.activity.sandbox_blocks);
     const source = sources.find(s => s.label === row.label);
+    verifyModules(source, row.activity.modules, row.activity.driver);
     const active = name => {
       const counters = row.activity[name];
       assert.equal(counters?.length, 4, name);
       assert.ok(counters.every(value => Number.isInteger(value) && value > 0));
     };
-    if (source.modules) active("driver_calls");
+    if (source.modules?.length) active("driver_calls");
     else assert.equal(row.activity.driver_calls, undefined);
     if (source.extension) {
       for (const name of ["connections", "scans", "classifications"]) active(name);
@@ -77,8 +78,9 @@ if (!compact) {
       const median = Object.fromEntries(Object.entries(metrics).map(([k, v]) => [k, v[label].median]));
       const out = { app, release, mode, rounds, baseline, label, median };
       for (const key of ["to_dashboard_ms", "warm_get_ms", "workflow_ms"]) {
-        const { n, mad, p95, per_second, pairs_lower, paired_reduction, paired_reduction_pct } = metrics[key][label];
-        out[key] = { n, mad, p95, per_second, pairs_lower, saved_ms: paired_reduction?.median,
+        const { n, mad, p95, per_second, pairs_lower, pairs_higher, pairs_equal,
+          paired_reduction, paired_reduction_pct } = metrics[key][label];
+        out[key] = { n, mad, p95, per_second, pairs_lower, pairs_higher, pairs_equal, saved_ms: paired_reduction?.median,
           saved_pct: paired_reduction_pct?.median, saved_mad_pct: paired_reduction_pct?.mad };
       }
       console.log(JSON.stringify(out, round));

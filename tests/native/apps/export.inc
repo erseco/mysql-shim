@@ -6,16 +6,16 @@ if (($_POST['mapping'] ?? '') === 'export') {
         throw new RuntimeException('An authenticated Omeka session is required.');
     }
     $export = new class (new Omeka\Entity\Job(), $services) extends EasyAdmin\Job\DatabaseBackup {
-        public function itemRows(callable $write): void
+        public function rows(string $table, callable $write): void
         {
             $this->logger = $this->getServiceLocator()->get('Omeka\Logger');
             $this->connection = $this->getServiceLocator()->get('Omeka\Connection');
-            $this->exportTableData('item', $write);
+            $this->exportTableData($table, $write);
         }
     };
     $facts = ['insert' => false, 'finished' => false];
     try {
-        $export->itemRows(static function (string $chunk) use (&$facts): void {
+        $export->rows('item', static function (string $chunk) use (&$facts): void {
             if (str_starts_with($chunk, 'INSERT INTO ')) {
                 $facts['insert'] = true;
             }
@@ -27,6 +27,7 @@ if (($_POST['mapping'] ?? '') === 'export') {
             && property_exists(\MysqlShim\Tests\Mysqlnd\Session::class, 'pulls')) {
             $facts['finished'] = \MysqlShim\Tests\Mysqlnd\Session::$pulls >= 2;
         }
+        /* LARGE_TABLE */
     } catch (Throwable $error) {
         $facts['exception'] = get_class($error);
         $facts['code'] = $error->getCode();

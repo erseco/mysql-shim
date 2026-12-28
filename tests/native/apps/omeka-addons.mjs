@@ -56,7 +56,19 @@ test("EasyAdmin exports the synthetic item table in PHP", async ({ page, baseURL
     items: [{ title: "Test export" }],
     "x-playground": { landingPage: "/admin" },
   });
-  expect(await addonRequest(page, "export")).toEqual([{ insert: true, finished: true }]);
+  const mode = EXPORT_MODE;
+  const expected = { insert: true, finished: true };
+  if (mode) Object.assign(expected, {
+    rows: 20000, batches: 40,
+    firstBatchPulls: mode === "stream" ? 500 : 0,
+    pulls: mode === "stream" ? 20001 : 0,
+  });
+  const answers = await addonRequest(page, "export");
+  const { rows, batches, firstBatchPulls, pulls, driver_code } = answers[0];
+  test.info().annotations.push({ type: "operation", description: JSON.stringify({
+    rows, batches, firstBatchPulls, pulls, driver_code,
+  }) });
+  expect(answers).toEqual([expected]);
 });
 
 test("Omeka provisions add-ons, uploads text and reopens a mapped item", async ({ page, baseURL }) => {

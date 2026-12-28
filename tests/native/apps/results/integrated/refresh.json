@@ -1,0 +1,387 @@
+{
+  "main": "5206cc70f68469a26dfb3e27e752ac932615236f",
+  "heads": {
+    "38": "d7ff8c281e720ca23b8832a15a1ec027fd0e347c",
+    "42": "a105b334103f286edee524b2c45f7c340082c470",
+    "44": "78478f9f29af769af458deb4254a974ed02e0e92",
+    "46": "e31190ed127adb0f06ed307a12adb90538012b22"
+  },
+  "dynamic": {
+    "nd-fixed": {
+      "bridge": {
+        "sha256": "2c6b7e9c6a0a2fe77206d23cea22c2bce099132ff8873581ff6ac0d565f2a7a6",
+        "bytes": 9121,
+        "gzip_bytes": 4352,
+        "brotli_bytes": 4227
+      },
+      "cli": "4375d6c303b83cbde61efcb9876c6673e2d03ff4a3d211c694b18ee36f9e9119",
+      "session": {
+        "sha256": "a13c6f6a1f2a8b5d3bfa965286397be2d4c9edf6eac1c85fd4eac50a75a5b096",
+        "bytes": 4727,
+        "gzip_bytes": 1679,
+        "brotli_bytes": 1579
+      },
+      "gzipWithSession": {
+        "mysqli": 90398,
+        "pdo_mysql": 68243,
+        "both": 97547,
+        "stockNode": 6199
+      },
+      "universalHarnessDelta": {
+        "bytes": 287700,
+        "gzip_bytes": 97332,
+        "brotli_bytes": 88252
+      },
+      "contractsPassed": {
+        "check": [
+          "chrome",
+          "chromium",
+          "chromium",
+          "firefox",
+          "node",
+          "node",
+          "webkit"
+        ],
+        "corpus": [
+          "chromium",
+          "node"
+        ]
+      },
+      "maintainedLines": {
+        "session": 122,
+        "c": 532,
+        "testJs": 686,
+        "enginePatch": 0
+      }
+    },
+    "cursor-fixed": {
+      "bridge": {
+        "sha256": "9654e95d9f8da3537380c3348fa0e0803f4cc55282471a6a75f148a0c1b9d9d5",
+        "bytes": 10275,
+        "gzip_bytes": 4801,
+        "brotli_bytes": 4728
+      },
+      "cli": "4ea7c7e5847424f690acb4b19f349bfad988fe15a7efe594f5bd5f34ea49358c",
+      "session": {
+        "sha256": "7bc38d15a57104a01e0683a9dbf53ea4ce107f755b5dac2bc971dd2fbc623f6b",
+        "bytes": 6084,
+        "gzip_bytes": 2104,
+        "brotli_bytes": 1997
+      },
+      "gzipWithSession": {
+        "mysqli": 91272,
+        "pdo_mysql": 69117,
+        "both": 98421,
+        "stockNode": 7073
+      },
+      "universalHarnessDelta": {
+        "bytes": 290508,
+        "gzip_bytes": 98210,
+        "brotli_bytes": 89123
+      },
+      "contractsPassed": {
+        "check": [
+          "chrome",
+          "chromium",
+          "chromium",
+          "firefox",
+          "node",
+          "node",
+          "webkit"
+        ],
+        "cursor": [
+          "chrome",
+          "chromium",
+          "chromium",
+          "firefox",
+          "node",
+          "node",
+          "webkit"
+        ],
+        "corpus": [
+          "chromium",
+          "node"
+        ]
+      },
+      "maintainedLines": {
+        "session": 155,
+        "c": 649,
+        "testJs": 686,
+        "enginePatch": 7
+      }
+    }
+  },
+  "pluginCI": {
+    "38": {
+      "run": 52288644987,
+      "jobs": 7,
+      "jobSeconds": 283
+    },
+    "42": {
+      "run": 52288966682,
+      "jobs": 1,
+      "jobSeconds": 696
+    },
+    "44": {
+      "run": 52288969621,
+      "jobs": 7,
+      "jobSeconds": 283
+    }
+  },
+  "replay": {
+    "arms": [
+      "combined-fixed",
+      "cursor-fixed",
+      "expr-fixed",
+      "nd-fixed",
+      "thin-fixed"
+    ],
+    "targets": [
+      "cli",
+      "node"
+    ],
+    "thinSession": "aaa00bdf28d4707b97c4d50ed31246a1fbd021db630b3cf801723b3a89ff7082",
+    "sessions": {
+      "FacturaScripts 2026.85": {
+        "statements": 10906,
+        "perArmAndTarget": {
+          "vsPrevious": 0,
+          "persistedTablesChanged": 0,
+          "vsMain": 0
+        }
+      },
+      "Omeka S 4.3.0": {
+        "statements": 1088,
+        "perArmAndTarget": {
+          "vsPrevious": 0,
+          "persistedTablesChanged": 0,
+          "vsMain": 118
+        }
+      },
+      "Moodle 4.5": {
+        "statements": 45142,
+        "perArmAndTarget": {
+          "vsPrevious": 0,
+          "persistedTablesChanged": 0,
+          "vsMain": 0
+        }
+      },
+      "Moodle 5.3": {
+        "statements": 42960,
+        "perArmAndTarget": {
+          "vsPrevious": 0,
+          "persistedTablesChanged": 0,
+          "vsMain": 0
+        }
+      }
+    },
+    "statementComparisons": 1000960
+  },
+  "writer": {
+    "cursor-fixed": {
+      "browsers": [
+        "chrome",
+        "chromium",
+        "firefox",
+        "webkit"
+      ],
+      "status": "PASS",
+      "rows": 20000,
+      "batches": 40,
+      "firstBatchPulls": 500,
+      "pulls": 20001
+    },
+    "nd-fixed": {
+      "browsers": [
+        "chrome",
+        "chromium",
+        "firefox",
+        "webkit"
+      ],
+      "status": "FAIL",
+      "driver_code": 1235
+    },
+    "thin-fixed": {
+      "browsers": [
+        "chrome",
+        "chromium",
+        "firefox",
+        "webkit"
+      ],
+      "status": "PASS",
+      "rows": 20000,
+      "batches": 40,
+      "firstBatchPulls": 500,
+      "pulls": 20001
+    }
+  },
+  "artifacts": {
+    "FacturaScripts 2026.85": {
+      "main": {
+        "core_zstd": 5048210,
+        "bytes": 26857148,
+        "gzip9": 12815502,
+        "brotli6": 11230760
+      },
+      "nd-fixed": {
+        "core_zstd": 5048210,
+        "bytes": 27129258,
+        "gzip9": 12906110,
+        "brotli6": 11313026
+      },
+      "expr-fixed": {
+        "core_zstd": 5035424,
+        "bytes": 27116472,
+        "gzip9": 12893324,
+        "brotli6": 11300240
+      },
+      "combined-fixed": {
+        "core_zstd": 5036012,
+        "bytes": 27142941,
+        "gzip9": 12905125,
+        "brotli6": 11311422
+      },
+      "cursor-fixed": {
+        "core_zstd": 5041001,
+        "bytes": 27124569,
+        "gzip9": 12899760,
+        "brotli6": 11306738
+      },
+      "allportable": {
+        "core_zstd": 5049066,
+        "bytes": 26858004,
+        "gzip9": 12816358,
+        "brotli6": 11231616
+      }
+    },
+    "Omeka S 4.3.0": {
+      "main": {
+        "core_zstd": 9985673,
+        "bytes": 37431624,
+        "gzip9": 19303414,
+        "brotli6": 17529729
+      },
+      "nd-fixed": {
+        "core_zstd": 9985673,
+        "bytes": 37609270,
+        "gzip9": 19371713,
+        "brotli6": 17591864
+      },
+      "expr-fixed": {
+        "core_zstd": 9985151,
+        "bytes": 37608748,
+        "gzip9": 19371191,
+        "brotli6": 17591342
+      },
+      "combined-fixed": {
+        "core_zstd": 9985627,
+        "bytes": 37635105,
+        "gzip9": 19382885,
+        "brotli6": 17602418
+      },
+      "cursor-fixed": {
+        "core_zstd": 9985699,
+        "bytes": 37611816,
+        "gzip9": 19372603,
+        "brotli6": 17592776
+      },
+      "allportable": {
+        "core_zstd": 9988361,
+        "bytes": 37434312,
+        "gzip9": 19306102,
+        "brotli6": 17532417
+      }
+    },
+    "Moodle 4.5": {
+      "main": {
+        "core_zstd": 37205461,
+        "bytes": 64798953,
+        "gzip9": 46559040,
+        "brotli6": 44780224
+      },
+      "nd-fixed": {
+        "core_zstd": 37205461,
+        "bytes": 65077032,
+        "gzip9": 46650030,
+        "brotli6": 44862703
+      },
+      "expr-fixed": {
+        "core_zstd": 37203545,
+        "bytes": 65075116,
+        "gzip9": 46648114,
+        "brotli6": 44860787
+      },
+      "combined-fixed": {
+        "core_zstd": 37204859,
+        "bytes": 65102414,
+        "gzip9": 46660649,
+        "brotli6": 44872695
+      },
+      "cursor-fixed": {
+        "core_zstd": 37206409,
+        "bytes": 65081866,
+        "gzip9": 46651881,
+        "brotli6": 44864535
+      },
+      "allportable": {
+        "core_zstd": 37206304,
+        "bytes": 64799796,
+        "gzip9": 46559883,
+        "brotli6": 44781067
+      }
+    },
+    "Moodle 5.3": {
+      "main": {
+        "core_zstd": 57274793,
+        "bytes": 84868285,
+        "gzip9": 66628372,
+        "brotli6": 64849556
+      },
+      "nd-fixed": {
+        "core_zstd": 57274793,
+        "bytes": 85146364,
+        "gzip9": 66719362,
+        "brotli6": 64932035
+      },
+      "expr-fixed": {
+        "core_zstd": 57277340,
+        "bytes": 85148911,
+        "gzip9": 66721909,
+        "brotli6": 64934582
+      },
+      "combined-fixed": {
+        "core_zstd": 57272837,
+        "bytes": 85170392,
+        "gzip9": 66728627,
+        "brotli6": 64940673
+      },
+      "cursor-fixed": {
+        "core_zstd": 57274180,
+        "bytes": 85149637,
+        "gzip9": 66719652,
+        "brotli6": 64932306
+      },
+      "allportable": {
+        "core_zstd": 57276250,
+        "bytes": 84869742,
+        "gzip9": 66629829,
+        "brotli6": 64851013
+      }
+    }
+  },
+  "limit": {
+    "arms": [
+      "cursor-fixed",
+      "thin-fixed"
+    ],
+    "limitMiB": 32,
+    "rows": 100000,
+    "bytesPerRow": 1024,
+    "php": "8.4.29",
+    "intSize": 8,
+    "sqlite": "3.55.0",
+    "mysqlndPulls": 100001,
+    "digest": "707bfd02baf156978050a0e124e223a9ff8f8f6948bfa9fe9179e20ee6f3bfb0"
+  },
+  "controlTree": "d31307a830a9d8b9f42a13e9b3907097ccd9e634"
+}

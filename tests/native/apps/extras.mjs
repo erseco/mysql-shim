@@ -9,7 +9,8 @@ import { read, rebuild, stage } from "./stage.mjs";
 const [, , source, output, assets, option] = process.argv;
 const { dir, path, metadata: meta, change, fixture, spec, save } = stage(source, output);
 assert.ok(meta.label && meta.mode === "normal");
-assert.ok(option === undefined || (option === "expire-hooks" && meta.app === "moodle" && meta.release.startsWith("4.5.")));
+assert.ok(option === undefined || (option === "expire-hooks" && meta.app === "moodle" && meta.release.startsWith("4.5.")) ||
+  (meta.app === "omeka-s" && ["buffer", "stream"].includes(option)));
 const local = name => read(new URL(name, import.meta.url));
 const hash = file => createHash("sha256").update(readFileSync(file)).digest("hex");
 if (meta.app === "moodle") {
@@ -60,7 +61,8 @@ if (meta.app === "moodle") {
     assert.equal(hash(file), digest, name);
     copyFileSync(file, join(target, name));
   }
-  const tests = fs ? local("./multi.mjs") : local("./omeka-addons.mjs").replace("BRIDGE_INPUTS", JSON.stringify(files));
+  const tests = fs ? local("./multi.mjs") : local("./omeka-addons.mjs").replace("BRIDGE_INPUTS", JSON.stringify(files))
+    .replace("EXPORT_MODE", JSON.stringify(option ?? null));
   writeFileSync(path(spec), read(path(spec)) + "\n" + tests);
   if (fs) {
     // Keep the dashboard report off the benchmark path. Test the current
@@ -80,12 +82,14 @@ if (meta.app === "moodle") {
     change(spec, last, last + "\nawait checkReport(/^\\s*0[.,]00/u, /^\\s*0[.,]00/u);");
   } else {
     const header = "header('Content-Type: application/json');";
-    change(fixture, header, local("./export.inc") + "\n" + local("./mapping.inc") + "\n" + header);
+    const writer = local("./export.inc").replace("/* LARGE_TABLE */", option ? local("./large-table.inc") : "");
+    change(fixture, header, writer + "\n" + local("./mapping.inc") + "\n" + header);
     execFileSync("php", ["-l", path(fixture)]);
   }
   execFileSync(process.execPath, ["--check", path(spec)]);
   meta.plugins = { files: files.map(([name]) => name), inputs_sha256: hash(new URL("./inputs.json", import.meta.url)) };
   if (!fs) meta.plugins.original_backup_constant = Boolean(meta.modules);
+  if (!fs && option) meta.plugins.export_mode = option;
   meta.spec_sha256 = hash(path(spec));
   meta.probe_sha256 = hash(path(fixture));
 }

@@ -20,6 +20,8 @@ export function paired(control, candidate) {
   assert.ok(control.length && control.length === candidate.length);
   const delta = control.map((value, i) => value - candidate[i]);
   const percent = control.every(x => x > 0) ? stats(delta.map((d, i) => 100 * d / control[i])) : null;
+  const lower = delta.filter(value => value > 0).length;
+  const higher = delta.filter(value => value < 0).length;
   return { paired_reduction: stats(delta), paired_reduction_pct: percent,
-    pairs_lower: delta.filter(value => value > 0).length };
+    pairs_lower: lower, pairs_higher: higher, pairs_equal: delta.length - lower - higher };
 }

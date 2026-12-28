@@ -1,5 +1,8 @@
 # Application-level findings
 
+These are historical observations from the original application experiment.
+See [the follow-up](COMPARISON.md) for new checks on the integrated main commit.
+
 All software, writes and state in this experiment are disposable. The
 [matched protocol](VARIANTS.md) lists the reproducible inputs, commit IDs
 and commands. The [initial two-arm pilot](README.md) uses different

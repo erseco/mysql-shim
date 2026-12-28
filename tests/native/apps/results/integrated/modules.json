@@ -1,0 +1,611 @@
+{
+  "scope": "Module and API verification only. No timing samples or application claims.",
+  "source": {
+    "main": "5206cc70f68469a26dfb3e27e752ac932615236f",
+    "p33": "b853f94f8cda19acdaca62733eefdd01264a355a",
+    "pr35": "af9c4f06087d6f8df4b334cfe8a3218f15d7883a",
+    "pr36": "313b6a0b4615e0f1d2a94c69719a9b7c809b0e59",
+    "pr38": "67e81375c1843a01a26e8b757941d4e6e31fea1c",
+    "pr42": "663a30e6b685ca54f331e75d56027538c18ea563",
+    "pr43": "99fb45996e8ff9fe4529e1040de12d9535f7d376",
+    "pr44": "3a2e169b619c7127789a6ee3a5dbc747a7d5348e",
+    "php_src": "ab4b18847bcc7bd11eaafb557ad8ba43410a4dc8",
+    "playground": "baf0247dacde173b27df990fe8b7bd1b93588cd6",
+    "php": "8.3.37",
+    "api": 20230831,
+    "plugin": "67e81375c1843a01a26e8b757941d4e6e31fea1c",
+    "harness": "3300a3be2b8d29d81e76f3723afd28b88007d6a8",
+    "packageLock": "4067147d32cb0724670d84df7e26f5e192e9b2486bdd2f2daaec9d8ecb84e3b9",
+    "weights": "7673a708cb2ea89dd62252b8aa51ee979884a0bd7cd655617528b549858e7349"
+  },
+  "compiler": "@php-wasm/compile-extension 3.1.72, Emscripten 4.0.19 -O2, upstream wasm-opt -Oz",
+  "moduleImage": "sha256:67dc48423369f80ceaceef6c826380bfdbc7c52cb093a8961b327e739a5a8906",
+  "node": "v26.15.1",
+  "zlib": "1.2.12",
+  "brotli": "1.2.1",
+  "modules": {
+    "mysqlnd": {
+      "module": {
+        "sha256": "a3e1c61996997430ae9aeae5ad13d84b3a86a08b1924316b2625a9a65330ef25",
+        "bytes": 146109,
+        "gzip9": 54738,
+        "brotli6": 49309
+      },
+      "manifest": {
+        "sha256": "477fbcdd3dbeb33d89b35dcecdc01aab21f6e22bfa3ee61273befa1cf89ad21b",
+        "bytes": 204,
+        "gzip9": 157,
+        "brotli6": 137
+      },
+      "imports": 163,
+      "sqliteImports": []
+    },
+    "mysqli": {
+      "module": {
+        "sha256": "39e1d3431bb6faa4f5bb256ce53f3fa257e83574038a41b672453e3ebf62bcad",
+        "bytes": 110396,
+        "gzip9": 29146,
+        "brotli6": 26591
+      },
+      "manifest": {
+        "sha256": "aed35f136bd2c5369b39428650700918ed0902bb7eed7d3e7f6eb636a4878ed2",
+        "bytes": 201,
+        "gzip9": 158,
+        "brotli6": 141
+      },
+      "imports": 263,
+      "sqliteImports": []
+    },
+    "pdo_mysql": {
+      "module": {
+        "sha256": "1bbc912ec6875d838d122944c73055e3cc9c3a7ba925b3ba0480493546f23d20",
+        "bytes": 16324,
+        "gzip9": 6988,
+        "brotli6": 6686
+      },
+      "manifest": {
+        "sha256": "d0ef3f5cd340b3d790c3d5fe1f2793fcc5f73a2ab3ae6b94917a7e5c4a306709",
+        "bytes": 210,
+        "gzip9": 161,
+        "brotli6": 141
+      },
+      "imports": 65,
+      "sqliteImports": []
+    },
+    "mysqlnd_bridge_42": {
+      "module": {
+        "sha256": "1c652e2af6ee0fb8b2cf662a9dc74eeebc462dcd4bb39ca19765a98a7ef229fa",
+        "bytes": 9121,
+        "gzip9": 4351,
+        "brotli6": 4234
+      },
+      "manifest": {
+        "sha256": "96dc99964b36dce2ed7c139012bc2edf118ad692e383282b4900c0ac450f3267",
+        "bytes": 228,
+        "gzip9": 168,
+        "brotli6": 152
+      },
+      "imports": 40,
+      "sqliteImports": []
+    },
+    "mysqlnd_bridge_44": {
+      "module": {
+        "sha256": "6852834f95fbe58ad7fab7cea5ec1c8e697514f57537b2c125e46f1df61f9f48",
+        "bytes": 10275,
+        "gzip9": 4800,
+        "brotli6": 4727
+      },
+      "manifest": {
+        "sha256": "96dc99964b36dce2ed7c139012bc2edf118ad692e383282b4900c0ac450f3267",
+        "bytes": 228,
+        "gzip9": 168,
+        "brotli6": 152
+      },
+      "imports": 41,
+      "sqliteImports": []
+    },
+    "mysql_sqlite_bridge_36": {
+      "module": {
+        "sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+        "bytes": 13727,
+        "gzip9": 6496,
+        "brotli6": 6237
+      },
+      "manifest": {
+        "sha256": "3b99122819d305b1a71738412e8df5ab676ffb450e5d4a5a9a0afd680c2e86ad",
+        "bytes": 180,
+        "gzip9": 142,
+        "brotli6": 126
+      },
+      "imports": 48,
+      "sqliteImports": [
+        "sqlite3_auto_extension",
+        "sqlite3_cancel_auto_extension"
+      ]
+    },
+    "mysql_sqlite_bridge_43": {
+      "module": {
+        "sha256": "25fc59dc1b3b70b9b6fb44b7d82cde69c9fc80bbe159537c2f8b9a7111d28e4e",
+        "bytes": 25598,
+        "gzip9": 11070,
+        "brotli6": 10470
+      },
+      "manifest": {
+        "sha256": "3b99122819d305b1a71738412e8df5ab676ffb450e5d4a5a9a0afd680c2e86ad",
+        "bytes": 180,
+        "gzip9": 142,
+        "brotli6": 126
+      },
+      "imports": 49,
+      "sqliteImports": [
+        "sqlite3_auto_extension",
+        "sqlite3_cancel_auto_extension"
+      ]
+    }
+  },
+  "variants": {
+    "36": {
+      "binaryAndManifest": {
+        "bytes": 13907,
+        "gzip9": 6638,
+        "brotli6": 6363
+      },
+      "enabler": {
+        "sha256": "08f03f8469ef3cfd1e3d2d313f5a9a731e4944952f80f644790a40d4bc1bd7ee",
+        "bytes": 4517,
+        "gzip9": 1760,
+        "brotli6": 1689
+      },
+      "installedPhpDeltaOverMain": {
+        "bytes": 657,
+        "gzip9": 221,
+        "brotli6": 203
+      }
+    },
+    "42": {
+      "session": {
+        "sha256": "0a7518c501a45778996de414a97a5ed0c1bbf36fed0a65508f0853ee9a703e70",
+        "bytes": 4443,
+        "gzip9": 1590,
+        "brotli6": 1492
+      },
+      "mysqli": {
+        "binaryAndManifests": {
+          "bytes": 266259,
+          "gzip9": 88718,
+          "brotli6": 80564
+        },
+        "withSession": {
+          "bytes": 270702,
+          "gzip9": 90308,
+          "brotli6": 82056
+        }
+      },
+      "pdo_mysql": {
+        "binaryAndManifests": {
+          "bytes": 172196,
+          "gzip9": 66563,
+          "brotli6": 60659
+        },
+        "withSession": {
+          "bytes": 176639,
+          "gzip9": 68153,
+          "brotli6": 62151
+        }
+      },
+      "both": {
+        "binaryAndManifests": {
+          "bytes": 282793,
+          "gzip9": 95867,
+          "brotli6": 87391
+        },
+        "withSession": {
+          "bytes": 287236,
+          "gzip9": 97457,
+          "brotli6": 88883
+        }
+      }
+    },
+    "43": {
+      "binaryAndManifest": {
+        "bytes": 25778,
+        "gzip9": 11212,
+        "brotli6": 10596
+      },
+      "enabler": {
+        "sha256": "65383020ddcaad8dc7e8de84c321a2a0544ac006ab8f3f51d947bcac3e049cd1",
+        "bytes": 6044,
+        "gzip9": 2285,
+        "brotli6": 2192
+      },
+      "installedPhpDeltaOverMain": {
+        "bytes": 1578,
+        "gzip9": 479,
+        "brotli6": 454
+      }
+    },
+    "44": {
+      "session": {
+        "sha256": "f8ed020604e0a44e9c5ab9e40c682b4e742979e9565f12fd2000c89f35b8c52b",
+        "bytes": 5800,
+        "gzip9": 2017,
+        "brotli6": 1910
+      },
+      "mysqli": {
+        "binaryAndManifests": {
+          "bytes": 267413,
+          "gzip9": 89167,
+          "brotli6": 81057
+        },
+        "withSession": {
+          "bytes": 273213,
+          "gzip9": 91184,
+          "brotli6": 82967
+        }
+      },
+      "pdo_mysql": {
+        "binaryAndManifests": {
+          "bytes": 173350,
+          "gzip9": 67012,
+          "brotli6": 61152
+        },
+        "withSession": {
+          "bytes": 179150,
+          "gzip9": 69029,
+          "brotli6": 63062
+        }
+      },
+      "both": {
+        "binaryAndManifests": {
+          "bytes": 283947,
+          "gzip9": 96316,
+          "brotli6": 87884
+        },
+        "withSession": {
+          "bytes": 289747,
+          "gzip9": 98333,
+          "brotli6": 89794
+        }
+      },
+      "cursorPatch": {
+        "sha256": "a7260cefc2883f3f1b75242f5ba6e2037b5e3efc6e16637e98738345e6f182eb",
+        "bytes": 1060,
+        "gzip9": 502,
+        "brotli6": 454
+      },
+      "installedPhpDeltaOverMain": {
+        "bytes": 250,
+        "gzip9": 63,
+        "brotli6": 66
+      }
+    }
+  },
+  "contracts": [
+    {
+      "pr": 42,
+      "target": "node",
+      "engine": "v26.15.1",
+      "mode": "jspi",
+      "backend": "stock",
+      "contract": "PASS PHP 8.3.37 mysqlnd 8.3.37 100 reopens"
+    },
+    {
+      "pr": 42,
+      "target": "chromium",
+      "engine": "161.0.8219.4",
+      "mode": "jspi",
+      "backend": "dynamic-both",
+      "contract": "PASS PHP 8.3.37 mysqlnd 8.3.37 100 reopens"
+    },
+    {
+      "pr": 42,
+      "target": "firefox",
+      "engine": "162.0.1",
+      "mode": "jspi",
+      "backend": "dynamic-both",
+      "contract": "PASS PHP 8.3.37 mysqlnd 8.3.37 100 reopens"
+    },
+    {
+      "pr": 42,
+      "target": "webkit",
+      "engine": "27.2",
+      "mode": "jspi",
+      "backend": "dynamic-both",
+      "contract": "PASS PHP 8.3.37 mysqlnd 8.3.37 100 reopens"
+    },
+    {
+      "pr": 42,
+      "target": "chrome",
+      "engine": "159.0.8154.113",
+      "mode": "jspi",
+      "backend": "dynamic-both",
+      "contract": "PASS PHP 8.3.37 mysqlnd 8.3.37 100 reopens"
+    },
+    {
+      "pr": 44,
+      "target": "node",
+      "engine": "v26.15.1",
+      "mode": "jspi",
+      "backend": "stock",
+      "contract": "PASS PHP 8.3.37 PDO and mysqli table cursors"
+    },
+    {
+      "pr": 44,
+      "target": "chromium",
+      "engine": "161.0.8219.4",
+      "mode": "jspi",
+      "backend": "dynamic-both",
+      "contract": "PASS PHP 8.3.37 PDO and mysqli table cursors"
+    },
+    {
+      "pr": 44,
+      "target": "firefox",
+      "engine": "162.0.1",
+      "mode": "jspi",
+      "backend": "dynamic-both",
+      "contract": "PASS PHP 8.3.37 PDO and mysqli table cursors"
+    },
+    {
+      "pr": 44,
+      "target": "webkit",
+      "engine": "27.2",
+      "mode": "jspi",
+      "backend": "dynamic-both",
+      "contract": "PASS PHP 8.3.37 PDO and mysqli table cursors"
+    },
+    {
+      "pr": 44,
+      "target": "chrome",
+      "engine": "159.0.8154.113",
+      "mode": "jspi",
+      "backend": "dynamic-both",
+      "contract": "PASS PHP 8.3.37 PDO and mysqli table cursors"
+    },
+    {
+      "target": "chromium",
+      "engine": "161.0.8219.4",
+      "mode": "jspi",
+      "backend": "dynamic-both-c",
+      "api": "mysqli",
+      "accelerator": {
+        "extension": "mysql_sqlite_bridge",
+        "version": "0.1.0-dev",
+        "php_api": 20230831,
+        "php_version": "8.3.37",
+        "sqlite_callbacks": true,
+        "scans": 12,
+        "classifications": 9,
+        "plain": 4,
+        "connections": 1,
+        "comparisons": 1,
+        "functions": 10,
+        "unicode": 4
+      }
+    },
+    {
+      "target": "chromium",
+      "engine": "161.0.8219.4",
+      "mode": "jspi",
+      "backend": "dynamic-both-u7",
+      "api": "mysqli",
+      "accelerator": {
+        "extension": "mysql_sqlite_bridge",
+        "version": "0.1.0-dev",
+        "php_api": 20230831,
+        "php_version": "8.3.37",
+        "sqlite_callbacks": true,
+        "scans": 12,
+        "classifications": 9,
+        "plain": 4,
+        "connections": 1,
+        "comparisons": 1,
+        "functions": 10,
+        "unicode": 1,
+        "native_unicode": 1,
+        "native_folds": 1
+      }
+    },
+    {
+      "target": "chromium",
+      "engine": "161.0.8219.4",
+      "mode": "jspi",
+      "backend": "dynamic-both-pdo-u7",
+      "api": "pdo_mysql",
+      "accelerator": {
+        "extension": "mysql_sqlite_bridge",
+        "version": "0.1.0-dev",
+        "php_api": 20230831,
+        "php_version": "8.3.37",
+        "sqlite_callbacks": true,
+        "scans": 12,
+        "classifications": 9,
+        "plain": 4,
+        "connections": 1,
+        "comparisons": 1,
+        "functions": 10,
+        "unicode": 1,
+        "native_unicode": 1,
+        "native_folds": 1
+      }
+    },
+    {
+      "pr": 42,
+      "target": "chromium",
+      "engine": "161.0.8219.4",
+      "mode": "jspi",
+      "backend": "dynamic-mysqli",
+      "api": "mysqli",
+      "loaded": {
+        "mysqlnd": "mysqlnd 8.3.37",
+        "mysqli": "8.3.37",
+        "mysqlnd_bridge": "0.1.0-dev"
+      }
+    },
+    {
+      "pr": 42,
+      "target": "chromium",
+      "engine": "161.0.8219.4",
+      "mode": "jspi",
+      "backend": "dynamic-pdo_mysql",
+      "api": "pdo_mysql",
+      "loaded": {
+        "mysqlnd": "mysqlnd 8.3.37",
+        "pdo_mysql": "8.3.37",
+        "mysqlnd_bridge": "0.1.0-dev"
+      }
+    },
+    {
+      "pr": 44,
+      "target": "chromium",
+      "engine": "161.0.8219.4",
+      "mode": "jspi",
+      "backend": "dynamic-mysqli",
+      "api": "mysqli",
+      "loaded": {
+        "mysqlnd": "mysqlnd 8.3.37",
+        "mysqli": "8.3.37",
+        "mysqlnd_bridge": "0.1.0-dev"
+      }
+    },
+    {
+      "pr": 44,
+      "target": "chromium",
+      "engine": "161.0.8219.4",
+      "mode": "jspi",
+      "backend": "dynamic-pdo_mysql",
+      "api": "pdo_mysql",
+      "loaded": {
+        "mysqlnd": "mysqlnd 8.3.37",
+        "pdo_mysql": "8.3.37",
+        "mysqlnd_bridge": "0.1.0-dev"
+      }
+    },
+    {
+      "pr": 42,
+      "target": "chromium",
+      "engine": "161.0.8219.4",
+      "mode": "asyncify",
+      "backend": "static-both",
+      "contract": "PASS PHP 8.3.37 mysqlnd 8.3.37 100 reopens"
+    },
+    {
+      "pr": 42,
+      "target": "firefox",
+      "engine": "162.0.1",
+      "mode": "asyncify",
+      "backend": "static-both",
+      "contract": "PASS PHP 8.3.37 mysqlnd 8.3.37 100 reopens"
+    },
+    {
+      "pr": 42,
+      "target": "webkit",
+      "engine": "27.2",
+      "mode": "asyncify",
+      "backend": "static-both",
+      "contract": "PASS PHP 8.3.37 mysqlnd 8.3.37 100 reopens"
+    },
+    {
+      "pr": 42,
+      "target": "chrome",
+      "engine": "159.0.8154.113",
+      "mode": "asyncify",
+      "backend": "static-both",
+      "contract": "PASS PHP 8.3.37 mysqlnd 8.3.37 100 reopens"
+    },
+    {
+      "pr": 42,
+      "target": "safari",
+      "engine": "26.4",
+      "mode": "asyncify",
+      "backend": "static-both",
+      "contract": "PASS PHP 8.3.37 mysqlnd 8.3.37 100 reopens"
+    }
+  ],
+  "distributionScope": "Sum of separately compressed files. The session is pristine. Optional installed PHP file deltas are separate. Application loader glue, telemetry and archives are excluded.",
+  "cli": {
+    "php": "8.4.29",
+    "sqlite": "3.55.0",
+    "phpApi": 20240924,
+    "weights": "36d71b765c524a87010b92448d510699317b1e9ee4119c922b2e581e2f2446ef",
+    "labelsChecked": 67,
+    "scalarsChecked": 1112064,
+    "contracts": [
+      {
+        "opcache": 0,
+        "contract": "PASS PHP 8.4.29 mysqlnd 8.4.29 100 reopens"
+      },
+      {
+        "opcache": 1,
+        "contract": "PASS PHP 8.4.29 mysqlnd 8.4.29 100 reopens"
+      }
+    ],
+    "accelerator": {
+      "sha256": "70ee3648148af619596f02646efc70280c800de37f99d162c0ab483013844aa9",
+      "bytes": 72744,
+      "gzip9": 16966,
+      "brotli6": 15926
+    },
+    "plugin": {
+      "sha256": "00e1ee2e5ca6cd630475d6d591fa3e1d0b63e4a9951c6e7c18605c079f90f154",
+      "bytes": 54976,
+      "gzip9": 7509,
+      "brotli6": 6956
+    }
+  },
+  "runtimes": {
+    "stockAsyncify": {
+      "js": {
+        "sha256": "cec61ee834f9b74a79cae87e873844e978bb7a344376a030e9bd2833b555a615",
+        "bytes": 269518,
+        "gzip9": 60662,
+        "brotli6": 57075
+      },
+      "wasm": {
+        "sha256": "90d7ba00ddd53b26cb4e0c01e71f9dcc8d6ffe430352dca5d87a9f5c6123a00c",
+        "bytes": 18320925,
+        "gzip9": 7023592,
+        "brotli6": 5981158
+      }
+    },
+    "stockJspi": {
+      "js": {
+        "sha256": "73573ca1d50daf2c1008c1d1048004703a7ed48399fa87a02ebdb746d69f1dde",
+        "bytes": 308156,
+        "gzip9": 68354,
+        "brotli6": 64440
+      },
+      "wasm": {
+        "sha256": "a972cfc5352ecd7b4bd8b93f23cbf5f2cc6bf4139165a2a6cef2d59e86032bee",
+        "bytes": 18067183,
+        "gzip9": 6975532,
+        "brotli6": 5953231
+      }
+    },
+    "customAsyncify": {
+      "js": {
+        "sha256": "c14fe90ba46d9990723d0660f5e8f37691199ff5b6f3881a3534895dd1c1a3a2",
+        "bytes": 207503,
+        "gzip9": 53505,
+        "brotli6": 50542
+      },
+      "wasm": {
+        "sha256": "0d6f1c52bf39fa1a2494fb9b27bbd94d130d954ea86816b0b9b351064847ca9d",
+        "bytes": 18609600,
+        "gzip9": 7114991,
+        "brotli6": 6056782
+      }
+    }
+  },
+  "blocked": [
+    {
+      "pr": 42,
+      "target": "safari",
+      "engine": "26.4",
+      "requestedMode": "jspi",
+      "selectedMode": "asyncify",
+      "backend": "dynamic-both",
+      "status": "BLOCKED",
+      "reason": "External PHP extensions require JSPI. Asyncify is only supported for PHP.wasm bundled extensions."
+    }
+  ]
+}

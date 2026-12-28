@@ -1,0 +1,21 @@
+--- a/sw.js
++++ b/sw.js
+@@ -586,6 +586,18 @@
+       runtimeId,
+       scopeId,
+     }).catch((error) => buildErrorResponse(formatErrorDetail(error)));
++
++    // Isolated Firefox host check. Follow only the two empty save responses.
++    if (event.request.method === "POST" && event.request.mode === "navigate" &&
++        response.status === 200 && !response.headers.has("location")) {
++      const match = /^0;\s*((?:EditFabricante|EditFacturaCliente)\?code=[a-zA-Z0-9_-]+&action=save-ok)$/u.exec(response.headers.get("refresh") ?? "");
++      if (match) {
++        const target = new URL(match[1], url);
++        if (target.pathname === url.pathname && (await response.clone().text()) === "") {
++          return Response.redirect(target, 303);
++        }
++      }
++    }
+
+     const locationScopedResponse = rewriteScopedLocation(response, {
+       origin: url.origin,
