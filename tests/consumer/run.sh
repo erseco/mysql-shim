@@ -42,7 +42,7 @@ NAME=$("$PHP" -r '
 ' "$WORK" "$SHA" "$ROOT")
 
 composer() {
-  COMPOSER_HOME="$PROJECT.home" COMPOSER_CACHE_DIR="$PROJECT.cache" "$PHP" "$COMPOSER_BIN" --no-interaction --no-progress --working-dir="$PROJECT" "$@" >> "$PROJECT.log" 2>&1 \
+  COMPOSER_HOME="$PROJECT.home" COMPOSER_CACHE_DIR="$PROJECT.cache" "$PHP" "$COMPOSER_BIN" --no-interaction --working-dir="$PROJECT" "$@" >> "$PROJECT.log" 2>&1 \
     || { cat "$PROJECT.log"; echo "FAIL $MODE: composer $*"; exit 1; }
 }
 files() { (cd "$PROJECT/vendor" && find . -type f -exec cksum {} + | sort); }
