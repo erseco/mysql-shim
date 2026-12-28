@@ -1,8 +1,9 @@
 # Opt-in browser application experiments
 
-See the [comparison after the main integration](COMPARISON.md) for updated
-inputs, real application checks, request capture, streaming and the
-[architecture decision](../../../docs/adr/0003-keep-the-portable-engine.md).
+Start with the [controlled results and commands](CONTROLLED.md) and the
+[accepted decision](../../../docs/adr/0003-keep-the-portable-engine.md).
+The [compatibility checks](COMPARISON.md) and pilot below retain their original
+inputs. Only historical comparisons require optional native modules.
 
 The stock Playground, host application sources and released bridge stay unchanged.
 Use trusted, disposable builds only. The generated copies serve test-only PHP fixtures,

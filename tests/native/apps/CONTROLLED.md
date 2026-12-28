@@ -1,19 +1,33 @@
-# Portable PHP and mysqlnd on integrated main
+# Controlled Playground results on integrated main
 
-**Review snapshot, 28 December 2026.** Prefer portable PHP and the #46 cursor.
-The first ten matched Chromium rounds per application show no clear overall
-advantage for mysqlnd. Its paired workflow savings relative to P1 were
-−0.27% on Moodle, −0.06% on Omeka S and +0.36% on FacturaScripts. Each
-is smaller than the corresponding MAD. #41 reduced the cost of expression
-handling on FacturaScripts. Its 2.84% paired workflow saving in this sample
-still has an interval crossing zero. Keep the SQL, export and browser findings
-separate. No production code is changed here.
+**[Decision](../../../docs/adr/0003-keep-the-portable-engine.md) on 28 December 2026.**
+Keep portable PHP and the opt-in #46 cursor. The closed mysqlnd experiments
+demonstrated official client compatibility. Retain their evidence only.
+Separately, recommend #41 for a small, measured saving during FacturaScripts
+installation. This report changes no production code and works without #41.
 
-The first sample contains 120 complete workflows and 360 warm requests.
-A fixed extension to 32 rounds per application is in progress to check those
-intervals and balance the four positions. The separate full Moodle installer
-and cross-browser matrix will be added to this draft. The following tables
-use only the completed, checked observations.
+* In 32 matched rounds per application, mysqlnd alone saved 0.84% on
+  Moodle 5.3, cost 0.71% on Omeka S and cost 0.25% on FacturaScripts.
+  The paired scatter exceeds every one of those differences. With #41
+  on both sides, the differences stayed below 0.7% in absolute terms.
+  None of the corresponding workflow intervals excludes zero.
+* #41 saved 126 ms in the FacturaScripts installation phase (5.05%,
+  23/32 faster, MAD 3.92 points, interval +0.71 to +6.49%).
+  With the official client it saved 96 ms in the same phase (3.44%,
+  25/32 faster). The entire portable invoice workflow saved a paired
+  median of 60 ms (0.70%, MAD 1.62 points). Treat that total as inconclusive.
+  The [SQL and phase measurements](#sql-replay) explain the narrower gain.
+* Avoiding `fetchAll()` reduced the live Zend peak increment for 20,000
+  ordered rows from 30,471,552 to 7,224 bytes without changing the digest.
+  The [export checks](#streaming-and-exports) cover the portable writer and
+  the remaining native limitations.
+
+The [first ten rounds](https://github.com/erseco/mysql-shim/blob/466e7c278e12dc4470eb2fed7700270dc2aa78d8/tests/native/apps/results/integrated/timing.jsonl)
+contributed 120 workflows and 360 warm requests. The fixed 22-round extension
+added 264 and 792 respectively. Totals are **384 workflows and 1,152 warm
+requests** across three hosts and four variants. The separate installer,
+400 retained SQL sessions, 2,700 export reads and 120 EasyAdmin table writes
+have their own denominators.
 
 ## What ran
 
@@ -42,6 +56,10 @@ The mysqlnd arms use the corresponding PHP files verbatim. No accelerator was lo
   CLI PHP 8.4.29 / SQLite 3.55.0 and WASM PHP 8.3.37 / SQLite 3.51.0
   reported eight-byte integers. The [module recipe](https://github.com/erseco/mysql-shim/tree/a105b334103f286edee524b2c45f7c340082c470/tests/native/mysqlnd-wasm)
   uses Emscripten 4.0.19, `-O2` and `wasm-opt -Oz`.
+  Chromium ran stock JSPI with OPcache file cache only. Moodle used 512 MiB
+  and TRUNCATE/OFF, Omeka 256 MiB and WAL/FULL, FacturaScripts 256 MiB and
+  DELETE/FULL. Headers and observations retain the complete runtime settings,
+  application revisions and worker, package and fixture hashes.
 * One active timing task per machine, exclusive advisory file lock. The
   [load log](results/controlled/load.csv) records sampled CPU use, 100% per
   core. We retained the [five-round SQL pilot](results/controlled/pilot.csv)
@@ -54,19 +72,24 @@ The mysqlnd arms use the corresponding PHP files verbatim. No accelerator was lo
   wall/monotonic discrepancy, other test processes at 120%, outside CPU
   at 500% or two successive samples at 300% outside. A failed operation
   stays a failure. The earlier export series recorded total load only.
+  Two [SQL blocks](results/controlled/excluded.csv) exceeded the CPU limits
+  in round five on Moodle 4.5 and 5.3. We repeated all ten observations
+  in each block, including both runtimes, in the original order.
 * Positive percentages mean less elapsed time. Subtract each candidate
   time from the corresponding control, divide by that control and take
   the median. MAD is the median absolute distance to the median. For ten
   pairs, observations two and nine in sorted order give a 97.85% sign
   interval for the median under independent sampling. Treat the interval
   as descriptive on this one machine. No claim when scatter exceeds the
-  effect. Only the 30 warm observations support the reported nearest-rank
-  p95. Use one median per cold context for paired warm comparisons.
+  effect. The corresponding bounds are ranks 6 and 17 of 22 (98.31%)
+  and ranks 10 and 23 of 32 (97.99%). There is no adjustment for multiple
+  comparisons. Report nearest-rank p95 for 20 or more observations.
+  Use one median per cold context for paired warm comparisons.
 
 ## Chromium workflows
 
-[Raw samples](results/integrated/timing.jsonl) cover ten starts per arm
-and host. Each block uses one fresh context for the authenticated request
+[Raw samples](results/integrated/timing.jsonl) cover 32 rounds per arm
+and host. Each observation uses one fresh context for the authenticated request
 probe and another for the business workflow, both with persistence and
 reopening. The clock runs from just before boot through the final application
 assertion. [Test boundaries](README.md#initial-pilot-protocol) describe
@@ -74,6 +97,16 @@ the gradebook, multilingual items and posted sales invoice. The readiness
 checks include polling. Dashboard means elapsed from cold boot. Warm is an
 uncached authenticated GET. Do not add these overlapping or separate clocks.
 Moodle restores the normal snapshot here. All times are ms.
+
+The four arms ran sequentially in a balanced order. Each second round reverses
+the preceding round. Every arm occupies each position eight times per host.
+The [excluded observations](results/controlled/excluded-primary.jsonl)
+retain all 56 workflows in seven two-round blocks above the external CPU
+limit. Four blocks were Omeka S (including a replacement), three were
+FacturaScripts and none were Moodle. This excludes 8, 6 and 0 attempted
+pairs respectively from each contrast. Entire blocks were repeated with the
+same order. All functional assertions passed even in the excluded blocks.
+No retained workflow pairs tied.
 
 The host recorded the PHP hash, client extensions, backend counters and
 database settings. A mismatched driver or zero bridge calls invalidates
@@ -93,67 +126,145 @@ Those clocks have their own fixtures and never enter workflow totals.
 
 | Playground | Arm | To dashboard | Warm | Warm p95 | Write | Read | Complex | Workflow | p95 | MAD |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Moodle 5.3 | P1 | 5783.6 | 236.3 | 537.2 | 120.1 | 64.3 | 386.0 | 13650.5 | — | 331.0 |
-| Moodle 5.3 | P2 | 5786.5 | 241.3 | 540.1 | 191.7 | 62.2 | 385.5 | 14344.5 | — | 560.4 |
-| Moodle 5.3 | M1 | 6781.7 | 230.2 | 543.1 | 216.9 | 61.5 | 386.1 | 14026.5 | — | 594.0 |
-| Moodle 5.3 | M2 | 6766.7 | 181.9 | 536.7 | 172.5 | 66.5 | 385.9 | 13831.7 | — | 706.3 |
-| Omeka S | P1 | 2714.9 | 58.1 | 79.1 | 839.6 | 37.5 | 101.1 | 8511.7 | — | 140.8 |
-| Omeka S | P2 | 2637.7 | 57.9 | 78.6 | 589.4 | 37.7 | 102.4 | 8425.5 | — | 54.2 |
-| Omeka S | M1 | 2935.3 | 37.8 | 226.4 | 839.2 | 38.7 | 101.9 | 8476.7 | — | 85.9 |
-| Omeka S | M2 | 2648.5 | 38.7 | 80.7 | 835.3 | 37.5 | 103.5 | 8402.6 | — | 60.2 |
-| FacturaScripts | P1 | 3459.9 | 21.6 | 22.5 | 300.7 | 12.0 | 191.9 | 8622.7 | — | 42.5 |
-| FacturaScripts | P2 | 3085.4 | 21.5 | 26.5 | 302.4 | 12.3 | 191.1 | 8432.1 | — | 184.2 |
-| FacturaScripts | M1 | 3457.6 | 21.9 | 23.1 | 305.1 | 13.5 | 193.0 | 8599.4 | — | 60.7 |
-| FacturaScripts | M2 | 3283.9 | 22.2 | 23.8 | 304.0 | 13.6 | 191.1 | 8277.1 | — | 105.1 |
+| Moodle 5.3 | P1 | 6790.3 | 267.9 | 545.7 | 167.7 | 79.1 | 390.8 | 14981.1 | 17768.5 | 1127.0 |
+| Moodle 5.3 | P2 | 6792.4 | 273.4 | 584.9 | 189.8 | 92.9 | 388.5 | 15200.4 | 17523.7 | 711.0 |
+| Moodle 5.3 | M1 | 6794.3 | 285.3 | 614.6 | 198.1 | 82.1 | 392.9 | 14956.9 | 17436.5 | 964.4 |
+| Moodle 5.3 | M2 | 6796.2 | 295.5 | 666.1 | 193.9 | 125.2 | 388.0 | 15472.5 | 18053.6 | 876.9 |
+| Omeka S | P1 | 3146.4 | 42.9 | 79.1 | 622.6 | 39.6 | 105.5 | 8994.7 | 10569.9 | 460.7 |
+| Omeka S | P2 | 3137.9 | 41.1 | 78.7 | 337.3 | 40.2 | 105.3 | 8840.8 | 10240.8 | 415.8 |
+| Omeka S | M1 | 2945.0 | 46.8 | 227.6 | 616.8 | 39.9 | 104.5 | 8986.8 | 10378.8 | 525.8 |
+| Omeka S | M2 | 2674.0 | 43.6 | 116.6 | 835.0 | 41.6 | 107.2 | 8988.4 | 10861.2 | 585.7 |
+| FacturaScripts | P1 | 3459.6 | 21.8 | 26.1 | 301.4 | 12.1 | 191.5 | 8657.1 | 9410.5 | 64.9 |
+| FacturaScripts | P2 | 3136.2 | 22.6 | 31.8 | 302.9 | 12.3 | 191.5 | 8634.1 | 9252.9 | 55.8 |
+| FacturaScripts | M1 | 3460.5 | 22.3 | 30.9 | 302.5 | 13.6 | 192.2 | 8701.4 | 9307.7 | 141.7 |
+| FacturaScripts | M2 | 3448.3 | 23.1 | 29.7 | 303.0 | 13.6 | 192.3 | 8608.3 | 9224.9 | 169.7 |
 
 | Playground | Comparison | Saved ms | Saved % | MAD pp | Faster/slower | Median interval % |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Moodle 5.3 | P2 vs P1 | -57.7 | -0.42 | 7.81 | 3/7 | -11.76 to +7.80 |
-| Moodle 5.3 | M1 vs P1 | -40.5 | -0.27 | 4.86 | 5/5 | -10.18 to +6.03 |
-| Moodle 5.3 | M2 vs P1 | -283.3 | -2.09 | 8.07 | 5/5 | -10.81 to +10.17 |
-| Moodle 5.3 | M2 vs P2 | +288.9 | +2.14 | 3.57 | 7/3 | -6.88 to +5.92 |
-| Moodle 5.3 | M2 vs M1 | -21.0 | -0.17 | 5.84 | 5/5 | -7.93 to +7.26 |
-| Omeka S | P2 vs P1 | +28.0 | +0.32 | 1.13 | 6/4 | -7.24 to +4.48 |
-| Omeka S | M1 vs P1 | -5.5 | -0.06 | 2.32 | 5/5 | -1.74 to +8.20 |
-| Omeka S | M2 vs P1 | +37.7 | +0.45 | 1.47 | 7/3 | -1.71 to +9.53 |
-| Omeka S | M2 vs P2 | +48.5 | +0.58 | 1.41 | 6/4 | -1.80 to +8.92 |
-| Omeka S | M2 vs M1 | +116.9 | +1.38 | 2.95 | 6/4 | -2.77 to +4.01 |
-| FacturaScripts | P2 vs P1 | +246.8 | +2.84 | 1.49 | 7/3 | -0.27 to +4.51 |
-| FacturaScripts | M1 vs P1 | +30.9 | +0.36 | 1.19 | 6/4 | -1.52 to +2.23 |
-| FacturaScripts | M2 vs P1 | +358.4 | +4.17 | 1.14 | 8/2 | -1.20 to +5.48 |
-| FacturaScripts | M2 vs P2 | +52.3 | +0.63 | 1.90 | 6/4 | -4.06 to +5.25 |
-| FacturaScripts | M2 vs M1 | +311.0 | +3.62 | 1.63 | 8/2 | -0.07 to +5.56 |
+| Moodle 5.3 | P2 vs P1 | -60.3 | -0.42 | 4.91 | 13/19 | -6.92 to +2.64 |
+| Moodle 5.3 | M1 vs P1 | +128.5 | +0.84 | 3.99 | 19/13 | -2.12 to +3.32 |
+| Moodle 5.3 | M2 vs P1 | -213.6 | -1.31 | 6.18 | 13/19 | -7.81 to +1.15 |
+| Moodle 5.3 | M2 vs P2 | +104.6 | +0.69 | 4.10 | 19/13 | -3.62 to +3.43 |
+| Moodle 5.3 | M2 vs M1 | -141.7 | -0.90 | 4.73 | 13/19 | -4.95 to +3.27 |
+| Omeka S | P2 vs P1 | +2.7 | +0.03 | 1.34 | 16/16 | -0.61 to +1.67 |
+| Omeka S | M1 vs P1 | -60.0 | -0.71 | 3.71 | 14/18 | -3.22 to +2.89 |
+| Omeka S | M2 vs P1 | -5.0 | -0.06 | 5.47 | 16/16 | -5.71 to +1.56 |
+| Omeka S | M2 vs P2 | -7.9 | -0.09 | 5.34 | 16/16 | -6.53 to +2.16 |
+| Omeka S | M2 vs M1 | -89.6 | -1.01 | 4.71 | 15/17 | -4.29 to +1.94 |
+| FacturaScripts | P2 vs P1 | +60.0 | +0.70 | 1.62 | 21/11 | -0.19 to +2.75 |
+| FacturaScripts | M1 vs P1 | -21.8 | -0.25 | 1.19 | 14/18 | -1.23 to +0.72 |
+| FacturaScripts | M2 vs P1 | +203.5 | +2.33 | 2.76 | 22/10 | -0.45 to +4.12 |
+| FacturaScripts | M2 vs P2 | +17.3 | +0.20 | 1.45 | 17/15 | -0.82 to +1.62 |
+| FacturaScripts | M2 vs M1 | +201.8 | +2.28 | 2.24 | 24/8 | +0.26 to +4.38 |
+
+### Interpreting the pairs
+
+The first ten **M1 vs P1** savings were −0.27% on Moodle, −0.06% on Omeka
+and +0.36% on FacturaScripts. The MAD exceeded the difference in each case.
+In all 32 rounds the plugin comparisons with the same PHP engine still
+span zero. The positive FacturaScripts **M2 vs M1** interval compares two
+mysqlnd runs. It measures the change in PHP, and the 22 additional rounds
+alone span zero.
+
+For #41, subtract within the same round before taking the median. On Omeka
+this gives +2.7 ms even though the two individual workflow medians differ
+by 154 ms. A positive entry below means a faster P2. Each warm pair compares
+the medians of its three GETs. Positive memory deltas mean **more** bytes
+on P2. Each delta is the median of 32 paired observations.
+
+| Playground | To dashboard, saved ms and interval % | Warm GET, saved ms and interval % | Δ sampled PHP bytes | Δ linear heap bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Moodle 5.3 | +4.3 [−0.39, +0.51] | −2.3 [−9.54, +7.81] | 0 | 0 |
+| Omeka S | +54.0 [−0.02, +13.56] | +1.7 [−1.62, +10.98] | +19,372 | 0 |
+| FacturaScripts | +212.1 [−0.07, +9.83] | −0.2 [−8.80, +1.25] | 0 | 0 |
+
+Only the FacturaScripts install timer among the portable browser clocks
+had an interval entirely above zero. The saving was 5.22% in the first
+ten (9/10 faster) and 5.05% in the further 22 (14/22, interval −5.23 to
++9.54%). Treat the pooled result as a specific secondary finding. The
+extension alone is too variable to establish it independently.
+
+<details>
+<summary>First ten rounds and the 22 additional rounds</summary>
+
+| Playground | Comparison | First 10 | Further 22 | All 32 | Further 22 interval % |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Moodle 5.3 | P2 vs P1 | -0.42% | -0.45% | -0.42% | -6.92 to +2.77 |
+| Moodle 5.3 | M1 vs P1 | -0.27% | +1.50% | +0.84% | -7.29 to +3.41 |
+| Moodle 5.3 | M2 vs P1 | -2.09% | -1.31% | -1.31% | -10.65 to +1.15 |
+| Moodle 5.3 | M2 vs P2 | +2.14% | +0.35% | +0.69% | -4.24 to +1.53 |
+| Moodle 5.3 | M2 vs M1 | -0.17% | -1.64% | -0.90% | -5.23 to +3.75 |
+| Omeka S | P2 vs P1 | +0.32% | -0.06% | +0.03% | -0.75 to +3.55 |
+| Omeka S | M1 vs P1 | -0.06% | -1.24% | -0.71% | -4.67 to +3.24 |
+| Omeka S | M2 vs P1 | +0.45% | -1.66% | -0.06% | -9.04 to +3.02 |
+| Omeka S | M2 vs P2 | +0.58% | -1.88% | -0.09% | -9.13 to +2.73 |
+| Omeka S | M2 vs M1 | +1.38% | -2.01% | -1.01% | -9.61 to +5.59 |
+| FacturaScripts | P2 vs P1 | +2.84% | +0.35% | +0.70% | -0.75 to +1.70 |
+| FacturaScripts | M1 vs P1 | +0.36% | -0.38% | -0.25% | -1.70 to +0.73 |
+| FacturaScripts | M2 vs P1 | +4.17% | +1.50% | +2.33% | -1.28 to +3.69 |
+| FacturaScripts | M2 vs P2 | +0.63% | +0.16% | +0.20% | -0.97 to +1.62 |
+| FacturaScripts | M2 vs M1 | +3.62% | +1.82% | +2.28% | -0.28 to +4.52 |
+
+</details>
+
+<details>
+<summary>Startup, first request, reopening, peak memory and transferred bytes</summary>
 
 | Playground | Arm | Runtime | Install or snapshot | Login | To dashboard | Reopen | First GET | PHP MiB | WASM MiB | Payload bytes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Moodle 5.3 | P1 | 1171.1 | 30.5 | 201.0 | 5783.6 | 4725.7 | 201.9 | 40.87 | 267.6 | 66,628,028 |
-| Moodle 5.3 | P2 | 1227.2 | 30.0 | 173.0 | 5786.5 | 4723.4 | 192.3 | 40.87 | 267.6 | 66,629,918 |
-| Moodle 5.3 | M1 | 1205.4 | 27.0 | 181.5 | 6781.7 | 4712.9 | 212.1 | 43.90 | 242.8 | 66,719,028 |
-| Moodle 5.3 | M2 | 1171.4 | 29.0 | 191.5 | 6766.7 | 4714.3 | 246.0 | 43.90 | 237.9 | 66,720,918 |
-| Omeka S | P1 | 1279.8 | 544.9 | 128.1 | 2714.9 | 1863.7 | 77.0 | 15.75 | 117.0 | 19,305,991 |
-| Omeka S | P2 | 1199.7 | 545.3 | 129.6 | 2637.7 | 1865.1 | 78.0 | 15.87 | 117.0 | 19,304,718 |
-| Omeka S | M1 | 1273.1 | 515.2 | 129.3 | 2935.3 | 1858.1 | 77.4 | 17.26 | 119.4 | 19,374,292 |
-| Omeka S | M2 | 1249.0 | 515.6 | 128.8 | 2648.5 | 1863.6 | 77.3 | 16.60 | 119.4 | 19,373,019 |
-| FacturaScripts | P1 | 59.8 | 2506.9 | 148.6 | 3459.9 | 845.8 | 22.3 | 14.85 | 76.8 | 12,816,440 |
-| FacturaScripts | P2 | 63.4 | 2389.4 | 172.3 | 3085.4 | 835.4 | 22.1 | 14.85 | 76.8 | 12,803,857 |
-| FacturaScripts | M1 | 65.6 | 2469.8 | 150.1 | 3457.6 | 839.6 | 22.6 | 15.37 | 92.2 | 12,907,050 |
-| FacturaScripts | M2 | 64.9 | 2418.6 | 142.4 | 3283.9 | 831.4 | 23.3 | 15.37 | 92.2 | 12,894,467 |
+| Moodle 5.3 | P1 | 1192.5 | 31.0 | 212.0 | 6790.3 | 4970.6 | 240.9 | 40.87 | 259.6 | 66,628,028 |
+| Moodle 5.3 | P2 | 1195.1 | 32.0 | 207.5 | 6792.4 | 5220.1 | 299.5 | 40.87 | 267.6 | 66,629,918 |
+| Moodle 5.3 | M1 | 1230.0 | 31.0 | 211.0 | 6794.3 | 5221.4 | 237.1 | 43.90 | 247.8 | 66,719,028 |
+| Moodle 5.3 | M2 | 1206.5 | 32.0 | 209.5 | 6796.2 | 5219.9 | 293.8 | 43.90 | 237.9 | 66,720,918 |
+| Omeka S | P1 | 1250.1 | 572.0 | 132.2 | 3146.4 | 1863.4 | 76.4 | 16.32 | 117.0 | 19,305,991 |
+| Omeka S | P2 | 1241.4 | 554.5 | 132.0 | 3137.9 | 1863.6 | 76.8 | 16.50 | 117.0 | 19,304,718 |
+| Omeka S | M1 | 1239.8 | 539.1 | 133.6 | 2945.0 | 1860.6 | 78.5 | 16.60 | 119.4 | 19,374,292 |
+| Omeka S | M2 | 1230.3 | 535.5 | 136.4 | 2674.0 | 1863.6 | 79.9 | 16.60 | 119.4 | 19,373,019 |
+| FacturaScripts | P1 | 61.3 | 2549.9 | 122.0 | 3459.6 | 867.7 | 22.7 | 14.85 | 76.8 | 12,816,440 |
+| FacturaScripts | P2 | 63.0 | 2421.9 | 114.6 | 3136.2 | 884.5 | 23.5 | 14.85 | 76.8 | 12,803,857 |
+| FacturaScripts | M1 | 68.3 | 2524.6 | 112.6 | 3460.5 | 861.3 | 23.3 | 15.37 | 92.2 | 12,907,050 |
+| FacturaScripts | M2 | 66.1 | 2440.3 | 112.0 | 3448.3 | 857.9 | 23.8 | 15.37 | 92.2 | 12,894,467 |
 
 | Playground | Arm | WASM fetch | Extract | Boot | SQLite MiB | Reopened MiB | HTTP bytes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Moodle 5.3 | P1 | 22.45 | 1374.05 | 5773.99 | 9.67 | 9.67 | 118360299 |
-| Moodle 5.3 | P2 | 22.20 | 1367.05 | 5778.27 | 9.67 | 9.67 | 118362189 |
-| Moodle 5.3 | M1 | 22.55 | 1372.10 | 6772.28 | 9.67 | 9.67 | 118640516 |
-| Moodle 5.3 | M2 | 23.55 | 1395.95 | 6755.48 | 9.67 | 9.67 | 118642406 |
-| Omeka S | P1 | 40.65 | 201.90 | 2513.33 | 0.73 | 0.73 | 68706144 |
-| Omeka S | P2 | 40.20 | 201.85 | 2433.62 | 0.73 | 0.73 | 68704871 |
-| Omeka S | M1 | 38.00 | 202.65 | 2732.50 | 0.73 | 0.73 | 68884039 |
-| Omeka S | M2 | 39.70 | 204.40 | 2450.37 | 0.73 | 0.73 | 68882766 |
-| FacturaScripts | P1 | 23.85 | 62.50 | 3367.00 | 2.66 | 2.66 | 27077847 |
-| FacturaScripts | P2 | 26.75 | 62.20 | 2997.60 | 2.66 | 2.66 | 27065264 |
-| FacturaScripts | M1 | 25.35 | 62.70 | 3366.31 | 2.66 | 2.66 | 27350172 |
-| FacturaScripts | M2 | 25.20 | 61.95 | 3194.33 | 2.66 | 2.66 | 27337589 |
+| Moodle 5.3 | P1 | 23.30 | 1413.25 | 6781.20 | 9.67 | 9.67 | 118360299 |
+| Moodle 5.3 | P2 | 23.55 | 1419.15 | 6783.91 | 9.67 | 9.67 | 118362189 |
+| Moodle 5.3 | M1 | 23.05 | 1397.95 | 6784.58 | 9.67 | 9.67 | 118640516 |
+| Moodle 5.3 | M2 | 24.40 | 1417.50 | 6787.39 | 9.67 | 9.67 | 118642406 |
+| Omeka S | P1 | 41.10 | 205.10 | 2924.79 | 0.73 | 0.73 | 68706144 |
+| Omeka S | P2 | 41.10 | 203.55 | 2927.62 | 0.73 | 0.73 | 68704871 |
+| Omeka S | M1 | 39.90 | 204.15 | 2742.96 | 0.73 | 0.73 | 68884039 |
+| Omeka S | M2 | 39.80 | 205.40 | 2469.23 | 0.73 | 0.73 | 68882766 |
+| FacturaScripts | P1 | 25.20 | 62.80 | 3367.61 | 2.66 | 2.66 | 27077847 |
+| FacturaScripts | P2 | 26.45 | 62.85 | 3044.87 | 2.66 | 2.66 | 27065264 |
+| FacturaScripts | M1 | 26.30 | 63.55 | 3366.66 | 2.66 | 2.66 | 27350172 |
+| FacturaScripts | M2 | 25.95 | 63.05 | 3356.20 | 2.66 | 2.66 | 27337589 |
 
+</details>
+
+### Full Moodle installer
+
+**PASS** on Moodle 5.3.2+ in Chromium. The [separate installer records](results/controlled/installation.jsonl)
+contain two rounds in reverse order, without the snapshot. Each row of raw
+data combines two independent installations, one for the probe and one for
+the workflow. The installer clock includes core, plugins, finalization and
+themes. The dashboard clock includes the rest of startup. Here are both
+observations in ms, rounded to integers. With only two rounds per arm,
+make no speed ranking and keep these out of the 32-round comparison.
+
+| Arm | Installer | To dashboard | Workflow |
+| --- | ---: | ---: | ---: |
+| P1 | 19,768 / 19,298 | 51,438 / 51,448 | 67,079 / 67,795 |
+| P2 | 20,192 / 19,386 | 51,459 / 50,421 | 64,722 / 60,827 |
+| M1 | 25,859 / 20,168 | 59,988 / 52,937 | 75,185 / 64,542 |
+| M2 | 24,200 / 22,845 | 65,122 / 57,979 | 75,349 / 68,844 |
+
+The [same staged host changes](qualify.mjs) use Moodle's DDL entry point,
+refresh the string manager within its temporary cache and require the
+admin-defaults marker. All arms retain the 512 MiB setting. This validates
+the staged installer. The normal Moodle suite still restores a snapshot.
+The [earlier Moodle 4.5 plugin registry issue](COMPARISON.md#full-suites-and-failures)
+is a separate compatibility limitation.
 
 ## SQL replay
 
@@ -225,6 +336,13 @@ a browser. Keep native and Node results separate.
 
 ### Where #41 helps
 
+**Recommend merging #41 after review.** It adds 16 net production lines,
+one helper and three tests (42 lines). The [changed-line mutation check](https://github.com/erseco/mysql-shim/actions/runs/52339382947)
+caught 18/18 mutants. The [full run](https://github.com/erseco/mysql-shim/actions/runs/52339448236)
+reported 90% covered MSI on Expressions and 91% in each remaining group.
+The narrower benefit in installation and literal handling
+justifies the branch. There is no established overall browser improvement.
+
 #41 lets a literal followed immediately by a comma or closing parenthesis
 go straight to `primary()`. It still uses the original value conversion.
 [Five paired profiles](results/controlled/profiles.csv) of the engine, measured
@@ -255,6 +373,12 @@ in each runtime. The nested INSERT still has some simple arguments. It saved
 2.63% / 2.09%. Indexed reads were inconclusive. Setup and the first
 transaction warm the fixture. The timings include no verification pass.
 
+Release replay includes other work. FacturaScripts saved a paired 3.76% in
+CLI and 7.01% in Node with intervals crossing zero. Omeka CLI lost 4.4 ms
+(0.48%, nine slower pairs out of ten). That small cost did not carry over
+to the Node median or establish a browser regression. Moodle showed no clear
+workflow change. Its interval still allows a slowdown.
+
 ### Correctness
 
 * **PASS** for [ordered response and final-table parity](results/controlled/parity.json)
@@ -280,6 +404,18 @@ transaction warm the fixture. The timings include no verification pass.
   before replay. Both passed 559/559 MariaDB and 37/37 date tests. **FAIL**
   for the extra MySQL suite, the same [12/557 mismatches](COMPARISON.md#sql-correctness)
   on each version, including both routes for each of six cases.
+* P2 descends directly from P1. The full suite includes the #31 and #47
+  binary and collation checks, #45 and #48 ENUM and SET comparisons,
+  #49 insert IDs and #51 unbound markers. Only a complete number, string
+  or NULL immediately before a delimiter takes the shortcut. Negative
+  signs, adjacent literals, markers and compound expressions keep the normal
+  parser. The tests cover scale, DOUBLE, rounding, numeric coercion, dates,
+  times and assignment order.
+* Both clean installations reproduced the staged distributions byte for
+  byte. Their installed-copy smoke tests passed. Replaying all 121,932
+  positions on each again in CLI and Node confirmed the retained answers
+  and final tables. The [cursor parity checks](../../../docs/experiments/portable-cursors.md#correctness)
+  also matched on each build for the supported statements in both routes.
 
 ## Streaming and exports
 
@@ -291,6 +427,14 @@ row and retains no output. It includes hashing, so small differences in total
 time do not measure the cost of fetching alone. The extra Zend peak is relative
 to the reset after preparing the fixture. The process high-water mark includes
 the interpreter and the in-memory SQLite database. Node also includes V8.
+
+[Cursor ownership and adapter behavior](../../../docs/experiments/portable-cursors.md#where-rows-live)
+explain the difference. Direct and translated `Engine::cursor()` reads keep
+the original PDO statement and fetch a row at a time. DBAL 2 can opt in for
+a single SELECT, including emulated prepares. Close a partial read promptly.
+The normal engine API, portable mysqli, metadata answers, multi-statement
+DBAL calls and explicit `fetchAll()` remain buffered. The writer also keeps
+its current batch. None of these peak deltas measures total browser memory.
 
 First read per process, 20,000 rows of 1,024 bytes each. Times in ms, peaks in
 bytes, rate in thousands of rows per second. Cell order is **CLI / Node**.
@@ -325,6 +469,8 @@ constructor, session warm-up and consumer.
   CLI and twice from memory in Node. The buffered negative controls failed
   in `Result.php` at `fetchAll()`. Both reported a 64 MiB **hard** limit.
   Those failures contribute no elapsed-time samples.
+  We repeated the 32 MiB guard on the P1 and P2 installations with the five
+  portable readers. All 30 reads matched the recorded 100,000-row digest.
 * [Delegation](delegate-cursor.patch) uses the normal portable distribution.
   Relative to #44 it changes the session by +15/−23 PHP lines and drops the
   private Engine patch. It still needs the old plugin's unbuffered result
@@ -361,7 +507,67 @@ passed both operations with P1. The checks compare 29 of 32 tables, 49 foreign-k
 columns, login, item and media access after reopening. [Recovery boundaries](COMPARISON.md#restore-the-portable-browser-database)
 still apply. The recovery exercise excludes external files.
 
+## Maintenance and compatibility
+
+Count tracked lines in `src` and `autoload.php` with
+`git ls-files 'src/*.php' autoload.php | xargs wc -l` from each clean checkout.
+P1 has 9,232 and P2 has 9,248. Both include 316 lines for mysqli and 655
+for DBAL 2. Neither needs a new binary or PHP ABI build. The difference in
+compressed application bytes between P1 and P2 includes bundle compression.
+
+* The [historical builds](COMPARISON.md#cost-of-the-alternatives) added 532
+  maintained C and header lines, a 122-line PHP session and 686 lines of JS
+  tooling. Nine connection and seven statement hooks affect the whole process.
+  Private result and field structures require a matching PHP ABI. The recorded
+  eight extra jobs consumed 979 job-seconds in total, including the compiler job.
+* A single official frontend needs three side modules. [Chromium staging](results/controlled/sizes-chromium.jsonl)
+  added 91,000 bytes for Moodle, 68,301 for Omeka and 90,610 for FacturaScripts
+  for both P1 and P2. Using both clients takes four modules and 97,547
+  gzip bytes including manifests and session before worker packaging.
+  [Safari staging](results/controlled/sizes-safari.jsonl) added 146,642–147,173
+  bytes for the static build over P1. These are size measurements on the
+  same hosts, with no transfer-time prediction.
+* The clients [bypassed](COMPARISON.md#what-the-original-drivers-bypass)
+  Moodle's 194-line database class, FacturaScripts' 202-line polyfill
+  and Omeka's driver override and extension check. **Zero application files
+  removed.** Moodle's snapshot builder still needs the adapter. Keeping
+  stock Asyncify also requires a portable path. File handling, cache,
+  blueprint and browser-specific host changes remain.
+* [Earlier compatibility checks](COMPARISON.md#native-lifetime-checks)
+  cover the isolated native plugin. It reused the same PHP engine, including
+  its known SQL differences. The closed branches remain historical inputs.
+  Neither shipping a plugin nor maintaining it as a separate project is
+  justified for these three hosts.
+
 ## Reproduce the comparisons
+
+### Offline from the retained data
+
+Run from the root of this checkout using Node 26.15.1 and jq. No application
+data, checkout of a closed experiment or native build is needed. The first
+ten rounds occupy the first five forward/reverse blocks. For the further 22,
+rotate the source list once because the sixth block starts one position
+later in the four-arm design. Renumber only these temporary copies.
+
+```sh
+set -eu
+umask 077
+A="$PWD/tests/native/apps"
+W=$(mktemp -d)
+src="$A/results/integrated/timing.jsonl"
+node --test "$A/protocol.test.mjs"
+node "$A/controlled.mjs" > "$W/paired.jsonl"
+node "$A/report.mjs" p1 --compact "$src"
+jq -c 'if .sources then .rounds=10 else select(.round<=10) end' "$src" > "$W/ten.jsonl"
+jq -c 'if .sources then .rounds=22 | .sources=(.sources[1:]+.sources[:1])
+       else select(.round>10) | .round-=10 end' "$src" > "$W/extra.jsonl"
+for control in p1 p2 m1; do
+    node "$A/report.mjs" "$control" "$W/ten.jsonl" "$W/extra.jsonl" "$src" > "$W/$control.json"
+done
+node "$A/report.mjs" install-p1 "$A/results/controlled/installation.jsonl"
+```
+
+### Browser rerun
 
 Use disposable, isolated checkouts. Keep generated binaries and request logs outside
 the repository. Browser builds require the pinned application hosts in the
@@ -371,21 +577,22 @@ archives. Keep the Moodle snapshot builder on the portable driver. The
 produce the optional lab inputs. Use only the plugin and the official clients.
 The compiler harness is pinned by commit. Nothing here loads it in the library.
 
-Run from the root of the evidence checkout. Supply the P1 and P2 checkouts below
-as `BASE` and `CANDIDATE`, the #42 checkout as `ND`, and the directory containing
+Continue in the same shell. Supply the P1 and P2 checkouts below
+as `BASE` and `CANDIDATE`, the pinned #42 checkout as `ND`, and the directory containing
 the mysqlnd, mysqli, pdo_mysql and mysqlnd_bridge manifests as `MODULES`.
 Set `HOST` to an already built host with its local packages. Set `NAME` and
 `VERSION` to `facturascripts 2026.85`, `omeka-s 4.3.0` or `moodle 5.3`.
+Use a fresh `W` for each application. The following recipe reproduces
+all four historical arms. For just the portable suites omit the `ND`,
+`MODULES`, `driver.mjs`, `nd` and `m` steps. A two-arm run has a different
+order from this archive and must be kept separate.
 
 ```sh
-set -eu
-umask 077
-A="$PWD/tests/native/apps"
-W=$(mktemp -d)
 P=$(git -C "$BASE" rev-parse HEAD)
 E=$(git -C "$CANDIDATE" rev-parse HEAD)
 test "$P" = 902aa59a26a3710e4543a1f526c065096b1c4811
 test "$E" = ff83398f51899b89e8f61921eb22b3af2a19a86d
+test "$(git -C "$ND" rev-parse HEAD)" = a105b334103f286edee524b2c45f7c340082c470
 sh "$BASE/bin/build-dist.sh" "$W/dist1"
 sh "$CANDIDATE/bin/build-dist.sh" "$W/dist2"
 S="$ND/tests/native/mysqlnd/Session.php"
@@ -401,7 +608,7 @@ done
 for arm in p1 p2 m1 m2; do
     node "$A/run.mjs" "$W/$arm" chromium suite > "$W/$arm-check.json"
 done
-node "$A/bench.mjs" 10 chromium "$W/p1" "$W/p2" "$W/m2" "$W/m1" > "$W/blocks.jsonl"
+node "$A/bench.mjs" 32 chromium "$W/p1" "$W/p2" "$W/m2" "$W/m1" > "$W/blocks.jsonl"
 node "$A/report.mjs" p1 "$W/blocks.jsonl"
 node "$A/report.mjs" p2 "$W/blocks.jsonl"
 node "$A/sizes.mjs" "$W/p1" "$W/blocks.jsonl" "$W/p2" "$W/m2" "$W/m1"
@@ -411,15 +618,13 @@ For the recorded order, run two rounds per application before advancing to the n
 pair. Rotate the four input directories one place left for each pair. The example
 runs a full application consecutively with the same within-application order.
 The recorded files concatenate the blocks, check the same source manifests
-and renumber the rounds. The reporter verifies their order. Recompute statistics
-without any browser or optional binary with
-`node "$A/report.mjs" p1 --compact "$A/results/integrated/timing.jsonl"`.
-Run `node "$A/controlled.mjs"` to check the numeric observations and print
-the other paired distributions. No raw application request data is required.
-Replace the control and input to compare any pair. For ten Moodle installation rounds,
-pass a final `install` argument to both qualification commands, prefix each label
-with `install-` and use `CI=1` for the host's installer timeout. See the [common
-installer setup](COMPARISON.md#full-suites-and-failures).
+and renumber the rounds. The reporter verifies their order. The suite also
+accepts `firefox`, `webkit` and `chrome` in place of `chromium`.
+For the [separate Moodle installer](#full-moodle-installer) use a fresh
+directory, pass a final `install` argument to both qualification commands,
+prefix each stage and label with `install-`, then run
+`CI=1 node "$A/bench.mjs" 2 chromium "$W/install-p1" "$W/install-p2" "$W/install-m2" "$W/install-m1"`.
+The CI setting uses the host's [longer installer timeout](COMPARISON.md#full-suites-and-failures).
 
 For separate operations, stage the [optional fixtures](VARIANTS.md#optional-functional-probes)
 in new directories. With `INPUTS` pointing to those files, run

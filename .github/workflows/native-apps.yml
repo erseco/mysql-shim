@@ -52,6 +52,8 @@ jobs:
           node controlled.mjs > "$RUNNER_TEMP/paired.jsonl"
           node report.mjs p1 results/integrated/timing.jsonl > "$RUNNER_TEMP/controlled.json"
           jq -e 'map(.app) | sort == ["facturascripts", "moodle", "omeka-s"]' "$RUNNER_TEMP/controlled.json"
+          node report.mjs install-p1 results/controlled/installation.jsonl > "$RUNNER_TEMP/installer.json"
+          jq -e 'length == 1 and .[0].mode == "install" and .[0].rounds == 2' "$RUNNER_TEMP/installer.json"
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: "8.4"

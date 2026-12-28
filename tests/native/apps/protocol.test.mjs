@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -141,6 +141,32 @@ test("count static clients once and verify both the glue and the requested WASM"
   put("sample", JSON.stringify({ sources: [portable] }) + "\n" +
     JSON.stringify({ label: portable.label, status: "PASS", activity: { payloads: [] } }));
   assert.throws(read, /Expected one PHP WASM binary/);
+});
+
+test("the 32-round archive pins all four variants and rejects repeated starts", () => {
+  const file = new URL("./results/integrated/timing.jsonl", import.meta.url);
+  const starts = new Set();
+  for (const line of readFileSync(file, "utf8").trimEnd().split("\n")) {
+    const row = JSON.parse(line);
+    if (row.sources) {
+      assert.equal(row.rounds, 32);
+      assert.deepEqual(row.sources.map(s => s.label).sort(), ["m1", "m2", "p1", "p2"]);
+      for (const s of row.sources) {
+        assert.equal(s.mode, "normal");
+        assert.equal(s.backend, s.label.startsWith("p") ? "portable" : "mysqlnd");
+        assert.equal(s.library_revision, "902aa59a26a3710e4543a1f526c065096b1c4811");
+        const candidate = s.label.endsWith("2");
+        assert.equal(s.expressions_revision, candidate ? "ff83398f51899b89e8f61921eb22b3af2a19a86d" : undefined);
+        assert.equal(s.installed_sha256, candidate
+          ? "2176109c46f4d294e1de0610368cffe11461e540c55d10d4d57f443c0d32039d"
+          : "764605c79bb925490e9539ded8b635a378973a7c3e63151ae4a9c9e22bd04b04");
+      }
+    } else {
+      assert.ok(row.start && !starts.has(row.start));
+      starts.add(row.start);
+    }
+  }
+  assert.equal(starts.size, 3 * 4 * 32);
 });
 
 test("use request medians per block and leave zero baselines unscaled", () => {

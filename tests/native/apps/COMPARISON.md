@@ -11,7 +11,7 @@ These runs came before the corrections were in main, and keep the revisions they
 [#51](https://github.com/erseco/mysql-shim/commit/1b5687288bbd33c0c3a49f6467a002c6f42cc587), [#49](https://github.com/erseco/mysql-shim/commit/9e9e8b2eb21dbd1fb4ca0107e0b7ffa6b2bae181) and
 [#46](https://github.com/erseco/mysql-shim/commit/ebfee6ae1e1080ed52f8785ff38ae07dd3502552). Its library is the one of the [integrated portable control](#integrated-portable-control)
 with one more correction: an unbuffered DBAL connection also reads `LAST_INSERT_ID()` and the metadata, which failed
-with error 1235 in the control. #35, #36, #37, #39, #43 and #44 are closed. Their commits stay available as evidence,
+with error 1235 in the control. #35–#39 and #42–#44 are closed. Their commits stay available as evidence,
 and no check in this repository needs them.
 
 ## Software
@@ -749,12 +749,12 @@ node "$APP/sizes.mjs" "$stage" "$D/sizes.jsonl"
 ### Controlled timing
 
 See the [controlled follow-up](CONTROLLED.md), its [samples](results/integrated/timing.jsonl)
-and the [paired protocol](VARIANTS.md). The first ten rounds include the
-merged fixes and a separate #41 control.
+and the [paired protocol](VARIANTS.md). All 32 rounds include the merged
+fixes and a separate #41 control. The first ten are a subset.
 
 ### Interpretation
 
-The first workflow pairs do not establish an overall mysqlnd advantage.
+The matched workflows do not establish an overall mysqlnd advantage.
 The original pilot remains historical.
 A portable cursor bounds the PHP row buffer on these queries. It cannot
 establish a fixed process memory ceiling or a speedup for normal page requests.

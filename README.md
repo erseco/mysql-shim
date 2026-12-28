@@ -99,7 +99,12 @@ of MySQL, and any other when SQLite asks for it.
 
 ## Performance
 
-The chart at the top is all the SQL that three applications sent in a recorded session, run again
+The [controlled browser comparison](tests/native/apps/CONTROLLED.md) found no clear
+workflow advantage for mysqlnd. The [portable cursor](docs/experiments/portable-cursors.md)
+reduced the extra PHP peak for 20,000 ordered 1 KiB rows from 30.5 MB to 7.2 kB
+on the direct CLI path. See [the architecture decision](docs/adr/0003-keep-the-portable-engine.md).
+
+The earlier chart at the top covers all the SQL that three applications sent in a recorded session, run again
 on an empty database. Each request of the application is a new PHP request, which loads the
 classes, opens the file and forgets everything at the end.
 
