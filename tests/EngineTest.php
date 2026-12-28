@@ -827,6 +827,17 @@ final class EngineTest extends TestCase
         self::assertSame($isLookedAt, Rewriter::hasExpressions(SqlScanner::scan($sql), $schema));
     }
 
+    public function testAnEnumNextToANumberRunsDirectly(): void
+    {
+        $engine = self::engine();
+        $engine->query("CREATE TABLE t (id INT, kind ENUM('b','a'))");
+        $engine->query("INSERT INTO t VALUES (1, 'b'), (2, 'a')");
+        $before = $engine->stats()['direct'];
+
+        self::assertEquals([[2]], $engine->query('SELECT id FROM t WHERE kind > 1 AND id <> 5')->rows);
+        self::assertSame($before + 1, $engine->stats()['direct']);
+    }
+
     /** In ENUM('0','1') a 1 that was written without quotes is stored as '1', and has to be found by it. */
     public function testAnEnumOfNumbersIsItsText(): void
     {
