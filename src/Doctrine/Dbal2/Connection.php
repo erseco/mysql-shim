@@ -19,6 +19,8 @@ use MysqlShim\SqlScanner;
 final class Connection implements DriverConnection, ServerInfoAwareConnection
 {
     private int $lastInsertId = 0;
+    /** @var \WeakReference<Result>|null */
+    private ?\WeakReference $firstRowset = null;
     private ?QueryException $lastError = null;
 
     public function __construct(private readonly Engine $engine) {}
@@ -55,6 +57,13 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
             }
         }
 
+        if (!$reportAll) {
+            // query() exposes the first ID until the statement releases its result.
+            // Give even a cached schema answer its own lifetime. Rows are shared.
+            $first = clone $first;
+            $this->firstRowset = \WeakReference::create($first);
+        }
+
         return $first;
     }
 
@@ -73,9 +82,9 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
             throw Exception::from($e);
         }
         $this->lastError = null;
-        if ($result->insertId !== 0) {
-            $this->lastInsertId = $result->insertId;
-        }
+        $this->firstRowset = null;
+        // PDO reports the current statement's ID. The engine keeps LAST_INSERT_ID() for the session.
+        $this->lastInsertId = $result->insertId;
 
         return $result;
     }
@@ -124,7 +133,7 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
      */
     public function lastInsertId($name = null)
     {
-        return (string) $this->lastInsertId;
+        return (string) ($this->firstRowset?->get()->insertId ?? $this->lastInsertId);
     }
 
     /**
@@ -186,7 +195,7 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
      */
     public function getServerVersion()
     {
-        return explode('-', (string) $this->run('SELECT VERSION()')->rows[0][0])[0];
+        return explode('-', (string) $this->getAttribute(\PDO::ATTR_SERVER_VERSION))[0];
     }
 
     /**
@@ -196,7 +205,7 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
     public function getAttribute(int $attribute): ?string
     {
         return match ($attribute) {
-            \PDO::ATTR_SERVER_VERSION => (string) $this->run('SELECT VERSION()')->rows[0][0],
+            \PDO::ATTR_SERVER_VERSION => (string) $this->engine->query('SELECT VERSION()')->rows[0][0],
             \PDO::ATTR_CLIENT_VERSION => 'mysql-shim on SQLite ' . $this->engine->pdo()->getAttribute(\PDO::ATTR_SERVER_VERSION),
             \PDO::ATTR_DRIVER_NAME => 'mysql',
             default => null,

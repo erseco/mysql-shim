@@ -11,6 +11,7 @@ use Doctrine\DBAL\FetchMode;
 use Doctrine\DBAL\ParameterType;
 use MysqlShim\ParameterBinder;
 use MysqlShim\QueryException;
+use MysqlShim\Result;
 
 /**
  * A statement whose parameters are written into the SQL when it runs, as the
@@ -26,8 +27,7 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
     private array $binary = [];
     /** @var list<string> */
     private array $columns = [];
-    /** @var list<list<mixed>> */
-    private array $rows = [];
+    private ?Result $result = null;
     private int $position = 0;
     private int $affectedRows = 0;
     private int $fetchMode = FetchMode::MIXED;
@@ -81,7 +81,7 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
         }
         $result = $this->connection->run($sql);
         $this->columns = $result->columns;
-        $this->rows = $result->rows;
+        $this->result = $result;
         $this->affectedRows = $result->hasRows ? count($result->rows) : $result->affectedRows;
         $this->position = 0;
 
@@ -118,7 +118,7 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
 
     public function free(): void
     {
-        $this->rows = [];
+        $this->result = null;
         $this->position = 0;
     }
 
@@ -137,11 +137,11 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
      */
     public function fetch($fetchMode = null, $cursorOrientation = \PDO::FETCH_ORI_NEXT, $cursorOffset = 0)
     {
-        if (!isset($this->rows[$this->position])) {
+        if (!isset($this->result->rows[$this->position])) {
             return false;
         }
 
-        return $this->shape($this->rows[$this->position++], $fetchMode ?? $this->fetchMode);
+        return $this->shape($this->result->rows[$this->position++], $fetchMode ?? $this->fetchMode);
     }
 
     /**
@@ -151,8 +151,8 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
     {
         $mode = $fetchMode ?? $this->fetchMode;
         $all = [];
-        while (isset($this->rows[$this->position])) {
-            $row = $this->rows[$this->position++];
+        while (isset($this->result->rows[$this->position])) {
+            $row = $this->result->rows[$this->position++];
             $all[] = $mode === FetchMode::COLUMN ? ($row[(int) $fetchArgument] ?? null) : $this->shape($row, $mode);
         }
 
@@ -164,11 +164,11 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
      */
     public function fetchColumn($columnIndex = 0)
     {
-        if (!isset($this->rows[$this->position])) {
+        if (!isset($this->result->rows[$this->position])) {
             return false;
         }
 
-        return $this->rows[$this->position++][$columnIndex] ?? null;
+        return $this->result->rows[$this->position++][$columnIndex] ?? null;
     }
 
     /**
