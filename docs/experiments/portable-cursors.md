@@ -2,7 +2,7 @@
 
 ## Decision and scope
 
-Keep the existing buffered API as the default. Use one forward-only cursor for a consumer that explicitly requests incremental reads. The portable path adds 233 net lines under `src/` over [the integrated baseline](https://github.com/erseco/mysql-shim/commit/5206cc70f68469a26dfb3e27e752ac932615236f). It needs PDO SQLite and the existing translator. It adds no native module, PHP ABI dependency or translator patch.
+Keep the existing buffered API as the default. Use one forward-only cursor for a consumer that explicitly requests incremental reads. The portable path adds 245 net lines under `src/` over [main with #51 and #49](https://github.com/erseco/mysql-shim/commit/9e9e8b2eb21dbd1fb4ca0107e0b7ffa6b2bae181). It needs PDO SQLite and the existing translator. It adds no native module, PHP ABI dependency or translator patch.
 
 ```php
 $cursor = $engine->cursor($sql);
