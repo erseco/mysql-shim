@@ -8871,7 +8871,7 @@
             ]
         },
         {
-            "columns": ["kind"],
+            "columns": ["k"],
             "rows": [
                 ["b"],
                 ["a"]
