@@ -64,11 +64,11 @@ final class RewriterTest extends TestCase
         ];
         yield 'binary regexp' => [
             "SELECT * FROM t WHERE name COLLATE utf8mb4_bin REGEXP 'a$'",
-            "SELECT * FROM t WHERE name REGEXP BINARY 'a$'",
+            "SELECT * FROM t WHERE name COLLATE utf8mb4_bin REGEXP BINARY 'a$'",
         ];
         yield 'binary not regexp' => [
             "SELECT * FROM t WHERE name collate utf8mb4_bin not  regexp '.a'",
-            "SELECT * FROM t WHERE name NOT REGEXP BINARY '.a'",
+            "SELECT * FROM t WHERE name collate utf8mb4_bin not  regexp BINARY '.a'",
         ];
         yield 'position' => [
             "SELECT POSITION(('ood') IN ('Moodle'))",

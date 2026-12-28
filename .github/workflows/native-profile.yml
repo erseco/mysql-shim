@@ -1,0 +1,47 @@
+name: Replay validation
+on:
+  pull_request:
+    paths:
+      - 'tests/native/profile/**'
+      - '.github/workflows/native-profile.yml'
+      - 'src/**'
+      - 'bin/patch-translator.php'
+      - 'bin/translator-speed.diff'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.4'
+          extensions: pdo_sqlite, mbstring
+          coverage: none
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '26'
+      - run: npm install --no-save --ignore-scripts --no-package-lock @php-wasm/node@3.1.72 @php-wasm/universal@3.1.72
+      - name: Compare ordinary and instrumented engine output after reopening
+        run: |
+          sh bin/build-dist.sh "$RUNNER_TEMP/plain"
+          php tests/native/profile/instrument.php "$RUNNER_TEMP/plain" "$RUNNER_TEMP/measured"
+          php tests/native/profile/instrument.php "$RUNNER_TEMP/plain" "$RUNNER_TEMP/cache" cache
+          mkdir "$RUNNER_TEMP/dbal"
+          composer require --working-dir="$RUNNER_TEMP/dbal" --no-plugins --no-scripts --no-progress --no-interaction doctrine/dbal:2.13.9
+          for runtime in cli 8.3; do
+            OPCACHE=1 node tests/native/profile/check.mjs "$runtime" "$RUNNER_TEMP/plain" "$RUNNER_TEMP/measured" "$RUNNER_TEMP/cache" "$RUNNER_TEMP/dbal/vendor"
+          done
+          php tests/native/profile/instrument.php "$RUNNER_TEMP/plain" "$RUNNER_TEMP/detail" detail
+          OPCACHE=1 node tests/native/profile/check.mjs cli "$RUNNER_TEMP/plain" "$RUNNER_TEMP/detail" "$RUNNER_TEMP/cache"
+          php tests/native/profile/statements.php > "$RUNNER_TEMP/statements.json"
+          node tests/native/profile/fixture.mjs 100 2 > "$RUNNER_TEMP/fixture.jsonl"
+          node tests/native/profile/replay.mjs cli library "$RUNNER_TEMP/plain" lab "$RUNNER_TEMP/fixture.jsonl" > "$RUNNER_TEMP/measure.json"
+          node tests/native/profile/summary.mjs "$RUNNER_TEMP/measure.json"

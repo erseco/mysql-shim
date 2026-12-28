@@ -52,6 +52,13 @@ final class Rewriter
     /** A number that a column may be compared with: it only matters if the column has text or dates. */
     private const WITH_NUMBER = '~(' . self::NAME . ')\s*(?:[<>]=?|(?:NOT\s+)?BETWEEN(?:\s+\S+\s+AND)?)[\s<>=]*[-\d.]~i';
 
+    /** A column that is compared with texts, selected, written, or sorted by: where an ENUM is only its text. */
+    private const ONLY_TEXT = [
+        '~\bINTO\s+' . self::NAME . '\s*\([^()]*\)~i',
+        '~(?<=\bWHERE|\bAND|\bOR|\bON|\bHAVING|\bNOT|\bSET|[(,])\s*' . self::NAME . '\s*(?:(?:<=>|<>|!=|[<>]=?|=|\bLIKE\b)\s*\?|(?:\bNOT\s+)?\bIN\s*\([\s?,]*\)|\bIS\s+(?:NOT\s+)?NULL\b)(?=\s*(?:$|[),;]|(?:AND|OR|WHERE|GROUP|ORDER|HAVING|LIMIT|UNION|FOR|THEN)\b))~i',
+        '~(?<=\bSELECT|\bDISTINCT|\bBY|,)\s*' . self::NAME . '(?:\s+(?:ASC|DESC)\b)?(?=\s*(?:$|[,;]|(?:FROM|ORDER|HAVING|LIMIT|UNION)\b))~i',
+    ];
+
     /** Two columns that may be dates, and a number that may be one. */
     private const WITH_DATE = ['~(?:[<>]=?|\bBETWEEN\b)\s*[A-Za-z_`]~i', '~\b0*(?:\d\d)?\d\d[01]\d[0-3]\d(?:\d{6})?\b~'];
 
@@ -187,11 +194,15 @@ final class Rewriter
             $sides = trim(implode(' ', [...$sides[1], ...$sides[2]]));
             // With something else than names, any of the columns may be in it.
             $isPlain = preg_match('~^(?:' . self::NAME . '\s*)+$~D', $sides) === 1;
-            if ($schema === null || $schema->has('binary', self::names($isPlain ? $sides : $skeleton)) || preg_match('~\bCOLLATE\s+\w+_bin\b~i', $skeleton) === 1) {
+            $compared = self::names($isPlain ? $sides : $skeleton);
+            if ($schema === null || $schema->has('binary', $compared) || $schema->has('bytes', $compared) || preg_match('~\bCOLLATE\s+\w+_bin\b~i', $skeleton) === 1) {
                 return true;
             }
         }
         $names = $schema === null ? [] : self::names($skeleton);
+        if ($schema !== null && $schema->has('list', $names) && self::usesPositions($skeleton, $schema)) {
+            return true;
+        }
         $hasDate = $schema !== null && $schema->has('date', $names);
         if (self::matches(self::WITH_DATE, $skeleton) && ($writes || $schema === null || $hasDate || $schema->has('binary', $names))) {
             return true;
@@ -214,6 +225,16 @@ final class Rewriter
         }
 
         return false;
+    }
+
+    /** Whether a statement may take an ENUM or a SET for a number. Most of them only compare it with texts, select it, write it or sort by it. */
+    private static function usesPositions(string $skeleton, Schema $schema): bool
+    {
+        if (preg_match('~\bIN\s*\((?!\s*SELECT\b)(?![\s?,\d.+-]*\))~i', $skeleton) === 1) {
+            return true;
+        }
+
+        return $schema->has('list', self::names(preg_replace(self::ONLY_TEXT, ' ', $skeleton) ?? $skeleton));
     }
 
     /** @param list<string> $patterns */
@@ -290,11 +311,15 @@ final class Rewriter
 
         // A binary collation on the pattern is how MySQL asks for a case-sensitive match.
         $sql = (string) preg_replace('~\bLIKE\s+(' . self::OPERAND . ')\s+COLLATE\s+\w+_bin\b~i', 'LIKE BINARY $1', $sql);
-        $sql = (string) preg_replace_callback(
-            '~\bCOLLATE\s+\w+_bin\s+(NOT\s+)?REGEXP\b~i',
-            static fn (array $m): string => (isset($m[1]) ? 'NOT ' : '') . 'REGEXP BINARY',
-            $sql,
-        );
+
+        if (preg_match(self::STATEMENT, $sql) !== 1 || str_contains($sql, '/*!')) {
+            // Expressions does it for the others, and keeps the name of the column.
+            $sql = (string) preg_replace_callback(
+                '~\bCOLLATE\s+\w+_bin\s+(NOT\s+)?REGEXP\b~i',
+                static fn (array $m): string => (isset($m[1]) ? 'NOT ' : '') . 'REGEXP BINARY',
+                $sql,
+            );
+        }
 
         $sql = self::fulltext($sql, $names);
 

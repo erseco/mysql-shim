@@ -1,0 +1,1011 @@
+[
+  {
+    "app": "facturascripts",
+    "revision": "6c99723e57d2859622ae6ecc010426ee53b34312",
+    "backend": "accelerated",
+    "bundle_sha256": "23e54288e0427606efca21b1460bc5ec386d73692059afe06f9b2b5307750fea",
+    "browser": "chromium",
+    "browser_version": "161.0.8219.4",
+    "runtime": "3.1.72",
+    "playwright": "1.66.1",
+    "scope": "suite",
+    "status": "PASS",
+    "module_sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+    "tests": [
+      {
+        "title": "installs, keeps data on reload and accepts old ?db=mysql links",
+        "status": "PASS",
+        "ms": 22523
+      },
+      {
+        "title": "FacturaScripts runs on the mysql-shim that the bundle was built with",
+        "status": "PASS",
+        "ms": 8728
+      },
+      {
+        "title": "an invoice has the lines, taxes and accounting entry that MySQL gives",
+        "status": "PASS",
+        "ms": 16622
+      },
+      {
+        "title": "other statements give what MySQL gives",
+        "status": "PASS",
+        "ms": 8497
+      },
+      {
+        "title": "measure application requests with verified driver",
+        "status": "PASS",
+        "ms": 11248,
+        "probe": {
+          "php": "8.3.37",
+          "sqlite": "3.51.0",
+          "integer_bytes": 8,
+          "initial": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 1,
+            "classifications": 2,
+            "plain": 2,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 1230,
+            "unicode": 0
+          },
+          "reopened": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 1,
+            "classifications": 2,
+            "plain": 2,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 1230,
+            "unicode": 0
+          },
+          "console_errors": 0,
+          "sandbox_blocks": 0,
+          "page_errors": 0
+        }
+      }
+    ]
+  },
+  {
+    "app": "facturascripts",
+    "revision": "6c99723e57d2859622ae6ecc010426ee53b34312",
+    "backend": "accelerated",
+    "bundle_sha256": "23e54288e0427606efca21b1460bc5ec386d73692059afe06f9b2b5307750fea",
+    "browser": "firefox",
+    "browser_version": "162.0.1",
+    "runtime": "3.1.72",
+    "playwright": "1.66.1",
+    "scope": "suite",
+    "status": "FAIL",
+    "module_sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+    "tests": [
+      {
+        "title": "installs, keeps data on reload and accepts old ?db=mysql links",
+        "status": "FAIL",
+        "ms": 84688
+      },
+      {
+        "title": "FacturaScripts runs on the mysql-shim that the bundle was built with",
+        "status": "PASS",
+        "ms": 56670
+      },
+      {
+        "title": "an invoice has the lines, taxes and accounting entry that MySQL gives",
+        "status": "PASS",
+        "ms": 61849
+      },
+      {
+        "title": "other statements give what MySQL gives",
+        "status": "PASS",
+        "ms": 27115
+      },
+      {
+        "title": "measure application requests with verified driver",
+        "status": "PASS",
+        "ms": 33707,
+        "probe": {
+          "php": "8.3.37",
+          "sqlite": "3.51.0",
+          "integer_bytes": 8,
+          "initial": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 1,
+            "classifications": 2,
+            "plain": 2,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 1230,
+            "unicode": 0
+          },
+          "reopened": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 1,
+            "classifications": 2,
+            "plain": 2,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 1230,
+            "unicode": 0
+          },
+          "console_errors": 0,
+          "sandbox_blocks": 0,
+          "page_errors": 0
+        }
+      }
+    ]
+  },
+  {
+    "app": "facturascripts",
+    "revision": "6c99723e57d2859622ae6ecc010426ee53b34312",
+    "backend": "accelerated",
+    "bundle_sha256": "23e54288e0427606efca21b1460bc5ec386d73692059afe06f9b2b5307750fea",
+    "browser": "webkit",
+    "browser_version": "27.2",
+    "runtime": "3.1.72",
+    "playwright": "1.66.1",
+    "scope": "suite",
+    "status": "PASS",
+    "module_sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+    "tests": [
+      {
+        "title": "installs, keeps data on reload and accepts old ?db=mysql links",
+        "status": "PASS",
+        "ms": 19989
+      },
+      {
+        "title": "FacturaScripts runs on the mysql-shim that the bundle was built with",
+        "status": "PASS",
+        "ms": 7766
+      },
+      {
+        "title": "an invoice has the lines, taxes and accounting entry that MySQL gives",
+        "status": "PASS",
+        "ms": 15772
+      },
+      {
+        "title": "other statements give what MySQL gives",
+        "status": "PASS",
+        "ms": 9321
+      },
+      {
+        "title": "measure application requests with verified driver",
+        "status": "PASS",
+        "ms": 12339,
+        "probe": {
+          "php": "8.3.37",
+          "sqlite": "3.51.0",
+          "integer_bytes": 8,
+          "initial": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 1,
+            "classifications": 2,
+            "plain": 2,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 1230,
+            "unicode": 0
+          },
+          "reopened": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 1,
+            "classifications": 2,
+            "plain": 2,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 1230,
+            "unicode": 0
+          },
+          "console_errors": 0,
+          "sandbox_blocks": 0,
+          "page_errors": 0
+        }
+      }
+    ]
+  },
+  {
+    "app": "facturascripts",
+    "revision": "6c99723e57d2859622ae6ecc010426ee53b34312",
+    "backend": "accelerated",
+    "bundle_sha256": "23e54288e0427606efca21b1460bc5ec386d73692059afe06f9b2b5307750fea",
+    "browser": "chrome",
+    "browser_version": "159.0.8154.113",
+    "runtime": "3.1.72",
+    "playwright": "1.66.1",
+    "scope": "measurement",
+    "status": "PASS",
+    "module_sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+    "tests": [
+      {
+        "title": "measure application requests with verified driver",
+        "status": "PASS",
+        "ms": 12594,
+        "probe": {
+          "php": "8.3.37",
+          "sqlite": "3.51.0",
+          "integer_bytes": 8,
+          "initial": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 1,
+            "classifications": 2,
+            "plain": 2,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 1230,
+            "unicode": 0
+          },
+          "reopened": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 1,
+            "classifications": 2,
+            "plain": 2,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 1230,
+            "unicode": 0
+          },
+          "console_errors": 0,
+          "sandbox_blocks": 0,
+          "page_errors": 0
+        }
+      }
+    ]
+  },
+  {
+    "app": "omeka-s",
+    "revision": "5286c6e68f21c38717d10abf2886568258653b6a",
+    "backend": "accelerated",
+    "bundle_sha256": "143cb47ac28099e54a4d0743c0b5cc3ab2d21476d2268c468ab87a6e2d91cfd8",
+    "browser": "chromium",
+    "browser_version": "161.0.8219.4",
+    "runtime": "3.1.71",
+    "playwright": "1.66.1",
+    "scope": "suite",
+    "status": "PASS",
+    "module_sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+    "tests": [
+      {
+        "title": "installs Omeka on its MySQL code, creates and finds an item, and keeps it across a reload",
+        "status": "PASS",
+        "ms": 22993
+      },
+      {
+        "title": "Omeka's connection runs on the mysql-shim that the bundle was built with",
+        "status": "PASS",
+        "ms": 6555
+      },
+      {
+        "title": "statements give what MySQL 8.4 gives",
+        "status": "PASS",
+        "ms": 7057
+      },
+      {
+        "title": "items in several languages are stored, found without accents, sorted and kept",
+        "status": "PASS",
+        "ms": 23181
+      },
+      {
+        "title": "measure application requests with verified driver",
+        "status": "PASS",
+        "ms": 9759,
+        "probe": {
+          "php": "8.3.37",
+          "sqlite": "3.51.0",
+          "integer_bytes": 8,
+          "initial": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 6,
+            "classifications": 12,
+            "plain": 10,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 183,
+            "unicode": 0
+          },
+          "reopened": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 6,
+            "classifications": 12,
+            "plain": 10,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 183,
+            "unicode": 0
+          },
+          "console_errors": 4,
+          "sandbox_blocks": 4,
+          "page_errors": 0
+        }
+      }
+    ]
+  },
+  {
+    "app": "omeka-s",
+    "revision": "5286c6e68f21c38717d10abf2886568258653b6a",
+    "backend": "accelerated",
+    "bundle_sha256": "143cb47ac28099e54a4d0743c0b5cc3ab2d21476d2268c468ab87a6e2d91cfd8",
+    "browser": "firefox",
+    "browser_version": "162.0.1",
+    "runtime": "3.1.71",
+    "playwright": "1.66.1",
+    "scope": "suite",
+    "status": "PASS",
+    "module_sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+    "tests": [
+      {
+        "title": "installs Omeka on its MySQL code, creates and finds an item, and keeps it across a reload",
+        "status": "PASS",
+        "ms": 46906
+      },
+      {
+        "title": "Omeka's connection runs on the mysql-shim that the bundle was built with",
+        "status": "PASS",
+        "ms": 10364
+      },
+      {
+        "title": "statements give what MySQL 8.4 gives",
+        "status": "PASS",
+        "ms": 11835
+      },
+      {
+        "title": "items in several languages are stored, found without accents, sorted and kept",
+        "status": "PASS",
+        "ms": 32532
+      },
+      {
+        "title": "measure application requests with verified driver",
+        "status": "PASS",
+        "ms": 26359,
+        "probe": {
+          "php": "8.3.37",
+          "sqlite": "3.51.0",
+          "integer_bytes": 8,
+          "initial": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 6,
+            "classifications": 12,
+            "plain": 10,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 183,
+            "unicode": 0
+          },
+          "reopened": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 6,
+            "classifications": 12,
+            "plain": 10,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 183,
+            "unicode": 0
+          },
+          "console_errors": 0,
+          "sandbox_blocks": 0,
+          "page_errors": 0
+        }
+      }
+    ]
+  },
+  {
+    "app": "omeka-s",
+    "revision": "5286c6e68f21c38717d10abf2886568258653b6a",
+    "backend": "accelerated",
+    "bundle_sha256": "143cb47ac28099e54a4d0743c0b5cc3ab2d21476d2268c468ab87a6e2d91cfd8",
+    "browser": "webkit",
+    "browser_version": "27.2",
+    "runtime": "3.1.71",
+    "playwright": "1.66.1",
+    "scope": "suite",
+    "status": "PASS",
+    "module_sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+    "tests": [
+      {
+        "title": "installs Omeka on its MySQL code, creates and finds an item, and keeps it across a reload",
+        "status": "PASS",
+        "ms": 24952
+      },
+      {
+        "title": "Omeka's connection runs on the mysql-shim that the bundle was built with",
+        "status": "PASS",
+        "ms": 6817
+      },
+      {
+        "title": "statements give what MySQL 8.4 gives",
+        "status": "PASS",
+        "ms": 6500
+      },
+      {
+        "title": "items in several languages are stored, found without accents, sorted and kept",
+        "status": "PASS",
+        "ms": 23611
+      },
+      {
+        "title": "measure application requests with verified driver",
+        "status": "PASS",
+        "ms": 13462,
+        "probe": {
+          "php": "8.3.37",
+          "sqlite": "3.51.0",
+          "integer_bytes": 8,
+          "initial": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 6,
+            "classifications": 12,
+            "plain": 10,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 183,
+            "unicode": 0
+          },
+          "reopened": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 6,
+            "classifications": 12,
+            "plain": 10,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 183,
+            "unicode": 0
+          },
+          "console_errors": 4,
+          "sandbox_blocks": 4,
+          "page_errors": 0
+        }
+      }
+    ]
+  },
+  {
+    "app": "omeka-s",
+    "revision": "5286c6e68f21c38717d10abf2886568258653b6a",
+    "backend": "accelerated",
+    "bundle_sha256": "143cb47ac28099e54a4d0743c0b5cc3ab2d21476d2268c468ab87a6e2d91cfd8",
+    "browser": "chrome",
+    "browser_version": "159.0.8154.113",
+    "runtime": "3.1.71",
+    "playwright": "1.66.1",
+    "scope": "measurement",
+    "status": "PASS",
+    "module_sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+    "tests": [
+      {
+        "title": "measure application requests with verified driver",
+        "status": "PASS",
+        "ms": 11858,
+        "probe": {
+          "php": "8.3.37",
+          "sqlite": "3.51.0",
+          "integer_bytes": 8,
+          "initial": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 6,
+            "classifications": 12,
+            "plain": 10,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 183,
+            "unicode": 0
+          },
+          "reopened": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 6,
+            "classifications": 12,
+            "plain": 10,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 183,
+            "unicode": 0
+          },
+          "console_errors": 2,
+          "sandbox_blocks": 2,
+          "page_errors": 0
+        }
+      }
+    ]
+  },
+  {
+    "app": "moodle",
+    "revision": "8fa51d2513068c03b55ecdf303cd43e134cf37b6",
+    "backend": "accelerated",
+    "bundle_sha256": "0c0f4f4328db756700681f621e076362ba9213a6986cd28921255133a354d06a",
+    "browser": "chromium",
+    "browser_version": "161.0.8219.4",
+    "runtime": "3.1.71",
+    "playwright": "1.66.1",
+    "scope": "suite",
+    "status": "PASS",
+    "module_sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+    "tests": [
+      {
+        "title": "Moodle 4.5 runs on the MySQL dialect with ?db=mysql, keeps its data on reload and starts clean when the dialect changes",
+        "status": "PASS",
+        "ms": 36272
+      },
+      {
+        "title": "Moodle 5.3 runs on the MySQL dialect with ?db=mysql, keeps its data on reload and starts clean when the dialect changes",
+        "status": "PASS",
+        "ms": 47556
+      },
+      {
+        "title": "Moodle's connection runs on the mysql-shim that the bundle was built with",
+        "status": "PASS",
+        "ms": 14958
+      },
+      {
+        "title": "the default database mode does not use mysql-shim",
+        "status": "PASS",
+        "ms": 13706
+      },
+      {
+        "title": "measure application requests with verified driver",
+        "status": "PASS",
+        "ms": 29319,
+        "probe": {
+          "php": "8.3.37",
+          "sqlite": "3.51.0",
+          "integer_bytes": 8,
+          "initial": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 2,
+            "classifications": 4,
+            "plain": 3,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 4544,
+            "unicode": 0
+          },
+          "reopened": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 2,
+            "classifications": 4,
+            "plain": 3,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 4544,
+            "unicode": 0
+          },
+          "console_errors": 0,
+          "sandbox_blocks": 0,
+          "page_errors": 0
+        }
+      },
+      {
+        "title": "statements give what MySQL 8.4 gives",
+        "status": "PASS",
+        "ms": 13329
+      },
+      {
+        "title": "grades are stored, added up, sorted, found without accents and kept",
+        "status": "PASS",
+        "ms": 30400
+      }
+    ]
+  },
+  {
+    "app": "moodle",
+    "revision": "8fa51d2513068c03b55ecdf303cd43e134cf37b6",
+    "backend": "accelerated",
+    "bundle_sha256": "0c0f4f4328db756700681f621e076362ba9213a6986cd28921255133a354d06a",
+    "browser": "webkit",
+    "browser_version": "27.2",
+    "runtime": "3.1.71",
+    "playwright": "1.66.1",
+    "scope": "suite",
+    "status": "PASS",
+    "module_sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+    "tests": [
+      {
+        "title": "Moodle 4.5 runs on the MySQL dialect with ?db=mysql, keeps its data on reload and starts clean when the dialect changes",
+        "status": "PASS",
+        "ms": 32899
+      },
+      {
+        "title": "Moodle 5.3 runs on the MySQL dialect with ?db=mysql, keeps its data on reload and starts clean when the dialect changes",
+        "status": "PASS",
+        "ms": 50312
+      },
+      {
+        "title": "Moodle's connection runs on the mysql-shim that the bundle was built with",
+        "status": "PASS",
+        "ms": 16460
+      },
+      {
+        "title": "the default database mode does not use mysql-shim",
+        "status": "PASS",
+        "ms": 15392
+      },
+      {
+        "title": "measure application requests with verified driver",
+        "status": "PASS",
+        "ms": 41968,
+        "probe": {
+          "php": "8.3.37",
+          "sqlite": "3.51.0",
+          "integer_bytes": 8,
+          "initial": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 2,
+            "classifications": 4,
+            "plain": 3,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 4544,
+            "unicode": 0
+          },
+          "reopened": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 2,
+            "classifications": 4,
+            "plain": 3,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 4544,
+            "unicode": 0
+          },
+          "console_errors": 0,
+          "sandbox_blocks": 0,
+          "page_errors": 0
+        }
+      },
+      {
+        "title": "statements give what MySQL 8.4 gives",
+        "status": "PASS",
+        "ms": 18529
+      },
+      {
+        "title": "grades are stored, added up, sorted, found without accents and kept",
+        "status": "PASS",
+        "ms": 35455
+      }
+    ]
+  },
+  {
+    "app": "moodle",
+    "revision": "8fa51d2513068c03b55ecdf303cd43e134cf37b6",
+    "backend": "accelerated",
+    "bundle_sha256": "0c0f4f4328db756700681f621e076362ba9213a6986cd28921255133a354d06a",
+    "browser": "chrome",
+    "browser_version": "159.0.8154.113",
+    "runtime": "3.1.71",
+    "playwright": "1.66.1",
+    "scope": "measurement",
+    "status": "PASS",
+    "module_sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+    "tests": [
+      {
+        "title": "measure application requests with verified driver",
+        "status": "PASS",
+        "ms": 29415,
+        "probe": {
+          "php": "8.3.37",
+          "sqlite": "3.51.0",
+          "integer_bytes": 8,
+          "initial": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 2,
+            "classifications": 4,
+            "plain": 3,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 4544,
+            "unicode": 0
+          },
+          "reopened": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 2,
+            "classifications": 4,
+            "plain": 3,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 4544,
+            "unicode": 0
+          },
+          "console_errors": 0,
+          "sandbox_blocks": 0,
+          "page_errors": 0
+        }
+      }
+    ]
+  },
+  {
+    "app": "facturascripts",
+    "revision": "6c99723e57d2859622ae6ecc010426ee53b34312",
+    "backend": "portable",
+    "bundle_sha256": "71795a99bb2a6e99082f9509a546fe276c39aac12e95b0a14f62870694da144a",
+    "browser": "chromium",
+    "browser_version": "161.0.8219.4",
+    "runtime": "3.1.72",
+    "playwright": "1.66.1",
+    "scope": "purchase",
+    "status": "PASS",
+    "tests": [
+      {
+        "title": "a purchase persists the supplier, VAT and balanced ledger",
+        "status": "PASS",
+        "ms": 14093
+      }
+    ]
+  },
+  {
+    "app": "facturascripts",
+    "revision": "6c99723e57d2859622ae6ecc010426ee53b34312",
+    "backend": "accelerated",
+    "bundle_sha256": "23e54288e0427606efca21b1460bc5ec386d73692059afe06f9b2b5307750fea",
+    "browser": "chromium",
+    "browser_version": "161.0.8219.4",
+    "runtime": "3.1.72",
+    "playwright": "1.66.1",
+    "scope": "purchase",
+    "status": "PASS",
+    "module_sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+    "tests": [
+      {
+        "title": "a purchase persists the supplier, VAT and balanced ledger",
+        "status": "PASS",
+        "ms": 15693
+      }
+    ]
+  },
+  {
+    "app": "moodle",
+    "revision": "8fa51d2513068c03b55ecdf303cd43e134cf37b6",
+    "backend": "portable",
+    "bundle_sha256": "f6ba8d1efdec9a3dbc6655e837fb573ba88343af7f9c030921987389223b18e7",
+    "browser": "chromium",
+    "browser_version": "161.0.8219.4",
+    "runtime": "3.1.71",
+    "playwright": "1.66.1",
+    "scope": "quiz",
+    "status": "PASS",
+    "tests": [
+      {
+        "title": "a quiz grades a student and stores its question version and attachment",
+        "status": "PASS",
+        "ms": 25633
+      }
+    ]
+  },
+  {
+    "app": "moodle",
+    "revision": "8fa51d2513068c03b55ecdf303cd43e134cf37b6",
+    "backend": "accelerated",
+    "bundle_sha256": "0c0f4f4328db756700681f621e076362ba9213a6986cd28921255133a354d06a",
+    "browser": "chromium",
+    "browser_version": "161.0.8219.4",
+    "runtime": "3.1.71",
+    "playwright": "1.66.1",
+    "scope": "quiz",
+    "status": "PASS",
+    "module_sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+    "tests": [
+      {
+        "title": "a quiz grades a student and stores its question version and attachment",
+        "status": "PASS",
+        "ms": 29170
+      }
+    ]
+  },
+  {
+    "app": "facturascripts",
+    "revision": "6c99723e57d2859622ae6ecc010426ee53b34312",
+    "backend": "portable",
+    "bundle_sha256": "4e89229d70a792ceafeb680358cdf9cc6bfc6f3a17bacbfc3b65ef82c8b7269f",
+    "browser": "chromium",
+    "browser_version": "161.0.8219.4",
+    "runtime": "3.1.72",
+    "playwright": "1.66.1",
+    "scope": "suite",
+    "status": "PASS",
+    "tests": [
+      {
+        "title": "installs, keeps data on reload and accepts old ?db=mysql links",
+        "status": "PASS",
+        "ms": 21019
+      },
+      {
+        "title": "FacturaScripts runs on the mysql-shim that the bundle was built with",
+        "status": "PASS",
+        "ms": 9347
+      },
+      {
+        "title": "an invoice has the lines, taxes and accounting entry that MySQL gives",
+        "status": "PASS",
+        "ms": 16884
+      },
+      {
+        "title": "other statements give what MySQL gives",
+        "status": "PASS",
+        "ms": 8299
+      },
+      {
+        "title": "measure application requests with verified driver",
+        "status": "PASS",
+        "ms": 9201,
+        "probe": {
+          "php": "8.3.37",
+          "sqlite": "3.51.0",
+          "integer_bytes": 8,
+          "initial": null,
+          "reopened": null,
+          "console_errors": 0,
+          "sandbox_blocks": 0,
+          "page_errors": 0
+        }
+      },
+      {
+        "title": "a purchase persists the supplier, VAT and balanced ledger",
+        "status": "PASS",
+        "ms": 10918
+      }
+    ]
+  },
+  {
+    "app": "facturascripts",
+    "revision": "6c99723e57d2859622ae6ecc010426ee53b34312",
+    "backend": "accelerated",
+    "bundle_sha256": "88848aca9150740cf8a7bce9c945e353ae31728c520bae84bc9e7f8d4d934604",
+    "browser": "chromium",
+    "browser_version": "161.0.8219.4",
+    "runtime": "3.1.72",
+    "playwright": "1.66.1",
+    "scope": "suite",
+    "status": "PASS",
+    "module_sha256": "8d722ec4082beb2c64f6afe68c5394e158fb58ae2879b9097f6a9794932f1ae9",
+    "tests": [
+      {
+        "title": "installs, keeps data on reload and accepts old ?db=mysql links",
+        "status": "PASS",
+        "ms": 15803
+      },
+      {
+        "title": "FacturaScripts runs on the mysql-shim that the bundle was built with",
+        "status": "PASS",
+        "ms": 5727
+      },
+      {
+        "title": "an invoice has the lines, taxes and accounting entry that MySQL gives",
+        "status": "PASS",
+        "ms": 12629
+      },
+      {
+        "title": "other statements give what MySQL gives",
+        "status": "PASS",
+        "ms": 6814
+      },
+      {
+        "title": "measure application requests with verified driver",
+        "status": "PASS",
+        "ms": 7678,
+        "probe": {
+          "php": "8.3.37",
+          "sqlite": "3.51.0",
+          "integer_bytes": 8,
+          "initial": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 1,
+            "classifications": 2,
+            "plain": 2,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 1230,
+            "unicode": 0
+          },
+          "reopened": {
+            "extension": "mysql_sqlite_bridge",
+            "version": "0.1.0-dev",
+            "php_api": 20230831,
+            "php_version": "8.3.37",
+            "sqlite_callbacks": true,
+            "scans": 1,
+            "classifications": 2,
+            "plain": 2,
+            "connections": 1,
+            "comparisons": 0,
+            "functions": 1230,
+            "unicode": 0
+          },
+          "console_errors": 0,
+          "sandbox_blocks": 0,
+          "page_errors": 0
+        }
+      },
+      {
+        "title": "a purchase persists the supplier, VAT and balanced ledger",
+        "status": "PASS",
+        "ms": 10563
+      }
+    ]
+  }
+]

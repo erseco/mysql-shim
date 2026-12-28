@@ -166,13 +166,16 @@ repository: they have the data of the applications. [`bench.mjs`](tests/workload
 - `LIKE` and `ORDER BY` ignore the case and the accents, as in MySQL. `=`, `IN`,
   `GROUP BY`, `DISTINCT` and unique keys only ignore the case of ASCII letters:
   `name = 'Jose'` does not find `José`. So does an `ORDER BY` in a `UNION`, by a
-  name that a subquery gives, or by a position after a `*`. Columns declared with a `_bin` collation, and what is
+  name that a subquery gives, or by a position after a `*`. Columns with bytes or a `_bin` collation, and what is
   computed from them, are case-sensitive. When such a column is compared with an
   ordinary one with `=` or `IN`, and nothing is computed, the one on the left
   decides. Rows, as in `(a, b) = (1, 'x')`, are compared byte by byte. A `UNION`
   whose first query has `DISTINCT`, `GROUP BY`, `HAVING` or `LIMIT` compares the
   texts like that query, although another one has a `_bin` column. Older versions
   of SQLite, such as 3.46, ignore the `DISTINCT` of the other queries.
+- `LIKE` and `ORDER BY` ignore the case of what is computed from a column with bytes, as in
+  `CONCAT(raw, 'x') LIKE 'a%'`. `LIKE` also ignores the one of such a column when a text column of any table
+  has the same name, and in a statement that reads from a subquery, or has `WITH` or `HAVING`.
 - `COLLATE x` counts, with the letters of their own that Spanish, Swedish and Danish have, such
   as the ñ. Those of other languages sort like `utf8mb4_0900_ai_ci`. The collation of a column
   only counts if it ends in `_bin`.
@@ -222,8 +225,13 @@ repository: they have the data of the applications. [`bench.mjs`](tests/workload
   assigns the `AUTO_INCREMENT` column or writes to a temporary table.
   Then `lastInsertId()` of the `PDO` object itself gives -1.
   `VALUES (…) AS new` is an error.
-- An `ENUM` or a `SET` is only its text, and MySQL compares its position with a number: here `kind = 1`
-  finds nothing, and `kind < 1` finds every row, also in a `DELETE`.
+- An `ENUM` or a `SET` is its position when it is compared with a number, in a calculation and in
+  `CAST(kind AS UNSIGNED)`. Not when a value of the list may be the position of another one, as in
+  `ENUM('0','1')`: `flag = 1` finds the `'1'` there, and MySQL the first value. A number that is written is
+  stored as it is, and shows as that number, but it counts as the position. Everywhere else the column is
+  its text: `ORDER BY kind` sorts by the text, and MySQL by the position (use `kind + 0`), `WHERE kind`,
+  `SUM(kind)` and other functions read a number in the text, and so do `kind IN (SELECT n …)`, `USING` and
+  a `CHECK`.
 - `0x41 = 'A'` is false, and so is a binary column compared with a number. `x'41' = 'A'` is true.
 - Trailing spaces count: `'a ' = 'a'` is false. It is true in MySQL with the older
   collations, such as `utf8mb4_unicode_ci`.
