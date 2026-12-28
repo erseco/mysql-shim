@@ -50,15 +50,16 @@ for (let round = 0; round < rounds; ++round) {
           "The application did not complete " + scope);
         assert.equal(report.label, label);
         assert.equal(report.bundle_sha256, source.bundle_sha256);
-        const { sample, operation, ms } = report.tests[0];
+        const { sample, operation } = report.tests[0];
         if (scope === "measurement") {
           row.conditions = conditions(sample);
           settings ??= row.conditions;
           assert.deepEqual(row.conditions, settings, "Mismatched durability or interpreter settings");
           Object.assign(row, measure(sample, source));
         } else {
-          assert.deepEqual(Object.keys(operation).sort(), ["complex_ms", "read_ms", "write_ms"]);
-          Object.assign(row.metrics, operation, { workflow_ms: ms });
+          assert.deepEqual(Object.keys(operation).sort(), ["complex_ms", "read_ms", "workflow_ms", "write_ms"]);
+          assert.ok(operation.workflow_ms >= operation.write_ms + operation.read_ms + operation.complex_ms);
+          Object.assign(row.metrics, operation);
         }
         assert.ok(Object.values(row.metrics).flat().every(value => Number.isFinite(value) && value >= 0));
       } catch (error) {

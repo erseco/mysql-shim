@@ -25,13 +25,18 @@ export function verifyRecovery(meta) {
       assert.equal(meta.session_sha256, "7bc38d15a57104a01e0683a9dbf53ea4ce107f755b5dac2bc971dd2fbc623f6b");
       return "4535c9eb1bc77e11e1e12d16aefbdb6d332e3a881f1d76a262df8ae7d8236698";
     }
-    assert.equal(meta.label, "thin-fixed");
+    assert.ok(["thin-fixed", "m3"].includes(meta.label));
     assert.equal(meta.session_sha256, "aaa00bdf28d4707b97c4d50ed31246a1fbd021db630b3cf801723b3a89ff7082");
   } else {
     assert.equal(meta.backend, "portable");
-    assert.ok(["allportable", "portable-guard"].includes(meta.label));
+    assert.ok(["allportable", "portable-guard", "p1"].includes(meta.label));
   }
-  if (meta.label === "allportable") {
+  if (meta.label === "p1" || meta.label === "m3") {
+    assert.ok(["34b76f978ca19aefd9915d3cf1c89f5c64998d33",
+      "902aa59a26a3710e4543a1f526c065096b1c4811"].includes(meta.library_revision));
+    assert.equal(meta.installed_sha256, "764605c79bb925490e9539ded8b635a378973a7c3e63151ae4a9c9e22bd04b04");
+    if (meta.label === "m3") return "fc8baf3e4d947587af7d3943a85ad06c0297dd7ecea7dd3642dee30ef443a57c";
+  } else if (meta.label === "allportable") {
     assert.equal(meta.library_revision, "d31307a830a9d8b9f42a13e9b3907097ccd9e634");
     assert.equal(meta.installed_sha256, "2ff538af4905673b20bd7914381fe4a841a0d954f4a5646a9da673b2ff490534");
   } else {
@@ -42,11 +47,11 @@ export function verifyRecovery(meta) {
   }
 }
 
-// Each host rebuilds dist/ from scratch. Save only our verified module folders.
+// Each host rebuilds dist/ from scratch. Preserve the verified modules and plugin fixtures.
 export function rebuild(dir) {
   const tmp = mkdtempSync(join(tmpdir(), "app-modules-"));
   const dist = join(dir, "dist");
-  const folders = ["bridge", "experimental"].filter(name => existsSync(join(dist, name)));
+  const folders = ["bridge", "experimental", "local-inputs"].filter(name => existsSync(join(dist, name)));
   try {
     for (const name of folders) cpSync(join(dist, name), join(tmp, name), { recursive: true });
     execFileSync("npm", ["run", "build-worker"], { cwd: dir, stdio: "inherit" });

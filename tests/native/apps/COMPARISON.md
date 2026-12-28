@@ -1,5 +1,8 @@
 # Portable PHP and the official MySQL clients after integration
 
+For the [controlled follow-up](CONTROLLED.md) use the matched four-arm runs.
+The revisions and earlier observations below remain the historical controls.
+
 Use only disposable installations with synthetic accounts. The [decision](../../../docs/adr/0003-keep-the-portable-engine.md) concerns what to ship.
 The [original findings](RESULTS.md) and [historical matrix](VARIANTS.md) used different inputs.
 Keep those samples separate.
@@ -8,7 +11,7 @@ These runs came before the corrections were in main, and keep the revisions they
 [#51](https://github.com/erseco/mysql-shim/commit/1b5687288bbd33c0c3a49f6467a002c6f42cc587), [#49](https://github.com/erseco/mysql-shim/commit/9e9e8b2eb21dbd1fb4ca0107e0b7ffa6b2bae181) and
 [#46](https://github.com/erseco/mysql-shim/commit/ebfee6ae1e1080ed52f8785ff38ae07dd3502552). Its library is the one of the [integrated portable control](#integrated-portable-control)
 with one more correction: an unbuffered DBAL connection also reads `LAST_INSERT_ID()` and the metadata, which failed
-with error 1235 in the control. #35, #36, #37, #39, #43 and #44 are closed. Their commits stay available as evidence,
+with error 1235 in the control. #35–#39 and #42–#44 are closed. Their commits stay available as evidence,
 and no check in this repository needs them.
 
 ## Software
@@ -743,17 +746,15 @@ jq -c --slurpfile meta "$stage/bridge.json" --arg id "$id" '
 node "$APP/sizes.mjs" "$stage" "$D/sizes.jsonl"
 ```
 
-### Controlled timing (pending)
+### Controlled timing
 
-Nobody has compared the times of #41, #38 and #42 on this baseline yet. Put that evidence here, with one file for the
-samples in `results/integrated/timing.jsonl` and the [paired protocol](VARIANTS.md) that made them. Give the revisions,
-the machine, the number of blocks and the spread, and keep each runtime apart. Until then nothing in this document says
-that an option is faster.
+See the [controlled follow-up](CONTROLLED.md), its [samples](results/integrated/timing.jsonl)
+and the [paired protocol](VARIANTS.md). All 32 rounds include the merged
+fixes and a separate #41 control. The first ten are a subset.
 
 ### Interpretation
 
-The protocol still needs an independent, uninterrupted paired timing run
-before drawing conclusions about speed on this baseline. The original pilot
-is historical. Its small timing differences do not justify adding a dependency.
+The matched workflows do not establish an overall mysqlnd advantage.
+The original pilot remains historical.
 A portable cursor bounds the PHP row buffer on these queries. It cannot
 establish a fixed process memory ceiling or a speedup for normal page requests.

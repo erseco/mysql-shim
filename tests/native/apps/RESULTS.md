@@ -1,7 +1,8 @@
 # Application-level findings
 
 These are historical observations from the original application experiment.
-See [the follow-up](COMPARISON.md) for new checks on the integrated main commit.
+See the [follow-up](COMPARISON.md) for compatibility and the
+[controlled comparisons](CONTROLLED.md) for the final timings.
 
 All software, writes and state in this experiment are disposable. The
 [matched protocol](VARIANTS.md) lists the reproducible inputs, commit IDs
@@ -31,7 +32,8 @@ workaround nor the filesystem, cache, PHP runtime or asset patches are
 database-driver fixes.
 
 The official PHP clients are the php-src extension sources built for the
-stock JSPI runtime with the [PR 42 helpers](https://github.com/erseco/mysql-shim/pull/42).
+stock JSPI runtime. See the [archived #42 helpers](https://github.com/erseco/mysql-shim/tree/a105b334103f286edee524b2c45f7c340082c470/tests/native/mysqlnd-wasm)
+and the [original pilot revision caveat](VARIANTS.md#inputs-and-staging).
 The runtime does not ship these clients by default. In each stock worker
 mysqli or pdo_mysql reports 8.3.37 and mysqlnd reports mysqlnd 8.3.37.
 The plugin reports 0.1.0-dev. It dispatches only designated local

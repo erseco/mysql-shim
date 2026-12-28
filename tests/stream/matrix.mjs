@@ -7,8 +7,13 @@ const cli = runtime === 'cli';
 if (!bytes || !/^[1-9]\d*$/.test(rounds) || (bridge && (!session || !modules.length))) {
   throw Error('matrix.mjs cli|8.3 <copy> <rows> <bytes per row> [rounds] [#44 copy Session.php extension.so|manifests...]');
 }
+const delegate = process.env.DELEGATED_SESSION;
+if (delegate && (!bridge || resolve(delegate) === resolve(session))) {
+  throw Error('Delegation needs the cursor plugin and a separate session for the portable distribution');
+}
 const modes = process.env.MODES?.split(',') ?? [
   'buffered', 'cursor', 'generator', 'batch', 'translated', 'pdo', ...(bridge ? ['mysqlnd', 'mysqlnd-buffered'] : []),
+  ...(delegate ? ['delegated'] : []),
 ];
 const passes = process.env.PASSES ?? '1';
 const runner = fileURLToPath(new URL(cli ? 'bench.php' : 'wasm.mjs', import.meta.url));
@@ -18,10 +23,13 @@ for (let round = 1; round <= Number(rounds); ++round) {
   const shift = Math.floor((round - 1) / 2) % modes.length;
   const order = [...modes.slice(shift), ...modes.slice(0, shift)];
   if (round % 2 === 0) order.reverse();
-  for (const mode of order) {
+  for (const label of order) {
+    const delegated = label === 'delegated';
+    const mode = delegated ? 'mysqlnd' : label;
     const mysqlnd = mode.startsWith('mysqlnd');
     const portable = mode === 'buffered' ? process.env.BASELINE ?? dist : dist;
-    const inputs = [resolve(mysqlnd ? bridge : portable), mode, rows, bytes, passes, mysqlnd ? resolve(session) : ''];
+    const copy = mysqlnd && !delegated ? bridge : portable;
+    const inputs = [resolve(copy), mode, rows, bytes, passes, mysqlnd ? resolve(delegated ? delegate : session) : ''];
     const extra = mysqlnd ? modules.map(path => resolve(path)) : [];
     const child = cli
       ? spawnSync(process.env.PHP || 'php', [
@@ -36,7 +44,7 @@ for (let round = 1; round <= Number(rounds); ++round) {
     for (const sample of samples) {
       digest ??= sample.digest;
       if (sample.mode !== mode || !digest || digest !== sample.digest) throw Error('Backend or ordered result mismatch');
-      console.log(JSON.stringify({ runtime, round, ...sample }));
+      console.log(JSON.stringify({ runtime, round, ...sample, mode: label }));
     }
   }
 }

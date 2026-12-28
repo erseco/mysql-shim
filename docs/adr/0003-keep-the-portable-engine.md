@@ -1,85 +1,72 @@
 # 3. Keep the portable engine and stream exports on the original connection
 
-Date: 2026-12-28. Status: proposed. This record changes no shipping default.
+**Accepted on 2026-12-28** by the project owner.
+
+## Context
+
+Moodle, Omeka S and FacturaScripts rely on MySQL syntax and driver behavior. Their
+Playgrounds run PHP with SQLite in the browser. The same library must also
+work in ordinary PHP. We wanted to reduce time spent translating statements,
+use the original application drivers where practical and keep a large export
+from filling the PHP heap.
 
 ## Decision
 
-Keep the PHP engine, both application adapters and the pinned translator.
-Prefer an opt-in forward-only PHP cursor for large exports. Keep mysqlnd
-as an isolated compatibility experiment. Ship neither an accelerator nor
-a custom PHP-WASM runtime on the present evidence.
+Keep one portable PHP engine. Execute compatible statements directly on PDO
+SQLite and use the pinned WordPress MySQL-on-SQLite translator when needed.
+Keep the portable mysqli and Doctrine adapters. Use the existing value reader
+for complete literals in expression lists. An explicit [forward-only
+cursor](../experiments/portable-cursors.md) lets the engine and DBAL 2 read a
+single SELECT incrementally on the same connection and transaction. Ordinary
+queries, mysqli, counts and seeking retain buffered behavior.
 
-## Why
+## Evidence and alternatives
 
-* **Correctness first.** [The integrated comparison](../../tests/native/apps/COMPARISON.md)
-  covers 100,096 statements from 186 synthetic browser requests. Both Moodle
-  versions and FacturaScripts agree with official mysqli on the plugin.
-  Omeka exposed 118 statement insert-ID disagreements despite identical
-  persisted rows. [#49](https://github.com/erseco/mysql-shim/pull/49) fixed
-  the portable adapter for those cases. Retrieve the client ID immediately
-  after INSERT. SQL `LAST_INSERT_ID()` is separate session state.
-* **Avoid a copy.** On a file-backed 100,000-row fixture with 1 KiB of text
-  per row, the direct and translated PHP cursors, PDO SQLite and #44 returned
-  identical ordered digests. All used `memory_limit=32M`. With the same
-  setting the buffered control failed in `fetchAll()` and PHP reported a
-  64 MiB hard limit. [Stock PHP-WASM](../../tests/native/apps/COMPARISON.md#share-the-row-reader)
-  reproduced the pass and failure with an in-memory SQLite fixture. In the
-  [EasyAdmin writer](../../tests/native/apps/results/integrated/writer.json),
-  PHP and #44 both consumed 500 rows before the first batch and 20,001 fetches
-  including EOF. The portable solution needs no extension and keeps the original
-  transaction. A [small EasyAdmin backup and restore](../../tests/native/apps/COMPARISON.md#restore-the-portable-browser-database)
-  also passed in four JSPI browsers and Safari 26.4 with stock Asyncify. It
-  restored 416 rows and verified the item and media after login and reload.
-  Safari also exported 20,000 rows from the reopened copy.
-  The test importer holds a whole small archive. This evidence does not bound
-  SQLite sort memory, WASM memory or output storage. Keep normal buffered
-  semantics for counts, seeks and mysqli.
-* **Official clients buy compatibility.** The [browser checks](../../tests/native/apps/results/integrated/workflows.json)
-  used the original drivers on selected workflows. They [bypassed two host
-  adapters](../../tests/native/apps/COMPARISON.md#what-the-original-drivers-bypass)
-  totaling 396 lines and Omeka's DBAL selection. No application file
-  was removed. PHP fallback and Moodle snapshot generation still need adapters.
-  #42 alone rejected EasyAdmin's unbuffered query with error 1235. A session
-  using the PHP cursor worked with #44's existing binary. Both variants
-  passed [eight JSPI recovery cases](../../tests/native/apps/results/integrated/recovery-mysqlnd.jsonl).
-  Maintaining a second PHP statement reader inside #44 is unnecessary.
-  All four [browser suite variants](../../tests/native/apps/COMPARISON.md#full-suites-and-failures)
-  passed 110 of 112 checks each. All hit the same two Firefox navigation
-  failures in FacturaScripts. A separate service worker control passed.
-* **Distribution matters.** Stock JSPI can load the official client modules.
-  The [updated dual-client set](../../tests/native/apps/results/integrated/refresh.json),
-  manifests and session add 97,547 gzip bytes before
-  worker packaging. [The staged application comparison](../../tests/native/apps/COMPARISON.md#both-official-clients)
-  adds 97,904–98,397 bytes in Chromium. Safari 26.4 used Asyncify and
-  passed smoke tests with stock portable PHP and a custom static build.
-  That build adds 146,900–147,393 gzip bytes and requires rebuilding PHP and its private mysqlnd
-  interfaces with every relevant ABI change.
+* [32 matched Chromium rounds per application](../../tests/native/apps/CONTROLLED.md#chromium-workflows)
+  found no clear workflow advantage for mysqlnd. Its paired median savings
+  were +0.84% on Moodle, −0.71% on Omeka S and −0.25% on FacturaScripts.
+  The intervals all included zero. [SQL replay](../../tests/native/apps/CONTROLLED.md#sql-replay)
+  showed faster execution for some captures, including Moodle on Node.
+* Both official clients worked on the in-process plugin. It [bypassed
+  396 lines of host adapters](../../tests/native/apps/COMPARISON.md#what-the-original-drivers-bypass)
+  and Omeka's driver override. Snapshot generation and browser fallback
+  still require the portable path. No application file was eliminated.
+  Direct replacements duplicate driver APIs. The [mysqli prototype](https://github.com/erseco/mysql-shim/blob/4e92e8851bb50c00079a0ac12896aa7d3456e366/tests/native/mysqli/README.md)
+  returned different DECIMAL types. The [PDO MySQL prototype](https://github.com/erseco/mysql-shim/blob/a088b8b9a8d747c16548e6cd622a3b2cf161c1f9/tests/native/pdo/README.md)
+  ran Omeka but [failed the EasyAdmin export](../../tests/native/apps/RESULTS.md#easyadmin-export).
+* [Dynamic JSPI modules](../../tests/native/apps/COMPARISON.md#cost-of-the-alternatives)
+  with both clients added 97,547 gzip bytes before packaging. The plugin
+  changes 16 process-wide mysqlnd methods and depends on PHP internals.
+  Stock Safari 26.4 ran portable PHP with Asyncify. Loading the clients
+  there required a custom static build in our tests. A second distribution
+  would add compiler, ABI and browser checks for every upgrade.
+* Optional C scanning, classification, SQLite callbacks and [native Unicode
+  weights](https://github.com/erseco/mysql-shim/blob/99fb45996e8ff9fe4529e1040de12d9535f7d376/tests/native/unicode/results.md)
+  improved individual operations. The [earlier application trials](../../tests/native/apps/README.md#paired-results)
+  did not demonstrate a repeatable overall gain to justify shipping them.
+* [20,000 ordered 1 KiB rows](../../tests/native/apps/CONTROLLED.md#streaming-and-exports)
+  raised peak live Zend allocations by 30,471,552 bytes buffered, 7,224
+  direct and 21,984 translated in CLI. The direct cursor delivered 319,000
+  rows/s and the historical native cursor 315,000 rows/s with the same digest.
+  Delegating to PHP also worked, but still needed native result management.
+  SQLite temporary storage and exported files have separate costs.
 
-## Alternatives and consequences
+## Consequences
 
-| Option | Disposition |
-| --- | --- |
-| Portable PHP | Default. Main has the three corrections: #51 ([1b56872](https://github.com/erseco/mysql-shim/commit/1b5687288bbd33c0c3a49f6467a002c6f42cc587)) keeps raw markers from deleting rows, #49 ([9e9e8b2](https://github.com/erseco/mysql-shim/commit/9e9e8b2eb21dbd1fb4ca0107e0b7ffa6b2bae181)) gives the insert ID of the statement, and #46 ([ebfee6a](https://github.com/erseco/mysql-shim/commit/ebfee6ae1e1080ed52f8785ff38ae07dd3502552)) adds the opt-in cursor. Retain the profiling tools. Require distinct evidence of time saved for #41. |
-| PHP plus an accelerator | #35, #36 and #43 are closed. Keep measurements and tests. The extra C, variant builds and Unicode version coupling lack a demonstrated repeatable workflow gain on this baseline. |
-| PHP plus mysqlnd | Keep #38 and #42 open for compatibility. #44 is closed: the portable cursor does its work. Restrict to disposable processes. The plugin replaces nine connection and seven statement methods process-wide. |
-| Both native components | More binaries and two sets of lifecycle constraints. No established advantage over the smaller candidates. |
-| Different native and browser defaults | Decline. Supporting both portable adapters and private native entry points would remain necessary. |
-| Direct replacements | Leave #37 and #39 retired. The official clients already run in the lab. Duplicating the public APIs adds maintenance and leaves type and parameter gaps. |
+Keep the differential tests, workload tools, [statement insert-ID fix](https://github.com/erseco/mysql-shim/commit/9e9e8b2eb21dbd1fb4ca0107e0b7ffa6b2bae181)
+and [unbound marker protection](https://github.com/erseco/mysql-shim/commit/1b5687288bbd33c0c3a49f6467a002c6f42cc587).
+[Known MySQL differences](../../README.md#known-differences-from-mysql)
+and application-specific setup remain. [The expression change in #41](../../tests/native/apps/CONTROLLED.md#where-41-helps)
+saved a paired median of 126 ms during FacturaScripts installation, with no
+established improvement across complete browser workflows.
+[Browser checks](../../tests/native/apps/CONTROLLED.md#browser-compatibility)
+record the Firefox confirmation failures on both builds and verify that
+the manufacturer, invoice and credit survived reopening.
 
-Do not equate correctness probes, SQL replays, full application times and
-microbenchmarks. Revisit this decision if a controlled paired comparison shows
-a durable application gain or an official-client deployment can remove enough
-maintained adapters to justify the extra binaries and process isolation.
-A small slowdown could be acceptable for that compatibility benefit.
-
-## What the evidence covers
-
-| Question | Evidence | What it does not say |
-| --- | --- | --- |
-| Do the clients behave the same? | [Browser workflows and suites](../../tests/native/apps/COMPARISON.md#browser-checks) | Every route, plugin or API |
-| Do the statements give the same answers? | [Replays of 100,096 statements](../../tests/native/apps/COMPARISON.md#sql-correctness) | How long a page takes |
-| Does an export fit a PHP limit? | [Reads and exports with `memory_limit=32M`](../../tests/native/apps/COMPARISON.md#share-the-row-reader) | The peak memory of the process, which is not measured |
-| Is an application faster? | None on this baseline: [the controlled comparison is pending](../../tests/native/apps/COMPARISON.md#controlled-timing-pending) | |
+Reconsider native code if a new application needs unsupported official driver
+behavior, repeated end-to-end measurements show a material gain, or shared
+clients would remove substantial maintenance across applications. Recheck
+upstream WASM support and total distribution cost at that point.
 
 ## Index safety is independent
 

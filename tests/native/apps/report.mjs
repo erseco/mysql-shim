@@ -4,8 +4,7 @@ import { readFileSync } from "node:fs";
 import { check, order, verifyModules } from "./blocks.mjs";
 import { median, paired, stats } from "./stats.mjs";
 
-function summarize(path, baseline) {
-  const [meta, ...rows] = readFileSync(path, "utf8").trim().split("\n").map(line => JSON.parse(line));
+function summarize([meta, ...rows], baseline) {
   const { host, sources, browser, rounds } = meta;
   check(sources);
   assert.ok(Number.isInteger(rounds) && rounds > 0);
@@ -65,7 +64,17 @@ const [, , baseline, ...inputs] = process.argv;
 const compact = inputs[0] === "--compact";
 if (compact) inputs.shift();
 assert.ok(inputs.length > 0, "report.mjs BASELINE_LABEL [--compact] INPUT.jsonl [...]");
-const result = inputs.map(file => summarize(file, baseline));
+// Each bench.mjs header starts a new application, even in a concatenated archive.
+const result = inputs.flatMap(file => {
+  const runs = [];
+  for (const line of readFileSync(file, "utf8").trim().split("\n")) {
+    const row = JSON.parse(line);
+    if (row.sources) runs.push([]);
+    assert.ok(runs.length, "Expected a benchmark header");
+    runs.at(-1).push(row);
+  }
+  return runs.map(run => summarize(run, baseline));
+});
 const round = (key, value) =>
   typeof value === "number" && !Number.isInteger(value) ? Number(value.toFixed(5)) : value;
 if (!compact) {
@@ -81,7 +90,8 @@ if (!compact) {
         const { n, mad, p95, per_second, pairs_lower, pairs_higher, pairs_equal,
           paired_reduction, paired_reduction_pct } = metrics[key][label];
         out[key] = { n, mad, p95, per_second, pairs_lower, pairs_higher, pairs_equal, saved_ms: paired_reduction?.median,
-          saved_pct: paired_reduction_pct?.median, saved_mad_pct: paired_reduction_pct?.mad };
+          saved_pct: paired_reduction_pct?.median, saved_mad_pct: paired_reduction_pct?.mad,
+          interval_pct: paired_reduction_pct?.median_interval };
       }
       console.log(JSON.stringify(out, round));
     }

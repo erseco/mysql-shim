@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -71,6 +71,13 @@ test("recovery requires the installed build that belongs to the selected revisio
     library_revision: "d31307a830a9d8b9f42a13e9b3907097ccd9e634",
     installed_sha256: "2ff538af4905673b20bd7914381fe4a841a0d954f4a5646a9da673b2ff490534" };
   verifyRecovery(stage);
+  const integrated = { ...stage, label: "p1", library_revision: "34b76f978ca19aefd9915d3cf1c89f5c64998d33",
+    installed_sha256: "764605c79bb925490e9539ded8b635a378973a7c3e63151ae4a9c9e22bd04b04" };
+  verifyRecovery(integrated);
+  verifyRecovery({ ...integrated, library_revision: "902aa59a26a3710e4543a1f526c065096b1c4811" });
+  assert.throws(() => verifyRecovery({ ...integrated, library_revision: "0".repeat(40) }));
+  assert.throws(() => verifyRecovery({ ...integrated, label: "m3" }));
+  assert.throws(() => verifyRecovery({ ...integrated, installed_sha256: stage.installed_sha256 }));
   for (const change of [{ label: "portable-guard" }, { backend: "mysqlnd" },
     { library_revision: "0".repeat(40) }, { installed_sha256: "0".repeat(64) }]) {
     assert.throws(() => verifyRecovery({ ...stage, ...change }));
@@ -136,11 +143,44 @@ test("count static clients once and verify both the glue and the requested WASM"
   assert.throws(read, /Expected one PHP WASM binary/);
 });
 
+test("the 32-round archive pins all four variants and rejects repeated starts", () => {
+  const file = new URL("./results/integrated/timing.jsonl", import.meta.url);
+  const starts = new Set();
+  for (const line of readFileSync(file, "utf8").trimEnd().split("\n")) {
+    const row = JSON.parse(line);
+    if (row.sources) {
+      assert.equal(row.rounds, 32);
+      assert.deepEqual(row.sources.map(s => s.label).sort(), ["m1", "m2", "p1", "p2"]);
+      for (const s of row.sources) {
+        assert.equal(s.mode, "normal");
+        assert.equal(s.backend, s.label.startsWith("p") ? "portable" : "mysqlnd");
+        assert.equal(s.library_revision, "902aa59a26a3710e4543a1f526c065096b1c4811");
+        const candidate = s.label.endsWith("2");
+        assert.equal(s.expressions_revision, candidate ? "ff83398f51899b89e8f61921eb22b3af2a19a86d" : undefined);
+        assert.equal(s.installed_sha256, candidate
+          ? "2176109c46f4d294e1de0610368cffe11461e540c55d10d4d57f443c0d32039d"
+          : "764605c79bb925490e9539ded8b635a378973a7c3e63151ae4a9c9e22bd04b04");
+      }
+    } else {
+      assert.ok(row.start && !starts.has(row.start));
+      starts.add(row.start);
+    }
+  }
+  assert.equal(starts.size, 3 * 4 * 32);
+});
+
 test("use request medians per block and leave zero baselines unscaled", () => {
   const pair = paired([[1, 2, 9], [3, 4, 100]].map(median), [[7, 1, 1], [1, 3, 5]].map(median));
   assert.equal(pair.paired_reduction_pct.n, 2);
   assert.equal(pair.paired_reduction_pct.median, 37.5);
   assert.equal(pair.paired_reduction_pct.mad, 12.5);
+  assert.equal(pair.paired_reduction_pct.median_interval, undefined);
+  const ten = paired(Array(10).fill(100), [97, 104, 100, 103, 105, 99, 102, 98, 96, 101]);
+  assert.deepEqual(ten.paired_reduction_pct.median_interval, [-4, 3]);
+  for (const [n, ends] of [[22, [6, 17]], [32, [10, 23]]]) {
+    const result = paired(Array(n).fill(100), Array.from({ length: n }, (_, i) => 99 - i));
+    assert.deepEqual(result.paired_reduction_pct.median_interval, ends);
+  }
   const mixed = paired([0, 2, 4], [1, 2, 3]);
   assert.equal(mixed.paired_reduction_pct, null);
   assert.deepEqual([mixed.pairs_lower, mixed.pairs_higher, mixed.pairs_equal], [1, 1, 1]);

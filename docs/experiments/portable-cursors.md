@@ -45,7 +45,7 @@ VERIFY=1 PASSES=2 node tests/stream/matrix.mjs cli .cache/cursor 513 128
 VERIFY=1 PASSES=2 node tests/stream/matrix.mjs 8.3 .cache/cursor 513 128
 ```
 
-Verification mode checks row counts, order, exact typed SHA-256 digests, direct and translated statement counts and the selected module. It omits performance results. The CLI and Node runs with [#44](https://github.com/erseco/mysql-shim/pull/44) included eight modes and produced one matching digest for all 32 exports.
+Verification mode checks row counts, order, exact typed SHA-256 digests, direct and translated statement counts and the selected module. It omits performance results. The CLI and Node runs with [#44](https://github.com/erseco/mysql-shim/commit/78478f9f29af769af458deb4254a974ed02e0e92) included eight modes and produced one matching digest for all 32 exports. The [controlled measurements](../../tests/native/apps/CONTROLLED.md#streaming-and-exports) include a ninth mode delegating to the portable cursor.
 
 ### File-backed read under a PHP memory limit
 
@@ -100,7 +100,7 @@ PASSES=3 node tests/stream/matrix.mjs 8.3 .cache/cursor 20000 1024 10 > .cache/w
 
 `MODES` can restrict the default list of `buffered,cursor,generator,batch,translated,pdo`. The batch consumes up to 64 rows from the same cursor. The generator is the cursor's iterator. Every arm consumes the same `SELECT *` over a disposable in-memory table in a single pass and hashes each serialized row. The harness asserts increasing integer IDs because the #44 query shape does not allow an ORDER BY. A warm-up loads metadata before the measured export. Both runtimes disable OPcache for the comparison.
 
-To include #44, use a PHP build with mysqlnd, mysqli and pdo_mysql and an isolated checkout of [the updated experiment](https://github.com/erseco/mysql-shim/commit/78478f9f29af769af458deb4254a974ed02e0e92) at `$LAB`. Point `$BASELINE` at the integrated baseline installation. The copy and module targets must be fresh. The stock Node 8.3 runtime in the pinned package already provides the MySQL frontend modules. Pass only the JSPI bridge manifest from the [experimental WASM build](https://github.com/erseco/mysql-shim/pull/42) with #44's plugin.
+To reproduce #44, use a PHP build with mysqlnd, mysqli and pdo_mysql and an isolated checkout of [the updated experiment](https://github.com/erseco/mysql-shim/commit/78478f9f29af769af458deb4254a974ed02e0e92) at `$LAB`. Point `$BASELINE` at the integrated baseline installation. The copy and module targets must be fresh. The stock Node 8.3 runtime in the pinned package already provides the MySQL frontend modules. Pass only the JSPI bridge manifest from the [experimental WASM build](https://github.com/erseco/mysql-shim/tree/a105b334103f286edee524b2c45f7c340082c470/tests/native/mysqlnd-wasm) with #44's plugin.
 
 ```sh
 n="$LAB/tests/native/mysqlnd"

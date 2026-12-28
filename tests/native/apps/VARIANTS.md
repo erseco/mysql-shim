@@ -1,5 +1,8 @@
 # Comparing application frontends
 
+These are the original pilot inputs. For the final P1, P2, M1 and M2
+revisions use the [controlled protocol](CONTROLLED.md#reproduce-the-comparisons).
+
 Use separate disposable deployments for each experiment. Read [the setup and
 baseline protocol](README.md) first. Leave installed applications and their
 stock dependency locks alone. Everything here runs in a throwaway copy of
@@ -30,7 +33,11 @@ two PHP checkouts use [the generic runner](README.md#compare-deployments).
 | `MODULE`, `ENABLE` | `38344b1ceb9626e79e3adf01cb91ba7949d60b22` | O2 accelerator JSPI directory, matching `tests/native/accelerator/enable.php` |
 | `DIRECT_MODULE`, `DIRECT_SESSION` | `0ac20ee01052fd8ab7a055b1e40c0d0db8e2201d` | Direct mysqli for Moodle and FacturaScripts |
 | `DIRECT_MODULE`, `DIRECT_SESSION` | `a088b8b9a8d747c16548e6cd622a3b2cf161c1f9` | Replacement pdo_mysql for Omeka |
-| `MYSQLND_MODULES`, `MYSQLND_SESSION` | `c9eb8f20751e9ae297cf3699406fe347b540d79e` | PR 42 JSPI 8.3 subdirectories including PR 38 at `50199cb2f5d1628228c15d3a7dd8130f550ba6cb` and `tests/native/mysqlnd/Session.php` |
+| `MYSQLND_MODULES`, `MYSQLND_SESSION` | `c9eb8f20751e9ae297cf3699406fe347b540d79e` | Historical JSPI 8.3 pilot with #38 at `50199cb2f5d1628228c15d3a7dd8130f550ba6cb`. Both identifiers are unavailable on GitHub. |
+
+Those two pilot identifiers are provenance only. GitHub could not resolve
+them during the final check. The [controlled comparison](CONTROLLED.md#what-ran)
+uses the preserved #42 and #38 commits below. Its measurements stand separately.
 
 Use the full PR 33 distribution for the Expressions control. The original
 PR 41 branch predates the metadata correction. Its complete checkout
@@ -51,7 +58,8 @@ the complete deployed PHP tree. Earlier functional checks at
 
 Use the [PR 36 driver builder](https://github.com/erseco/mysql-shim/tree/3300a3be2b8d29d81e76f3723afd28b88007d6a8/tests/native/wasm)
 with the matching direct driver sources, and the
-[PR 42 compiler](https://github.com/erseco/mysql-shim/tree/c9eb8f20751e9ae297cf3699406fe347b540d79e/tests/native/mysqlnd-wasm)
+[archived #42 compiler](https://github.com/erseco/mysql-shim/tree/a105b334103f286edee524b2c45f7c340082c470/tests/native/mysqlnd-wasm)
+with [#38](https://github.com/erseco/mysql-shim/tree/d7ff8c281e720ca23b8832a15a1ec027fd0e347c/tests/native/mysqlnd)
 for official clients. Use the same distribution in every arm of a frontend
 comparison. Supply absolute paths to existing local inputs. Keep each
 prepared control immutable. Use a new destination on every invocation.
