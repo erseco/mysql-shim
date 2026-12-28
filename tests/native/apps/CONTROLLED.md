@@ -1,10 +1,12 @@
-# Controlled Playground results on integrated main
+# Controlled Playground results on the portable PHP engine
 
 **[Decision](../../../docs/adr/0003-keep-the-portable-engine.md) on 28 December 2026.**
 Keep portable PHP and the opt-in #46 cursor. The closed mysqlnd experiments
 demonstrated official client compatibility. Retain their evidence only.
-Separately, recommend #41 for a small, measured saving during FacturaScripts
-installation. This report changes no production code and works without #41.
+[#41 was merged](https://github.com/erseco/mysql-shim/commit/c2328427adaa9a36c577483a4c5bd98cfbeae5fa)
+for a small, measured saving during FacturaScripts installation. The merge
+tree matches P2 exactly. P1 always means the frozen control before #41.
+No timings were regenerated or relabelled after the merge.
 
 * In 32 matched rounds per application, mysqlnd alone saved 0.84% on
   Moodle 5.3, cost 0.71% on Omeka S and cost 0.25% on FacturaScripts.
@@ -34,7 +36,7 @@ have their own denominators.
 | Arm | Input and scope |
 | --- | --- |
 | P0 | Historical #33 `73d2a2a7efa98d8f76dd4db5e19f504fc6d160c1`. SQL reference only, with known differences. |
-| P1 | Main `902aa59a26a3710e4543a1f526c065096b1c4811`. Includes #51, #49, #46 and #50. |
+| P1 | Integrated baseline `902aa59a26a3710e4543a1f526c065096b1c4811`. Includes #51, #49, #46 and #50. |
 | P2 | #41 `ff83398f51899b89e8f61921eb22b3af2a19a86d` on P1. Only `src/Expressions.php` and its tests differ. |
 | M1, M2 | P1, P2 with the isolated #38 plugin and session `d7ff8c281e720ca23b8832a15a1ec027fd0e347c` built for JSPI at #42 `a105b334103f286edee524b2c45f7c340082c470`. Use mysqli on Moodle and FacturaScripts, PDO MySQL on Omeka. |
 | H1, M3 | Export controls only. H1 uses #44 `78478f9f29af769af458deb4254a974ed02e0e92` with its private patch. M3 uses that binary with P1 and the [delegating session](delegate-cursor.patch). |
@@ -271,7 +273,8 @@ is a separate compatibility limitation.
 ### Browser compatibility
 
 These are functional checks outside the timing sample. Each cell gives
-**P1 · P2** passes per test count. Combine the portable rows in the [Chromium checks](results/controlled/chromium.jsonl)
+passes over attempts for **P1 · P2**. Combine the portable rows in the
+[Chromium checks](results/controlled/chromium.jsonl)
 with the [other suites](results/controlled/browser-suites.jsonl), including
 Moodle 4.5. This gives 109/112 and 110/112 respectively. Each suite verified
 its PHP build, portable client, statements and reopened database in a separate
@@ -320,8 +323,8 @@ The service worker and PHP worker hashes were identical between P1 and P2.
   responses. All 14 original Firefox checks passed. The worker returned a redirect
   after the original POST. Playwright exposed the resulting save GET 200
   in Firefox. It did not expose a separate 303 response event. No POST
-  was replayed. This isolates a pre-existing navigation issue in this host. It does not
-  establish a general Firefox defect or change the stock result.
+  was replayed. This isolates a pre-existing navigation issue in this host.
+  The underlying browser mechanism remains uncertain.
 
 For the diagnostic use separate copies of the qualified FacturaScripts
 directories. Run the unchanged suite first, then append `save-state.inc`
@@ -401,12 +404,12 @@ a browser. Keep native and Node results separate.
 
 ### Where #41 helps
 
-**Recommend merging #41 after review.** It adds 16 net production lines,
+**Retained in #41.** The change adds 16 net production lines,
 one helper and three tests (42 lines). The [changed-line mutation check](https://github.com/erseco/mysql-shim/actions/runs/52339382947)
 caught 18/18 mutants. The [full run](https://github.com/erseco/mysql-shim/actions/runs/52339448236)
 reported 90% covered MSI on Expressions and 91% in each remaining group.
-The narrower benefit in installation and literal handling
-justifies the branch. There is no established overall browser improvement.
+The specific benefit in installation and literal handling justified the
+change. There is no established overall browser improvement.
 
 #41 lets a literal followed immediately by a comma or closing parenthesis
 go straight to `primary()`. It still uses the original value conversion.

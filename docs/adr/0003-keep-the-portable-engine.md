@@ -14,7 +14,8 @@ from filling the PHP heap.
 
 Keep one portable PHP engine. Execute compatible statements directly on PDO
 SQLite and use the pinned WordPress MySQL-on-SQLite translator when needed.
-Keep the portable mysqli and Doctrine adapters. An explicit [forward-only
+Keep the portable mysqli and Doctrine adapters. Use the existing value reader
+for complete literals in expression lists. An explicit [forward-only
 cursor](../experiments/portable-cursors.md) lets the engine and DBAL 2 read a
 single SELECT incrementally on the same connection and transaction. Ordinary
 queries, mysqli, counts and seeking retain buffered behavior.
@@ -55,8 +56,12 @@ queries, mysqli, counts and seeking retain buffered behavior.
 Keep the differential tests, workload tools, [statement insert-ID fix](https://github.com/erseco/mysql-shim/commit/9e9e8b2eb21dbd1fb4ca0107e0b7ffa6b2bae181)
 and [unbound marker protection](https://github.com/erseco/mysql-shim/commit/1b5687288bbd33c0c3a49f6467a002c6f42cc587).
 [Known MySQL differences](../../README.md#known-differences-from-mysql)
-and application-specific setup remain. The [recommendation for #41](../../tests/native/apps/CONTROLLED.md#where-41-helps)
-is independent of this decision.
+and application-specific setup remain. [The expression change in #41](../../tests/native/apps/CONTROLLED.md#where-41-helps)
+saved a paired median of 126 ms during FacturaScripts installation, with no
+established improvement across complete browser workflows.
+[Browser checks](../../tests/native/apps/CONTROLLED.md#browser-compatibility)
+record the Firefox confirmation failures on both builds and verify that
+the manufacturer, invoice and credit survived reopening.
 
 Reconsider native code if a new application needs unsupported official driver
 behavior, repeated end-to-end measurements show a material gain, or shared
