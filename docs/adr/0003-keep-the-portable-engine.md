@@ -1,0 +1,68 @@
+# 3. Keep the portable engine and stream exports on the original connection
+
+Proposed on 2026-12-28. This record changes no shipping default.
+
+## Decision
+
+Keep the PHP engine, both application adapters and the pinned translator.
+Prefer an opt-in forward-only PHP cursor for large exports. Keep mysqlnd
+as an isolated compatibility experiment. Ship neither an accelerator nor
+a custom PHP-WASM runtime on the present evidence.
+
+## Why
+
+* **Correctness first.** [The integrated comparison](../../tests/native/apps/COMPARISON.md)
+  covers 100,096 statements from 186 synthetic browser requests. Both Moodle
+  versions and FacturaScripts agree with official mysqli on the plugin.
+  Omeka exposed 118 statement insert-ID disagreements despite identical
+  persisted rows. [#49](https://github.com/erseco/mysql-shim/pull/49) fixes
+  the portable adapter for those cases. Retrieve the client ID immediately
+  after INSERT. SQL `LAST_INSERT_ID()` is separate session state.
+* **Avoid a copy.** On a file-backed 100,000-row fixture with 1 KiB of text
+  per row, the direct and translated PHP cursors, PDO SQLite and #44 returned
+  identical ordered digests under a 32 MiB PHP limit. The buffered control
+  exhausted a 64 MiB limit. In the [EasyAdmin writer](../../tests/native/apps/results/integrated/writer.json),
+  PHP and #44 both consumed 500 rows before the first batch and 20,001 fetches
+  including EOF. The portable solution needs no extension and keeps the original
+  transaction. These checks do not bound SQLite sort memory, WASM memory or the
+  output file. Keep normal buffered semantics for counts, seeks and mysqli.
+* **Official clients buy compatibility.** The [browser checks](../../tests/native/apps/results/integrated/workflows.json)
+  used the original drivers on selected workflows. They bypassed two host
+  adapters totaling 396 lines and Omeka's DBAL selection. No application file
+  was removed. PHP fallback and Moodle snapshot generation still need adapters.
+  #42 alone rejected EasyAdmin's unbuffered query with error 1235. A session
+  using the PHP cursor worked with #44's existing binary.
+* **Distribution matters.** Stock JSPI can load the official client modules.
+  The dual-client set, manifests and session add 97,457 gzip bytes before
+  worker packaging. [Safari 26.4](../../tests/native/apps/results/integrated/safari.json)
+  used Asyncify. It passed smoke tests on portable PHP and on a custom static
+  build. The custom build entails rebuilding PHP and its private mysqlnd
+  interfaces with every relevant ABI change.
+
+## Alternatives and consequences
+
+| Option | Disposition |
+| --- | --- |
+| Portable PHP | Default. Review #49 independently, then resolve the DBAL overlap in #46. Retain the profiling tools. Require distinct evidence of time saved for #41. |
+| PHP plus an accelerator | Keep measurements and tests. The extra C, variant builds and Unicode version coupling lack a demonstrated repeatable workflow gain on this baseline. |
+| PHP plus mysqlnd | Keep #38 and #42 open for compatibility. Restrict to disposable processes. The plugin replaces nine connection and seven statement methods process-wide. |
+| Both native components | More binaries and two sets of lifecycle constraints. No established advantage over the smaller candidates. |
+| Different native and browser defaults | Decline. Supporting both portable adapters and private native entry points would remain necessary. |
+| Direct replacements | Leave #37 and #39 retired. The official clients already run in the lab. Duplicating the public APIs adds maintenance and leaves type and parameter gaps. |
+
+Do not equate correctness probes, SQL replays, full application times and
+microbenchmarks. Revisit this decision if a controlled paired comparison shows
+a durable application gain or an official-client deployment can remove enough
+maintained adapters to justify the extra binaries and process isolation.
+A small slowdown could be acceptable for that compatibility benefit.
+
+## Index safety is independent
+
+Switching the PHP case map can invalidate an existing SQLite index even without
+a native module. With the same SQLite 3.55.0, PHP 8.3.38 accepted U+1C89 and
+U+1C8A as separate keys. On PHP 8.4.29 the index returned one row where a scan
+returned two. [The disposable reproduction](../../tests/collation-index.php)
+checks lookup, order, integrity and the collision. Before migrating, test a
+copy with the intended comparator and check for collisions without using the
+affected index. Resolve ambiguous keys explicitly. Do not silently change a
+collation or rebuild a unique index during connection setup.

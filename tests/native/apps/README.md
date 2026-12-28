@@ -1,12 +1,16 @@
 # Opt-in browser application experiments
 
+See the [comparison after the main integration](COMPARISON.md) for updated
+inputs, real application checks, request capture, streaming and the
+[architecture decision](../../../docs/adr/0003-keep-the-portable-engine.md).
+
 The stock Playground, host application sources and released bridge stay unchanged.
 Use trusted, disposable builds only. The generated copies serve test-only PHP fixtures,
 synthetic users and local development assets on loopback. Never deploy a staged tree.
 Every run starts an isolated server, invokes Playwright with one worker and zero retries,
 checks the selected engine, and removes its temporary Playwright output.
 
-The [client comparison](VARIANTS.md) and its [results](RESULTS.md)
+The earlier [client comparison](VARIANTS.md) and its [results](RESULTS.md)
 add the current published package,
 two optimized PHP versions, native Unicode callbacks, replacement drivers,
 the official clients on mysqlnd and historical SQLite references. The
