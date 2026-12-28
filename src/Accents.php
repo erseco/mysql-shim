@@ -142,25 +142,27 @@ final class Accents
     {
         // After a word or a sign that ends an expression, so that it is all that is on the left.
         $pattern = '~(?:^|[(,=]|\b(?:WHERE|AND|OR|NOT|ON|WHEN|THEN|ELSE|SELECT|DISTINCT|HAVING|BY)\b|\|\||&&)\s*+\K(' . self::OPERAND . ')(\s+(?:NOT\s+)?LIKE\s+)(?!BINARY\b)(' . self::OPERAND . ')~i';
-        $offset = 0;
 
-        return preg_replace_callback($pattern, static function (array $m) use (&$literals, $schema, &$names, $sql, &$offset): string {
-            [$text, $left, , $like, $right] = $m;
-            $at = (int) strpos($sql, $text, $offset);
-            $offset = $at + strlen($text);
+        preg_match_all($pattern, $sql, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        $result = '';
+        $end = 0;
+        foreach ($matches as [[$text, $at], [$left], , [$like], [$right]]) {
+            $result .= substr($sql, $end, $at - $end);
+            $end = $at + strlen($text);
             $compared = Rewriter::names($left . ' ' . $right);
-            // The collation that the pattern names comes first. In utf8mb4_0900_as_ci the accents count.
-            $isNamed = preg_match('~\G\s+COLLATE\s+\w+(?<!_as)_ci\b~i', $sql, $collation, 0, $offset) === 1;
+            // The collation that the pattern names comes first.
+            $isNamed = preg_match('~\G\s+COLLATE\s+(\w+)~i', $sql, $collation, 0, $end) === 1 && Collations::isFolded($collation[1]);
             // A name that the statement gives may be any of its columns.
-            $isGiven = self::hasAlias($compared, $sql);
-            if (!$isNamed && ($schema->has('binary', $isGiven ? Rewriter::names($sql) : $compared) || (!$isGiven && (self::isBytes($left, $schema) || self::isBytes($right, $schema))))) {
-                return $text;
+            if (!$isNamed && ($schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared) || self::isBytes($left, $sql, $schema) || self::isBytes($right, $sql, $schema))) {
+                $result .= $text;
+                continue;
             }
             if (preg_match('~^(?:(?:LOWER|UPPER|LCASE|UCASE)\s*\(\s*)?\x00(\d+)\x00\s*\)?$~Di', $right, $literal) === 1) {
-                $folded = self::fold($literals[(int) $literal[1]]);
+                $folded = (string) self::fold($literals[(int) $literal[1]]);
                 if (preg_match('~[a-z\x80-\xff]~', $folded) !== 1) {
                     // Without letters it is the same, and an index may find it.
-                    return $text;
+                    $result .= $text;
+                    continue;
                 }
                 $literals[] = $folded;
                 $right = "\0" . array_key_last($literals) . "\0";
@@ -175,8 +177,10 @@ final class Accents
                 $names += [$folded => $text, ltrim($folded) => $text];
             }
 
-            return $folded;
-        }, $sql) ?? $sql;
+            $result .= $folded;
+        }
+
+        return $result . substr($sql, $end);
     }
 
     /** Whether what comes next is part of what a query gives, also inside a call or a subquery. */
@@ -369,12 +373,27 @@ final class Accents
             && $schema->has('text', $name) && !$schema->has('binary', $name) && !$schema->has('number', $name);
     }
 
-    /** Whether it is a column with bytes. When another table has a text with that name, it is not known. */
-    private static function isBytes(string $item, Schema $schema): bool
+    /** Whether it is a column with bytes. When another table has a text with that name, or the statement gives it to something else, it is not known. */
+    private static function isBytes(string $item, string $sql, Schema $schema): bool
     {
         $name = array_slice(Rewriter::names($item), -1);
+        if (!self::isColumn($item) || !$schema->has('bytes', $name) || $schema->has('text', $name)) {
+            return false;
+        }
+        // What is before it: a column with bytes, as in b.raw AS raw, or anything else. Not a word of the statement.
+        preg_match_all('~(' . self::NAME . '|[^\s\w`])\s*+(\bAS\s+)?`?' . preg_quote($name[0], '~') . '`?(?=\s*(?:,|\)|$|\bFROM\b))~i', $sql, $given, PREG_SET_ORDER);
+        foreach ($given as $alias) {
+            $before = $alias[1];
+            if (!isset($alias[2]) && preg_match('~^(?:[^\w`)]|SELECT|DISTINCT|ALL|SQL_\w+|HIGH_PRIORITY|BY|WHERE|HAVING|AND|OR|ON|NOT|LIKE|REGEXP|BINARY|WHEN|THEN|ELSE|SET|INTO|IN|BETWEEN)$~Di', $before) === 1) {
+                continue;
+            }
+            $column = array_slice(Rewriter::names($before), -1);
+            if ($column === [] || !$schema->has('bytes', $column) || $schema->has('text', $column)) {
+                return false;
+            }
+        }
 
-        return self::isColumn($item) && $schema->has('bytes', $name) && !$schema->has('text', $name);
+        return true;
     }
 
     private static function isColumn(string $text): bool

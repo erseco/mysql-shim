@@ -86,7 +86,6 @@ final class Expressions
         'HOUR' => true, 'MINUTE' => true, 'SECOND' => true, 'DATEDIFF' => true, 'TIMESTAMPDIFF' => true, 'UNIX_TIMESTAMP' => true,
         'TO_DAYS' => true, 'LAST_INSERT_ID' => true, 'FOUND_ROWS' => true, 'ROW_COUNT' => true, 'ROW_NUMBER' => true, 'RANK' => true,
         'DENSE_RANK' => true, 'NTILE' => true, 'FULLTEXT_MATCH' => true, 'MYSQL_COMPARE' => true, 'MYSQL_EXACT' => true, 'REGEXP_LIKE' => true, 'REGEXP_INSTR' => true,
-        'ST_SRID' => true, 'ST_X' => true, 'ST_Y' => true,
     ];
 
     private const TEXT_FUNCTIONS = [
@@ -99,7 +98,7 @@ final class Expressions
     ];
 
     /** Functions that write a text of their own, without the collation of the argument. */
-    private const DIGESTS = ['HEX' => true, 'MD5' => true, 'SHA' => true, 'SHA1' => true, 'SHA2' => true, 'TO_BASE64' => true, 'ST_ASTEXT' => true, 'ST_ASWKT' => true, 'ST_GEOMETRYTYPE' => true];
+    private const DIGESTS = ['HEX' => true, 'MD5' => true, 'SHA' => true, 'SHA1' => true, 'SHA2' => true, 'TO_BASE64' => true, 'ST_ASTEXT' => true, 'ST_ASWKT' => true, 'ST_GEOMETRYTYPE' => true, 'ST_SRID' => true, 'ST_X' => true, 'ST_Y' => true];
 
     /** Functions that return one of their arguments, and how many come before those. */
     private const CHOOSERS = [
