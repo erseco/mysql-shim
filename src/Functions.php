@@ -52,6 +52,7 @@ final class Functions
         self::define($pdo, 'mysql_compare', [self::class, 'compare'], 2);
         self::define($pdo, 'mysql_compare', [self::class, 'compare'], 3);
         // A text to search and to sort without its accents: see Accents.
+        self::define($pdo, 'mysql_position', [self::class, 'position'], 2);
         self::define($pdo, 'mysql_fold', [Accents::class, 'fold'], 1);
         // LIKE pattern ESCAPE 'x', for a pattern that is not a literal: see the rewriter.
         self::define($pdo, 'like_escape', [self::class, 'likeEscape'], 2);
@@ -88,6 +89,65 @@ final class Functions
         } else {
             $pdo->sqliteCreateFunction($name, $function, $arguments, $deterministic ? \PDO::SQLITE_DETERMINISTIC : 0);
         }
+    }
+
+    /**
+     * The number that a value of an ENUM or a SET is for MySQL: its place in the list, from 1, or a bit for each value.
+     *
+     * Here a number that is written to such a column is stored as it is. It is that number again.
+     *
+     * @param string $list See Schema::list().
+     */
+    public static function position(mixed $value, string $list): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        [$numbers, $folded] = self::numbers($list);
+        $position = 0;
+        foreach (array_unique($list[0] === 'e' ? [(string) $value] : explode(',', (string) $value)) as $part) {
+            $number = $numbers[$part] ?? $folded[Accents::fold(rtrim($part, ' '))] ?? null;
+            if ($number === null) {
+                return (string) (int) $value;
+            }
+            $position |= $number;
+        }
+
+        return (string) $position;
+    }
+
+    /** Whether a number in such a column may be a value of the list or the place of another one, as the 1 of ENUM('0','1'). */
+    public static function isAmbiguous(string $list): bool
+    {
+        [$numbers] = self::numbers($list);
+        $last = $list[0] === 'e' ? count($numbers) : array_sum($numbers);
+        foreach ($numbers as $value => $number) {
+            if (is_int($value) && $value > 0 && $value <= $last && $value !== $number) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @return array{array<int|string, int>, array<int|string, int>} The number of each value, and the same without minding the case and the accents. */
+    private static function numbers(string $list): array
+    {
+        /** @var array<string, array{array<int|string, int>, array<int|string, int>}> $known */
+        static $known = [];
+
+        if (!isset($known[$list])) {
+            preg_match_all("~'((?:[^']++|'')*+)'~", $list, $written);
+            $numbers = $folded = [];
+            foreach (str_replace("''", "'", $written[1]) as $i => $value) {
+                $numbers[$value] = $list[0] === 'e' ? $i + 1 : 1 << $i;
+                // Of two that only differ in that, the first one counts.
+                $folded += [Accents::fold($value) => $numbers[$value]];
+            }
+            $known[$list] = [$numbers, $folded];
+        }
+
+        return $known[$list];
     }
 
     private static function aggregate(\PDO $pdo, string $name, callable $step, callable $finalize): void

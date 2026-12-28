@@ -212,6 +212,8 @@ final class Expressions
     private bool $early = false;
     private int $wrapped = 0;
     private readonly bool $hasUnion;
+    /** Whether a column may be an ENUM or a SET. */
+    private readonly bool $hasLists;
 
     /**
      * @param list<string>          $literals Grows when a literal is added.
@@ -229,6 +231,7 @@ final class Expressions
         $this->types = $matches['MARK'];
         $this->count = count($this->tokens);
         $this->hasUnion = preg_match('~\b(?:UNION|EXCEPT|INTERSECT)\b~i', $sql) === 1;
+        $this->hasLists = $schema !== null && $schema->hasLists();
     }
 
     /**
@@ -847,7 +850,8 @@ final class Expressions
             // An integer column gives the next ones what it holds, and not what it was given.
             $this->assigned[$name] = isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value) && preg_match('~^-?\d+$~D', $stored) !== 1
                 ? self::value('CAST(ROUND(' . $value['text'] . ', 0) AS SIGNED)', self::NUMERIC)
-                : ['text' => '(' . $stored . ')'] + ($value['operand'] ?? $value);
+                // The other column has the text of an ENUM.
+                : ($this->position($value['operand'] ?? $value) !== null ? self::value('(' . $stored . ')', self::TEXT) : ['text' => '(' . $stored . ')'] + ($value['operand'] ?? $value));
         }
 
         return $text . $stored;
@@ -1538,7 +1542,7 @@ final class Expressions
         switch ($name) {
             case 'SIGNED':
             case 'UNSIGNED':
-                if ($date !== null) {
+                if ($date !== null || $this->position($source) !== null) {
                     return self::value('CAST(' . $this->asNumber($source)['text'] . ' AS SIGNED)', self::NUMERIC);
                 }
                 if ($isNumber && !$this->isInteger($source)) {
@@ -1831,8 +1835,14 @@ final class Expressions
             }
             if ($value['operand'] !== null) {
                 [$column, $item] = $this->matchDates($left, $value['operand']);
-                $value = $column === $left ? ['text' => $item['text'], 'kind' => $item['kind'], 'operand' => $item] : $value;
-                if ($column !== $left && ($type === 'time' || ($item['kind'] !== self::NUMBER && !isset($item['literal'])))) {
+                $isPosition = isset($column['position']);
+                $value = match (true) {
+                    $column === $left => ['text' => $item['text'], 'kind' => $item['kind'], 'operand' => $item],
+                    // Nothing is equal to it: the number is compared in the other list.
+                    $isPosition => ['text' => 'x' . $this->add(''), 'kind' => self::TEXT, 'operand' => null],
+                    default => $value,
+                };
+                if ($column !== $left && ($isPosition || $type === 'time' || ($item['kind'] !== self::NUMBER && !isset($item['literal'])))) {
                     // The date is written in another way for this item, which goes in a list of its own. A constant is
                     // not a date if it gets here, but 5 may be a time.
                     $form = isset($column['literal']) ? $this->literals[$column['literal']] : $column['kind'];
@@ -1894,6 +1904,14 @@ final class Expressions
                 [$column, $low] = [$this->matchDates($high, $column)[1], $this->matchDates($high, $low)[1]];
             }
         }
+        if ($this->hasLists && (self::isNumber($this->resolved($low)) || self::isNumber($this->resolved($high)))) {
+            // With one number, all three are, also a text that has none: it is 0.
+            $position = $this->position($column);
+            if ($position !== null) {
+                $column = $position;
+                [$low, $high] = array_map(fn (array $bound): array => isset($bound['literal']) ? self::value((string) (float) $this->literals[$bound['literal']], self::NUMBER) : $bound, [$low, $high]);
+            }
+        }
         [$value, $first] = $this->matchDates($column, $low);
         [$other, $last] = $this->matchDates($column, $high);
         if ($value['text'] !== $other['text']) {
@@ -1935,7 +1953,7 @@ final class Expressions
     /**
      * MySQL compares a date with anything as dates. A string is written like the ones that the
      * column holds, and so is a number that can be a date; with another number, it is the date
-     * that becomes one.
+     * that becomes one. So does an ENUM or a SET: see position().
      *
      * @return array{array, array} Both values, in the same order.
      */
@@ -1952,6 +1970,12 @@ final class Expressions
             && !(isset($left['name']) && isset($right['name'])) && !isset($left['date']) && !isset($right['date'])
             && !self::isNumber($this->kind($left)) && !self::isNumber($this->kind($right))) {
             return [$left, $right];
+        }
+        if ($this->hasLists && self::isNumber($this->resolved($right)) && ($position = $this->position($left)) !== null) {
+            return [$position, $right];
+        }
+        if ($this->hasLists && self::isNumber($this->resolved($left)) && ($position = $this->position($right)) !== null) {
+            return [$left, $position];
         }
         [[$left, $leftType], [$right, $rightType]] = [$this->dated($left), $this->dated($right)];
         if ($leftType !== null && $rightType !== null) {
@@ -2067,9 +2091,32 @@ final class Expressions
         return isset($value['name']) && $this->schema !== null ? $this->commonDate($this->sources($value)) : null;
     }
 
+    /**
+     * What an ENUM or a SET is for MySQL next to a number. Null for anything else, and for what stays a text: a column of a
+     * UNION, and a list like '0','1', where a 1 that was written without quotes would be another value.
+     */
+    private function position(array $value): ?array
+    {
+        if (!$this->hasLists || !isset($value['name'])) {
+            return null;
+        }
+        $sources = $this->sources($value);
+        if (count($sources) !== 1 || !isset($sources[0]['table']) || isset($sources[0]['union'])) {
+            return null;
+        }
+        $list = $this->schema?->list($sources[0]['table'], $sources[0]['column']);
+
+        // As text: before PHP 8.4, a function gives a number in 32 bits.
+        return $list === null || Functions::isAmbiguous($list) ? null : self::value('CAST(mysql_position(' . $value['text'] . ', ' . $this->add($list) . ') AS SIGNED)', self::NUMERIC) + ['position' => true];
+    }
+
     /** A value in an operation with numbers. */
     private function asNumber(array $value): array
     {
+        $position = $this->position($value);
+        if ($position !== null) {
+            return $position;
+        }
         [$value, $type] = $this->dated($this->plain($value));
         $digits = $value['text'];
         foreach (self::SEPARATORS[$type ?? ''] ?? [] as $separator) {
@@ -2197,7 +2244,7 @@ final class Expressions
      * Where a value comes from: the column of a table, or a value that is computed. A name is looked up in the query
      * where it is written, and then in the ones around it. A UNION may give several.
      *
-     * @return list<array{kind: int, table?: string, column?: string, date?: string, collated?: bool, binary?: bool}>
+     * @return list<array{kind: int, table?: string, column?: string, date?: string, collated?: bool, binary?: bool, union?: bool}>
      */
     private function sources(array $value): array
     {
@@ -2205,9 +2252,11 @@ final class Expressions
             return [$value];
         }
         $first = null;
+        $isUnion = false;
         $sources = $seen = [];
         $pending = [$value];
         while (($next = array_pop($pending)) !== null) {
+            $isUnion = $isUnion || isset($next['union']);
             if (!isset($next['name'])) {
                 // The queries of a UNION may read the same.
                 $sources[serialize($next)] = $next;
@@ -2221,7 +2270,9 @@ final class Expressions
             $pending = [...$pending, ...array_reverse($found)];
         }
 
-        return $this->found[$first] = $sources === [] ? self::NOBODY_KNOWS : array_values($sources);
+        $sources = $sources === [] ? self::NOBODY_KNOWS : array_values($sources);
+
+        return $this->found[$first] = $isUnion ? array_map(static fn (array $source): array => $source + ['union' => true], $sources) : $sources;
     }
 
     /** @return list<array> What a name stands for where it is used: columns of tables, and values of the queries it is read from. */
@@ -2250,8 +2301,11 @@ final class Expressions
                     continue;
                 }
                 $columns = $this->columnsOf($from['query']);
+                $isUnion = count($this->queries[$from['query']]['selects']) > 1;
                 foreach ($columns as [$selected, $values]) {
-                    $found = $selected === $column ? [...$found, ...$values] : $found;
+                    if ($selected === $column) {
+                        $found = [...$found, ...($isUnion ? array_map(static fn (array $value): array => $value + ['union' => true], $values) : $values)];
+                    }
                 }
                 if ($found === [] && $alias !== null) {
                     return [['kind' => self::UNKNOWN]];
