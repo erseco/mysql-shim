@@ -33,7 +33,14 @@ for (const path of paths) {
     passed: tests.length - failed.length, total: tests.length, hashes };
   if (failed.length) out.failed = failed;
   if (plugins?.expire_hooks) out.expire_hooks = true;
-  if (scope === "export") out.original_constant = plugins.original_backup_constant;
+  if (scope === "export") {
+    out.original_constant = plugins.original_backup_constant;
+    for (const [key, value] of Object.entries(tests[0].operation ?? {})) {
+      assert.ok(["rows", "batches", "firstBatchPulls", "pulls", "driver_code"].includes(key));
+      assert.ok(Number.isInteger(value) || value === null);
+      out[key] = value;
+    }
+  }
   const sample = tests.find(test => test.sample)?.sample;
   if (sample) {
     if (status === "PASS" && ["chromium", "chrome"].includes(browser)) measure(sample, report);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,13 +20,20 @@ function replay(backend, path, extra = {}) {
   assert.deepEqual(requests.map(r => r.rows), [0, 6]);
   assert.deepEqual(requests.map(r => r.transaction), [false, false]);
   assert.deepEqual(requests[1].errors, { '23000/1062': 1 });
-  assert.equal(requests[1].answers[0], requests[1].answers[3]);
+  assert.deepEqual(requests[1].answers[0], requests[1].answers[3]);
   assert.ok(requests[1].stats.direct && requests[1].stats.translated);
   assert.ok(Object.keys(requests[1].stored).length > 0);
   if (runtime !== 'cli') assert.ok(requests[1].linearBytes > 0);
   return requests;
 }
 const plain = replay('library', copy);
+const invalid = spawnSync(process.execPath, [here('replay.mjs')], { env: { ...process.env, VERIFY: 'field' } });
+assert.notEqual(invalid.status, 0);
+assert.match(invalid.stderr.toString(), /Expected VERIFY/);
+const parts = replay('library', copy, { VERIFY: 'fields' });
+assert.deepEqual(parts[1].stored, plain[1].stored);
+assert.ok(parts[1].answers[0].length === 4 && parts[1].answers[0].every(hash => /^[a-f0-9]{64}$/.test(hash)));
+assert.equal(parts[1].answers[2], plain[1].answers[2]);
 if (dbalVendor) {
   const dbal = replay('library', copy, { DBAL_VENDOR: dbalVendor });
   assert.equal(dbal[0].dbalDriver, 'MysqlShim\\Doctrine\\Dbal2\\Connection');

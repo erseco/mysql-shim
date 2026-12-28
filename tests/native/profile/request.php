@@ -147,7 +147,11 @@ foreach ($batch as $i => $sql) {
             $samples[$metrics[$i]][] = hrtime(true) - $start;
         }
         if ($verify) {
-            $answers[] = hash('sha256', serialize([$columns, $data, $affected, $id]));
+            $fields = [$columns, $data, $affected, $id];
+            $answers[] = $verify === 'fields'
+                ? array_map(static fn ($value) => hash('sha256', serialize($value)), $fields)
+                : hash('sha256', serialize($fields));
+            unset($fields);
         }
         unset($data, $result);
     } catch (QueryException|PDOException|mysqli_sql_exception|Doctrine\DBAL\Driver\Exception $e) {

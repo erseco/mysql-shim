@@ -37,6 +37,16 @@ Pass `sqlite` for a raw PDO SQLite reference on compatible SQL. Its ordering, me
 
 ## Replay a session
 
+For a real browser workflow, [capture a synthetic installation](../apps/COMPARISON.md#capture-and-replay).
+Use `VERIFY=fields` on both sides to diagnose a mismatch. Each successful answer
+contains four separate SHA-256 digests in order, for columns, ordered typed
+rows, affected count and statement insert ID. The mysqli and DBAL variants
+compare column counts where the direct engine compares column names.
+Errors retain their SQLSTATE and number. The same strict checks apply to
+the final tables. Keep every digest private. Use `VERIFY=0` for timing only.
+Supply `ACCELERATED=1` with `php-mysqli` when testing a locally prepared
+accelerated PHP adapter. The session must load the module and use it.
+
 Supply the database name seen by the application. Start at its first request with no pre-existing database. The runner groups consecutive records by request, preserving both SQL order and boundaries. It uses a fresh process for each native request and a single Node runtime with separate PHP requests for WASM. There is one database file per replay. JIT is off, journal mode is WAL and synchronous is NORMAL. The script checks the effective settings. `OPCACHE=1` requests OPcache including the WASM file cache. The default is off. `PHP` can select a native executable.
 
 ```sh

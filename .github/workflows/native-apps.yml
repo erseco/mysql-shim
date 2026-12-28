@@ -43,6 +43,7 @@ jobs:
       - name: Check the application measurement protocol and recorded samples
         working-directory: tests/native/apps
         run: |
+          node --check safari.mjs
           node --test protocol.test.mjs
           node summary.mjs results/*.jsonl
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
@@ -55,3 +56,16 @@ jobs:
         env:
           BRIDGE_INSTALL_CHROMIUM: "1"
         run: sh tests/native/apps/facturascripts.sh build/app-source build/app-test
+      - name: Replay the synthetic invoice workflow through portable mysqli
+        run: |
+          umask 077
+          work="$PWD/build/app-test"
+          export BRIDGE_LINK_PACKAGES=1 BRIDGE_PACKAGE_STAGE="$work/control"
+          node tests/native/apps/capture.mjs facturascripts 2026.85 "$work/playground" "$work/dist" "$(git rev-parse HEAD)" "$work/private"
+          trace="$work/private/session.jsonl"
+          VERIFY=fields node tests/native/profile/replay.mjs cli php-mysqli "$work/dist" "$(cat "$trace.db")" "$trace" > "$work/private/result.json"
+          jq -e '.verify and .backend == "php-mysqli" and (.requests | length > 1)
+            and all(.requests[]; (.errors | length == 0) and (.answers | length) == .statements
+              and all(.answers[]; type == "array" and length == 4))
+            and any(.requests[]; .stats.direct > 0) and any(.requests[]; .stats.translated > 0)
+            and (.requests[-1].stored | length > 0)' "$work/private/result.json"

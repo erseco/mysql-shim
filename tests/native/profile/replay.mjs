@@ -7,7 +7,10 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 const [runtime, backend, source, database, trace, ...modules] = process.argv.slice(2);
-const verify = process.env.VERIFY === '1';
+if (![undefined, '0', '1', 'fields'].includes(process.env.VERIFY)) {
+  throw Error('Expected VERIFY=0, 1 or fields');
+}
+const verify = process.env.VERIFY === 'fields' ? 'fields' : process.env.VERIFY === '1';
 const opcache = process.env.OPCACHE === '1';
 const wasm = runtime !== 'cli';
 const vendor = process.env.DBAL_VENDOR;
@@ -19,7 +22,7 @@ const accelerator = backend === 'accelerator' || process.env.ACCELERATED === '1'
 const driver = ['pdo', 'mysqli', 'mysqlnd', 'mysqlnd-mysqli'].includes(backend);
 if (!trace || !/^\w+$/.test(database) ||
     (!driver && !['library', 'wordpress', 'sqlite', 'cache', 'profile', 'accelerator', 'php-mysqli'].includes(backend)) ||
-    (accelerator && !driver && backend !== 'accelerator') ||
+    (accelerator && !driver && backend !== 'accelerator' && backend !== 'php-mysqli') ||
     (accelerator || driver) !== (modules.length > 0)) {
   throw Error('replay.mjs cli|8.3 library|wordpress|sqlite|cache|profile|accelerator|pdo|mysqlnd|php-mysqli|mysqli|mysqlnd-mysqli <copy> <dbname> <trace.jsonl> [extension.so|manifest.json ...]');
 }
@@ -131,7 +134,7 @@ try {
   }
   if (binaries.some((file, i) => digest(file) !== moduleSha256[i])) throw Error('Module changed during replay');
   console.log(JSON.stringify({
-    runtime, backend, database, verify, accelerator,
+    runtime, backend, database, verify: Boolean(verify), accelerator,
     dbal: Boolean(vendor), moduleSha256, manifestSha256: wasm ? modules.map(digest) : undefined,
     cpu: cpus()[0].model, node: process.version,
     sha256: checksum.digest('hex'), runtimeMs, initialBytes, requests,

@@ -86,8 +86,10 @@ try {
     if (sample?.initial.native) assert.equal(sample.initial.native.version, metadata.extension.version);
     const op = result.annotations?.find(a => a.type === "operation");
     const operation = op ? JSON.parse(op.description) : undefined;
-    const failure = result.errors[0]?.location?.line;
-    if (result.errors.length) console.error(spec.title, failure, result.status);
+    const error = result.errors[0];
+    const failure = error?.location?.line;
+    if (error) console.error(spec.title, failure, result.status,
+      /timeout|timed out/iu.test(error.message) ? "timeout" : "failure");
     return { title: spec.title, status: result.status, ms: result.duration, failure, sample, operation };
   }));
   // Keep the original suite intact even if a future grep or file rename
