@@ -52,9 +52,10 @@ final class Rewriter
     /** A number that a column may be compared with: it only matters if the column has text or dates. */
     private const WITH_NUMBER = '~(' . self::NAME . ')\s*(?:[<>]=?|(?:NOT\s+)?BETWEEN(?:\s+\S+\s+AND)?)[\s<>=]*[-\d.]~i';
 
-    /** A column that is compared with texts, selected, or sorted by: where an ENUM is only its text. */
+    /** A column that is compared with texts, selected, written, or sorted by: where an ENUM is only its text. */
     private const ONLY_TEXT = [
-        '~(?<=\bWHERE|\bAND|\bOR|\bON|\bHAVING|\bNOT|[(,])\s*' . self::NAME . '\s*(?:(?:<=>|<>|!=|[<>]=?|=|\bLIKE\b)\s*\?|(?:\bNOT\s+)?\bIN\s*\([\s?,]*\)|\bIS\s+(?:NOT\s+)?NULL\b)(?=\s*(?:$|[),;]|(?:AND|OR|GROUP|ORDER|HAVING|LIMIT|UNION|FOR|THEN)\b))~i',
+        '~\bINTO\s+' . self::NAME . '\s*\([^()]*\)~i',
+        '~(?<=\bWHERE|\bAND|\bOR|\bON|\bHAVING|\bNOT|\bSET|[(,])\s*' . self::NAME . '\s*(?:(?:<=>|<>|!=|[<>]=?|=|\bLIKE\b)\s*\?|(?:\bNOT\s+)?\bIN\s*\([\s?,]*\)|\bIS\s+(?:NOT\s+)?NULL\b)(?=\s*(?:$|[),;]|(?:AND|OR|WHERE|GROUP|ORDER|HAVING|LIMIT|UNION|FOR|THEN)\b))~i',
         '~(?<=\bSELECT|\bDISTINCT|\bBY|,)\s*' . self::NAME . '(?:\s+(?:ASC|DESC)\b)?(?=\s*(?:$|[,;]|(?:FROM|ORDER|HAVING|LIMIT|UNION)\b))~i',
     ];
 
@@ -199,8 +200,7 @@ final class Rewriter
             }
         }
         $names = $schema === null ? [] : self::names($skeleton);
-        // An INSERT may not name the column, but it does name the table.
-        if ($schema !== null && ($writes ? $schema->has('lister', $names) : $schema->has('list', $names) && self::usesPositions($skeleton, $schema))) {
+        if ($schema !== null && $schema->has('list', $names) && self::usesPositions($skeleton, $schema)) {
             return true;
         }
         $hasDate = $schema !== null && $schema->has('date', $names);
@@ -227,7 +227,7 @@ final class Rewriter
         return false;
     }
 
-    /** Whether a query may take an ENUM or a SET for a number. Most of them only compare it with texts, select it or sort by it. */
+    /** Whether a statement may take an ENUM or a SET for a number. Most of them only compare it with texts, select it, write it or sort by it. */
     private static function usesPositions(string $skeleton, Schema $schema): bool
     {
         if (preg_match('~\bIN\s*\((?!\s*SELECT\b)(?![\s?,\d.+-]*\))~i', $skeleton) === 1) {

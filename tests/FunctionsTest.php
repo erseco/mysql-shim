@@ -406,45 +406,32 @@ final class FunctionsTest extends TestCase
         }
     }
 
-    /** @return iterable<array{string|null, int|null, 2?: string}> A value of the list, and its number. */
+    /** @return iterable<array{string|null, string|null, 2?: string}> A value of the list, or a number that was written, and its number. */
     public static function positionProvider(): iterable
     {
-        yield from [['b', '1'], ['A', '2'], ['10', '3'], ['2', '2'], ['7', '7'], ['q', '0'], ['', '0'], [null, null]];
-        yield from [['x', '1', "iset('x','y','z')"], ['Z,x', '5', "iset('x','y','z')"], ['x,x,y', '3', "iset('x','y','z')"], ['', '0', "iset('x','y','z')"], ['6', '6', "iset('x','y','z')"], ['x,q', '0', "iset('x','y','z')"], [null, null, "iset('x')"]];
-        yield from [['a', '1', "bset('a','A')"], ['A', '2', "bset('a','A')"], ['a,A', '3', "bset('a','A')"], ['B', '0', "benum('b')"], ['b', '1', "benum('b')"], ['', '2', "ienum('x','')"], ['c', '1', "ienum('C')"], ['1.6', '1'], ['2x', '2']];
+        yield from [['b', '1'], ['A', '2'], ['a ', '2'], ['10', '3'], ['2', '2'], ['7', '7'], ['2.6', '2'], ['q', '0'], ['', '0'], [null, null]];
+        yield from [['x', '1', "set('x','y','z')"], ['Z,x', '5', "set('x','y','z')"], ['x,x,y', '3', "set('x','y','z')"], ['', '0', "set('x','y','z')"], ['6', '6', "set('x','y','z')"], ['x,q', '0', "set('x','y','z')"]];
+        // As it is written, before the case and the accents.
+        yield from [['a', '1', "set('a','A')"], ['A', '2', "set('a','A')"], ['a,A', '3', "set('a','A')"], ['Á', '1', "enum('a','á')"], ['á', '2', "enum('a','á')"], ["it's", '2', "enum('','it''s')"], ['', '1', "enum('','it''s')"]];
+        yield ['m40', '549755813888', "set('" . implode("','", array_map(static fn (int $i): string => 'm' . $i, range(1, 40))) . "')"];
     }
 
     #[DataProvider('positionProvider')]
-    public function testThePositionOfAValue(?string $value, ?string $position, string $list = "ienum('b','a','10')"): void
+    public function testThePositionOfAValue(?string $value, ?string $position, string $list = "enum('b','a','10')"): void
     {
         self::assertSame($position, Functions::position($value, $list));
     }
 
-    /** @return iterable<array{string|null, string|null, 2?: string}> A number, and the value that it is. */
-    public static function memberProvider(): iterable
+    /** @return iterable<array{string, bool}> Whether a number that is written may be another value. */
+    public static function ambiguousProvider(): iterable
     {
-        yield from [['1', 'b'], ['3', '10'], ['2.6', 'a'], ['0', ''], ['4', ''], ['-1', ''], [null, null]];
-        yield from [['5', 'x,z', "iset('x','y','z')"], ['0', '', "iset('x','y','z')"], ['8', '', "iset('x','y','z')"], ['10', 'y', "iset('x','y','z')"], [null, null, "iset('x')"]];
+        yield from [["enum('0','1')", true], ["enum('2','x')", true], ["set('2','1')", true], ["set('a','b','7')", true], ["set('a','3')", true]];
+        yield from [["enum('b','a')", false], ["enum('1','2','3')", false], ["enum('b','a','10')", false], ["enum('0','x')", false], ["set('1','2')", false], ["set('a','4')", false], ["set('a','b','8')", false], ["enum('x','01')", false]];
     }
 
-    #[DataProvider('memberProvider')]
-    public function testTheValueOfAPosition(?string $number, ?string $value, string $list = "ienum('b','a','10')"): void
+    #[DataProvider('ambiguousProvider')]
+    public function testAListWithNumbers(string $list, bool $isAmbiguous): void
     {
-        self::assertSame($value, Functions::member($number, $list));
-    }
-
-    /** @return iterable<array{string, string, 2?: string}> A text that is written, and what is stored. */
-    public static function listedProvider(): iterable
-    {
-        yield from [['B', 'b'], ['a', 'a'], ['2', 'a'], ['3', '10'], ['10', '10'], ['4', '4'], ['0', '0'], ['q', 'q'], ['', ''], ['2x', '2x'], ['x2', 'x2']];
-        yield from [['z,X', 'x,z', "iset('x','y','z')"], ['x,x', 'x', "iset('x','y','z')"], ['7', 'x,y,z', "iset('x','y','z')"], ['8', '8', "iset('x','y','z')"], ['x,q', 'x,q', "iset('x','y','z')"], ['', '', "iset('x','y','z')"]];
-        yield from [['c', 'C', "ienum('C')"], ['b,A', 'a,B', "iset('a','B')"], ['A', 'A', "benum('a')"], ['a', 'a', "benum('a')"], ['A,a', 'a,A', "bset('a','A')"]];
-        yield ['5', 'm0,m2', "iset('" . implode("','", array_map(static fn (int $i): string => 'm' . $i, range(0, 63))) . "')"];
-    }
-
-    #[DataProvider('listedProvider')]
-    public function testATextThatIsWritten(string $text, string $stored, string $list = "ienum('b','a','10')"): void
-    {
-        self::assertSame($stored, Functions::listed($text, $list));
+        self::assertSame($isAmbiguous, Functions::isAmbiguous($list));
     }
 }

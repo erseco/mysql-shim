@@ -352,45 +352,6 @@ final class DriverTest extends TestCase
         self::assertSame(['text', 'blob', 'blob', 'integer', 'text'], $statement->fetchNumeric());
     }
 
-    /** Like PDO, for which an integer is a string unless its type is said. */
-    public function testAnIntegerForAnEnum(): void
-    {
-        $connection = self::driverConnection();
-        $connection->exec("CREATE TABLE f (id INT, flag ENUM('0','1'))");
-        $connection->prepare('INSERT INTO f (id, flag) VALUES (?, ?)')->execute([1, 1]);
-        $statement = $connection->prepare('INSERT INTO f (id, flag) VALUES (?, ?)');
-        $statement->bindValue(1, 2, ParameterType::INTEGER);
-        $statement->bindValue(2, 1, ParameterType::INTEGER);
-        $statement->execute();
-        $statement->bindValue(1, 3);
-        $statement->bindValue(2, 1);
-        $statement->execute();
-        self::assertEquals([[1, '1'], [2, '0'], [3, '1']], $connection->query('SELECT id, flag FROM f ORDER BY id')->fetchAllNumeric());
-
-        $find = $connection->prepare('SELECT id FROM f WHERE flag = :flag ORDER BY id');
-        $find->execute(['flag' => 1]);
-        self::assertEquals([[1], [3]], $find->fetchAllNumeric());
-        $flag = 1;
-        $find->bindParam('flag', $flag, ParameterType::INTEGER);
-        $find->execute();
-        self::assertEquals([[2]], $find->fetchAllNumeric());
-
-        // What is bound is still an integer after a list of values.
-        $find->execute(['flag' => '1']);
-        self::assertEquals([[1], [3]], $find->fetchAllNumeric());
-        $find->execute();
-        self::assertEquals([[2]], $find->fetchAllNumeric());
-        foreach ([true, 1.0] as $value) {
-            $find->execute(['flag' => $value]);
-            self::assertEquals([[1], [3]], $find->fetchAllNumeric());
-        }
-        $find->execute(['flag' => false]);
-        self::assertEquals([[2]], $find->fetchAllNumeric());
-        $find->bindValue('flag', true, ParameterType::BOOLEAN);
-        $find->execute();
-        self::assertEquals([[2]], $find->fetchAllNumeric());
-    }
-
     public function testAStatementCanBeExecutedAgainAndReadFromTheStart(): void
     {
         $connection = self::driverConnection();

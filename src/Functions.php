@@ -53,7 +53,6 @@ final class Functions
         self::define($pdo, 'mysql_compare', [self::class, 'compare'], 3);
         // A text to search and to sort without its accents: see Accents.
         self::define($pdo, 'mysql_position', [self::class, 'position'], 2);
-        self::define($pdo, 'mysql_member', [self::class, 'member'], 2);
         self::define($pdo, 'mysql_fold', [Accents::class, 'fold'], 1);
         // LIKE pattern ESCAPE 'x', for a pattern that is not a literal: see the rewriter.
         self::define($pdo, 'like_escape', [self::class, 'likeEscape'], 2);
@@ -95,83 +94,57 @@ final class Functions
     /**
      * The number that a value of an ENUM or a SET is for MySQL: its place in the list, from 1, or a bit for each value.
      *
-     * @param string $list See Schema::members().
+     * Here a number that is written to such a column is stored as it is. It is that number again.
+     *
+     * @param string $list See Schema::list().
      */
     public static function position(mixed $value, string $list): ?string
     {
         if ($value === null) {
             return null;
         }
-        $places = self::places((string) $value, $list);
-        if ($places === null) {
-            // It may be a number that was written before they became values.
-            return (string) (int) $value;
-        }
-
-        return (string) (self::isEnum($list) ? $places[0] + 1 : array_sum(array_map(static fn (int $place): int => 1 << $place, $places)));
-    }
-
-    /**
-     * What a number stands for when it is written to an ENUM or a SET: the opposite of position().
-     *
-     * A number that is not in the list is an empty text. MySQL only takes it like that when it is not strict.
-     */
-    public static function member(mixed $number, string $list): ?string
-    {
-        if ($number === null) {
-            return null;
-        }
-        $number = (int) $number;
-        $members = self::members($list)[0];
-
-        return self::isEnum($list) ? $members[$number - 1] ?? '' : implode(',', array_filter($members, static fn (int $place): bool => ($number >> $place & 1) === 1, ARRAY_FILTER_USE_KEY));
-    }
-
-    /** What a text is when it is written to one: as the list has it, or what its number stands for. */
-    public static function listed(string $text, string $list): string
-    {
-        $members = self::members($list)[0];
-        $places = self::places($text, $list);
-        if ($places !== null) {
-            return implode(',', array_intersect_key($members, array_flip($places)));
-        }
-        $number = ctype_digit($text) ? (int) $text : 0;
-
-        return $number > 0 && (self::isEnum($list) ? isset($members[$number - 1]) : $number >> min(count($members), 63) === 0) ? (string) self::member($number, $list) : $text;
-    }
-
-    private static function isEnum(string $list): bool
-    {
-        return $list[1] === 'e';
-    }
-
-    /** @return non-empty-list<int>|null The places in the list of what a column holds. Null when some of it is not in the list. */
-    private static function places(string $text, string $list): ?array
-    {
-        [, $exact, $folded] = self::members($list);
-        $places = [];
-        foreach (self::isEnum($list) ? [$text] : explode(',', $text) as $part) {
-            $place = $exact[$part] ?? $folded[Accents::fold(rtrim($part, ' '))] ?? null;
-            if ($place === null) {
-                return null;
+        [$numbers, $folded] = self::numbers($list);
+        $position = 0;
+        foreach (array_unique($list[0] === 'e' ? [(string) $value] : explode(',', (string) $value)) as $part) {
+            $number = $numbers[$part] ?? $folded[Accents::fold(rtrim($part, ' '))] ?? null;
+            if ($number === null) {
+                return (string) (int) $value;
             }
-            $places[$place] = $place;
+            $position |= $number;
         }
 
-        return array_values($places);
+        return (string) $position;
     }
 
-    /** @return array{list<string>, array<int|string, int>, array<int|string, int>} The values, the place of each, and without minding the case and the accents. */
-    private static function members(string $list): array
+    /** Whether a number in such a column may be a value of the list or the place of another one, as the 1 of ENUM('0','1'). */
+    public static function isAmbiguous(string $list): bool
     {
-        /** @var array<string, array{list<string>, array<int|string, int>, array<int|string, int>}> $known */
+        [$numbers] = self::numbers($list);
+        $last = $list[0] === 'e' ? count($numbers) : array_sum($numbers);
+        foreach ($numbers as $value => $number) {
+            if (is_int($value) && $value > 0 && $value <= $last && $value !== $number) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @return array{array<int|string, int>, array<int|string, int>} The number of each value, and the same without minding the case and the accents. */
+    private static function numbers(string $list): array
+    {
+        /** @var array<string, array{array<int|string, int>, array<int|string, int>}> $known */
         static $known = [];
 
         if (!isset($known[$list])) {
             preg_match_all("~'((?:[^']++|'')*+)'~", $list, $written);
-            $members = str_replace("''", "'", $written[1]);
-            // Of two that only differ in that, the first one counts.
-            $known[$list] = [$members, array_flip($members), $list[0] === 'b' ? [] : array_flip(array_reverse(array_map(Accents::fold(...), $members), true))];
+            $numbers = $folded = [];
+            foreach (str_replace("''", "'", $written[1]) as $i => $value) {
+                $numbers[$value] = $list[0] === 'e' ? $i + 1 : 1 << $i;
+                // Of two that only differ in that, the first one counts.
+                $folded += [Accents::fold($value) => $numbers[$value]];
+            }
+            $known[$list] = [$numbers, $folded];
         }
 
         return $known[$list];
