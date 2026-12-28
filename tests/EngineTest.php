@@ -105,6 +105,59 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testTextQueriesCannotTurnAnUnboundParameterIntoNull(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine(['passthrough' => $passthrough, 'mysql_version' => 80400]);
+            $engine->query('CREATE TABLE book (id INT PRIMARY KEY, label VARCHAR(20))');
+            $engine->query("INSERT INTO book VALUES (1, 'a'), (2, 'b')");
+            foreach ([
+                'DELETE FROM book WHERE ? IS NULL',
+                'DELETE FROM book WHERE ?1 IS NULL',
+                'DELETE FROM book WHERE :label IS NULL',
+                'DELETE FROM book WHERE :1 IS NULL',
+                'DELETE FROM book WHERE :ñ IS NULL',
+                'DELETE FROM book WHERE 0 /*!80400 OR ? IS NULL */',
+                'UPDATE book SET label = ?',
+                'INSERT INTO book VALUES (3, ?)',
+                'SELECT ?',
+            ] as $sql) {
+                try {
+                    $engine->query($sql);
+                    self::fail($sql);
+                } catch (QueryException $e) {
+                    self::assertSame([1064, '42000'], [$e->errno, $e->sqlState], $sql);
+                }
+            }
+            self::assertSame([[1, 'a'], [2, 'b']], $engine->query('SELECT * FROM book ORDER BY id')->rows);
+        }
+    }
+
+    public function testQuotedMarkersAndDollarIdentifiersAreData(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE book (`$fee` INT NOT NULL, `?` INT)');
+        $engine->query('INSERT INTO book VALUES (7, 9)');
+        $engine->query('DELETE FROM book WHERE $fee IS NULL /* ? */');
+        $engine->query('DELETE FROM book WHERE 0 /*!99999 OR ? IS NULL */');
+        self::assertSame([[7, 9, '?']], $engine->query("SELECT \$fee, `?`, '?' FROM book -- ?\n")->rows);
+    }
+
+    public function testAQuotedIdentifierEndingInABackslashDoesNotHideAnUnboundMarker(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE book (`abc\\` INT)');
+        $engine->query('INSERT INTO book VALUES (1), (2)');
+        $engine->query("SET SESSION sql_mode = 'ANSI_QUOTES'");
+        try {
+            $engine->query('DELETE FROM book WHERE "abc\\" IS NULL OR ? IS NULL -- "');
+            self::fail('An unbound parameter was accepted');
+        } catch (QueryException $e) {
+            self::assertSame(1064, $e->errno);
+        }
+        self::assertSame([[1], [2]], $engine->query('SELECT * FROM book ORDER BY 1')->rows);
+    }
+
     public function testAnyValueOfAGroup(): void
     {
         $engine = self::withUsers();
@@ -680,7 +733,7 @@ final class EngineTest extends TestCase
         yield 'decimals' => ["UPDATE p SET n = '5' WHERE id = 1", "UPDATE p SET n = '2.5' WHERE id = 1"];
         yield 'a position' => ['SELECT id, name FROM p ORDER BY 1', 'SELECT id, name FROM p ORDER BY 2'];
         yield 'a name' => ['SELECT id FROM p WHERE `c (1` > 3', 'SELECT id FROM p WHERE `c (2` > 3'];
-        yield 'a question mark' => ['SELECT id FROM p WHERE name <> ? ORDER BY name', "SELECT id FROM p WHERE name <> 'x' ORDER BY name"];
+        yield 'a literal question mark' => ["SELECT id FROM p WHERE name <> '?' ORDER BY name", "SELECT id FROM p WHERE name <> 'x' ORDER BY name"];
         yield 'the sum of a double' => ['SELECT SUM(x) FROM p WHERE id < 9', 'SELECT SUM(x) FROM p WHERE id < 8'];
     }
 
@@ -702,6 +755,24 @@ final class EngineTest extends TestCase
         }
 
         self::assertEquals(array_fill(0, 6, $answers[0]), $answers);
+    }
+
+    public function testAnUnboundMarkerAndALiteralCannotShareACachedDecision(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine(['passthrough' => $passthrough]);
+            $engine->query('CREATE TABLE p (id INT PRIMARY KEY, name VARCHAR(20))');
+            $engine->query("INSERT INTO p VALUES (1, 'x'), (2, 'y')");
+            for ($i = 0; $i < 2; ++$i) {
+                try {
+                    $engine->query('SELECT id FROM p WHERE name <> ? ORDER BY name');
+                    self::fail('An unbound parameter was accepted');
+                } catch (QueryException $e) {
+                    self::assertSame(1064, $e->errno);
+                }
+                self::assertSame([[2]], $engine->query("SELECT id FROM p WHERE name <> 'x' ORDER BY name")->rows);
+            }
+        }
     }
 
     public function testAStatementIsLookedAtOnce(): void

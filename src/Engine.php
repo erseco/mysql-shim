@@ -143,6 +143,15 @@ final class Engine
     {
         $this->ids->start();
         $sql = self::withoutVersion($sql);
+        // SQLite substitutes NULL for an unbound marker, even in a DELETE. Only the
+        // MySQL lexer knows which quotes and versioned comments are active.
+        if (str_contains($sql, '?')) {
+            foreach ($this->translator()->create_parser($sql)->get_tokens() as $token) {
+                if ($token->id === \WP_MySQL_Lexer::PARAM_MARKER) {
+                    throw new QueryException('Unexpected parameter marker', '42000', 1064);
+                }
+            }
+        }
         $scan = SqlScanner::scan($sql);
         if (trim($scan->skeleton, " \t\r\n;") === '') {
             return self::nothing($sql);

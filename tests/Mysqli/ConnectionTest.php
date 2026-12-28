@@ -126,6 +126,16 @@ final class ConnectionTest extends TestCase
         self::assertNull($third->fetch_row());
     }
 
+    public function testRawDeleteWithAnUnboundParameterReturnsAnErrorWithoutDeletingRows(): void
+    {
+        $connection = self::connection();
+        $connection->query("INSERT INTO t (name) VALUES ('a'), ('b')");
+
+        self::assertFalse($connection->query('DELETE FROM t WHERE ? IS NULL'));
+        self::assertSame([1064, '42000', -1], [$connection->errno, $connection->sqlstate, $connection->affected_rows]);
+        self::assertSame(['2'], $connection->query('SELECT COUNT(*) FROM t')->fetch_row());
+    }
+
     public function testErrorsReturnFalseAndAreKeptUntilTheNextStatement(): void
     {
         $connection = self::connection();
