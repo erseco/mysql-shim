@@ -104,6 +104,8 @@ final class PassthroughPolicyTest extends TestCase
         yield 'double ampersand' => ['SELECT a && b FROM t'];
         yield 'null-safe equal' => ['SELECT a <=> b FROM t'];
         yield 'assignment' => ['SELECT @a := 1'];
+        yield 'named SQLite parameter' => ['DELETE FROM t WHERE :name IS NULL'];
+        yield 'unquoted dollar column' => ['DELETE FROM t WHERE $fee IS NULL'];
         yield 'system variable' => ['SELECT @@version'];
         yield 'bitwise xor' => ['SELECT a ^ b FROM t'];
         yield 'xor' => ['SELECT a XOR b FROM t'];

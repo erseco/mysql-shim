@@ -143,6 +143,10 @@ final class Engine
     {
         $this->ids->start();
         $sql = self::withoutVersion($sql);
+        // SQLite substitutes NULL for an unbound marker, even in a DELETE.
+        if (str_contains($sql, '?') && !$this->markersAreQuoted($sql)) {
+            throw new QueryException('Invalid SQL or unbound parameter marker', '42000', 1064);
+        }
         $scan = SqlScanner::scan($sql);
         if (trim($scan->skeleton, " \t\r\n;") === '') {
             return self::nothing($sql);
@@ -249,6 +253,22 @@ final class Engine
         $this->schema->forget();
 
         return $this->query($sql);
+    }
+
+    private function markersAreQuoted(string $sql): bool
+    {
+        // The MySQL lexer knows which quotes and versioned comments are active.
+        // It can stop early on invalid input, leaving an unseen marker in the suffix.
+        foreach ($this->translator()->create_parser($sql)->get_tokens() as $token) {
+            if ($token->id === \WP_MySQL_Lexer::PARAM_MARKER) {
+                return false;
+            }
+            if ($token->id === \WP_MySQL_Lexer::EOF) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** A statement that is only for some versions of MySQL, as mysqldump writes them: /*!40101 SET … *\/. */
