@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
-import { measure } from "./blocks.mjs";
+import { measure, verifyBackend } from "./blocks.mjs";
 
 const [, , directory, browser, scope = "measurement"] = process.argv;
 const dir = resolve(directory);
@@ -99,8 +99,9 @@ try {
   const ok = code === 0 && tests.length === expected && tests.every(t => t.status === "passed") &&
     (scope !== "workflow" || !metadata.label || tests.every(t => t.operation)) &&
     (["workflow", "purchase", "quiz", "credit", "plugins", "export"].includes(scope) || tests.some(t => t.sample));
-  if (ok && metadata.label && engine === "chromium") {
-    for (const { sample } of tests) if (sample) measure(sample, metadata);
+  if (ok && metadata.label) {
+    const verify = engine === "chromium" ? measure : verifyBackend;
+    for (const { sample } of tests) if (sample) verify(sample, metadata);
   }
   console.log(JSON.stringify({ ...metadata, browser, scope, status: ok ? "PASS" : "FAIL", tests }));
   if (!ok) process.exitCode = 1;

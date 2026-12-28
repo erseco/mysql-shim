@@ -7,6 +7,21 @@ import { join, resolve, sep } from "node:path";
 
 export const read = file => readFileSync(file, "utf8");
 
+// Keep both recovery runners pinned to an exact distribution.
+export function verifyRecovery(meta) {
+  assert.equal(meta.revision, "796d258ca6d53cabcb17c04f55fb413f57df9679");
+  assert.equal(meta.plugins?.export_mode, "stream");
+  assert.equal(meta.backend, "portable");
+  if (meta.label === "allportable") {
+    assert.equal(meta.library_revision, "d31307a830a9d8b9f42a13e9b3907097ccd9e634");
+    assert.equal(meta.installed_sha256, "2ff538af4905673b20bd7914381fe4a841a0d954f4a5646a9da673b2ff490534");
+  } else {
+    assert.equal(meta.label, "portable-guard");
+    assert.ok(["4b99873d077ac43246cf7aedcfeed07687918b3b", "e31190ed127adb0f06ed307a12adb90538012b22"].includes(meta.library_revision));
+    assert.equal(meta.installed_sha256, "c7ceaac17b6b42e059525a2b3168df47f0e2fcc14105def1aac498326602c659");
+  }
+}
+
 // Each host rebuilds dist/ from scratch. Save only our verified module folders.
 export function rebuild(dir) {
   const tmp = mkdtempSync(join(tmpdir(), "app-modules-"));

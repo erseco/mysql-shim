@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { check, order } from "./blocks.mjs";
+import { check, measure, order, verifyBackend } from "./blocks.mjs";
+import { verifyRecovery } from "./stage.mjs";
 import { median, paired } from "./stats.mjs";
 
 test("each full design balances positions, adjacency and reverse pairs", () => {
@@ -28,6 +29,37 @@ test("ten blocks on nine deployments reverse every comparison and cover all neig
       const neighbours = rows.filter(row => row[row.indexOf(a) + 1] === b);
       assert.ok(neighbours.length === 1 || neighbours.length === 2);
     }
+  }
+});
+
+test("require the selected driver before and after reload, even without transfer sizes", () => {
+  const modules = { mysqlnd: "mysqlnd 8.3.37", mysqli: "8.3.37", mysqlnd_bridge: "0.1.0-dev" };
+  const source = { app: "moodle", backend: "mysqlnd",
+    modules: Object.entries(modules).map(([name, v]) => ({ name, version: v.replace("mysqlnd ", ""), bytes: 42 })) };
+  const initial = { database: { modules, native_weights: false }, statements: { direct: 1 },
+    driver: { name: "mysqlnd_bridge", version: modules.mysqlnd_bridge } };
+  const sample = { initial, reopened: initial, page_errors: 0, console_errors: 0, sandbox_blocks: 0,
+    linear_bytes: [65536], requests_ms: [1, 1, 1, 1], fetches: [{ type: "module", bytes: 0 }],
+    warm: Array.from({ length: 4 }, () => ({ driver_calls: 1, connections: 0, scans: 0, classifications: 0 })) };
+  verifyBackend(sample, source);
+  assert.throws(() => measure(sample, source), /Missing module/);
+  assert.throws(() => verifyBackend(sample, { ...source, backend: "portable" }));
+  assert.throws(() => verifyBackend(sample, { ...source, app: "omeka-s" }));
+  assert.throws(() => verifyBackend({ ...sample, reopened: { ...initial, driver: null } }, source));
+  assert.throws(() => verifyBackend({ ...sample, reopened: { ...initial, statements: { direct: 0 } } }, source));
+  sample.warm[2].driver_calls = 0;
+  assert.throws(() => verifyBackend(sample, source));
+});
+
+test("recovery requires the installed build that belongs to the selected revision", () => {
+  const stage = { backend: "portable", label: "allportable", plugins: { export_mode: "stream" },
+    revision: "796d258ca6d53cabcb17c04f55fb413f57df9679",
+    library_revision: "d31307a830a9d8b9f42a13e9b3907097ccd9e634",
+    installed_sha256: "2ff538af4905673b20bd7914381fe4a841a0d954f4a5646a9da673b2ff490534" };
+  verifyRecovery(stage);
+  for (const change of [{ label: "portable-guard" }, { backend: "mysqlnd" },
+    { library_revision: "0".repeat(40) }, { installed_sha256: "0".repeat(64) }]) {
+    assert.throws(() => verifyRecovery({ ...stage, ...change }));
   }
 });
 

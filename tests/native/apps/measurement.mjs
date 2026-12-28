@@ -80,6 +80,12 @@ test("measure application requests with verified driver", async ({ page, baseURL
     }
   }
 
+  if (moodle) {
+    // Reloading during core/ajax cancels the dashboard's pending requests.
+    const dashboard = getMoodleFrame(page).locator("body#page-my-index");
+    await expect.poll(() => dashboard.evaluate(() =>
+      document.readyState === "complete" && globalThis.M?.util?.pending_js?.length === 0)).toBe(true);
+  }
   await storeNow(page);
   const before = performance.now();
   await page.reload({ waitUntil: "commit" });

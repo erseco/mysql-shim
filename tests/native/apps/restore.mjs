@@ -6,16 +6,13 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { read, stage } from "./stage.mjs";
+import { read, stage, verifyRecovery } from "./stage.mjs";
 
 const [, , source, output, ...browsers] = process.argv;
 assert.ok(browsers.length && browsers.every(b => ["chromium", "chrome", "firefox", "webkit"].includes(b)));
 const { dir, path, metadata: meta, fixture, change } = stage(source, output);
-assert.ok(meta.app === "omeka-s" && meta.release === "4.3.0" && meta.runtime === "3.1.71"
-  && meta.backend === "portable" && meta.plugins?.export_mode === "stream" && !meta.instrumented);
-assert.equal(meta.revision, "796d258ca6d53cabcb17c04f55fb413f57df9679");
-assert.ok(["4b99873d077ac43246cf7aedcfeed07687918b3b", "e31190ed127adb0f06ed307a12adb90538012b22"].includes(meta.library_revision));
-assert.equal(meta.installed_sha256, "c7ceaac17b6b42e059525a2b3168df47f0e2fcc14105def1aac498326602c659");
+assert.ok(meta.app === "omeka-s" && meta.release === "4.3.0" && meta.runtime === "3.1.71" && !meta.instrumented);
+verifyRecovery(meta);
 const hash = file => createHash("sha256").update(readFileSync(file)).digest("hex");
 const local = file => new URL(file, import.meta.url);
 const worker = "dist/php-worker.bundle.js";

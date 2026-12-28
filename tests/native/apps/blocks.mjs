@@ -51,7 +51,8 @@ export function check(sources) {
   }
 }
 
-export function measure(sample, source) {
+// Verify the guest independently of browser transfer telemetry.
+export function verifyBackend(sample, source) {
   const db = sample.initial.database;
   const accelerated = Boolean(source.extension);
   const routes = sample.initial.statements;
@@ -64,29 +65,46 @@ export function measure(sample, source) {
   assert.ok(sample.linear_bytes.length > 0);
   assert.equal(sample.page_errors, 0);
   assert.equal(sample.console_errors, sample.sandbox_blocks);
-  if (source.backend !== "sqlite") assert.ok(Object.values(routes).some(x => x > 0));
+  if (source.backend !== "sqlite") {
+    assert.ok(Object.values(routes).some(x => x > 0));
+    assert.ok(Object.values(sample.reopened.statements).some(x => x > 0));
+  }
   const loaded = [source.extension, ...(source.modules ?? [])].filter(Boolean);
   assert.equal(Object.keys(db.modules).length, loaded.length, "Unexpected MySQL extensions on this runtime");
   assert.deepEqual(sample.reopened.database.modules, db.modules);
-  if (source.static) {
-    assert.ok(sample.fetches.some(e => e.type === "wasm" && e.bytes === source.static.wasm.bytes),
-      "Missing static interpreter");
+  assert.deepEqual(sample.reopened.driver, sample.initial.driver);
+  assert.equal(Boolean(db.modules.mysqlnd_bridge), source.backend.startsWith("mysqlnd"));
+  if (source.backend.startsWith("mysqlnd")) {
+    assert.ok(db.modules.mysqlnd);
+    assert.ok(db.modules[source.app === "omeka-s" ? "pdo_mysql" : "mysqli"]);
+    assert.deepEqual(sample.initial.driver, { name: "mysqlnd_bridge", version: db.modules.mysqlnd_bridge });
   }
   for (const item of loaded) {
-    if (!source.static) {
-      assert.ok(sample.fetches.some(e => e.type === "module" && e.bytes === item.bytes), "Missing module " + item.name);
-    }
     const name = item.name === "pdo_mysql_sqlite" ? "pdo_mysql" : item.name === "mysqli_sqlite" ? "mysqli" : item.name;
     assert.equal(db.modules[name], name === "mysqlnd" ? "mysqlnd " + item.version : item.version);
   }
-  assert.ok(sample.fetches.some(e => e.type === "core" && e.bytes === source.bundle_bytes), "Unexpected app package");
   for (const warm of sample.warm) {
     if (source.modules) assert.ok(warm.driver_calls > 0);
+    else assert.equal(warm.driver_calls ?? 0, 0);
     for (const key of ["connections", "scans", "classifications"]) {
       if (accelerated) assert.ok(warm[key] > 0);
       else assert.equal(warm[key], 0);
     }
   }
+  return { db, routes, loaded };
+}
+
+export function measure(sample, source) {
+  const { db, routes, loaded } = verifyBackend(sample, source);
+  if (source.static) {
+    assert.ok(sample.fetches.some(e => e.type === "wasm" && e.bytes === source.static.wasm.bytes),
+      "Missing static interpreter");
+  } else {
+    for (const item of loaded) {
+      assert.ok(sample.fetches.some(e => e.type === "module" && e.bytes === item.bytes), "Missing module " + item.name);
+    }
+  }
+  assert.ok(sample.fetches.some(e => e.type === "core" && e.bytes === source.bundle_bytes), "Unexpected app package");
   const metrics = {
     http_bytes: sample.network.http_bytes,
     http_unmeasured: sample.network.unmeasured,

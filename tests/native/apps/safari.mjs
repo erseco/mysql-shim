@@ -8,13 +8,14 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, extname, isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { verifyRecovery } from "./stage.mjs";
 
 const releases = new Map([
   ["omeka-s/4.3.0", "4.3.0"], ["facturascripts/2026.85", "2026.85"],
   ["moodle/4.5", "4.5.17+ (Build: 20261215)"], ["moodle/5.3", "5.3.2+ (Build: 20261215)"],
 ]);
 const cases = [...releases.keys()].flatMap(key => [key + "/main", key + "/async"]);
-const recoveryId = "omeka-s/4.3.0/portable-guard-export";
+const recoveryIds = new Set(["omeka-s/4.3.0/portable-guard-export", "omeka-s/4.3.0/allportable-export"]);
 const hash = data => createHash("sha256").update(data).digest("hex");
 const loopback = "127.0.0.1";
 const mime = {
@@ -81,7 +82,7 @@ async function listen(server) {
 
 async function fixture(stages, row, run) {
   const [app, version, label] = row.id.split("/");
-  const recovery = row.id === recoveryId;
+  const recovery = recoveryIds.has(row.id);
   const nd = label === "async", moodle = app === "moodle", omeka = app === "omeka-s";
   const dir = realpathSync(join(stages, row.id));
   assert(dir.startsWith(stages + "/"));
@@ -95,7 +96,7 @@ async function fixture(stages, row, run) {
   assert.equal(meta.mode, "normal");
   assert(meta.instrumented === false && !meta.extension && !meta.expressions_revision);
   assert.equal(meta.release, releases.get(app + "/" + version));
-  assert.equal(meta.label, recovery ? "portable-guard" : nd ? "static-asyncify" : "main");
+  assert.equal(meta.label, recovery ? label.replace(/-export$/u, "") : nd ? "static-asyncify" : "main");
   assert.equal(meta.backend, nd ? "mysqlnd-both" : "portable");
   assert.equal(meta.runtime, app === "facturascripts" ? "3.1.72" : "3.1.71");
   for (const sha of [meta.revision, meta.library_revision]) assert.match(sha, /^[a-f0-9]{40}$/);
@@ -133,9 +134,7 @@ async function fixture(stages, row, run) {
   if (nd) assets.set("/dist/asyncify/php_8_3.js", checked("dist/asyncify/php_8_3.js", meta.static.glue.sha256));
   const zip = "/dist/MysqlShimProbe.zip";
   if (recovery) {
-    assert.equal(meta.revision, "796d258ca6d53cabcb17c04f55fb413f57df9679");
-    assert.equal(meta.plugins.export_mode, "stream");
-    assert.equal(meta.installed_sha256, "c7ceaac17b6b42e059525a2b3168df47f0e2fcc14105def1aac498326602c659");
+    verifyRecovery(meta);
     const inputs = readFileSync(new URL("./inputs.json", import.meta.url));
     assert.equal(hash(inputs), meta.plugins.inputs_sha256);
     for (const name of ["Common.zip", "EasyAdmin.zip"]) {
@@ -397,7 +396,7 @@ async function exercise(row, { origin, url, nd, app }, send) {
     if (moodle) assert.deepEqual(await probe(read, { sql }), grades);
     else if (omeka) assert.deepEqual(await probe(read, [stored]), [[["Niño Málaga"]]]);
     else assert.deepEqual((await probe(read, "persistedCodes"))[0].flat().sort(), codes);
-    if (row.id === recoveryId) {
+    if (recoveryIds.has(row.id)) {
       const retrieve = async phase => {
         row.phase = phase;
         const [facts] = await probe(key + "_" + phase, [], phase);
@@ -433,7 +432,7 @@ async function exercise(row, { origin, url, nd, app }, send) {
 const [directory, ...selected] = process.argv.slice(2);
 const report = { runner_sha256: hash(readFileSync(new URL(import.meta.url))), cases: [] };
 try {
-  assert(directory && isAbsolute(directory) && selected.every(id => cases.includes(id) || (selected.length === 1 && id === recoveryId)) && new Set(selected).size === selected.length);
+  assert(directory && isAbsolute(directory) && selected.every(id => cases.includes(id) || (selected.length === 1 && recoveryIds.has(id))) && new Set(selected).size === selected.length);
   const stages = realpathSync(directory);
 
   for (const id of selected.length ? selected : cases) {
