@@ -5200,6 +5200,98 @@
                 ["1"]
             ]
         },
+        {
+            "columns": ["id", "raw"],
+            "rows": [
+                ["3", "jose"]
+            ]
+        },
+        {
+            "columns": ["id", "raw"],
+            "rows": [
+                ["3", "jose"]
+            ]
+        },
+        {
+            "columns": ["id", "data"],
+            "rows": [
+                ["3", "jose"]
+            ]
+        },
+        {
+            "columns": ["id", "raw"],
+            "rows": [
+                ["3", "jose"]
+            ]
+        },
+        {
+            "columns": ["id", "data"],
+            "rows": [
+                ["3", "6A6F7365"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id", "data"],
+            "rows": [
+                ["3", "jose"]
+            ]
+        },
+        {
+            "columns": ["id", "data"],
+            "rows": [
+                ["1", "jose"],
+                ["2", "jose"],
+                ["3", "jose"]
+            ]
+        },
+        {
+            "columns": ["raw"],
+            "rows": [
+                ["jose"]
+            ]
+        },
+        {
+            "columns": ["COUNT(*)"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id", "raw"],
+            "rows": [
+                ["3", "jose"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
         "done",
         {
             "columns": ["id"],
