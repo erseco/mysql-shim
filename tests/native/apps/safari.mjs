@@ -14,6 +14,7 @@ const releases = new Map([
   ["moodle/4.5", "4.5.17+ (Build: 20261215)"], ["moodle/5.3", "5.3.2+ (Build: 20261215)"],
 ]);
 const cases = [...releases.keys()].flatMap(key => [key + "/main", key + "/async"]);
+const recoveryId = "omeka-s/4.3.0/portable-guard-export";
 const hash = data => createHash("sha256").update(data).digest("hex");
 const loopback = "127.0.0.1";
 const mime = {
@@ -80,6 +81,7 @@ async function listen(server) {
 
 async function fixture(stages, row, run) {
   const [app, version, label] = row.id.split("/");
+  const recovery = row.id === recoveryId;
   const nd = label === "async", moodle = app === "moodle", omeka = app === "omeka-s";
   const dir = realpathSync(join(stages, row.id));
   assert(dir.startsWith(stages + "/"));
@@ -93,7 +95,7 @@ async function fixture(stages, row, run) {
   assert.equal(meta.mode, "normal");
   assert(meta.instrumented === false && !meta.extension && !meta.expressions_revision);
   assert.equal(meta.release, releases.get(app + "/" + version));
-  assert.equal(meta.label, nd ? "static-asyncify" : "main");
+  assert.equal(meta.label, recovery ? "portable-guard" : nd ? "static-asyncify" : "main");
   assert.equal(meta.backend, nd ? "mysqlnd-both" : "portable");
   assert.equal(meta.runtime, app === "facturascripts" ? "3.1.72" : "3.1.71");
   for (const sha of [meta.revision, meta.library_revision]) assert.match(sha, /^[a-f0-9]{40}$/);
@@ -105,7 +107,7 @@ async function fixture(stages, row, run) {
     return data;
   };
   const spec = checked("tests/e2e/mysql-shim.spec.mjs", meta.spec_sha256);
-  const probe = checked("tests/e2e/" + (moodle ? "mysql-shim-probe.php" : "fixtures/MysqlShimProbe/probe.php"), meta.probe_sha256);
+  let probe = checked("tests/e2e/" + (moodle ? "mysql-shim-probe.php" : "fixtures/MysqlShimProbe/probe.php"), meta.probe_sha256);
   let worker = checked("dist/php-worker.bundle.js", meta.worker_sha256).toString();
   const icu = readFileSync(join(dir, "node_modules/@php-wasm/web/shared/icu.dat"));
   assert.equal(hash(icu), "dc778b9ffe18ed319ad3fb70754f80e51cf7b6dbfff38fc0c0a5f27bb5463dad");
@@ -130,7 +132,24 @@ async function fixture(stages, row, run) {
   if (intl) assets.set("/dist/pinned-icu.dat", icu);
   if (nd) assets.set("/dist/asyncify/php_8_3.js", checked("dist/asyncify/php_8_3.js", meta.static.glue.sha256));
   const zip = "/dist/MysqlShimProbe.zip";
-  if (!moodle) assets.set(zip, archive(read, omeka));
+  if (recovery) {
+    assert.equal(meta.revision, "796d258ca6d53cabcb17c04f55fb413f57df9679");
+    assert.equal(meta.plugins.export_mode, "stream");
+    assert.equal(meta.installed_sha256, "c7ceaac17b6b42e059525a2b3168df47f0e2fcc14105def1aac498326602c659");
+    const inputs = readFileSync(new URL("./inputs.json", import.meta.url));
+    assert.equal(hash(inputs), meta.plugins.inputs_sha256);
+    for (const name of ["Common.zip", "EasyAdmin.zip"]) {
+      const file = "dist/local-inputs/" + name;
+      assets.set("/" + file, checked(file, JSON.parse(inputs).find(([key]) => key === name)[2]));
+    }
+    const test = readFileSync(new URL("./restore.inc", import.meta.url), "utf8");
+    const header = "header('Content-Type: application/json');";
+    assert.equal(probe.toString().split(header).length, 2);
+    probe = Buffer.from(probe.toString().replace(header, () => test.replace("INSTALLED_SHA", meta.installed_sha256) + "\n" + header));
+    row.inputs_sha256 = hash(inputs);
+    row.recovery_sha256 = hash(test);
+  }
+  if (!moodle) assets.set(zip, archive(file => file.endsWith("/probe.php") ? probe : read(file), omeka));
   Object.assign(row, {
     release: meta.release, backend: meta.backend, application_sha: meta.revision, library_sha: meta.library_revision,
     installed_sha256: meta.installed_sha256, stage_worker_sha256: meta.worker_sha256, local_worker_sha256: hash(worker),
@@ -146,6 +165,12 @@ async function fixture(stages, row, run) {
       const target = new URL(req.url, origin);
       assert.equal(target.origin, origin);
       let path = decodeURIComponent(target.pathname);
+      if (path === "/__addon_proxy__" && recovery) {
+        const name = target.searchParams.get("url")?.split("/").pop();
+        if (["s_module.json", "s_theme.json"].includes(name)) return res.end("[]");
+        if (["omeka_s_modules.csv", "omeka_s_themes.csv", "omeka_s_selections.csv"].includes(name)) return res.end("name,url\n");
+        throw new Error("Offline fixture");
+      }
       if (path === "/__addon_proxy__") {
         assert(app === "facturascripts" && target.searchParams.get("url") === origin + zip);
         path = zip;
@@ -166,7 +191,10 @@ async function fixture(stages, row, run) {
   });
   try {
     origin = "http://" + loopback + ":" + await listen(server);
-    const payload = Buffer.from(JSON.stringify(blueprint(app, version, origin + zip, spec, probe)));
+    const config = blueprint(app, version, origin + zip, spec, probe);
+    if (recovery) config.modules.unshift(...["Common", "EasyAdmin"].map(name =>
+      ({ name, source: origin + "/dist/local-inputs/" + name + ".zip" })));
+    const payload = Buffer.from(JSON.stringify(config));
     if (moodle) assets.set("/dist/safari-fixture.json", payload);
     const url = origin + (moodle ? "/?moodle=" + version + "&db=mysql&blueprint-url=/dist/safari-fixture.json"
       : "/?blueprint=" + payload.toString("base64url"));
@@ -245,7 +273,9 @@ function browser({ action, path, app, origin }, done) {
         && document.querySelector("#address-input")?.disabled === false && document.querySelector("#runtime-id-value")?.textContent !== "-");
       const landing = ready && (moodle ? dashboard(body) : omeka ? body.textContent.includes("MySQL Shim Probe")
         : !!body.querySelector("#formListCliente")?.textContent.includes("José Muñoz"));
-      return { landing, dashboard: ready && dashboard(body), flushes, ready };
+      const login = !!body?.querySelector('#password') && !!body?.querySelector('#email');
+      const item = body?.querySelector(".resource-name")?.textContent.trim() === "Árbol España Κρήτη العربية";
+      return { landing, dashboard: ready && dashboard(body), flushes, ready, login, item };
     }
     if (!scoped || !host.navigator.serviceWorker.controller) throw Error();
     if (action === "go") {
@@ -257,9 +287,20 @@ function browser({ action, path, app, origin }, done) {
       host.postMessage({ kind: "flush-persistence" }, origin);
       return flushes;
     }
-    const target = new URL(scoped + path, origin);
+    if (action === "login") {
+      const { admin } = await (await fetch("/playground.config.json")).json();
+      const login = frame.contentDocument;
+      login.querySelector("#email").value = admin.email;
+      login.querySelector("#password").value = admin.password;
+      login.querySelector('[name="submit"]').click();
+      return true;
+    }
+    const recovery = action === "recover";
+    const target = new URL(scoped + (recovery ? "/modules/MysqlShimProbe/probe.php" : path), origin);
     if (target.origin !== origin) throw Error();
-    const response = await host.fetch(target.href, { cache: "no-store" });
+    const response = await host.fetch(target.href, recovery ? {
+      method: "POST", cache: "no-store", body: new host.URLSearchParams({ recovery: path }),
+    } : { cache: "no-store" });
     if (!response.ok || (response.url && new URL(response.url).origin !== origin)) throw Error();
     if (action === "dashboard") {
       const dom = new DOMParser().parseFromString(await response.text(), "text/html");
@@ -296,11 +337,11 @@ async function exercise(row, { origin, url, nd, app }, send) {
     }
   };
   row.probe_statements = {};
-  const probe = async (key, params) => {
+  const probe = async (key, params, phase) => {
     const path = moodle ? "/shimprobe.php?" + new URLSearchParams(params) : omeka
       ? "/modules/MysqlShimProbe/probe.php?" + new URLSearchParams({ statements: JSON.stringify(params) })
       : "/Plugins/MysqlShimProbe/probe.php?step=" + params;
-    const { driver, library, answers } = await exec("probe", path);
+    const { driver, library, answers } = phase ? await exec("recover", phase) : await exec("probe", path);
     assert.equal(library.sha256, row.installed_sha256);
     assert.equal(library.source.sha256, library.sha256);
     const d = library.diagnostics, modules = d.database.modules;
@@ -356,6 +397,30 @@ async function exercise(row, { origin, url, nd, app }, send) {
     if (moodle) assert.deepEqual(await probe(read, { sql }), grades);
     else if (omeka) assert.deepEqual(await probe(read, [stored]), [[["Niño Málaga"]]]);
     else assert.deepEqual((await probe(read, "persistedCodes"))[0].flat().sort(), codes);
+    if (row.id === recoveryId) {
+      const retrieve = async phase => {
+        row.phase = phase;
+        const [facts] = await probe(key + "_" + phase, [], phase);
+        const expected = { phase, php: row.php, sqlite: row.sqlite, tables: 32, compared: 29, rows: 416, foreignKeyColumns: 49 };
+        if (phase === "backup") Object.assign(expected, { pulls: 2, statements: 111 });
+        assert.deepEqual(facts, expected);
+        if (phase === "backup") row.recovery = facts;
+      };
+      await retrieve(reopen ? "select-copy" : "backup");
+      row.phase = "login";
+      await exec("go", "/login");
+      await wait(s => s.login);
+      await exec("login");
+      await wait(s => s.dashboard);
+      row.logins = (row.logins ?? 0) + 1;
+      await retrieve("verify");
+      row.phase = "item";
+      await exec("go", "/admin/item");
+      await wait(s => s.item);
+      await exec("go", "/admin/module");
+      await wait(s => s.landing);
+      row.reload = reopen;
+    }
     if (!reopen) {
       row.phase = "flush";
       const before = await exec("flush");
@@ -368,7 +433,7 @@ async function exercise(row, { origin, url, nd, app }, send) {
 const [directory, ...selected] = process.argv.slice(2);
 const report = { runner_sha256: hash(readFileSync(new URL(import.meta.url))), cases: [] };
 try {
-  assert(directory && isAbsolute(directory) && selected.every(id => cases.includes(id)) && new Set(selected).size === selected.length);
+  assert(directory && isAbsolute(directory) && selected.every(id => cases.includes(id) || (selected.length === 1 && id === recoveryId)) && new Set(selected).size === selected.length);
   const stages = realpathSync(directory);
 
   for (const id of selected.length ? selected : cases) {

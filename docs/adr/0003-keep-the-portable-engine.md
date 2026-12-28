@@ -24,8 +24,12 @@ a custom PHP-WASM runtime on the present evidence.
   exhausted a 64 MiB limit. In the [EasyAdmin writer](../../tests/native/apps/results/integrated/writer.json),
   PHP and #44 both consumed 500 rows before the first batch and 20,001 fetches
   including EOF. The portable solution needs no extension and keeps the original
-  transaction. These checks do not bound SQLite sort memory, WASM memory or the
-  output file. Keep normal buffered semantics for counts, seeks and mysqli.
+  transaction. A [small EasyAdmin backup and restore](../../tests/native/apps/COMPARISON.md#restore-the-portable-browser-database)
+  also passed in four JSPI browsers and Safari 26.4 with stock Asyncify. It
+  restored 416 rows and verified the item and media after login and reload.
+  The test importer holds a whole small archive. This evidence does not bound
+  SQLite sort memory, WASM memory or output storage. Keep normal buffered
+  semantics for counts, seeks and mysqli.
 * **Official clients buy compatibility.** The [browser checks](../../tests/native/apps/results/integrated/workflows.json)
   used the original drivers on selected workflows. They bypassed two host
   adapters totaling 396 lines and Omeka's DBAL selection. No application file

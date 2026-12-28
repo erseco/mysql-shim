@@ -248,8 +248,54 @@ Separately, the [#46 CLI fixture](https://github.com/erseco/mysql-shim/tree/e311
 installed stock Omeka S, ran the default backup job, restored 106 statements in a
 fresh database, reopened it and logged in. The comparison covered 411 typed rows,
 48 foreign-key columns, items and media metadata in the 28 of 31 tables selected
-by EasyAdmin. The module excludes three tables. Routines, triggers, views and a
-complete browser-based restore remain **NOT TESTED**.
+by EasyAdmin. The module excludes three tables in this installation.
+
+### Restore the portable browser database
+
+Repeat the [recovery check](results/integrated/recovery.jsonl) using a qualified
+Omeka S 4.3.0 `portable-guard` stage, the pinned add-ons above and new output
+directories. The runner starts one local server and one browser at a time.
+Omit `chrome` if Google Chrome is unavailable.
+
+```sh
+node "$APP/extras.mjs" "$D/portable-guard" "$D/export" "$D/inputs" stream
+node "$APP/restore.mjs" "$D/export" "$D/recovery" chromium webkit firefox chrome > "$D/recovery.jsonl"
+```
+
+The test checks the installed #46 PHP files in every probe and matches the
+requested WASM binary to the locked runtime. It serves the package's original
+ICU bytes locally and supplies empty add-on catalogs. The Playground keeps its
+usual substitution for the PDO MySQL constant. Only use this fixture with
+synthetic data. It accepts no dump or destination from the browser.
+
+On all four JSPI targets, the real EasyAdmin job wrote a gzip archive and the
+test imported its 111 SQL statements into a fresh SQLite file in the same guest.
+The single item took two PDO fetches including EOF. The probe module adds one
+table. All 32 table names and 49 foreign-key columns matched. Typed row digests
+matched across 416 rows in 29 tables. EasyAdmin omits data for jobs, sessions
+and full-text indexing. It would also omit log rows if that table existed.
+
+The fixture selected the restored file in the guest config, cleared the active login
+and logged in through the UI. It checked the multilingual item, HTML media and
+their link. After journal flush and browser reload the Playground selected its
+usual database again. The test explicitly selected the persisted copy and
+repeated the login and checks without another import. The source database was
+never a restore target. This checks a small database backup. The test importer
+reads the whole archive. File recovery, a user-facing restore wizard, routines,
+triggers and views remain **NOT TESTED**.
+
+[Installed Safari 26.4](results/integrated/safari-recovery.json) passed the same
+database recovery check on **stock Asyncify**. It loaded the same PHP probe as
+the JSPI runs and also verified the Safari smoke fixture's label update. The
+[original eight smoke checks](https://github.com/erseco/mysql-shim/blob/6eb54c3bf5f2ca8a604f3113aaaea1187a2fae72/tests/native/apps/safari.mjs)
+predate this opt-in case. To reproduce it separately, use a fresh path under
+the absolute staging root on a Mac with SafariDriver already permitted.
+
+```sh
+case_id=omeka-s/4.3.0/portable-guard-export
+node "$APP/extras.mjs" "$D/portable-guard" "$STAGES/$case_id" "$D/inputs" stream
+node "$APP/safari.mjs" "$STAGES" "$case_id" > "$D/safari-recovery.json"
+```
 
 ### Share the row reader
 
@@ -315,6 +361,40 @@ The static dual-client Asyncify WASM and JS total 7,168,496 gzip bytes versus
 7,084,254 for stock Asyncify, a difference of 84,242 bytes before worker
 integration. Do not attribute the entire difference to the plugin since
 the generated glue also changes.
+
+### Transfer size of the staged resources
+
+[Forty Chromium suites](results/integrated/sizes.json) supplied the resource
+identities for ten builds of each release. The table counts the original
+Zstandard app archive plus the worker, requested WASM, side modules and
+manifests, each separately compressed at gzip level 9. Deltas are in bytes
+relative to the first numeric column. These figures exclude the page shell,
+ICU data, caches and network overhead. They are not download times. A small PHP
+change can move the app archive in either direction under Zstandard.
+
+| Application | Main | #46 | mysqlnd | #44 |
+| --- | ---: | ---: | ---: | ---: |
+| Moodle 4.5 | 46,559,040 | −609 | +90,886 | +92,741 |
+| Moodle 5.3 | 66,628,372 | +541 | +90,886 | +91,180 |
+| Omeka S | 19,303,414 | +1,159 | +68,209 | +69,103 |
+| FacturaScripts | 12,815,502 | +1,025 | +90,521 | +84,171 |
+
+For a qualified stage, the same size check can run before collecting timings.
+Pass the original JSON from `run.mjs`, not the redacted summary. The size
+tool verifies the worker and optional module bytes against the stage manifest.
+
+```sh
+node "$APP/run.mjs" "$STAGE" chromium suite > "$D/suite.json"
+jq -ce 'select(.status=="PASS" and .scope=="suite" and .browser=="chromium")
+  | {sources:[del(.browser,.scope,.status,.tests)]},
+    (. as $s | .tests[].sample.fetches | select(. != null)
+     | select(any(.[]; .type=="core" and .bytes==$s.bundle_bytes))
+     | {label:$s.label,status:$s.status,activity:{payloads:map(select(.type!="core").bytes)|unique}})' \
+  "$D/suite.json" > "$D/size-input.jsonl"
+node "$APP/sizes.mjs" "$STAGE" "$D/size-input.jsonl"
+```
+
+### Interpretation
 
 The protocol still needs an independent, uninterrupted paired timing run
 before drawing conclusions about speed on this baseline. The original pilot
