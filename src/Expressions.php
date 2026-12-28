@@ -228,7 +228,7 @@ final class Expressions
     ) {
         preg_match_all(self::TOKENS, $sql, $matches);
         $this->tokens = $matches[0];
-        $this->types = $matches['MARK'];
+        $this->types = $matches['MARK'] ?? [];
         $this->count = count($this->tokens);
         $this->hasUnion = preg_match('~\b(?:UNION|EXCEPT|INTERSECT)\b~i', $sql) === 1;
         $this->hasLists = $schema !== null && $schema->hasLists();
@@ -1036,6 +1036,17 @@ final class Expressions
 
     // ----------------------------------------------------------- Expressions
 
+    /** Read one literal in VALUES, SET or an argument list, leaving the delimiter to the caller. */
+    private function listedValue(): ?array
+    {
+        if (in_array($this->tokens[$this->at + 1] ?? '', [',', ')'], true)
+            && (in_array($this->types[$this->at], ['literal', 'number'], true) || $this->word($this->at) === 'NULL')) {
+            return $this->primary();
+        }
+
+        return null;
+    }
+
     /**
      * Values joined by AND, LIKE and so on, up to a comma, a clause, or a name for the expression.
      *
@@ -1043,6 +1054,11 @@ final class Expressions
      */
     private function expression(): array
     {
+        $value = $this->listedValue();
+        if ($value !== null) {
+            return ['text' => $value['text'], 'kind' => $value['kind'], 'operand' => $value];
+        }
+
         $text = '';
         $gap = '';
         $operands = 0;
