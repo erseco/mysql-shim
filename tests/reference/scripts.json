@@ -4928,6 +4928,407 @@
             ]
         }
     ],
+    "texts next to bytes": [
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id", "data"],
+            "rows": [
+                ["1", "José"],
+                ["2", "JOSE"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["COUNT(DISTINCT CONCAT(name, LENGTH(raw)))"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        "done",
+        {
+            "columns": ["@x"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["COUNT(*)"],
+            "rows": [
+                ["2"]
+            ]
+        }
+    ],
+    "names of bytes, and the collation of a search": [
+        "done",
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["raw"],
+            "rows": [
+                ["jose"]
+            ]
+        },
+        {
+            "columns": ["raw"],
+            "rows": [
+                ["jose"]
+            ]
+        },
+        {
+            "columns": ["id", "raw"],
+            "rows": [
+                ["3", "jose"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["4"],
+                ["5"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id", "raw"],
+            "rows": [
+                ["3", "jose"]
+            ]
+        },
+        {
+            "columns": ["id", "raw"],
+            "rows": [
+                ["3", "jose"]
+            ]
+        },
+        {
+            "columns": ["id", "data"],
+            "rows": [
+                ["3", "jose"]
+            ]
+        },
+        {
+            "columns": ["id", "raw"],
+            "rows": [
+                ["3", "jose"]
+            ]
+        },
+        {
+            "columns": ["id", "data"],
+            "rows": [
+                ["3", "6A6F7365"]
+            ]
+        },
+        {
+            "columns": ["id", "data"],
+            "rows": [
+                ["1", "jose"],
+                ["2", "jose"],
+                ["3", "jose"]
+            ]
+        },
+        {
+            "columns": ["raw"],
+            "rows": [
+                ["jose"]
+            ]
+        },
+        {
+            "columns": ["COUNT(*)"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id", "raw"],
+            "rows": [
+                ["3", "jose"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["@y"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        }
+    ],
     "a name that bytes and texts share": [
         "done",
         "done",

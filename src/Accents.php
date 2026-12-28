@@ -142,22 +142,29 @@ final class Accents
     {
         // After a word or a sign that ends an expression, so that it is all that is on the left.
         $pattern = '~(?:^|[(,=]|\b(?:WHERE|AND|OR|NOT|ON|WHEN|THEN|ELSE|SELECT|DISTINCT|HAVING|BY)\b|\|\||&&)\s*+\K(' . self::OPERAND . ')(\s+(?:NOT\s+)?LIKE\s+)(?!BINARY\b)(' . self::OPERAND . ')~i';
-        $offset = 0;
 
-        return preg_replace_callback($pattern, static function (array $m) use (&$literals, $schema, &$names, $sql, &$offset): string {
-            [$text, $left, , $like, $right] = $m;
-            $at = (int) strpos($sql, $text, $offset);
-            $offset = $at + strlen($text);
+        preg_match_all($pattern, $sql, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        // A name may be what another query gives, when it is read from one. WHERE and ON do not see the names of their own SELECT.
+        $isCertain = preg_match('~\b(?:FROM|JOIN|LATERAL)\s*\(|,\s*\(\s*SELECT\b|\b(?:WITH|HAVING)\b~i', $sql) !== 1;
+        $result = '';
+        $end = 0;
+        foreach ($matches as [[$text, $at], [$left], , [$like], [$right]]) {
+            $result .= substr($sql, $end, $at - $end);
+            $end = $at + strlen($text);
             $compared = Rewriter::names($left . ' ' . $right);
+            // The collation that the pattern names comes first.
+            $isNamed = preg_match('~\G\s+COLLATE\s+(\w+)~i', $sql, $collation, 0, $end) === 1 && Collations::isFolded($collation[1]);
             // A name that the statement gives may be any of its columns.
-            if ($schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared) || self::isBytes($left, $schema) || self::isBytes($right, $schema)) {
-                return $text;
+            if (!$isNamed && ($schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared) || ($isCertain && (self::isBytes($left, $schema) || self::isBytes($right, $schema))))) {
+                $result .= $text;
+                continue;
             }
             if (preg_match('~^(?:(?:LOWER|UPPER|LCASE|UCASE)\s*\(\s*)?\x00(\d+)\x00\s*\)?$~Di', $right, $literal) === 1) {
-                $folded = self::fold($literals[(int) $literal[1]]);
+                $folded = (string) self::fold($literals[(int) $literal[1]]);
                 if (preg_match('~[a-z\x80-\xff]~', $folded) !== 1) {
                     // Without letters it is the same, and an index may find it.
-                    return $text;
+                    $result .= $text;
+                    continue;
                 }
                 $literals[] = $folded;
                 $right = "\0" . array_key_last($literals) . "\0";
@@ -172,8 +179,10 @@ final class Accents
                 $names += [$folded => $text, ltrim($folded) => $text];
             }
 
-            return $folded;
-        }, $sql) ?? $sql;
+            $result .= $folded;
+        }
+
+        return $result . substr($sql, $end);
     }
 
     /** Whether what comes next is part of what a query gives, also inside a call or a subquery. */

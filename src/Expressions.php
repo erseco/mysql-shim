@@ -98,7 +98,7 @@ final class Expressions
     ];
 
     /** Functions that write a text of their own, without the collation of the argument. */
-    private const DIGESTS = ['HEX' => true, 'MD5' => true, 'SHA' => true, 'SHA1' => true, 'SHA2' => true, 'TO_BASE64' => true];
+    private const DIGESTS = ['HEX' => true, 'MD5' => true, 'SHA' => true, 'SHA1' => true, 'SHA2' => true, 'TO_BASE64' => true, 'ST_ASTEXT' => true, 'ST_ASWKT' => true, 'ST_GEOMETRYTYPE' => true, 'ST_SRID' => true, 'ST_X' => true, 'ST_Y' => true];
 
     /** Functions that return one of their arguments, and how many come before those. */
     private const CHOOSERS = [
@@ -1468,7 +1468,7 @@ final class Expressions
             return $value + ['collated' => true, 'binary' => true, 'bytes' => true];
         }
 
-        return $value + ['binary' => $arguments['binary'] && !isset(self::DIGESTS[$word])];
+        return $value + ['binary' => $arguments['binary'] && $kind !== self::NUMERIC && !isset(self::DIGESTS[$word])];
     }
 
     /** The values, or their kinds, that a function gives back as they are. */
