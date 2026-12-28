@@ -231,7 +231,7 @@ final class Schema
     }
 
     /**
-     * Whether a text column was declared with a binary collation, which tells "a" from "A".
+     * Whether a column tells "a" from "A": one with bytes, or a text that was declared with a binary collation.
      * It is in the definition that SQLite keeps.
      */
     public function isBinary(string $table, string $column): bool
@@ -241,7 +241,7 @@ final class Schema
                 'SELECT sql FROM (SELECT sql, name, type, 0 AS n FROM sqlite_temp_master UNION ALL SELECT sql, name, type, 1 FROM sqlite_master)'
                 . " WHERE type = 'table' AND name = " . $this->pdo->quote($table) . ' COLLATE NOCASE ORDER BY n LIMIT 1',
             )->fetchColumn();
-            preg_match_all('~^\s*[`"]([^`"]+)[`"]\s+TEXT\b[^\n]*?\sCOLLATE\s+BINARY\b~mi', (string) $definition, $columns);
+            preg_match_all('~^\s*[`"]([^`"]+)[`"]\s+(?:BLOB\b|TEXT\b[^\n]*?\sCOLLATE\s+BINARY\b)~mi', (string) $definition, $columns);
             $this->binary[$table] = array_change_key_case(array_fill_keys($columns[1], true));
         }
 

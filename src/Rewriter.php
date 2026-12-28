@@ -193,7 +193,8 @@ final class Rewriter
             $sides = trim(implode(' ', [...$sides[1], ...$sides[2]]));
             // With something else than names, any of the columns may be in it.
             $isPlain = preg_match('~^(?:' . self::NAME . '\s*)+$~D', $sides) === 1;
-            if ($schema === null || $schema->has('binary', self::names($isPlain ? $sides : $skeleton)) || preg_match('~\bCOLLATE\s+\w+_bin\b~i', $skeleton) === 1) {
+            $compared = self::names($isPlain ? $sides : $skeleton);
+            if ($schema === null || $schema->has('binary', $compared) || $schema->has('bytes', $compared) || preg_match('~\bCOLLATE\s+\w+_bin\b~i', $skeleton) === 1) {
                 return true;
             }
         }
@@ -310,11 +311,6 @@ final class Rewriter
 
         // A binary collation on the pattern is how MySQL asks for a case-sensitive match.
         $sql = (string) preg_replace('~\bLIKE\s+(' . self::OPERAND . ')\s+COLLATE\s+\w+_bin\b~i', 'LIKE BINARY $1', $sql);
-        $sql = (string) preg_replace_callback(
-            '~\bCOLLATE\s+\w+_bin\s+(NOT\s+)?REGEXP\b~i',
-            static fn (array $m): string => (isset($m[1]) ? 'NOT ' : '') . 'REGEXP BINARY',
-            $sql,
-        );
 
         $sql = self::fulltext($sql, $names);
 

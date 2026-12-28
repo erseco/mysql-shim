@@ -1068,7 +1068,13 @@ final class Expressions
             $gap = $this->space();
             $value = $isValue ? null : $this->comparison();
             if ($value !== null) {
-                if ($isPattern && $this->isBinary($value)) {
+                $i = $this->next();
+                if ($this->word($this->word($i) === 'NOT' ? $i + 2 : $i) === 'LIKE' && $this->isBytes($value)) {
+                    // In some systems, such as Debian, SQLite never finds bytes with LIKE.
+                    $value = ['text' => 'CAST(' . $value['text'] . ' AS CHAR)'] + $value;
+                }
+                // SQLite looks at the collation of the column for "=", and not here. The one that the pattern says comes first.
+                if ($isPattern && ($this->isBinary($value) || (!($value['named'] ?? false) && $this->isBinary($last)))) {
                     $text = preg_replace('~RLIKE$~Di', 'REGEXP', $text) . ' BINARY';
                 }
                 $text .= $gap . $value['text'];
@@ -1083,9 +1089,6 @@ final class Expressions
             if ($token === '||' || $token === '&&') {
                 // OR and AND in MySQL. SQLite joins strings with the first, and does not know the second.
                 $text .= ($gap === '' ? ' ' : $gap) . ($token === '||' ? 'OR' : 'AND') . (($this->types[$this->at] ?? '') === 'space' ? '' : ' ');
-            } elseif (in_array($word, ['LIKE', 'REGEXP', 'RLIKE'], true) && $this->isBinary($last) && $this->word($this->next()) !== 'BINARY') {
-                // SQLite looks at the collation of the column for "=", and not here.
-                $text .= $gap . ($word === 'LIKE' ? 'LIKE' : 'REGEXP') . ' BINARY';
             } else {
                 $text .= $gap . $token;
                 $isPattern = in_array($word, ['LIKE', 'REGEXP', 'RLIKE'], true) && $this->word($this->next()) !== 'BINARY';
@@ -1198,7 +1201,7 @@ final class Expressions
         $type = $this->movedDate('DATE_ADD', $date, $text);
 
         return self::value($date['text'] . $operator . $text, $type === null ? self::UNKNOWN : self::TEXT)
-            + ($type === null ? [] : ['date' => $type, 'collated' => true]);
+            + ['collated' => true] + ($type === null ? [] : ['date' => $type]);
     }
 
     private function arithmetic(array $left, string $gap, string $operator, string $after, array $right): string
@@ -1259,7 +1262,7 @@ final class Expressions
             // A collation is for strings.
             $text = $term['text'] . $this->space() . $this->tokens[$this->at++] . $this->space();
             $name = $this->at < $this->count ? $this->tokens[$this->at++] : '';
-            $term = self::value($text . $name, self::TEXT) + ['collated' => true, 'binary' => preg_match('~(?:_bin|^binary)$~Di', $name) === 1];
+            $term = self::value($text . $name, self::TEXT) + ['collated' => true, 'named' => true, 'binary' => preg_match('~(?:_bin|^binary)$~Di', $name) === 1];
         }
 
         return $term;
@@ -1408,6 +1411,10 @@ final class Expressions
             $values = array_column($arguments['items'], 'text');
             $inner = 'CASE WHEN ' . implode(' IS NOT NULL AND ', $values) . ' IS NOT NULL THEN CONCAT(quote('
                 . implode("), ',', quote(", $values) . ')) END COLLATE NOCASE';
+        } elseif (in_array($word, ['LOWER', 'UPPER', 'LCASE', 'UCASE'], true) && $only !== null && $this->isBytes($only)) {
+            // Bytes are not letters: the servers do not change them.
+            $text = 'CAST(';
+            $inner .= ' AS CHAR';
         } elseif (in_array($word, ['LOWER', 'UPPER', 'LCASE', 'UCASE'], true) && $only !== null && !$this->isTextOrUnknown($only)) {
             // Before PHP 8.4, a function gets a number in 32 bits.
             $inner = 'CAST(' . $inner . ' AS CHAR)';

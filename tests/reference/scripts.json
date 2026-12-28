@@ -4779,6 +4779,446 @@
             ]
         }
     ],
+    "bytes in a comparison": [
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["COUNT(DISTINCT CONCAT(raw, ''))", "COUNT(DISTINCT CONCAT(name, ''))"],
+            "rows": [
+                ["3", "2"]
+            ]
+        },
+        {
+            "columns": ["id", "c"],
+            "rows": [
+                ["1", "low"],
+                ["2", "up"],
+                ["3", null],
+                ["4", null]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id", "LOWER(raw)", "UPPER(body)", "LOWER(name)"],
+            "rows": [
+                ["1", "ab", "ab", "ab"],
+                ["2", "AB", "AB", "ab"],
+                ["3", "b", "b", "b"],
+                ["4", null, null, null]
+            ]
+        },
+        {
+            "columns": ["u", "COUNT(*)"],
+            "rows": [
+                [null, "1"],
+                ["AB", "1"],
+                ["ab", "1"],
+                ["b", "1"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id", "name"],
+            "rows": [
+                ["1", "found"],
+                ["2", "AB"],
+                ["3", "B"],
+                ["4", null]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["4"]
+            ]
+        }
+    ],
+    "a name that bytes and texts share": [
+        "done",
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"],
+                ["1"],
+                ["2"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": []
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        }
+    ],
+    "the collation that a pattern names": [
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id", "name COLLATE utf8mb4_bin REGEXP '^a'"],
+            "rows": [
+                ["1", "1"],
+                ["2", "0"],
+                ["3", "0"],
+                ["4", null]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["3"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        }
+    ],
+    "an interval next to a text": [
+        "done",
+        "done",
+        {
+            "columns": ["d"],
+            "rows": [
+                [null],
+                ["2024-01-06"],
+                ["2024-01-07"]
+            ]
+        },
+        {
+            "columns": ["d"],
+            "rows": [
+                [null],
+                ["2023-12-05"],
+                ["2023-12-06"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["3"],
+                ["4"]
+            ]
+        },
+        {
+            "columns": ["d"],
+            "rows": [
+                ["2024-01-06"],
+                ["x"]
+            ]
+        },
+        {
+            "columns": ["n"],
+            "rows": [
+                ["1"],
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["MAX(t + INTERVAL 1 DAY)"],
+            "rows": [
+                ["2024-01-07"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["1"],
+                ["4"],
+                ["3"]
+            ]
+        }
+    ],
+    "letters whose other case is longer": [
+        {
+            "columns": ["UPPER('straße')", "LOWER('STRAẞE')", "HEX(LOWER('İ'))", "LOWER('ΟΔΟΣ')", "UPPER('ŉ')", "UPPER('ﬁn')"],
+            "rows": [
+                ["STRAßE", "straße", "69", "οδοσ", "ŉ", "ﬁN"]
+            ]
+        },
+        {
+            "columns": ["UPPER('ñandú')", "LOWER('ÑANDÚ')", "UPPER('ж')", "CHAR_LENGTH(UPPER('ß'))"],
+            "rows": [
+                ["ÑANDÚ", "ñandú", "Ж", "1"]
+            ]
+        }
+    ],
+    "the key of a column": [
+        "done",
+        {
+            "columns": ["COLUMN_NAME", "COLUMN_KEY"],
+            "rows": [
+                ["id", "PRI"],
+                ["v", "MUL"],
+                ["n", ""],
+                ["c", "UNI"],
+                ["d", "MUL"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["COLUMN_NAME", "COLUMN_KEY"],
+            "rows": [
+                ["id", "PRI"],
+                ["v", ""],
+                ["n", "MUL"],
+                ["c", "UNI"],
+                ["d", "MUL"]
+            ]
+        }
+    ],
+    "a date without zeros in a row or a subquery": [
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["3"]
+            ]
+        }
+    ],
     "ids of INSERT ... SET": [
         "done",
         "done",
