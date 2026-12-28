@@ -600,6 +600,10 @@ final class Expressions
                 }
                 $isRenamed = $text !== $written || ($isColumn && str_starts_with($written, '('));
                 if ($alias === '' && preg_match('~^[\x01-\x7f]+$~D', $name) !== 1) {
+                    if (str_contains($text, 'mysql_position(')) {
+                        // It cannot have its name then. As it was written, it has.
+                        return [implode('', array_slice($this->tokens, $start, $this->at - $start)), $value];
+                    }
                     // The translator only takes names in ASCII. A sum is called like it is written, so SQLite adds it.
                     return [(string) preg_replace(['~\bMYSQL_(SUM|AVG)_DOUBLE\(\(((?:[^()]++|\((?2)\))*+)\) \* 1\.0\)~', '~\bMYSQL_(SUM|AVG)_DOUBLE\(~'], ['$1($2)', '$1('], $text), $value];
                 }
@@ -1245,6 +1249,10 @@ final class Expressions
                 return self::value($token . $gap . $term['text'], self::NUMBER);
             }
 
+            if ($token === '+' && $this->position($term) !== null) {
+                // It does nothing, and the text of an ENUM stays a text.
+                return self::value($token . $gap . $term['text'], self::TEXT) + ['binary' => $this->isBinary($term)];
+            }
             if ($token === '-' || $token === '+' || $token === '~') {
                 return self::value($token . $gap . $this->asNumber($term)['text'], self::NUMERIC) + ['scale' => $token === '~' ? null : $this->scale($term)];
             }
@@ -2531,6 +2539,9 @@ final class Expressions
         if ($type === 'date' || $type === 'datetime' || $type === 'timestamp') {
             return $this->storeDate($value, $type, $column);
         }
+        if (($type === 'float' || $type === 'double') && ($position = $this->position($value['operand'] ?? $value)) !== null) {
+            return $position['text'];
+        }
         if ($type !== 'decimal' && !isset(self::INTEGER_TYPES[$type])) {
             return $literal !== null && !isset(self::DATE_TYPES[$type]) && PassthroughPolicy::changesAsDate($this->literals[$literal])
                 ? $this->split($literal)
@@ -2538,6 +2549,10 @@ final class Expressions
         }
         if (strcasecmp(trim($text), 'DEFAULT') === 0 || $value['kind'] === self::NULL) {
             return $text;
+        }
+        $position = $this->position($value['operand'] ?? $value);
+        if ($position !== null) {
+            return $position['text'];
         }
         $number = $literal !== null ? $this->literals[$literal] : ($value['kind'] === self::NUMBER ? $text : '');
         if (preg_match('~^-?\d*\.?\d+(?:e[+-]?\d+)?$~Di', $number) === 1) {

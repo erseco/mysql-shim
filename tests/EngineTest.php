@@ -827,6 +827,18 @@ final class EngineTest extends TestCase
         self::assertSame($isLookedAt, Rewriter::hasExpressions(SqlScanner::scan($sql), $schema));
     }
 
+    /** The translator only takes names in ASCII. */
+    public function testAColumnWithAnEnumHasItsName(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine(['passthrough' => $passthrough]);
+            $engine->query("CREATE TABLE t (id INT, kind ENUM('b','a'))");
+
+            self::assertSame(["IF(kind = 1, 'sí', 'no')"], $engine->query("SELECT IF(kind = 1, 'sí', 'no') FROM t")->columns);
+            self::assertSame(["IF(kind = 1, 'yes', 'no')"], $engine->query("SELECT IF(kind = 1, 'yes', 'no') FROM t")->columns);
+        }
+    }
+
     public function testAnEnumNextToANumberRunsDirectly(): void
     {
         $engine = self::engine();
