@@ -1,0 +1,9 @@
+{"request":"1","sql":"CREATE TABLE sample (id INT NOT NULL PRIMARY KEY, label VARCHAR(50))"}
+{"request":"1","sql":"INSERT INTO sample VALUES (1, 'niño'), (2, 'Ω')"}
+{"request":"1","sql":"START TRANSACTION"}
+{"request":"1","sql":"DELETE FROM sample"}
+{"request":"1","sql":"ROLLBACK"}
+{"request":"2","sql":"SELECT label FROM sample ORDER BY id"}
+{"request":"2","sql":"SELECT COLUMN_NAME FROM information_schema.columns WHERE TABLE_SCHEMA = 'sampledb' AND TABLE_NAME = 'sample' ORDER BY ORDINAL_POSITION"}
+{"request":"2","sql":"INSERT INTO sample VALUES (1, 'duplicate')"}
+{"request":"2","sql":"SELECT label FROM sample ORDER BY id"}

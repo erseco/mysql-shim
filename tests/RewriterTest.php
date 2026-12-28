@@ -64,11 +64,11 @@ final class RewriterTest extends TestCase
         ];
         yield 'binary regexp' => [
             "SELECT * FROM t WHERE name COLLATE utf8mb4_bin REGEXP 'a$'",
-            "SELECT * FROM t WHERE name REGEXP BINARY 'a$'",
+            "SELECT * FROM t WHERE name COLLATE utf8mb4_bin REGEXP BINARY 'a$'",
         ];
         yield 'binary not regexp' => [
             "SELECT * FROM t WHERE name collate utf8mb4_bin not  regexp '.a'",
-            "SELECT * FROM t WHERE name NOT REGEXP BINARY '.a'",
+            "SELECT * FROM t WHERE name collate utf8mb4_bin not  regexp BINARY '.a'",
         ];
         yield 'position' => [
             "SELECT POSITION(('ood') IN ('Moodle'))",
@@ -427,6 +427,53 @@ final class RewriterTest extends TestCase
         yield 'group concat without separator' => ['SELECT GROUP_CONCAT(a ORDER BY a) FROM t'];
         yield 'group concat never closed' => ["SELECT GROUP_CONCAT(a SEPARATOR ','"];
         yield 'separator outside group concat' => ["SELECT a SEPARATOR ','"];
+    }
+
+    /** @return iterable<string, array{string, string, bool}> */
+    public static function shapeProvider(): iterable
+    {
+        yield 'other texts' => ["SELECT a FROM t WHERE b = 'x'", 'SELECT a FROM t WHERE b = "it\'s"', true];
+        yield 'other numbers' => ['SELECT a FROM t WHERE b = 5 AND c > 12 AND d IN (7) LIMIT 10 OFFSET 20', 'SELECT a FROM t WHERE b = 99999 AND c > 1 AND d IN (31) LIMIT 3 OFFSET 5', true];
+        yield 'other names' => ['SELECT a FROM t WHERE b = 5', 'SELECT a FROM t WHERE c = 5', false];
+        yield 'a number that may be a date' => ['UPDATE t SET a = 5 WHERE b > c', 'UPDATE t SET a = 240105 WHERE b > c', false];
+        yield 'zero' => ['SELECT a FROM t LIMIT 0', 'SELECT a FROM t LIMIT 1', false];
+        yield 'decimals' => ['UPDATE t SET a = 5', 'UPDATE t SET a = 5.5', false];
+        yield 'an exponent' => ['SELECT a FROM t WHERE b = 5', 'SELECT a FROM t WHERE b = 5e1', false];
+        yield 'a negative number' => ['SELECT a FROM t WHERE b = 5', 'SELECT a FROM t WHERE b = -5', false];
+        yield 'a position' => ['SELECT a, b FROM t ORDER BY 1', 'SELECT a, b FROM t ORDER BY 2', false];
+        yield 'the second position' => ['SELECT a, b FROM t ORDER BY c, 1', 'SELECT a, b FROM t ORDER BY c, 2', false];
+        yield 'names with digits' => ['SELECT a1 FROM t WHERE b =a1', 'SELECT a1 FROM t WHERE b =a2', false];
+        yield 'names that start with a digit' => ['SELECT a FROM t WHERE b = 1a', 'SELECT a FROM t WHERE b = 2a', false];
+        yield 'names with another letter' => ['SELECT a FROM t WHERE b = 1ñ', 'SELECT a FROM t WHERE b = 2ñ', false];
+        yield 'quoted names' => ['SELECT a FROM t WHERE `b (1` > 5', 'SELECT a FROM t WHERE `b (2` > 5', false];
+        yield 'quoted names with a quote' => ['SELECT a FROM t WHERE `a``b = 1` > 5', 'SELECT a FROM t WHERE `a``b = 2` > 5', false];
+        yield 'a question mark that is not a text' => ["SELECT a FROM t WHERE b = 'x'", 'SELECT a FROM t WHERE b = ?', false];
+        yield 'the longest' => ['SELECT ' . str_repeat('a', 1993), 'SELECT ' . str_repeat('a', 1993), true];
+    }
+
+    #[DataProvider('shapeProvider')]
+    public function testTheShapeOfAStatement(string $one, string $other, bool $isSame): void
+    {
+        $shapes = [Rewriter::shape(SqlScanner::scan($one)), Rewriter::shape(SqlScanner::scan($other))];
+
+        self::assertIsString($shapes[0]);
+        self::assertSame($isSame, $shapes[0] === $shapes[1]);
+    }
+
+    /** @return iterable<array{string}> What depends on the text of a value, so that a shape would not tell. */
+    public static function shapelessProvider(): iterable
+    {
+        foreach (["'2024-01-05'", "'2024-1-5 10:00'", "'20240105'", "'20240105100000'", "'2.5'", "'-.5'", "'1E3'", "'a\\0b'", "'x' /*!40000 + 1 */", "'x"] as $value) {
+            yield ["SELECT a FROM t WHERE b = 'x' AND c = $value"];
+        }
+        yield ["SELECT a FROM t WHERE b like 'x'"];
+        yield ['SELECT ' . str_repeat('a', 1994)];
+    }
+
+    #[DataProvider('shapelessProvider')]
+    public function testAStatementWithoutAShape(string $sql): void
+    {
+        self::assertNull(Rewriter::shape(SqlScanner::scan($sql)));
     }
 
     #[DataProvider('untouchedProvider')]

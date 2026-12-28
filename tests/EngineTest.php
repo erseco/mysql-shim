@@ -6,6 +6,9 @@ namespace MysqlShim\Tests;
 
 use MysqlShim\Engine;
 use MysqlShim\QueryException;
+use MysqlShim\Result;
+use MysqlShim\Rewriter;
+use MysqlShim\SqlScanner;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -654,6 +657,221 @@ final class EngineTest extends TestCase
 
         $this->expectException(QueryException::class);
         $engine->query('SHOW COLUMNS FROM t');
+    }
+
+    public function testTheNamesOfTheColumnsComeFromSqlite(): void
+    {
+        $rows = self::withUsers()->pdo()->query("SELECT id, name AS id, COUNT(*), 'it''s' FROM mdl_user");
+        $result = Result::read(new \WP_MySQL_On_SQLite_Statement($rows, '', static fn (): array => throw new \LogicException('It asks two queries for each column.')));
+
+        self::assertSame(['id', 'id', 'COUNT(*)', "it's"], $result->columns);
+        self::assertSame([false, false, true, true], $result->computed);
+        self::assertSame([[null, null, 0, "it's"]], $result->rows);
+    }
+
+    /** @return iterable<string, array{string, string}> Two statements that only differ in a value. */
+    public static function alikeProvider(): iterable
+    {
+        yield 'a text' => ["SELECT id FROM p WHERE name = 'zoe' ORDER BY id", "SELECT id FROM p WHERE name = 'Ana' ORDER BY id"];
+        yield 'a text with a NUL' => ["SELECT id FROM p WHERE name = 'zoe'", "SELECT id FROM p WHERE name = 'a\\0b'"];
+        yield 'a pattern' => ["SELECT id FROM p WHERE name LIKE '7%'", "SELECT id FROM p WHERE name LIKE 'alv%'"];
+        yield 'a date' => ["SELECT id FROM p WHERE name = 'x'", "SELECT id FROM p WHERE name = '2024-1-5'"];
+        yield 'a number that is a date' => ['UPDATE p SET n = 5 WHERE day > n', 'UPDATE p SET n = 240104 WHERE day > n'];
+        yield 'decimals' => ["UPDATE p SET n = '5' WHERE id = 1", "UPDATE p SET n = '2.5' WHERE id = 1"];
+        yield 'a position' => ['SELECT id, name FROM p ORDER BY 1', 'SELECT id, name FROM p ORDER BY 2'];
+        yield 'a name' => ['SELECT id FROM p WHERE `c (1` > 3', 'SELECT id FROM p WHERE `c (2` > 3'];
+        yield 'a question mark' => ['SELECT id FROM p WHERE name <> ? ORDER BY name', "SELECT id FROM p WHERE name <> 'x' ORDER BY name"];
+        yield 'the sum of a double' => ['SELECT SUM(x) FROM p WHERE id < 9', 'SELECT SUM(x) FROM p WHERE id < 8'];
+    }
+
+    /** What is known of the first one must not change the answer to the second one. */
+    #[DataProvider('alikeProvider')]
+    public function testAStatementLikeTheOneBefore(string $first, string $second): void
+    {
+        $answers = [];
+        foreach ([true, false] as $passthrough) {
+            foreach ([[$second], [$first, $second], [$first, $first, $second]] as $statements) {
+                $engine = self::engine(['passthrough' => $passthrough]);
+                $engine->query('CREATE TABLE p (id INT PRIMARY KEY, name VARCHAR(20), day DATE, n INT, x DOUBLE, `c (1` INT, `c (2` TEXT)');
+                $engine->query("INSERT INTO p VALUES (1, 'zoe', '2024-01-05', 1, 0.1, 5, '20'), (2, 'Álvaro', '2024-01-06', 2, 0.2, 1, '1'), (3, 'Ana', NULL, 3, NULL, 2, 'x'), (4, 'a\\0b', NULL, 4, NULL, NULL, NULL), (5, '2024-1-5', NULL, 5, NULL, NULL, NULL), (6, '2024-01-05', NULL, 6, NULL, NULL, NULL)");
+                foreach ($statements as $sql) {
+                    $answer = $engine->query($sql);
+                }
+                $answers[] = [$answer, $engine->query('SELECT id, n FROM p')->rows];
+            }
+        }
+
+        self::assertEquals(array_fill(0, 6, $answers[0]), $answers);
+    }
+
+    public function testAStatementIsLookedAtOnce(): void
+    {
+        $engine = self::withUsers();
+        $schema = (fn () => $this->schema)->call($engine);
+        $engine->query("INSERT INTO mdl_user (name, age) VALUES ('ana', 1), ('eva', 2)");
+        self::assertSame([[1]], $engine->query("SELECT id FROM mdl_user WHERE name = 'ana'")->rows);
+        self::assertSame(['1SELECT id FROM mdl_user WHERE name = ?' => 'SELECT'], array_slice($schema->plain, 1));
+
+        // It goes where that says.
+        $schema->plain = ['1SELECT id FROM mdl_user WHERE name = ?' => ''];
+        $before = $engine->stats();
+        self::assertEquals([[2]], $engine->query("SELECT id FROM mdl_user WHERE name = 'eva'")->rows);
+        self::assertSame([$before['direct'], $before['translated'] + 1], [$engine->stats()['direct'], $engine->stats()['translated']]);
+
+        // A statement that is rewritten, or that Expressions reads, is not one of them.
+        $schema->plain = [];
+        $engine->query('SELECT id FROM mdl_user ORDER BY name');
+        $engine->query('SELECT SUM(id) / 2 FROM mdl_user');
+        $engine->query('SELECT id FROM mdl_user HAVING id > 5');
+        $engine->query('SELECT name COLLATE utf8mb4_bin FROM mdl_user');
+        $engine->query('SELECT id FROM mdl_user LIMIT 5, 18446744073709551615');
+        self::assertSame([], $schema->plain);
+
+        // Nor one that was looked at when the tables could not be read.
+        $empty = self::engine();
+        $empty->query('SELECT 1 AS name ORDER BY name');
+        self::assertSame([], (fn () => $this->schema)->call($empty)->plain);
+
+        $schema->plain = array_fill(0, 999, '');
+        $engine->query('SELECT id FROM mdl_user');
+        self::assertCount(1000, $schema->plain);
+        $engine->query('SELECT age FROM mdl_user');
+        self::assertSame(['0SELECT age FROM mdl_user' => 'SELECT'], $schema->plain);
+    }
+
+    /** The translator does not know them, or not all of them. */
+    #[DataProvider('foreignTableProvider')]
+    public function testATableThatSomebodyElseMade(string $change, bool $isBefore, string $table = 'raw'): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'shim');
+        try {
+            $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+            $engine->query('CREATE TABLE p (id INT, name VARCHAR(20), day DATE)');
+            $engine->query('CREATE TABLE q (id INT)');
+            $engine->query("INSERT INTO p VALUES (1, 'zoe', '2024-01-05'), (2, 'Álvaro', '2024-01-06'), (3, 'Ana', '2024-01-07')");
+            $engine->query('INSERT INTO q VALUES (1), (2), (3)');
+            if ($isBefore) {
+                (new \PDO('sqlite:' . $file))->exec($change);
+            } else {
+                $engine->pdo()->exec($change);
+            }
+
+            self::assertEquals([[2], [3], [1]], $engine->query("SELECT id FROM $table ORDER BY name")->rows);
+            self::assertEquals([[2], [3], [1]], $engine->query("SELECT x.id FROM p JOIN $table x ON x.id = p.id ORDER BY x.name")->rows);
+            self::assertEquals([[2]], $engine->query("SELECT id FROM $table WHERE day = '2024-1-6'")->rows);
+            self::assertSame([], $engine->query("SELECT id FROM $table WHERE name > 5")->rows);
+            if (!str_contains($change, 'VIEW')) {
+                self::assertSame(0, $engine->query("DELETE FROM $table WHERE name > 5")->affectedRows);
+            }
+        } finally {
+            unset($engine);
+            gc_collect_cycles();
+            unlink($file);
+        }
+    }
+
+    /** @return iterable<string, array{0: string, 1: bool, 2?: string}> */
+    public static function foreignTableProvider(): iterable
+    {
+        yield 'a copy, in the file' => ['CREATE TABLE raw AS SELECT * FROM p', true];
+        yield 'a view, in the file' => ['CREATE VIEW Raw AS SELECT * FROM p', true];
+        yield 'columns, in the file' => ["ALTER TABLE q ADD name TEXT; ALTER TABLE q ADD day TEXT; UPDATE q SET name = (SELECT name FROM p WHERE p.id = q.id), day = '2024-01-0' || (id + 4)", true, 'q'];
+        yield 'a temporary copy' => ['CREATE TEMP TABLE raw AS SELECT * FROM p', false];
+        yield 'a temporary view' => ['CREATE TEMP VIEW raw AS SELECT * FROM p', false];
+        yield 'an attached copy' => ["ATTACH ':memory:' AS other; CREATE TABLE other.raw AS SELECT * FROM p", false];
+    }
+
+    public function testATableWithANumberForAName(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE `123` (id INT, name VARCHAR(20))');
+        $engine->query("INSERT INTO `123` VALUES (1, 'zoe'), (2, 'Álvaro')");
+
+        self::assertEquals([[2], [1]], $engine->query('SELECT id FROM `123` ORDER BY name')->rows);
+    }
+
+    /** @return iterable<array{string, bool}> Whether an ENUM may be a number in it. */
+    public static function enumProvider(): iterable
+    {
+        foreach (["SELECT * FROM t WHERE kind = 'a'", 'SELECT t.id FROM t WHERE t.id = 5', "SELECT id FROM t WHERE t.`kind` <> 'a' AND id = 5", "SELECT id FROM t WHERE (kind IN ('a', 'b') OR kind LIKE 'c') AND id > 5", "SELECT id FROM t WHERE id = 5 AND NOT kind = 'a' LIMIT 5",
+            'SELECT kind, COUNT(*) FROM t GROUP BY kind', 'SELECT DISTINCT kind FROM t WHERE kind IS NOT NULL', 'SELECT id, kind FROM t WHERE id IN (1, 2)', "DELETE FROM t WHERE kind = 'a'", "DELETE FROM u WHERE name = 'a'", "INSERT INTO u (name) VALUES ('a')", "INSERT INTO t (kind, id) VALUES ('a', 1)", 'INSERT INTO t VALUES (5, 1)', "UPDATE t SET kind = 'b' WHERE id = 5"] as $sql) {
+            yield [$sql, false];
+        }
+        foreach (['SELECT id FROM t WHERE kind = 1', "SELECT id FROM t WHERE kind = 'a' + 1", "SELECT id FROM t WHERE 1 + kind = 'a'", 'SELECT id FROM t WHERE 1 = kind', 'SELECT id FROM t WHERE id = kind', "SELECT id FROM t WHERE kind IN ('a', 2)", 'SELECT id FROM t WHERE 5 IN (1, kind, 2)', 'SELECT id FROM t WHERE 5 in (1, kind, 2)',
+            'SELECT kind AS k FROM t HAVING k = 1', 'SELECT kind k FROM t HAVING k = 1', 'SELECT kind + 0 FROM t', 'SELECT -kind FROM t', 'SELECT id FROM t WHERE kind BETWEEN id AND id', 'SELECT CASE kind WHEN 1 THEN 2 END FROM t', 'SELECT kind FROM t ORDER BY kind + 0', 'DELETE FROM t WHERE kind < 1', 'UPDATE t SET id = kind WHERE kind = 1'] as $sql) {
+            yield [$sql, true];
+        }
+    }
+
+    public function testAnEnumThatIsNotUtf8(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine(['passthrough' => $passthrough]);
+            $engine->query("CREATE TABLE t (id INT, kind ENUM('s\xED','no'))");
+            $engine->query("INSERT INTO t (id, kind) VALUES (1, 'no'), (2, 's\xED')");
+
+            self::assertEquals([[2, "s\xED"]], $engine->query('SELECT id, kind FROM t WHERE kind = 1')->rows);
+        }
+    }
+
+    /** To read a statement well takes much longer than to send it. */
+    #[DataProvider('enumProvider')]
+    public function testAnEnumIsOnlyLookedAtWhenItMayBeANumber(string $sql, bool $isLookedAt): void
+    {
+        $engine = self::engine();
+        $engine->query("CREATE TABLE t (id INT, kind ENUM('a','b'))");
+        $engine->query('CREATE TABLE u (id INT, name VARCHAR(9))');
+        $engine->query('SELECT id FROM t');
+        $schema = (fn () => $this->schema)->call($engine);
+
+        self::assertSame($isLookedAt, Rewriter::hasExpressions(SqlScanner::scan($sql), $schema));
+    }
+
+    public function testAnEnumNextToANumberRunsDirectly(): void
+    {
+        $engine = self::engine();
+        $engine->query("CREATE TABLE t (id INT, kind ENUM('b','a'))");
+        $engine->query("INSERT INTO t VALUES (1, 'b'), (2, 'a')");
+        $before = $engine->stats()['direct'];
+
+        self::assertEquals([[2]], $engine->query('SELECT id FROM t WHERE kind > 1 AND id <> 5')->rows);
+        self::assertSame($before + 1, $engine->stats()['direct']);
+    }
+
+    /** In ENUM('0','1') a 1 that was written without quotes is stored as '1', and has to be found by it. */
+    public function testAnEnumOfNumbersIsItsText(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine(['passthrough' => $passthrough]);
+            $engine->query("CREATE TABLE t (id INT, flag ENUM('0','1'))");
+            $engine->query('INSERT INTO t VALUES (1, 1), (2, 0)');
+
+            self::assertEquals([[1]], $engine->query('SELECT id FROM t WHERE flag = 1')->rows);
+            self::assertEquals([[2]], $engine->query('SELECT id FROM t WHERE flag < 1')->rows);
+            self::assertEquals([[1, 1], [2, 0]], $engine->query('SELECT id, flag + 0 FROM t ORDER BY id')->rows);
+        }
+    }
+
+    /** A column of the same name has another type from then on. */
+    #[DataProvider('retypingProvider')]
+    public function testAStatementAfterItsTableChanges(string ...$changes): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE t (id INT, a VARCHAR(20), b VARCHAR(20))');
+        $engine->query("INSERT INTO t VALUES (1, '9', '10')");
+        self::assertSame([], $engine->query('SELECT id FROM t WHERE a < b')->rows);
+        foreach ($changes as $sql) {
+            $engine->query($sql);
+        }
+
+        // As a time and a number.
+        self::assertEquals([[1]], $engine->query('SELECT id FROM t WHERE a < b')->rows);
+    }
+
+    public static function retypingProvider(): iterable
+    {
+        yield 'a new table' => ['DROP TABLE t', 'CREATE TABLE t (id INT, a TIME, b INT)', "INSERT INTO t VALUES (1, '00:00:09', 10)"];
+        yield 'a temporary one' => ['CREATE TEMPORARY TABLE t (id INT, a TIME, b INT)', "INSERT INTO t VALUES (1, '00:00:09', 10)"];
     }
 
     public function testWhatAnotherConnectionChangesIsNoticed(): void
@@ -1746,6 +1964,20 @@ final class EngineTest extends TestCase
 
         self::assertEquals([[4]], $engine->query("SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mdl_user'")->rows);
         self::assertEquals([['mdl_user']], $engine->query('SELECT TABLE_NAME FROM information_schema.TABLES WHERE AUTO_INCREMENT > 1')->rows);
+    }
+
+    /** Not among the scripts of the reference: MariaDB gives other columns. The rows are the ones of both servers. */
+    public function testAnIndexOfAnotherTableIsNotShown(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine(['passthrough' => $passthrough]);
+            $engine->query('CREATE TABLE t (a INT, b INT, KEY ka (a), KEY kb (b))');
+            $engine->query('CREATE TABLE u (a INT, c INT, KEY ka (a), KEY kc (c))');
+
+            $rows = $engine->query("SHOW INDEX FROM t WHERE Key_name = 'ka' OR Key_name = 'kc'")->rows;
+
+            self::assertSame([['t', 'ka', 'a']], array_map(static fn (array $row): array => [$row[0], $row[2], $row[4]], $rows));
+        }
     }
 
     public function testSyntaxOfSqliteIsNotAccepted(): void

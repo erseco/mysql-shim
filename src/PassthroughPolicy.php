@@ -44,7 +44,7 @@ final class PassthroughPolicy
         'ON' => true, 'OR' => true, 'SELECT' => true, 'THEN' => true, 'UNION' => true, 'USING' => true,
         'VALUES' => true, 'WHEN' => true, 'WHERE' => true,
         'ABS' => true, 'AVG' => true, 'COALESCE' => true, 'CONCAT' => true, 'COUNT' => true, 'IFNULL' => true,
-        'LOWER' => true, 'LTRIM' => true, 'MAX' => true, 'MIN' => true, 'MYSQL_AVG_DOUBLE' => true, 'MYSQL_COMPARE' => true, 'MYSQL_EXACT' => true, 'MYSQL_FOLD' => true, 'MYSQL_SUM_DOUBLE' => true, 'NULLIF' => true,
+        'LOWER' => true, 'LTRIM' => true, 'MAX' => true, 'MIN' => true, 'MYSQL_AVG_DOUBLE' => true, 'MYSQL_COMPARE' => true, 'MYSQL_EXACT' => true, 'MYSQL_FOLD' => true, 'MYSQL_POSITION' => true, 'MYSQL_SUM_DOUBLE' => true, 'NULLIF' => true,
         'QUOTE' => true, 'REPLACE' => true, 'RTRIM' => true, 'SUBSTR' => true, 'SUBSTRING' => true,
         'SUM' => true, 'TRIM' => true, 'UPPER' => true,
     ];

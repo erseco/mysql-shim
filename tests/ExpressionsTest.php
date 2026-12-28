@@ -26,7 +26,7 @@ final class ExpressionsTest extends TestCase
             ['d', 'decimal', 3, ''], ['r', 'double', null, ''], ['made', 'datetime', null, ''], ['day', 'date', null, ''],
         ],
         'Mixed' => [['Price', 'decimal', 2, ''], ['Note', 'varchar', null, '']],
-        'b' => [['id', 'int', 0, ''], ['a_id', 'int', 0, ''], ['x', 'int', 0, ''], ['name', 'varchar', null, '']],
+        'b' => [['id', 'int', 0, ''], ['a_id', 'int', 0, ''], ['x', 'int', 0, ''], ['name', 'varchar', null, ''], ['raw', 'blob', null, '']],
         'c' => [
             ['t', 'varchar', null, ''], ['bin', 'varchar', null, ''], ['num', 'int', 0, ''],
             ['made', 'datetime', null, ''], ['day', 'date', null, ''], ['stamp', 'timestamp', null, ''],
@@ -36,7 +36,7 @@ final class ExpressionsTest extends TestCase
     private static function schema(): Schema
     {
         $pdo = mysql_shim_test_pdo();
-        $storage = ['int' => 'INTEGER', 'bigint' => 'INTEGER', 'decimal' => 'REAL', 'double' => 'REAL'];
+        $storage = ['int' => 'INTEGER', 'bigint' => 'INTEGER', 'decimal' => 'REAL', 'double' => 'REAL', 'blob' => 'BLOB'];
         foreach (self::TABLES as $table => $columns) {
             $definition = array_map(static fn (array $column): string => '"' . $column[0] . '" ' . ($storage[$column[1]] ?? 'TEXT') . ($column[0] === 'bin' ? ' COLLATE BINARY' : ''), $columns);
             $pdo->exec('CREATE TABLE ' . $table . " (\n" . implode(",\n", $definition) . "\n)");
@@ -795,6 +795,10 @@ final class ExpressionsTest extends TestCase
         yield 'binary column like' => [
             "SELECT 1 FROM c WHERE CONCAT(bin, '') LIKE 'a%' AND CONCAT(t, '') LIKE 'a%' AND CONCAT(bin, '') NOT LIKE 'a%' AND bin LIKE BINARY 'a%'",
             "SELECT 1 FROM c WHERE CONCAT(bin, '') LIKE BINARY 'a%' AND CONCAT(t, '') LIKE 'a%' AND CONCAT(bin, '') NOT LIKE BINARY 'a%' AND bin LIKE BINARY 'a%'",
+        ];
+        yield 'bytes like' => [
+            "SELECT 1 FROM b WHERE raw LIKE 'a%' AND b.raw NOT LIKE name AND name LIKE raw AND raw REGEXP 'a' AND raw = name",
+            "SELECT 1 FROM b WHERE CAST(raw AS CHAR) LIKE BINARY 'a%' AND CAST(b.raw AS CHAR) NOT LIKE BINARY name AND name LIKE BINARY raw AND raw REGEXP BINARY 'a' AND CAST(raw AS CHAR) COLLATE `BINARY` = name",
         ];
         yield 'binary column by another name' => [
             "SELECT CONCAT(bin, '') k, CONCAT(t, '') l FROM c HAVING k = 'a' AND l = 'a'",

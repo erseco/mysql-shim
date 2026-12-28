@@ -52,6 +52,13 @@ final class Rewriter
     /** A number that a column may be compared with: it only matters if the column has text or dates. */
     private const WITH_NUMBER = '~(' . self::NAME . ')\s*(?:[<>]=?|(?:NOT\s+)?BETWEEN(?:\s+\S+\s+AND)?)[\s<>=]*[-\d.]~i';
 
+    /** A column that is compared with texts, selected, written, or sorted by: where an ENUM is only its text. */
+    private const ONLY_TEXT = [
+        '~\bINTO\s+' . self::NAME . '\s*\([^()]*\)~i',
+        '~(?<=\bWHERE|\bAND|\bOR|\bON|\bHAVING|\bNOT|\bSET|[(,])\s*' . self::NAME . '\s*(?:(?:<=>|<>|!=|[<>]=?|=|\bLIKE\b)\s*\?|(?:\bNOT\s+)?\bIN\s*\([\s?,]*\)|\bIS\s+(?:NOT\s+)?NULL\b)(?=\s*(?:$|[),;]|(?:AND|OR|WHERE|GROUP|ORDER|HAVING|LIMIT|UNION|FOR|THEN)\b))~i',
+        '~(?<=\bSELECT|\bDISTINCT|\bBY|,)\s*' . self::NAME . '(?:\s+(?:ASC|DESC)\b)?(?=\s*(?:$|[,;]|(?:FROM|ORDER|HAVING|LIMIT|UNION)\b))~i',
+    ];
+
     /** Two columns that may be dates, and a number that may be one. */
     private const WITH_DATE = ['~(?:[<>]=?|\bBETWEEN\b)\s*[A-Za-z_`]~i', '~\b0*(?:\d\d)?\d\d[01]\d[0-3]\d(?:\d{6})?\b~'];
 
@@ -65,6 +72,15 @@ final class Rewriter
 
     /** A string that may be a date. */
     private const DATE = '~^(?:\d{4}-\d{1,2}-\d{1,2}|\d{8}(?:\d{6})?$)~D';
+
+    /** A string with a number that may need rounding. */
+    private const DECIMAL = '~^-?\d*(?:\.\d+(?:e[+-]?\d+)?|\.?e[+-]?\d+)$~Di';
+
+    /** A number that is only a value: no date has less than six digits. ORDER BY 2 and what is in a quoted name do not count. */
+    private const VALUE = '~`[^`]*+`(*SKIP)(*FAIL)|(?:[=<>(]|\bLIMIT|\bOFFSET)\s*+\K[1-9]\d{0,4}(?![\w.$\x80-\xff])~i';
+
+    /** The longest statement that has a shape. The others are a few long lists. */
+    private const LONGEST = 2000;
 
     /** What a statement that writes has when a value may need rounding: decimals or an expression. */
     private const ROUNDED = '~\d\.\d|\.\d|\bSELECT\b|[=,(]\s*(?!VALUES\b)[A-Za-z_]\w*\s*\(|=\s*\(~i';
@@ -85,13 +101,15 @@ final class Rewriter
      * @param Schema|null $schema        Tells the type of a column. Without it, only what the statement says is known.
      * @param bool        $roundIntegers See Expressions::rewrite().
      * @param list<bool>  $doubles       See Expressions::rewrite().
+     * @param bool        $isPlain       Gets whether nothing was found to change, so that it is the same for all the statements with this shape().
      */
-    public static function rewrite(string $sql, ScannedSql $scan, ?Schema $schema = null, bool $roundIntegers = false, array &$doubles = []): string
+    public static function rewrite(string $sql, ScannedSql $scan, ?Schema $schema = null, bool $roundIntegers = false, array &$doubles = [], bool &$isPlain = false): string
     {
         $doubles = [];
         $skeleton = $scan->skeleton;
         $constructs = preg_match(self::TRIGGER, $skeleton) === 1;
-        $expressions = ($roundIntegers && !str_contains($skeleton, '/*!')) || self::hasExpressions($scan, $schema);
+        $expressions = self::hasExpressions($scan, $schema) || ($roundIntegers && !str_contains($skeleton, '/*!'));
+        $isPlain = !$constructs && !$expressions;
         $hasTexts = $schema !== null && preg_match('~\b(?:LIKE|ORDER\s+BY)\b~i', $skeleton) === 1 && preg_match(self::STATEMENT, $skeleton) === 1 && !str_contains($skeleton, '/*!');
         if ((!$constructs && !$expressions && !$hasTexts) || !$scan->terminated || str_contains($skeleton, "\0")) {
             return $sql;
@@ -115,18 +133,34 @@ final class Rewriter
             $rewritten = Accents::ignore($rewritten, $literals, $schema, $names);
         }
         if ($expressions || $names !== []) {
-            $schema?->refresh();
             $rewritten = Expressions::rewrite($rewritten, $literals, $schema, $roundIntegers, $names, $doubles);
         }
         if ($rewritten === $numbered) {
             return $sql;
         }
+        $isPlain = false;
 
         return (string) preg_replace_callback(
             '~' . self::LITERAL . '~',
             static fn (array $m): string => SqlScanner::quote($literals[(int) substr($m[0], 1, -1)]),
             $rewritten,
         );
+    }
+
+    /**
+     * What is alike in the statements that only differ in their values, for the ones where a value does not count.
+     *
+     * Null when it may: a date, a number with decimals, a pattern of LIKE, or something that SQLite cannot read.
+     */
+    public static function shape(ScannedSql $scan): ?string
+    {
+        if ($scan->sqlite === null || strlen($scan->skeleton) > self::LONGEST || stripos($scan->skeleton, 'LIKE') !== false
+            || preg_grep(self::DATE, $scan->literals) !== [] || preg_grep(self::DECIMAL, $scan->literals) !== []) {
+            return null;
+        }
+
+        // A "?" that is not a literal is one more.
+        return count($scan->literals) . preg_replace(self::VALUE, '1', $scan->skeleton);
     }
 
     /** Whether a statement may have something for Expressions to change. The schema tells the columns that are dates. */
@@ -148,10 +182,8 @@ final class Rewriter
         if ($writes && (preg_match(self::ROUNDED, $skeleton) === 1 || preg_match(self::ASSIGNED, $skeleton) === 1)) {
             return true;
         }
-        foreach ($scan->literals as $literal) {
-            if (preg_match(self::DATE, $literal) === 1 || ($writes && preg_match('~^-?\d*(?:\.\d+(?:e[+-]?\d+)?|\.?e[+-]?\d+)$~Di', $literal) === 1)) {
-                return true;
-            }
+        if (preg_grep(self::DATE, $scan->literals) !== [] || ($writes && preg_grep(self::DECIMAL, $scan->literals) !== [])) {
+            return true;
         }
         // The rest depends on the columns, and a pass takes longer than most statements.
         if ($schema !== null && preg_match_all('~\b(?:SUM|AVG)\s*(\((?:[^()]++|(?1))*+\))~i', $skeleton, $added) > 0 && $schema->has('double', self::names(implode(' ', $added[1])))) {
@@ -162,11 +194,15 @@ final class Rewriter
             $sides = trim(implode(' ', [...$sides[1], ...$sides[2]]));
             // With something else than names, any of the columns may be in it.
             $isPlain = preg_match('~^(?:' . self::NAME . '\s*)+$~D', $sides) === 1;
-            if ($schema === null || $schema->has('binary', self::names($isPlain ? $sides : $skeleton)) || preg_match('~\bCOLLATE\s+\w+_bin\b~i', $skeleton) === 1) {
+            $compared = self::names($isPlain ? $sides : $skeleton);
+            if ($schema === null || $schema->has('binary', $compared) || $schema->has('bytes', $compared) || preg_match('~\bCOLLATE\s+\w+_bin\b~i', $skeleton) === 1) {
                 return true;
             }
         }
         $names = $schema === null ? [] : self::names($skeleton);
+        if ($schema !== null && $schema->has('list', $names) && self::usesPositions($skeleton, $schema)) {
+            return true;
+        }
         $hasDate = $schema !== null && $schema->has('date', $names);
         if (self::matches(self::WITH_DATE, $skeleton) && ($writes || $schema === null || $hasDate || $schema->has('binary', $names))) {
             return true;
@@ -189,6 +225,16 @@ final class Rewriter
         }
 
         return false;
+    }
+
+    /** Whether a statement may take an ENUM or a SET for a number. Most of them only compare it with texts, select it, write it or sort by it. */
+    private static function usesPositions(string $skeleton, Schema $schema): bool
+    {
+        if (preg_match('~\bIN\s*\((?!\s*SELECT\b)(?![\s?,\d.+-]*\))~i', $skeleton) === 1) {
+            return true;
+        }
+
+        return $schema->has('list', self::names(preg_replace(self::ONLY_TEXT, ' ', $skeleton) ?? $skeleton));
     }
 
     /** @param list<string> $patterns */
@@ -265,11 +311,15 @@ final class Rewriter
 
         // A binary collation on the pattern is how MySQL asks for a case-sensitive match.
         $sql = (string) preg_replace('~\bLIKE\s+(' . self::OPERAND . ')\s+COLLATE\s+\w+_bin\b~i', 'LIKE BINARY $1', $sql);
-        $sql = (string) preg_replace_callback(
-            '~\bCOLLATE\s+\w+_bin\s+(NOT\s+)?REGEXP\b~i',
-            static fn (array $m): string => (isset($m[1]) ? 'NOT ' : '') . 'REGEXP BINARY',
-            $sql,
-        );
+
+        if (preg_match(self::STATEMENT, $sql) !== 1 || str_contains($sql, '/*!')) {
+            // Expressions does it for the others, and keeps the name of the column.
+            $sql = (string) preg_replace_callback(
+                '~\bCOLLATE\s+\w+_bin\s+(NOT\s+)?REGEXP\b~i',
+                static fn (array $m): string => (isset($m[1]) ? 'NOT ' : '') . 'REGEXP BINARY',
+                $sql,
+            );
+        }
 
         $sql = self::fulltext($sql, $names);
 

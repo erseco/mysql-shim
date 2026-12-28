@@ -1,0 +1,3 @@
+{"trace":"9ab0d0b45bb5bfef48fc6b72aa54f09e9b2264e1380e13b830b563a7e0c1e158","distinctShapes":2987,"distinctSql":38430,"requestLocalLru32":50673,"requests":122,"count":116386,"repeated":77956}
+{"trace":"6da760a2a60d293e464ac45f87089c806522f810cd4773cc381f64105dfa2126","distinctShapes":1213,"distinctSql":37050,"requestLocalLru32":44492,"requests":8,"count":94837,"repeated":57787}
+{"trace":"f321aab633fe8c4f10456e07f0128ada5e8550a47819f970ff8ecebe391ec83c","distinctShapes":1921,"distinctSql":10133,"requestLocalLru32":5061,"requests":271,"count":34157,"repeated":24024}
