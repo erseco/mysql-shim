@@ -2,73 +2,162 @@
 
 declare(strict_types=1);
 
+use MysqlShim\Cursor;
 use MysqlShim\Engine;
+use MysqlShim\Tests\Mysqlnd\Session;
 
-// php tests/stream/bench.php <installed copy> <buffered|cursor|pdo> <rows> <bytes per row>
-[$script, $dist, $mode, $rowCount, $rowBytes] = $argv + [null, null, null, null, null];
-if (!in_array($mode, ['buffered', 'cursor', 'pdo'], true) || !is_dir((string) $dist)
-    || filter_var($rowCount, FILTER_VALIDATE_INT) === false || filter_var($rowBytes, FILTER_VALIDATE_INT) === false
-    || (int) $rowCount < 1 || (int) $rowBytes < 1) {
-    fwrite(STDERR, "Usage: php $script <installed copy> <buffered|cursor|pdo> <rows> <bytes per row>\n");
-    exit(2);
+// One connection and one statement per export. Keep the input database in memory for every mode.
+[, $dist, $mode, $rowCount, $rowBytes, $passes, $session] = $argv + [null, null, null, null, null, 1, null];
+if (!in_array($mode, ['buffered', 'cursor', 'generator', 'batch', 'translated', 'pdo', 'mysqlnd', 'mysqlnd-buffered'], true)
+    || !is_file($dist . '/autoload.php')) {
+    throw new InvalidArgumentException('bench.php <installed copy> <mode> <rows> <bytes per row> [passes] [#44 Session.php]');
+}
+foreach ([$rowCount, $rowBytes, $passes] as $number) {
+    if (filter_var($number, FILTER_VALIDATE_INT) === false || (int) $number < 1) {
+        throw new InvalidArgumentException('Expected positive integer sizes');
+    }
 }
 require $dist . '/autoload.php';
-$engine = Engine::open(':memory:', ['translator' => $dist . '/translator/load.php']);
+$verify = getenv('VERIFY') === '1';
+$wasm = function_exists('post_message_to_js');
+$mysqlnd = str_starts_with($mode, 'mysqlnd');
+$options = ['database' => 'lab', 'mysql_version' => 80400, 'pragmas' => ['journal_mode = MEMORY', 'synchronous = NORMAL']];
+if ($mysqlnd !== extension_loaded('mysqlnd_bridge') || extension_loaded('mysql_sqlite_bridge')) {
+    throw new RuntimeException('Unexpected extension configuration');
+}
+if ($mysqlnd) {
+    if (phpversion('mysqlnd_bridge') !== '0.1.0-dev' || !is_file($session)) {
+        throw new RuntimeException('Expected the #44 bridge and session');
+    }
+    require $session;
+    define('MYSQL_SQLITE_BRIDGE_OPTIONS', $options);
+    putenv('MYSQL_SQLITE_BRIDGE_PATH=:memory:');
+    putenv('MYSQL_SQLITE_BRIDGE_DBNAME=lab');
+    $client = new PDO('mysql:host=bridge.invalid;dbname=lab', null, null, [PDO::ATTR_EMULATE_PREPARES => true]);
+    $client->setAttribute(PHP_VERSION_ID >= 80400 ? Pdo\Mysql::ATTR_USE_BUFFERED_QUERY : PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, $mode === 'mysqlnd-buffered');
+    $client->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_NUM);
+    $engine = Session::$last->get()->engine;
+} else {
+    $engine = Engine::open(':memory:', $options + ['passthrough' => $mode !== 'translated']);
+}
+$engine->query('CREATE TABLE payload (id INT NOT NULL PRIMARY KEY, label TEXT)');
 $pdo = $engine->pdo();
 $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_NUM);
-$pdo->exec('CREATE TABLE payload (id INTEGER PRIMARY KEY, label TEXT)');
-$insert = $pdo->prepare('INSERT INTO payload VALUES (?, ?)');
-$payload = str_repeat('x', (int) $rowBytes);
-$pdo->beginTransaction();
-for ($i = 1; $i <= (int) $rowCount; ++$i) {
-    $insert->execute([$i, $payload]);
-}
-$pdo->commit();
-unset($insert, $payload);
+$insert = $pdo->prepare('WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < CAST(? AS INTEGER)) INSERT INTO payload SELECT i, ? FROM n');
+$insert->execute([(int) $rowCount, str_repeat('0', (int) $rowBytes)]);
+unset($insert);
+// The #44 plugin supports this exact shape. Fail on any difference in the observed row order.
+$sql = 'SELECT * FROM `payload`';
 $engine->query('SELECT id FROM payload WHERE id = 0');
-$engine->cursor('SELECT id FROM payload WHERE id = 0')->close();
+if (!$mysqlnd && method_exists($engine, 'cursor')) {
+    $engine->cursor('SELECT id FROM payload WHERE id = 0')->close();
+}
 $pdo->query('SELECT id FROM payload WHERE id = 0')->closeCursor();
-
-if (function_exists('memory_reset_peak_usage')) {
-    memory_reset_peak_usage();
-}
-$startMemory = memory_get_usage();
-$start = hrtime(true);
-$sql = 'SELECT id, label FROM payload ORDER BY id';
-$rows = match ($mode) {
-    'buffered' => $engine->query($sql)->rows,
-    'cursor' => $engine->cursor($sql),
-    'pdo' => $pdo->query($sql),
+$batch = static function (Cursor $cursor): Generator {
+    do {
+        $rows = [];
+        while (count($rows) < 64 && ($row = $cursor->fetch()) !== false) {
+            $rows[] = $row;
+        }
+        yield from $rows;
+    } while (count($rows) === 64);
 };
-$hash = hash_init('sha256');
-$count = 0;
-$first = null;
-foreach ($rows as $row) {
-    $first ??= hrtime(true);
-    hash_update($hash, serialize($row));
-    ++$count;
+
+for ($pass = 1; $pass <= (int) $passes; ++$pass) {
+    $hash = hash_init('sha256');
+    $count = 0;
+    $first = $last = null;
+    $expected = (int) $rowCount;
+    $consume = static function (array $row) use (&$count, &$first, &$last, $hash, $verify, $expected): void {
+        if (!$verify) {
+            $first ??= hrtime(true);
+        }
+        if ($row[0] !== ++$count) {
+            throw new RuntimeException('Unexpected row order or id type');
+        }
+        if ($count === $expected && !$verify) {
+            $last = hrtime(true);
+        }
+        hash_update($hash, serialize($row));
+    };
+    $before = $engine->stats();
+    if ($mysqlnd) {
+        Session::$pulls = 0;
+    }
+    if ($wasm) {
+        post_message_to_js('ready');
+    }
+    $usage = !$wasm && !$verify && function_exists('getrusage') ? getrusage() : false;
+    if (!$verify && function_exists('memory_reset_peak_usage')) {
+        memory_reset_peak_usage();
+    }
+    $startMemory = memory_get_usage();
+    $startAllocated = memory_get_usage(true);
+    $start = $verify ? 0 : hrtime(true);
+    $rows = match ($mode) {
+        'buffered' => $engine->query($sql)->rows,
+        'cursor', 'generator', 'translated' => $engine->cursor($sql),
+        'batch' => $batch($engine->cursor($sql)),
+        'pdo' => $pdo->query($sql),
+        'mysqlnd', 'mysqlnd-buffered' => $client->query($sql),
+    };
+    $opened = memory_get_usage();
+    if (in_array($mode, ['buffered', 'generator', 'batch'], true)) {
+        foreach ($rows as $row) {
+            $consume($row);
+        }
+    } else {
+        while (($row = $rows->fetch()) !== false) {
+            $consume($row);
+        }
+    }
+    if ($rows instanceof Cursor) {
+        $rows->close();
+    } elseif ($rows instanceof PDOStatement) {
+        $rows->closeCursor();
+    }
+    unset($rows, $row);
+    $end = $verify ? 0 : hrtime(true);
+    $live = memory_get_usage();
+    $peak = memory_get_peak_usage();
+    $allocated = memory_get_peak_usage(true);
+    $afterUsage = $usage ? getrusage() : false;
+    if ($wasm) {
+        post_message_to_js('finished');
+    }
+    $after = $engine->stats();
+    $stats = [$after['direct'] - $before['direct'], $after['translated'] - $before['translated'], $after['canned'] - $before['canned']];
+    $pulls = $mysqlnd ? Session::$pulls : 0;
+    if ($count !== (int) $rowCount || $pulls !== ($mode === 'mysqlnd' ? $count + 1 : 0)
+        || $stats !== match ($mode) {
+            'translated' => [0, 1, 0],
+            'pdo' => [0, 0, 0],
+            default => [1, 0, 0],
+        }) {
+        throw new RuntimeException('Unexpected row count, cursor pulls or execution path');
+    }
+    $sample = [
+        'mode' => $mode, 'pass' => $pass, 'rows' => $count, 'bytesPerRow' => (int) $rowBytes,
+        'php' => PHP_VERSION, 'intSize' => PHP_INT_SIZE, 'sqlite' => $pdo->getAttribute(PDO::ATTR_SERVER_VERSION),
+        'direct' => $stats[0], 'translated' => $stats[1], 'mysqlndPulls' => $pulls, 'digest' => hash_final($hash),
+    ];
+    if (!$verify) {
+        $cpu = static fn (array $r): float => 1000 * ($r['ru_utime.tv_sec'] + $r['ru_stime.tv_sec'])
+            + ($r['ru_utime.tv_usec'] + $r['ru_stime.tv_usec']) / 1000;
+        $sample += [
+            'firstRowMs' => round(($first - $start) / 1e6, 3),
+            'lastRowMs' => round(($last - $start) / 1e6, 3),
+            'totalMs' => round(($end - $start) / 1e6, 3),
+            'cpuMs' => $afterUsage ? round($cpu($afterUsage) - $cpu($usage), 3) : null,
+            'rowsPerSecond' => round(1e9 * $count / max(1, $end - $start)),
+            'livePhpBytes' => $live,
+            'extraAfterQueryBytes' => $opened - $startMemory,
+            'retainedPhpBytes' => $live - $startMemory,
+            'extraPeakPhpBytes' => function_exists('memory_reset_peak_usage') ? $peak - $startMemory : null,
+            'peakAllocatedPhpBytes' => $allocated,
+            'extraAllocatedPhpBytes' => function_exists('memory_reset_peak_usage') ? $allocated - $startAllocated : null,
+            'processPeakBytes' => $afterUsage ? $afterUsage['ru_maxrss'] * (PHP_OS_FAMILY === 'Darwin' ? 1 : 1024) : null,
+        ];
+    }
+    echo json_encode($sample, JSON_THROW_ON_ERROR), "\n";
 }
-if ($rows instanceof \MysqlShim\Cursor) {
-    $rows->close();
-} elseif ($rows instanceof \PDOStatement) {
-    $rows->closeCursor();
-}
-$end = hrtime(true);
-if ($count !== (int) $rowCount) {
-    throw new RuntimeException("Expected $rowCount rows, got $count");
-}
-$usage = function_exists('getrusage') ? getrusage() : false;
-echo json_encode([
-    'mode' => $mode,
-    'rows' => $count,
-    'bytesPerRow' => (int) $rowBytes,
-    'php' => PHP_VERSION,
-    'sqlite' => $pdo->getAttribute(PDO::ATTR_SERVER_VERSION),
-    'firstRowMs' => round(($first - $start) / 1e6, 3),
-    'totalMs' => round(($end - $start) / 1e6, 3),
-    'extraPeakPhpBytes' => function_exists('memory_reset_peak_usage') ? memory_get_peak_usage() - $startMemory : null,
-    'peakAllocatedPhpBytes' => memory_get_peak_usage(true),
-    'processPeakBytes' => $usage && PHP_OS_FAMILY !== 'Emscripten'
-        ? $usage['ru_maxrss'] * (PHP_OS_FAMILY === 'Darwin' ? 1 : 1024) : null,
-    'digest' => hash_final($hash),
-], JSON_THROW_ON_ERROR), "\n";

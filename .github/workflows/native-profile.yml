@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'tests/native/profile/**'
+      - 'tests/stream/**'
       - '.github/workflows/native-profile.yml'
       - 'src/**'
       - 'bin/patch-translator.php'
@@ -32,11 +33,13 @@ jobs:
       - name: Compare ordinary and instrumented engine output after reopening
         run: |
           sh bin/build-dist.sh "$RUNNER_TEMP/plain"
+          php tests/stream/cursor-parity.php "$RUNNER_TEMP/plain"
           php tests/native/profile/instrument.php "$RUNNER_TEMP/plain" "$RUNNER_TEMP/measured"
           php tests/native/profile/instrument.php "$RUNNER_TEMP/plain" "$RUNNER_TEMP/cache" cache
           mkdir "$RUNNER_TEMP/dbal"
           composer require --working-dir="$RUNNER_TEMP/dbal" --no-plugins --no-scripts --no-progress --no-interaction doctrine/dbal:2.13.9
           for runtime in cli 8.3; do
+            VERIFY=1 PASSES=2 node tests/stream/matrix.mjs "$runtime" "$RUNNER_TEMP/plain" 513 128
             OPCACHE=1 node tests/native/profile/check.mjs "$runtime" "$RUNNER_TEMP/plain" "$RUNNER_TEMP/measured" "$RUNNER_TEMP/cache" "$RUNNER_TEMP/dbal/vendor"
           done
           php tests/native/profile/instrument.php "$RUNNER_TEMP/plain" "$RUNNER_TEMP/detail" detail
