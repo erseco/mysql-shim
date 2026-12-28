@@ -1,0 +1,36 @@
+// Exercise only EasyAdmin's PHP data writer against the synthetic item table.
+// Discard every chunk in the guest. Never invoke a shell or create a dump.
+if (($_POST['mapping'] ?? '') === 'export') {
+    $services = $application->getServiceManager();
+    if (!$services->get('Omeka\AuthenticationService')->hasIdentity()) {
+        throw new RuntimeException('An authenticated Omeka session is required.');
+    }
+    $export = new class (new Omeka\Entity\Job(), $services) extends EasyAdmin\Job\DatabaseBackup {
+        public function itemRows(callable $write): void
+        {
+            $this->logger = $this->getServiceLocator()->get('Omeka\Logger');
+            $this->connection = $this->getServiceLocator()->get('Omeka\Connection');
+            $this->exportTableData('item', $write);
+        }
+    };
+    $facts = ['insert' => false, 'finished' => false];
+    try {
+        $export->itemRows(static function (string $chunk) use (&$facts): void {
+            if (str_starts_with($chunk, 'INSERT INTO ')) {
+                $facts['insert'] = true;
+            }
+        });
+        $facts['finished'] = true;
+        // The separate mysqlnd cursor experiment counts pulls. For the
+        // one-row fixture require at least the row and end-of-stream.
+        if (class_exists(\MysqlShim\Tests\Mysqlnd\Session::class, false)
+            && property_exists(\MysqlShim\Tests\Mysqlnd\Session::class, 'pulls')) {
+            $facts['finished'] = \MysqlShim\Tests\Mysqlnd\Session::$pulls >= 2;
+        }
+    } catch (Throwable $error) {
+        $facts['exception'] = get_class($error);
+        $facts['code'] = $error->getCode();
+        $facts['driver_code'] = $error->errorInfo[1] ?? null;
+    }
+    $answers[] = $facts;
+}

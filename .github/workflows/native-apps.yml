@@ -1,0 +1,57 @@
+name: Playground application probes
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/native-apps.yml
+      - autoload.php
+      - bin/**
+      - composer.*
+      - src/**
+      - tests/native/apps/**
+      - translator/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playground-apps-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  portable:
+    name: Portable PHP on FacturaScripts in Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check out the pinned application host
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: erseco/facturascripts-playground
+          ref: 6c99723e57d2859622ae6ecc010426ee53b34312
+          persist-credentials: false
+          path: build/app-source
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26.15.1"
+          cache: npm
+          cache-dependency-path: build/app-source/package-lock.json
+      - name: Check the application measurement protocol and recorded samples
+        working-directory: tests/native/apps
+        run: |
+          node --test protocol.test.mjs
+          node summary.mjs results/*.jsonl
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "8.4"
+          extensions: pdo_sqlite, mbstring
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+      - name: Test the ordinary PHP library on the stock browser runtime
+        env:
+          BRIDGE_INSTALL_CHROMIUM: "1"
+        run: sh tests/native/apps/facturascripts.sh build/app-source build/app-test
