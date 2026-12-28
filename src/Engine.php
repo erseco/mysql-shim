@@ -183,22 +183,6 @@ final class Engine
         return $this->run($sql, $scan);
     }
 
-    private function markersAreQuoted(string $sql): bool
-    {
-        // The MySQL lexer knows which quotes and versioned comments are active.
-        // It can stop early on invalid input, leaving an unseen marker in the suffix.
-        foreach ($this->translator()->create_parser($sql)->get_tokens() as $token) {
-            if ($token->id === \WP_MySQL_Lexer::PARAM_MARKER) {
-                return false;
-            }
-            if ($token->id === \WP_MySQL_Lexer::EOF) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private function run(string $sql, ScannedSql $scan): Result
     {
         [$original, $originalScan, $doubles, $isPlain, $kind] = [$sql, $scan, [], false, ''];
@@ -269,6 +253,22 @@ final class Engine
         $this->schema->forget();
 
         return $this->query($sql);
+    }
+
+    private function markersAreQuoted(string $sql): bool
+    {
+        // The MySQL lexer knows which quotes and versioned comments are active.
+        // It can stop early on invalid input, leaving an unseen marker in the suffix.
+        foreach ($this->translator()->create_parser($sql)->get_tokens() as $token) {
+            if ($token->id === \WP_MySQL_Lexer::PARAM_MARKER) {
+                return false;
+            }
+            if ($token->id === \WP_MySQL_Lexer::EOF) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** A statement that is only for some versions of MySQL, as mysqldump writes them: /*!40101 SET … *\/. */
