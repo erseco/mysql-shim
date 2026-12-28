@@ -175,7 +175,7 @@ repository: they have the data of the applications. [`bench.mjs`](tests/workload
   of SQLite, such as 3.46, ignore the `DISTINCT` of the other queries.
 - `LIKE` and `ORDER BY` ignore the case of what is computed from a column with bytes, as in
   `CONCAT(raw, 'x') LIKE 'a%'`. `LIKE` also ignores the one of such a column when a text column of any table
-  has the same name, and in a statement with a subquery, `WITH`, `UNION` or `HAVING`.
+  has the same name, and in a statement that reads from a subquery, or has `WITH` or `HAVING`.
 - `COLLATE x` counts, with the letters of their own that Spanish, Swedish and Danish have, such
   as the ñ. Those of other languages sort like `utf8mb4_0900_ai_ci`. The collation of a column
   only counts if it ends in `_bin`.

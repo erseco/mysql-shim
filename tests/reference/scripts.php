@@ -1057,7 +1057,11 @@ return [
         "SELECT `id`, `raw` FROM `b` WHERE `raw` LIKE _binary'jose'",
         "SELECT id FROM b WHERE name LIKE 'jo' 'se' ORDER BY id",
         "SELECT `id` FROM (SELECT `id`, `name` AS `raw` FROM `b`) `q` WHERE `raw` LIKE 'JOSÉ' ORDER BY `id`",
-        "DELETE s FROM sess s WHERE s.data LIKE '%jose%'",
+        "SELECT id FROM sess WHERE data LIKE '%jose%' AND id IN (SELECT id FROM b)",
+        "SELECT id FROM b WHERE id IN (SELECT id FROM sess WHERE data LIKE 'jose') AND EXISTS (SELECT 1 FROM b WHERE raw LIKE 'jose')",
+        "SELECT id FROM sess WHERE data LIKE 'jose' UNION ALL SELECT id FROM b WHERE raw LIKE 'jose' ORDER BY id",
+        "SELECT id FROM (SELECT id, name AS data FROM b) q WHERE data LIKE 'JOSÉ' AND id IN (SELECT id FROM sess) ORDER BY id",
+        "DELETE s FROM sess s WHERE s.data LIKE '%jose%' AND s.id IN (SELECT id FROM b)",
         'SELECT id FROM sess ORDER BY id',
     ],
     'a name that bytes and texts share' => [

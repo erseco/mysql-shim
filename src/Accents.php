@@ -144,8 +144,8 @@ final class Accents
         $pattern = '~(?:^|[(,=]|\b(?:WHERE|AND|OR|NOT|ON|WHEN|THEN|ELSE|SELECT|DISTINCT|HAVING|BY)\b|\|\||&&)\s*+\K(' . self::OPERAND . ')(\s+(?:NOT\s+)?LIKE\s+)(?!BINARY\b)(' . self::OPERAND . ')~i';
 
         preg_match_all($pattern, $sql, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
-        // With them, a name may be what another query gives. WHERE and ON do not see the names of their own SELECT.
-        $isCertain = preg_match('~\(\s*SELECT\b|\b(?:WITH|UNION|HAVING)\b~i', $sql) !== 1;
+        // A name may be what another query gives, when it is read from one. WHERE and ON do not see the names of their own SELECT.
+        $isCertain = preg_match('~\b(?:FROM|JOIN|LATERAL)\s*\(|,\s*\(\s*SELECT\b|\b(?:WITH|HAVING)\b~i', $sql) !== 1;
         $result = '';
         $end = 0;
         foreach ($matches as [[$text, $at], [$left], , [$like], [$right]]) {
