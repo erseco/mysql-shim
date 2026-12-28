@@ -83,10 +83,40 @@ final class Collations
      */
     public static function learnAll(\PDO $pdo, array &$known): void
     {
-        $tables = $pdo->query("SELECT sql FROM sqlite_master WHERE type = 'table' UNION ALL SELECT sql FROM sqlite_temp_master WHERE type = 'table'")->fetchAll(\PDO::FETCH_COLUMN);
-        preg_match_all('~\bCOLLATE\s+[`"\']?(\w+)~i', implode("\n", $tables), $names);
-        foreach (array_unique($names[1]) as $name) {
-            self::learn($pdo, 'no such collation sequence: ' . $name, $known);
+        $tables = $pdo->query("SELECT sql FROM sqlite_master WHERE type = 'table' UNION ALL SELECT sql FROM sqlite_temp_master WHERE type = 'table'");
+        while (($sql = $tables->fetchColumn()) !== false) {
+            if (preg_match('~\bCOLLATE\b\s*[`"\']?' . self::NAME . '\b~i', $sql) === 1) {
+                self::learnNames($pdo, SqlScanner::scan($sql), $known);
+            }
+        }
+    }
+
+    /** @param array<string, true> $known */
+    public static function learnNames(\PDO $pdo, ScannedSql $scan, array &$known): void
+    {
+        if (stripos($scan->skeleton, 'COLLATE') === false) {
+            return;
+        }
+        // Quoted names are literals in the scan. Ignore question marks inside identifiers.
+        preg_match_all('~`[^`]*`(*SKIP)(*F)|\?|\bCOLLATE\b\s*(`\w+`|\w+|\?)~i', $scan->skeleton, $matches, PREG_SET_ORDER);
+        $literal = 0;
+        foreach ($matches as $match) {
+            if ($match[0] === '?') {
+                ++$literal;
+                continue;
+            }
+            $name = strtolower($match[1] === '?' ? ($scan->literals[$literal++] ?? '') : trim($match[1], '`'));
+            if (isset($known[$name]) || preg_match('~^' . self::NAME . '$~D', $name) !== 1) {
+                continue;
+            }
+            // Preserve a comparator already supplied by the caller. PRAGMA collation_list
+            // also lists names from reopened tables that have no comparator yet.
+            try {
+                $pdo->prepare("SELECT 'A' = 'a' COLLATE $name");
+                $known[$name] = true;
+            } catch (\PDOException $error) {
+                self::learn($pdo, $error->getMessage(), $known);
+            }
         }
     }
 

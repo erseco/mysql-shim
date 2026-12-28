@@ -180,27 +180,67 @@ final class EngineTest extends TestCase
 
     public function testCursorDoesNotRetryASelectAfterItsFunctionFails(): void
     {
-        $engine = self::engine();
-        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY)');
-        $engine->query('INSERT INTO stream_test VALUES (1)');
-        // ABS runs directly. An unknown function takes the translator path.
-        foreach (['abs', 'crash_on_read'] as $name) {
+        foreach ([['abs', true], ['abs', false], ['crash_on_read', false]] as [$name, $direct]) {
+            $engine = self::engine(['passthrough' => $direct]);
+            $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+            $engine->query('INSERT INTO stream_test VALUES (1), (2)');
+            $pdo = $engine->pdo();
+            $before = $engine->stats()['translated'];
             $visits = 0;
-            $crash = static function (int $id) use (&$visits, $name): int {
-                ++$visits;
-                throw $name === 'abs' ? new \PDOException('Stop reading') : new \RuntimeException('Stop reading');
+            // Even a genuine SQLite error in a nested query cannot justify replaying the outer SELECT.
+            $connection = \WeakReference::create($pdo);
+            $crash = static function (int $id) use (&$visits, $connection, $name): int {
+                if (++$visits === 1) {
+                    if ($name === 'crash_on_read') {
+                        throw new \RuntimeException('no such collation sequence: utf8mb4_spanish_ci');
+                    }
+                    $connection->get()->query("SELECT 'A' = 'a' COLLATE utf8mb4_spanish_ci");
+                }
+
+                return $id;
             };
-            if (method_exists($engine->pdo(), 'createFunction')) {
-                $engine->pdo()->createFunction($name, $crash, 1);
+            if (method_exists($pdo, 'createFunction')) {
+                $pdo->createFunction($name, $crash, 1);
             } else {
-                $engine->pdo()->sqliteCreateFunction($name, $crash, 1);
+                $pdo->sqliteCreateFunction($name, $crash, 1);
             }
             try {
                 $engine->cursor("SELECT $name(id) FROM stream_test")->fetch();
                 self::fail('The SQLite function must fail');
-            } catch (QueryException) {
+            } catch (QueryException $error) {
+                self::assertStringContainsString('no such collation sequence: utf8mb4_spanish_ci', $error->getMessage());
                 self::assertSame(1, $visits);
+                self::assertSame($before + (int) !$direct, $engine->stats()['translated']);
+                self::assertNotContains('utf8mb4_spanish_ci', $pdo->query('PRAGMA collation_list')->fetchAll(\PDO::FETCH_COLUMN, 1));
             }
+        }
+    }
+
+    public function testCursorLearnsCollationsBeforeTranslationAfterReopening(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'shim');
+        try {
+            $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+            $engine->query("SELECT 'a' = 'A' COLLATE utf8mb4_spanish_ci");
+            $engine->pdo()->exec('CREATE TABLE stream_test (label TEXT COLLATE utf8mb4_spanish_ci)');
+            $engine->pdo()->exec("INSERT INTO stream_test VALUES ('año'), ('ano')");
+            unset($engine);
+
+            $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR, 'passthrough' => false]);
+            self::assertSame([[2]], iterator_to_array($engine->cursor('SELECT COUNT(DISTINCT label) FROM stream_test')));
+            $sql = "SELECT 'x' AS `? COLLATE utf8mb4_danish_ci`, COUNT(DISTINCT label COLLATE 'utf8mb4_swedish_ci') FROM stream_test";
+            self::assertSame([['x', 1]], iterator_to_array($engine->cursor($sql)));
+            $pdo = $engine->pdo();
+            self::assertNotContains('utf8mb4_danish_ci', $pdo->query('PRAGMA collation_list')->fetchAll(\PDO::FETCH_COLUMN, 1));
+            if (method_exists($pdo, 'createCollation')) {
+                $pdo->createCollation('utf8mb4_danish_ci', 'strcmp');
+            } else {
+                $pdo->sqliteCreateCollation('utf8mb4_danish_ci', 'strcmp');
+            }
+            self::assertSame([[2]], iterator_to_array($engine->cursor('SELECT COUNT(DISTINCT label COLLATE utf8mb4_danish_ci) FROM stream_test')));
+        } finally {
+            unset($engine, $pdo);
+            unlink($file);
         }
     }
 

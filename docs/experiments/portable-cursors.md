@@ -2,7 +2,7 @@
 
 ## Decision and scope
 
-Keep the existing buffered API as the default. Use one forward-only cursor for a consumer that explicitly requests incremental reads. The portable path adds 191 net lines under `src/` over [the integrated baseline](https://github.com/erseco/mysql-shim/commit/5206cc70f68469a26dfb3e27e752ac932615236f). It needs PDO SQLite and the existing translator. It adds no native module, PHP ABI dependency or translator patch.
+Keep the existing buffered API as the default. Use one forward-only cursor for a consumer that explicitly requests incremental reads. The portable path adds 233 net lines under `src/` over [the integrated baseline](https://github.com/erseco/mysql-shim/commit/5206cc70f68469a26dfb3e27e752ac932615236f). It needs PDO SQLite and the existing translator. It adds no native module, PHP ABI dependency or translator patch.
 
 ```php
 $cursor = $engine->cursor($sql);
@@ -22,12 +22,13 @@ try {
 * `Engine::query()` asks `Result::read()` for column metadata and all rows via `PDOStatement::fetchAll(PDO::FETCH_NUM)`. The DBAL statement retains that array through PHP copy-on-write. Its own `fetchAll()` builds an output array. The mysqli adapter converts every row into a second representation for its buffered result.
 * `Engine::cursor()` takes a single SELECT. For ordinary translated SELECTs the existing `Result::read()` code unwraps the WordPress statement to reach the original PDO statement. Both direct and translated paths return that statement in a cursor before `fetchAll()`. The cursor owns the handle and fetches one row at a time on the same connection and transaction.
 * For a direct cursor SQLite can reject a statement during preparation, such as a non-aggregate `HAVING`. The engine can still translate it then. After execution starts a callback may already have run. The engine propagates execution errors and avoids trying direct reads when recovering column names might require replay. Learning a missing collation is covered by a row-visit test.
+* The translator prepares and executes in one call. A function can raise a missing-collation error from a nested query after execution starts. Replaying the outer SELECT in that case called a function three times for two rows. Translated cursors now resolve collations up front and propagate the first failure. They read table definitions one at a time on the first translated cursor after a schema change. A prepare-only comparison preserves a comparator supplied by the caller.
 * DBAL 2 accepts `setAttribute(1000, false)` on the wrapped connection for single SELECTs, including its emulated prepares. `1000` is the numeric MySQL buffering option when the MySQL constant is unavailable. The adapter returns zero for streaming `rowCount()` and rejects seeking. Use `closeCursor()` or `free()` on a partially consumed statement. Explicit `fetchAll()` still requests the remaining rows as an array.
 * Multi-statement DBAL calls, writes and ordinary buffered requests retain their existing handling. Explicit engine cursors reject writes, multiple statements and answers without a streamable statement, including cached metadata and `LAST_INSERT_ID()`. The portable mysqli adapter remains buffered even for `USE_RESULT`. It does not expose `mysqli_use_result()` semantics.
 
 ## Correctness
 
-The [tested cursor code](https://github.com/erseco/mysql-shim/commit/0fe6ebcf39f651e34b1922416eadb532dd401e97) ran with the pinned WordPress 3.2.1 translator. Each route executed the same 1,964 reference statements on a buffered database and a separate disposable database using cursors for SELECT. The comparison includes column names, computed flags, typed rows, writes and errors.
+The [initial parity check](https://github.com/erseco/mysql-shim/commit/0fe6ebcf39f651e34b1922416eadb532dd401e97) and the regression run after guarding translated cursors used the pinned WordPress 3.2.1 translator. Each route executed the same 1,964 reference statements on a buffered database and a separate disposable database using cursors for SELECT. The comparison includes column names, computed flags, typed rows, writes and errors.
 
 | Route | Direct reads | Translated reads | Matching SELECT errors | Explicitly unsupported | Differences among supported queries |
 | --- | ---: | ---: | ---: | ---: | ---: |

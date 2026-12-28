@@ -244,18 +244,27 @@ final class Engine
             }
         }
 
+        if ($stream) {
+            // The translator prepares and executes in one call. Even a missing collation
+            // can come from a nested query in a function that has already run.
+            if ((!$this->lexical && !$this->schema->refresh()) || !$this->schema->collationsKnown) {
+                Collations::learnAll($this->pdo, $this->collations);
+                $this->schema->collationsKnown = true;
+            }
+            Collations::learnNames($this->pdo, $scan, $this->collations);
+
+            return $this->translate($sql, $scan, $doubles, true);
+        }
+
         try {
-            return $this->translate($sql, $scan, $doubles, $stream);
+            return $this->translate($sql, $scan, $doubles, false);
         } catch (QueryException $e) {
             if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
                 // The first time does not count.
                 --$this->stats['translated'];
                 $this->ids->start();
 
-                return $this->run($original, $originalScan, $stream);
-            }
-            if ($stream) {
-                throw $e;
+                return $this->run($original, $originalScan);
             }
             if (!$this->lexical || !str_contains($e->getMessage(), 'cannot store REAL value in INTEGER column')) {
                 throw $e;
@@ -264,7 +273,7 @@ final class Engine
             $this->ids->start();
             $rounded = Rewriter::rewrite($original, $originalScan, $this->schema, true);
 
-            return $this->translate($rounded, SqlScanner::scan($rounded), [], $stream);
+            return $this->translate($rounded, SqlScanner::scan($rounded), [], false);
         }
     }
 
