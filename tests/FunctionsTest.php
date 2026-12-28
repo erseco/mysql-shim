@@ -409,10 +409,10 @@ final class FunctionsTest extends TestCase
     /** @return iterable<array{string|null, string|null, 2?: string}> A value of the list, or a number that was written, and its number. */
     public static function positionProvider(): iterable
     {
-        yield from [['b', '1'], ['A', '2'], ['a ', '2'], ['10', '3'], ['2', '2'], ['7', '7'], ['2.6', '2'], ['q', '0'], ['', '0'], [null, null]];
+        yield from [['b', '1'], ['A', '2'], ['a ', '2'], ['10', '3'], ['2', '2'], ['7', '7'], ['2.6', '2'], ['q', '0'], ['2nd', '0'], ['', '0'], [null, null]];
         yield from [['x', '1', "set('x','y','z')"], ['Z,x', '5', "set('x','y','z')"], ['x,x,y', '3', "set('x','y','z')"], ['', '0', "set('x','y','z')"], ['6', '6', "set('x','y','z')"], ['x,q', '0', "set('x','y','z')"]];
         // As it is written, before the case and the accents.
-        yield from [['a', '1', "set('a','A')"], ['A', '2', "set('a','A')"], ['a,A', '3', "set('a','A')"], ['Á', '1', "enum('a','á')"], ['á', '2', "enum('a','á')"], ["it's", '2', "enum('','it''s')"], ['', '1', "enum('','it''s')"]];
+        yield from [['a', '1', "set('a','A')"], ['A', '2', "set('a','A')"], ['a,A', '3', "set('a','A')"], ['Á', '2', "enum('a','á')"], ['á', '2', "enum('a','á')"], ["it's", '2', "enum('','it''s')"], ['', '1', "enum('','it''s')"], ['AÑO', '2', "enum('ano','año')"], ['ÁÑO', '1', "enum('ano','año')"], ['a', '1', "enum('a ','b')"], ['x,y', '3', "set('x ','y')"]];
         yield ['m40', '549755813888', "set('" . implode("','", array_map(static fn (int $i): string => 'm' . $i, range(1, 40))) . "')"];
     }
 
@@ -425,8 +425,9 @@ final class FunctionsTest extends TestCase
     /** @return iterable<array{string, bool}> Whether a number that is written may be another value. */
     public static function ambiguousProvider(): iterable
     {
-        yield from [["enum('0','1')", true], ["enum('2','x')", true], ["set('2','1')", true], ["set('a','b','7')", true], ["set('a','3')", true]];
-        yield from [["enum('b','a')", false], ["enum('1','2','3')", false], ["enum('b','a','10')", false], ["enum('0','x')", false], ["set('1','2')", false], ["set('a','4')", false], ["set('a','b','8')", false], ["enum('x','01')", false]];
+        yield from [["enum('0','1')", true], ["enum('2','x')", true], ["set('2','1')", true], ["set('a','b','7')", true], ["set('a','3')", true], ["enum('1.0','1.5','2.0')", true]];
+        yield ["set('" . implode("','", range(1, 64)) . "')", true];
+        yield from [["enum('b','a')", false], ["enum('1','2','3')", false], ["enum('b','a','10')", false], ["enum('0','x')", false], ["set('1','2')", false], ["set('a','4')", false], ["set('a','b','8')", false], ["enum('x','01')", true]];
     }
 
     #[DataProvider('ambiguousProvider')]

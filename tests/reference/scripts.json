@@ -8792,6 +8792,64 @@
             ]
         }
     ],
+    "the collation, the spaces and the decimals of an ENUM": [
+        "done",
+        "done",
+        "done",
+        {
+            "columns": ["code", "n"],
+            "rows": [
+                ["a", "0"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["id", "ok + 0", "k + 0", "v + 0"],
+            "rows": [
+                ["1", "1", "1", "1"],
+                ["2", "2", "2", "3"],
+                ["3", "2", null, "2"]
+            ]
+        },
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["2"],
+                ["3"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"],
+                ["2"]
+            ]
+        },
+        "done",
+        "done",
+        {
+            "columns": ["rating + 0"],
+            "rows": [
+                ["2"]
+            ]
+        },
+        {
+            "columns": ["id"],
+            "rows": [
+                ["1"]
+            ]
+        }
+    ],
     "an ENUM with accents, and a SET of many values": [
         "done",
         "done",

@@ -851,7 +851,7 @@ final class Expressions
             $this->assigned[$name] = isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value) && preg_match('~^-?\d+$~D', $stored) !== 1
                 ? self::value('CAST(ROUND(' . $value['text'] . ', 0) AS SIGNED)', self::NUMERIC)
                 // The other column has the text of an ENUM.
-                : ($this->position($value['operand'] ?? $value) !== null ? self::value('(' . $stored . ')', self::TEXT) : ['text' => '(' . $stored . ')'] + ($value['operand'] ?? $value));
+                : ($this->position($value['operand'] ?? $value) !== null ? self::value('(' . $stored . ')', self::TEXT) + ['binary' => $this->isBinary($value['operand'] ?? $value)] : ['text' => '(' . $stored . ')'] + ($value['operand'] ?? $value));
         }
 
         return $text . $stored;
@@ -1909,7 +1909,7 @@ final class Expressions
             $position = $this->position($column);
             if ($position !== null) {
                 $column = $position;
-                [$low, $high] = array_map(fn (array $bound): array => isset($bound['literal']) ? self::value((string) (float) $this->literals[$bound['literal']], self::NUMBER) : $bound, [$low, $high]);
+                [$low, $high] = array_map(fn (array $bound): array => isset($bound['literal']) ? self::value($this->number($bound) ?? (string) max(-1.0e308, min(1.0e308, (float) $this->literals[$bound['literal']])), self::NUMBER) : $bound, [$low, $high]);
             }
         }
         [$value, $first] = $this->matchDates($column, $low);
@@ -2107,7 +2107,7 @@ final class Expressions
         $list = $this->schema?->list($sources[0]['table'], $sources[0]['column']);
 
         // As text: before PHP 8.4, a function gives a number in 32 bits.
-        return $list === null || Functions::isAmbiguous($list) ? null : self::value('CAST(mysql_position(' . $value['text'] . ', ' . $this->add($list) . ') AS SIGNED)', self::NUMERIC) + ['position' => true];
+        return $list === null || Functions::isAmbiguous($list) ? null : self::value('(mysql_position(' . $value['text'] . ', ' . $this->add($list) . ') + 0)', self::NUMERIC) + ['position' => true];
     }
 
     /** A value in an operation with numbers. */
