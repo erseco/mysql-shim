@@ -31,13 +31,18 @@ a custom PHP-WASM runtime on the present evidence.
   SQLite sort memory, WASM memory or output storage. Keep normal buffered
   semantics for counts, seeks and mysqli.
 * **Official clients buy compatibility.** The [browser checks](../../tests/native/apps/results/integrated/workflows.json)
-  used the original drivers on selected workflows. They bypassed two host
-  adapters totaling 396 lines and Omeka's DBAL selection. No application file
+  used the original drivers on selected workflows. They [bypassed two host
+  adapters](../../tests/native/apps/COMPARISON.md#what-the-original-drivers-bypass)
+  totaling 396 lines and Omeka's DBAL selection. No application file
   was removed. PHP fallback and Moodle snapshot generation still need adapters.
   #42 alone rejected EasyAdmin's unbuffered query with error 1235. A session
   using the PHP cursor worked with #44's existing binary.
+  All four [browser suite variants](../../tests/native/apps/COMPARISON.md#full-suites-and-failures)
+  passed 110 of 112 checks each. All hit the same two Firefox navigation
+  failures in FacturaScripts. A separate service worker control passed.
 * **Distribution matters.** Stock JSPI can load the official client modules.
-  The dual-client set, manifests and session add 97,457 gzip bytes before
+  The [updated dual-client set](../../tests/native/apps/results/integrated/refresh.json),
+  manifests and session add 97,547 gzip bytes before
   worker packaging. [Safari 26.4](../../tests/native/apps/results/integrated/safari.json)
   used Asyncify. It passed smoke tests on portable PHP and on a custom static
   build. The custom build entails rebuilding PHP and its private mysqlnd
@@ -47,7 +52,7 @@ a custom PHP-WASM runtime on the present evidence.
 
 | Option | Disposition |
 | --- | --- |
-| Portable PHP | Default. Review #49 independently, then resolve the DBAL overlap in #46. Retain the profiling tools. Require distinct evidence of time saved for #41. |
+| Portable PHP | Default. Review #51 first to prevent raw markers from deleting rows. Review #49 independently, then resolve the DBAL overlap in #46. Retain the profiling tools. Require distinct evidence of time saved for #41. |
 | PHP plus an accelerator | Keep measurements and tests. The extra C, variant builds and Unicode version coupling lack a demonstrated repeatable workflow gain on this baseline. |
 | PHP plus mysqlnd | Keep #38 and #42 open for compatibility. Restrict to disposable processes. The plugin replaces nine connection and seven statement methods process-wide. |
 | Both native components | More binaries and two sets of lifecycle constraints. No established advantage over the smaller candidates. |

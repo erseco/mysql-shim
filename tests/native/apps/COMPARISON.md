@@ -18,6 +18,11 @@ Keep those samples separate.
 | native-cursor | Apply only #44's cursor patch, session and plugin to main | `3a2e169b619c7127789a6ee3a5dbc747a7d5348e` |
 | portable-guard | #46 on main | `e31190ed127adb0f06ed307a12adb90538012b22` |
 | dbal-id | #49 on main, Omeka only | `d80972bb07101a2a69d89fbd6f98ddef56c9d2b7` |
+| allportable | Disposable #46, #49 and #51 control | Git tree `d31307a830a9d8b9f42a13e9b3907097ccd9e634` |
+| nd-fixed | Updated #38 and #42 on the same main | `d7ff8c281e720ca23b8832a15a1ec027fd0e347c`, `a105b334103f286edee524b2c45f7c340082c470` |
+| expr-fixed, combined-fixed | Updated plugin on expressions or compact | Same inputs as nd-fixed |
+| cursor-fixed | Updated #44 with the #42 toolchain | `78478f9f29af769af458deb4254a974ed02e0e92` |
+| thin-fixed | Updated #44 binary and the delegated session on #46 | [Session patch](delegate-cursor.patch) |
 
 The staged expression overlay is `de9cf49628d90cc8becedead74855171f4bc58aa`'s change to
 `Expressions.php` on main. Its source matches the updated #41. The portable cursor
@@ -149,6 +154,84 @@ MySQL also rejected JSON_UNQUOTE(12) with error 3064 before recording, leaving
 `tests/reference/record.php` only with a fresh disposable server and a separate
 copy of the fixtures. It recreates databases.
 
+### After the mysqlnd error handling change
+
+The [refresh](results/integrated/refresh.json) uses the same captures and
+disposable databases. Replace both the plugin and its PHP session. Rebuild
+the JSPI bridge using [the pinned toolchain](https://github.com/erseco/mysql-shim/blob/a105b334103f286edee524b2c45f7c340082c470/tests/native/mysqlnd-wasm/README.md)
+and keep the same official client modules. For #44 apply the cursor patch
+to a fresh copy of the library, or [delegate to #46](#share-the-row-reader).
+The earlier #42 compiler checkout had identical build scripts. Keep the
+original static results separate. No static runtime was rebuilt in this pass.
+
+* **PASS** for the two official clients, 100 reopens, Node and the four
+  Playwright browsers. Node and Chromium matched 25,055 statements per
+  frontend with 73 expected errors. These checks compare to the engine.
+* **PASS** against the corresponding previous build at all 1,000,960
+  statement positions (five variants, two runtimes, 100,096 each). Every
+  saved table digest also agreed after each request. Against main the 118
+  Omeka insert ID discrepancies remain in every official-client variant.
+* **FAIL** for the unbuffered writer with nd-fixed alone, code 1235 in
+  all four browsers. **PASS** for cursor-fixed and thin-fixed with exactly
+  500 pulls at the first batch and 20,001 including EOF. The two updated
+  variants also passed the CLI 100,000-row
+  check under 32 MiB with the same digest. The delegated session reuses
+  the #44 binary.
+
+### Text queries and data integrity
+
+A raw `DELETE FROM book WHERE ? IS NULL` deleted both test rows on main
+through both execution paths. MySQL and MariaDB rejected it with 1064/42000.
+[#51](https://github.com/erseco/mysql-shim/pull/51) at
+`1a551c66fb8bfe7de2e02094715562bd5325b600` checks the complete MySQL token
+stream before dispatch and routes colon and dollar syntax to the translator.
+The portable candidate preserved all 100,096 answers and stored tables on
+each runtime. It fixed 15 automatic and seven forced-translation state
+differences across 40 shared server cases. Both paths preserved the rows
+on 22 additional invalid statements. Two status differences and 17
+post-error mysqli insert ID differences remain. The extra MySQL-only
+failures above are unchanged. Keep this fix separate from the benchmark
+baseline. Its new passthrough policy invalidates the experimental native
+classifier fingerprint. Recheck the implementation before enabling it on
+that policy.
+
+### Integrated portable control
+
+`allportable` combines #46, #49 and #51 in a disposable tree. The DBAL
+classes overlap between #46 and #49. The [fixture patch](portable-dbal.patch)
+retains #49's result owner and #46's cursor. A successful cursor open releases
+the previous client ID and resets it to zero. A failed open leaves it alone.
+Three tests cover the interaction. The fixture applies only to the pinned
+checkout and is never loaded by the library. Run from this comparison
+checkout with the commits available locally.
+
+```sh
+set -eu
+D=$(mktemp -d)
+base=5206cc70f68469a26dfb3e27e752ac932615236f
+git worktree add --detach "$D/control" e31190ed127adb0f06ed307a12adb90538012b22
+git diff "$base" 1a551c66fb8bfe7de2e02094715562bd5325b600 -- src tests > "$D/markers.patch"
+git diff "$base" d80972bb07101a2a69d89fbd6f98ddef56c9d2b7 -- tests > "$D/ids.patch"
+git -C "$D/control" apply --index --whitespace=error-all "$D/markers.patch" "$D/ids.patch"
+git -C "$D/control" apply --index --whitespace=error-all "$PWD/tests/native/apps/portable-dbal.patch"
+test "$(git -C "$D/control" write-tree)" = d31307a830a9d8b9f42a13e9b3907097ccd9e634
+sh "$D/control/bin/build-dist.sh" "$D/dist"
+```
+
+Identify the control by its Git tree, since each disposable commit has its
+own history. Run Composer and PHPUnit in `$D/control`. Use `$D/dist` for the
+same capture and replay steps as above. The distribution reproduced byte
+for byte. The full overlay passed 2,772 tests and 11,380 assertions on PHP
+8.4.29. With PCOV 1.0.12 and Infection 0.31.9, the changed lines passed
+both 90% gates. Of 233 mutants, 219 were killed by tests, 12 escaped and
+two errored. Mutation coverage was 100% and the reported covered MSI was
+94%. Run the [CI mutation command](../../../.github/workflows/ci.yml) with
+`--git-diff-base="$base"` in an isolated checkout of that tree, using two
+workers for the local run. The 100,096 answers on each of CLI and Node matched nd-fixed,
+including all Omeka IDs. All saved tables agreed after every request.
+The local CLI EasyAdmin restore also passed with 411 rows in 28 data tables,
+a new login and an item with linked HTML media.
+
 ## Browser checks
 
 Use the [application qualification commands](VARIANTS.md#application-qualification)
@@ -184,6 +267,79 @@ checks exercise grade totals, sorting, accent-insensitive search and persistence
 in Moodle, multilingual items in Omeka and invoice lines, taxes and journal
 entries in FacturaScripts. These are separate from the larger suites. A successful
 workflow alone says nothing about every route, every plugin or every browser API.
+
+### Full suites and failures
+
+The [suite ledger](results/integrated/suites.csv) records functional checks.
+Run `node "$APP/run.mjs" "$STAGE" "$browser" suite` for the whole suite.
+Use [the optional probes](VARIANTS.md#optional-functional-probes) for plugins,
+exports and the separate credit check. Pass each saved report to
+`qualification.mjs` to remove private fields. The ledger shows the ordinal,
+reported line and state for each failed test. Blank counters mean that the
+test supplied no request sample. They do not mean zero calls.
+
+For each suite sample require the same loaded backend before and after reload.
+Check live statement counters and all four page requests. The two official
+frontends must expose the expected mysqlnd plugin and reach its session.
+Functional checks on Firefox and WebKit verify the guest independently from
+resource sizes. Firefox reported zero-byte entries for some modules. The
+timing validator still rejects missing payload sizes in *every* browser.
+
+| Suite with the pinned host | Chromium | Firefox | WebKit | Chrome |
+| --- | ---: | ---: | ---: | ---: |
+| Moodle 4.5 | 32/32 | 32/32 | 32/32 | 32/32 |
+| Moodle 5.3 | 32/32 | 32/32 | 32/32 | 32/32 |
+| Omeka S | 20/20 | 20/20 | 20/20 | 20/20 |
+| FacturaScripts | 28/28 | **FAIL 20/28** | 28/28 | 28/28 |
+
+These are sums over main, nd-fixed, portable-guard and allportable. In total
+440 of 448 checks passed. Each arm passed 110 of 112 checks. For Moodle
+use the `loader-ready` and `integrated` groups plus the two earlier Chromium
+checks of portable-guard. Use `uninterrupted` for its 5.3 run after a host
+sleep interrupted the first attempt. The other applications use `initial`,
+`refresh`, `portable` and `integrated`. The table excludes the diagnostic
+host changes below. The ledger also keeps the original runs and other variants.
+
+* **Moodle.** Reloading while dashboard AJAX was pending produced 24 or 28
+  console errors in Firefox on 5.3. The updated fixture waits for the dashboard
+  and its pending JS before storing and starting the reload clock. A separate
+  4.5 gradebook navigation failure did not recur. Its assertions are unchanged.
+  The ordinary suite boots a snapshot. Full schema installation is separate.
+  Three of four initial installs hit the host's 120-second local deadline.
+  All seven installs run with the host's existing 240-second CI setting passed,
+  including both versions with main, nd-fixed and allportable. The 4.5 plugin restore
+  leaves a stale JSON hook registry on both driver families. See
+  `expire-hooks` for the private cache control.
+* **Omeka S.** The three plugin checks passed on all four browsers with main,
+  nd-fixed and allportable. Keep them separate from backup and restore. They
+  exercise Mapping, EasyAdmin, templates, vocabularies, a media upload,
+  public pages and the two ATE blueprints.
+* **FacturaScripts.** MultiCompany passed on all four browsers with main,
+  nd-fixed and allportable. The Firefox suites failed the manufacturer and
+  credit note assertions. On the observed POSTs Firefox rendered an empty
+  200 response with a zero-delay Refresh header and never requested the target.
+  One separate run also failed at the earlier About assertion. A small isolated
+  Refresh example worked in the same browser. The precise browser cause remains open.
+
+In a disposable copy of each qualified FacturaScripts fixture, the
+[diagnostic service worker patch](firefox-save.patch) converts just the two
+empty same-controller save responses to a 303. It does not repeat the POST.
+This changed the bundle SHA-256 from
+`31fa79736ddac05f42128c29f090242c17edb833522bc95ffe6f5390ba473211` to
+`65beba1bc51d795e20c427462ed113051eb66dc0b6c31494a780cf5f1e1d15f3`.
+The PHP worker, tests and database configuration stayed byte-identical.
+All 28 suite tests and two separate credit checks passed in group
+`redirect-303`. Exclude this control from comparisons of the stock host.
+
+```sh
+# APP is absolute. Run from a fresh private copy of a qualified host.
+patch -p1 --fuzz=0 -i "$APP/firefox-save.patch"
+./node_modules/.bin/esbuild sw.js --bundle --outfile=sw.bundle.js \
+    --format=iife --platform=browser --target=es2022 --sourcemap
+node "$APP/run.mjs" "$PWD" firefox suite
+```
+
+### Static compatibility and installed Safari
 
 Use [the static procedure](VARIANTS.md#separate-static-asyncify-check) with
 `BRIDGE=plugin`, `RUNTIME=both`, `MODE=asyncify` on a qualified `mysqlnd-both`
@@ -262,7 +418,7 @@ node "$APP/extras.mjs" "$D/portable-guard" "$D/export" "$D/inputs" stream
 node "$APP/restore.mjs" "$D/export" "$D/recovery" chromium webkit firefox chrome > "$D/recovery.jsonl"
 ```
 
-The test checks the installed #46 PHP files in every probe and matches the
+The test checks the installed PHP files in every probe and matches the
 requested WASM binary to the locked runtime. It serves the package's original
 ICU bytes locally and supplies empty add-on catalogs. The Playground keeps its
 usual substitution for the PDO MySQL constant. Only use this fixture with
@@ -296,6 +452,16 @@ case_id=omeka-s/4.3.0/portable-guard-export
 node "$APP/extras.mjs" "$D/portable-guard" "$STAGES/$case_id" "$D/inputs" stream
 node "$APP/safari.mjs" "$STAGES" "$case_id" > "$D/safari-recovery.json"
 ```
+
+The [integrated portable control](#integrated-portable-control) passed the same
+checks in [all four JSPI browsers](results/integrated/recovery-combined.jsonl)
+and [Safari](results/integrated/safari-recovery-combined.json). The restored
+row counts, digests, relationships and login checks held after adding #49 and
+#51. To repeat, qualify the combined distribution with label `allportable`
+and its Git tree ID as the revision. Use it in place of `portable-guard`
+in both recipes, including the directory name in `case_id`. The two runners
+check the label, revision and installed file digest as a unit. The original
+standalone #46 records use [the earlier runner](https://github.com/erseco/mysql-shim/tree/fbbcee2dfd3f50e731718be1fec10911c4a83b6a/tests/native/apps).
 
 ### Share the row reader
 
@@ -339,11 +505,14 @@ addition to the bridge. Node already provides both clients.
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | #35 and #36 hybrid | 95 enabler | 724 | 720 | 1 | 6,638 | [6 / 402](https://github.com/erseco/mysql-shim/actions/runs/52162061967) and [1 / 435](https://github.com/erseco/mysql-shim/actions/runs/52179470610) |
 | #43 compact with #36 toolchain | 166 build | 875 | 1,084 | 1 | 11,212 | [6 / 460](https://github.com/erseco/mysql-shim/actions/runs/52172163929) plus compiler |
-| #38 and #42, one official client | 118 | 532 | 686 | 3 | 90,308 mysqli or 68,153 PDO | [7 / 279](https://github.com/erseco/mysql-shim/actions/runs/52162585401) and [1 / 599](https://github.com/erseco/mysql-shim/actions/runs/52169874185) |
-| Same bridge, both clients | 118 | 532 | 686 | 4 | 97,457 | Same matrix |
-| #44 with #42 compiler, both clients | 151 plus 7 in patch | 649 | 686 | 4 | 98,333 | [7 / 300](https://github.com/erseco/mysql-shim/actions/runs/52177314401) plus compiler |
+| #38 and #42, one official client | 122 | 532 | 686 | 3 | 90,398 mysqli or 68,243 PDO | [7 / 283](https://github.com/erseco/mysql-shim/actions/runs/52288644987) and [1 / 696](https://github.com/erseco/mysql-shim/actions/runs/52288966682) |
+| Same bridge, both clients | 122 | 532 | 686 | 4 | 97,547 | Same matrix |
+| #44 with #42 compiler, both clients | 155 plus 7 in patch | 649 | 686 | 4 | 98,421 | [7 / 283](https://github.com/erseco/mysql-shim/actions/runs/52288969621) plus compiler |
 | #46 | 233 net | 0 | 0 | 0 | 2,301 PHP delta | No extra job |
 
+The mysqlnd rows use the [updated modules and sessions](results/integrated/refresh.json).
+Only the dual-client harness and built-in Node clients ran the full API matrix.
+The one-client sizes sum the required files. Their application runs are below.
 Counts are physical lines including comments on the pinned sources. Main has
 8,957 PHP lines across `src` and the autoloader. The native counts exclude generated
 weight tables and third-party code. The mysqlnd figures include 32 lines of C
@@ -352,6 +521,26 @@ actual application lines deleted are zero. Rows share code and cannot be summed.
 CI work is the sum of successful jobs including setup and cache effects, not wall
 time or an estimate for every future run. The accelerator's version checks and
 the plugin's private metadata and result objects require ABI checks on upgrade.
+
+### What the original drivers bypass
+
+The [driver checks](driver.mjs) inspect the live application connection,
+reject the old adapter in the include list and require calls into the selected
+session. The two Moodle versions use the same host changes.
+
+| Host | Bypassed at runtime | Remaining database setup | Host JS diff |
+| --- | --- | --- | ---: |
+| Moodle | `mysqli_sqlite_moodle_database.php` (194 lines) | Native driver selection, guest file and server options. The snapshot builder still needs the adapter. | 2 files, +23/−4 |
+| Omeka S | DBAL `driverClass` override and the installer exception for `pdo_mysql` | MySQL INI, guest mapping and the same WAL setting. Keep the independent fileinfo handling. | 3 files, +11/−15 |
+| FacturaScripts | `php/mysqli.php` (202 lines) | Config for the sentinel host and the local database, session setup and disabled persistent connections | 3 files, +12/−4 |
+
+Use `git diff --no-index --numstat main/src nd-fixed/src` in each pair of
+qualified deployments. Exit 1 indicates differences. This counts host source
+including the test counters. The generated loader embeds the PHP session in
+one line. Count the session separately. The portable library also contains
+316 lines under `src/Mysqli` and 556 under `src/Doctrine/Dbal2` on main.
+All remain necessary while supporting the fallback. Filesystem, networking,
+recovery and blueprint support stay with the host in either configuration.
 
 Gzip figures use level 9 on separate binaries and manifests, with the session
 file for mysqlnd. The PHP deltas are separate per-file estimates. For a real
@@ -365,19 +554,21 @@ the generated glue also changes.
 ### Transfer size of the staged resources
 
 [Forty Chromium suites](results/integrated/sizes.json) supplied the resource
-identities for ten builds of each release. The table counts the original
+identities for ten builds of each release. The table uses the [updated
+mysqlnd and integrated suites](results/integrated/refresh.json) for the last three columns.
+The main resource totals matched between the two runs. The table counts the original
 Zstandard app archive plus the worker, requested WASM, side modules and
 manifests, each separately compressed at gzip level 9. Deltas are in bytes
 relative to the first numeric column. These figures exclude the page shell,
 ICU data, caches and network overhead. They are not download times. A small PHP
 change can move the app archive in either direction under Zstandard.
 
-| Application | Main | #46 | mysqlnd | #44 |
-| --- | ---: | ---: | ---: | ---: |
-| Moodle 4.5 | 46,559,040 | −609 | +90,886 | +92,741 |
-| Moodle 5.3 | 66,628,372 | +541 | +90,886 | +91,180 |
-| Omeka S | 19,303,414 | +1,159 | +68,209 | +69,103 |
-| FacturaScripts | 12,815,502 | +1,025 | +90,521 | +84,171 |
+| Application | Main | #46 | allportable | nd-fixed | cursor-fixed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Moodle 4.5 | 46,559,040 | −609 | +843 | +90,990 | +92,841 |
+| Moodle 5.3 | 66,628,372 | +541 | +1,457 | +90,990 | +91,280 |
+| Omeka S | 19,303,414 | +1,159 | +2,688 | +68,299 | +69,189 |
+| FacturaScripts | 12,815,502 | +1,025 | +856 | +90,608 | +84,258 |
 
 For a qualified stage, the same size check can run before collecting timings.
 Pass the original JSON from `run.mjs`, not the redacted summary. The size
