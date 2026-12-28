@@ -142,18 +142,10 @@ final class Engine
     /** Consume a SELECT once, on this connection, without retaining its rows. */
     public function cursor(string $sql): Cursor
     {
-        $scan = SqlScanner::scan($sql);
-        if (preg_match('~^\s*SELECT\b~i', $scan->skeleton) !== 1 || count(SqlScanner::split($sql)) !== 1) {
-            throw new QueryException('A cursor requires one SELECT statement', '42000', 1235);
-        }
-        if (Schema::describes($scan->skeleton)) {
+        if (Schema::describes(SqlScanner::scan($sql)->skeleton)) {
             throw new QueryException('Metadata answers cannot be streamed', 'HY000', 1235);
         }
-        try {
-            $result = $this->answer($sql, true);
-        } catch (\PDOException $error) {
-            throw QueryException::from($error);
-        }
+        $result = $this->select($sql);
         if (!$result instanceof Cursor) {
             throw new QueryException('This SELECT cannot be streamed', 'HY000', 1235);
         }
@@ -161,10 +153,27 @@ final class Engine
         return $result;
     }
 
+    /** A cursor for one SELECT, or its Result when the engine has the answer: LAST_INSERT_ID() and the metadata. */
+    public function select(string $sql): Cursor|Result
+    {
+        if (preg_match('~^\s*SELECT\b~i', SqlScanner::scan($sql)->skeleton) !== 1 || count(SqlScanner::split($sql)) !== 1) {
+            throw new QueryException('A cursor requires one SELECT statement', '42000', 1235);
+        }
+        try {
+            return $this->answer($sql, true);
+        } catch (\PDOException $error) {
+            throw QueryException::from($error);
+        }
+    }
+
     private function answer(string $sql, bool $stream = false): Result|Cursor
     {
         $this->ids->start();
         $sql = self::withoutVersion($sql);
+        // SQLite substitutes NULL for an unbound marker, even in a DELETE.
+        if (str_contains($sql, '?') && !$this->markersAreQuoted($sql)) {
+            throw new QueryException('Invalid SQL or unbound parameter marker', '42000', 1064);
+        }
         $scan = SqlScanner::scan($sql);
         if (trim($scan->skeleton, " \t\r\n;") === '') {
             return self::nothing($sql);
@@ -283,6 +292,22 @@ final class Engine
         $this->schema->forget();
 
         return $this->query($sql);
+    }
+
+    private function markersAreQuoted(string $sql): bool
+    {
+        // The MySQL lexer knows which quotes and versioned comments are active.
+        // It can stop early on invalid input, leaving an unseen marker in the suffix.
+        foreach ($this->translator()->create_parser($sql)->get_tokens() as $token) {
+            if ($token->id === \WP_MySQL_Lexer::PARAM_MARKER) {
+                return false;
+            }
+            if ($token->id === \WP_MySQL_Lexer::EOF) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** A statement that is only for some versions of MySQL, as mysqldump writes them: /*!40101 SET … *\/. */
