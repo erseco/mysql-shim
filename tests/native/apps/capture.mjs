@@ -8,8 +8,9 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { read, replace } from "./stage.mjs";
 
-const [, , app, release, host, plain, revision, output] = process.argv;
+const [, , app, release, host, plain, revision, output, scope = "workflow"] = process.argv;
 assert.ok(["moodle", "facturascripts", "omeka-s"].includes(app));
+assert.ok(scope === "workflow" || (app === "facturascripts" && ["purchase", "credit"].includes(scope)));
 assert.match(revision, /^[0-9a-f]{40}$/u);
 const root = resolve(output);
 mkdirSync(root, { mode: 0o700 });
@@ -97,7 +98,7 @@ metadata.instrumented = true;
 metadata.spec_sha256 = createHash("sha256").update(readFileSync(spec)).digest("hex");
 writeFileSync(descriptor, JSON.stringify(metadata));
 const trace = join(root, "session.jsonl");
-run("./run.mjs", [target, "chromium", "workflow"], { BRIDGE_TRACE_OUTPUT: trace });
+run("./run.mjs", [target, "chromium", scope], { BRIDGE_TRACE_OUTPUT: trace });
 const rows = readFileSync(trace, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
 assert.ok(rows.length && rows.every(row => /^[a-f0-9]{16}$/u.test(row.request) && typeof row.base64 === "string"));
 assert.equal(new Set(rows.map(row => row.request)).size, rows.filter((row, i) => row.request !== rows[i - 1]?.request).length,

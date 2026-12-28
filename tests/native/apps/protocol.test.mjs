@@ -71,6 +71,13 @@ test("recovery requires the installed build that belongs to the selected revisio
     library_revision: "d31307a830a9d8b9f42a13e9b3907097ccd9e634",
     installed_sha256: "2ff538af4905673b20bd7914381fe4a841a0d954f4a5646a9da673b2ff490534" };
   verifyRecovery(stage);
+  const integrated = { ...stage, label: "p1", library_revision: "34b76f978ca19aefd9915d3cf1c89f5c64998d33",
+    installed_sha256: "764605c79bb925490e9539ded8b635a378973a7c3e63151ae4a9c9e22bd04b04" };
+  verifyRecovery(integrated);
+  verifyRecovery({ ...integrated, library_revision: "902aa59a26a3710e4543a1f526c065096b1c4811" });
+  assert.throws(() => verifyRecovery({ ...integrated, library_revision: "0".repeat(40) }));
+  assert.throws(() => verifyRecovery({ ...integrated, label: "m3" }));
+  assert.throws(() => verifyRecovery({ ...integrated, installed_sha256: stage.installed_sha256 }));
   for (const change of [{ label: "portable-guard" }, { backend: "mysqlnd" },
     { library_revision: "0".repeat(40) }, { installed_sha256: "0".repeat(64) }]) {
     assert.throws(() => verifyRecovery({ ...stage, ...change }));
@@ -141,6 +148,13 @@ test("use request medians per block and leave zero baselines unscaled", () => {
   assert.equal(pair.paired_reduction_pct.n, 2);
   assert.equal(pair.paired_reduction_pct.median, 37.5);
   assert.equal(pair.paired_reduction_pct.mad, 12.5);
+  assert.equal(pair.paired_reduction_pct.median_interval, undefined);
+  const ten = paired(Array(10).fill(100), [97, 104, 100, 103, 105, 99, 102, 98, 96, 101]);
+  assert.deepEqual(ten.paired_reduction_pct.median_interval, [-4, 3]);
+  for (const [n, ends] of [[22, [6, 17]], [32, [10, 23]]]) {
+    const result = paired(Array(n).fill(100), Array.from({ length: n }, (_, i) => 99 - i));
+    assert.deepEqual(result.paired_reduction_pct.median_interval, ends);
+  }
   const mixed = paired([0, 2, 4], [1, 2, 3]);
   assert.equal(mixed.paired_reduction_pct, null);
   assert.deepEqual([mixed.pairs_lower, mixed.pairs_higher, mixed.pairs_equal], [1, 1, 1]);

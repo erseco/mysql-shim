@@ -15,10 +15,9 @@ export function operations(app, text) {
   const read = "const bridgeRead = performance.now();";
   const verified = "const read_ms = performance.now() - bridgeRead;";
   const complex = "const bridgeComplex = performance.now();";
-  const finish = [
-    "const complex_ms = performance.now() - bridgeComplex;",
-    "test.info().annotations.push({type: 'operation', description: JSON.stringify({write_ms, read_ms, complex_ms})});",
-  ].join("\n");
+  const finish = "const complex_ms = performance.now() - bridgeComplex;";
+  const boot = omeka ? "await bootWithProbe(" : "await boot(";
+  body = replace(body, boot, "const workflowStart = performance.now();\n" + boot);
   if (moodle) {
     // The existing grade operation also reads the grades back. Measure a
     // separate, repeated read before visiting the rendered gradebook.
@@ -51,5 +50,8 @@ export function operations(app, text) {
     const listing = 'await open(page, "/ListFacturaCliente");';
     body = replace(body, listing, complex + "\n" + listing) + "\n" + finish;
   }
+  // Include reload and the last persisted assertion, exclude Playwright setup and teardown.
+  body += "\nconst workflow_ms = performance.now() - workflowStart;\n" +
+    "test.info().annotations.push({type: 'operation', description: JSON.stringify({write_ms, read_ms, complex_ms, workflow_ms})});";
   return text.slice(0, from) + body + text.slice(end);
 }

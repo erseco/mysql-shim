@@ -1,0 +1,128 @@
+{
+  "servers": {
+    "mysql": "8.4.13",
+    "mariadb": "11.8.10-MariaDB-ubu2404"
+  },
+  "packages": [
+    "p1",
+    "p2",
+    "m1",
+    "m2"
+  ],
+  "fixtures": {
+    "sales": {
+      "statements": 10906,
+      "requests": 30,
+      "commits": 225,
+      "probes": 8,
+      "mysql_differences": 0,
+      "mariadb_probe_format_differences": 0,
+      "invoice_net_tax_gross": [
+        [
+          "92.28",
+          "15.26",
+          "107.54"
+        ]
+      ],
+      "lines": 3,
+      "postings": 5,
+      "debit_credit": [
+        [
+          "107.54",
+          "107.54"
+        ]
+      ],
+      "mysql_and_sqlite_sums": [
+        "1",
+        "92.28",
+        "15.26",
+        "107.54"
+      ],
+      "mariadb_sums": [
+        "1",
+        "92.28",
+        "15.26",
+        "107.54"
+      ]
+    },
+    "purchase": {
+      "statements": 10569,
+      "requests": 28,
+      "commits": 225,
+      "probes": 4,
+      "mysql_differences": 0,
+      "mariadb_probe_format_differences": 0,
+      "invoice_net_tax_gross": [
+        [
+          "19.99",
+          "4.2",
+          "24.19"
+        ]
+      ],
+      "lines": 1,
+      "postings": 3,
+      "debit_credit": [
+        [
+          "24.19",
+          "24.19"
+        ]
+      ],
+      "mysql_and_sqlite_sums": [
+        "1",
+        "19.99",
+        "4.2",
+        "24.19"
+      ],
+      "mariadb_sums": [
+        "1",
+        "19.99",
+        "4.20",
+        "24.19"
+      ]
+    },
+    "credit": {
+      "statements": 11267,
+      "requests": 35,
+      "commits": 240,
+      "probes": 12,
+      "mysql_differences": 0,
+      "mariadb_probe_format_differences": 2,
+      "invoice_net_tax_gross": [
+        [
+          "92.28",
+          "15.26",
+          "107.54"
+        ],
+        [
+          "-92.28",
+          "-15.26",
+          "-107.54"
+        ]
+      ],
+      "lines": 6,
+      "postings": 10,
+      "debit_credit": [
+        [
+          "107.54",
+          "107.54"
+        ],
+        [
+          "107.54",
+          "107.54"
+        ]
+      ],
+      "mysql_and_sqlite_sums": [
+        "2",
+        "0",
+        "0",
+        "0"
+      ],
+      "mariadb_sums": [
+        "2",
+        "0.00",
+        "0.00",
+        "0.00"
+      ]
+    }
+  }
+}

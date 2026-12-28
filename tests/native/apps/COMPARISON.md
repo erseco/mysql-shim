@@ -1,5 +1,8 @@
 # Portable PHP and the official MySQL clients after integration
 
+For the [controlled follow-up](CONTROLLED.md) use the matched four-arm runs.
+The revisions and earlier observations below remain the historical controls.
+
 Use only disposable installations with synthetic accounts. The [decision](../../../docs/adr/0003-keep-the-portable-engine.md) concerns what to ship.
 The [original findings](RESULTS.md) and [historical matrix](VARIANTS.md) used different inputs.
 Keep those samples separate.
@@ -743,17 +746,15 @@ jq -c --slurpfile meta "$stage/bridge.json" --arg id "$id" '
 node "$APP/sizes.mjs" "$stage" "$D/sizes.jsonl"
 ```
 
-### Controlled timing (pending)
+### Controlled timing
 
-Nobody has compared the times of #41, #38 and #42 on this baseline yet. Put that evidence here, with one file for the
-samples in `results/integrated/timing.jsonl` and the [paired protocol](VARIANTS.md) that made them. Give the revisions,
-the machine, the number of blocks and the spread, and keep each runtime apart. Until then nothing in this document says
-that an option is faster.
+See the [controlled follow-up](CONTROLLED.md), its [samples](results/integrated/timing.jsonl)
+and the [paired protocol](VARIANTS.md). The first ten rounds include the
+merged fixes and a separate #41 control.
 
 ### Interpretation
 
-The protocol still needs an independent, uninterrupted paired timing run
-before drawing conclusions about speed on this baseline. The original pilot
-is historical. Its small timing differences do not justify adding a dependency.
+The first workflow pairs do not establish an overall mysqlnd advantage.
+The original pilot remains historical.
 A portable cursor bounds the PHP row buffer on these queries. It cannot
 establish a fixed process memory ceiling or a speedup for normal page requests.

@@ -19,7 +19,15 @@ export function stats(values) {
 export function paired(control, candidate) {
   assert.ok(control.length && control.length === candidate.length);
   const delta = control.map((value, i) => value - candidate[i]);
-  const percent = control.every(x => x > 0) ? stats(delta.map((d, i) => 100 * d / control[i])) : null;
+  const changes = control.every(x => x > 0) ? delta.map((d, i) => 100 * d / control[i]) : null;
+  const percent = changes && stats(changes);
+  // Two-sided sign intervals for the recorded sample sizes. The lower
+  // rank is the largest k with P(Binomial(n, 1/2) < k) <= 0.025.
+  const rank = { 10: 2, 22: 6, 32: 10 }[changes?.length];
+  if (rank) {
+    const ranks = sorted(changes);
+    percent.median_interval = [ranks[rank - 1], ranks.at(-rank)];
+  }
   const lower = delta.filter(value => value > 0).length;
   const higher = delta.filter(value => value < 0).length;
   return { paired_reduction: stats(delta), paired_reduction_pct: percent,

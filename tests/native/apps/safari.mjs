@@ -15,7 +15,8 @@ const releases = new Map([
   ["moodle/4.5", "4.5.17+ (Build: 20261215)"], ["moodle/5.3", "5.3.2+ (Build: 20261215)"],
 ]);
 const cases = [...releases.keys()].flatMap(key => [key + "/main", key + "/async"]);
-const recoveryIds = new Set(["omeka-s/4.3.0/portable-guard-export", "omeka-s/4.3.0/allportable-export"]);
+const portable = [...releases.keys()].flatMap(key => [key + "/p1", key + "/p2"]);
+const recoveryIds = new Set(["omeka-s/4.3.0/portable-guard-export", "omeka-s/4.3.0/allportable-export", "omeka-s/4.3.0/p1-export"]);
 const hash = data => createHash("sha256").update(data).digest("hex");
 const loopback = "127.0.0.1";
 const mime = {
@@ -94,9 +95,13 @@ async function fixture(stages, row, run) {
   const meta = JSON.parse(read("bridge.json"));
   assert.equal(meta.app, app);
   assert.equal(meta.mode, "normal");
-  assert(meta.instrumented === false && !meta.extension && !meta.expressions_revision);
+  assert(meta.instrumented === false && !meta.extension);
+  if (label === "p2") {
+    assert.equal(meta.expressions_revision, "a120913ec9a9e67216e28ea07350f9afc2293932");
+    row.expressions_sha = meta.expressions_revision;
+  } else assert(!meta.expressions_revision);
   assert.equal(meta.release, releases.get(app + "/" + version));
-  assert.equal(meta.label, recovery ? label.replace(/-export$/u, "") : nd ? "static-asyncify" : "main");
+  assert.equal(meta.label, nd ? "static-asyncify" : label.replace(/-export$/u, ""));
   assert.equal(meta.backend, nd ? "mysqlnd-both" : "portable");
   assert.equal(meta.runtime, app === "facturascripts" ? "3.1.72" : "3.1.71");
   for (const sha of [meta.revision, meta.library_revision]) assert.match(sha, /^[a-f0-9]{40}$/);
@@ -444,7 +449,8 @@ async function exercise(row, { origin, url, nd, app }, send) {
 const [directory, ...selected] = process.argv.slice(2);
 const report = { runner_sha256: hash(readFileSync(new URL(import.meta.url))), cases: [] };
 try {
-  assert(directory && isAbsolute(directory) && selected.every(id => cases.includes(id) || (selected.length === 1 && recoveryIds.has(id))) && new Set(selected).size === selected.length);
+  assert(directory && isAbsolute(directory) && selected.every(id => cases.includes(id) ||
+    portable.includes(id) || (selected.length === 1 && recoveryIds.has(id))) && new Set(selected).size === selected.length);
   const stages = realpathSync(directory);
 
   for (const id of selected.length ? selected : cases) {

@@ -78,8 +78,8 @@ A small slowdown could be acceptable for that compatibility benefit.
 | --- | --- | --- |
 | Do the clients behave the same? | [Browser workflows and suites](../../tests/native/apps/COMPARISON.md#browser-checks) | Every route, plugin or API |
 | Do the statements give the same answers? | [Replays of 100,096 statements](../../tests/native/apps/COMPARISON.md#sql-correctness) | How long a page takes |
-| Does an export fit a PHP limit? | [Reads and exports with `memory_limit=32M`](../../tests/native/apps/COMPARISON.md#share-the-row-reader) | The peak memory of the process, which is not measured |
-| Is an application faster? | None on this baseline: [the controlled comparison is pending](../../tests/native/apps/COMPARISON.md#controlled-timing-pending) | |
+| Does an export fit a PHP limit? | [Zend, RSS and WASM measurements](../../tests/native/apps/CONTROLLED.md#streaming-and-exports) | A bound on temporary SQLite storage |
+| Is an application faster? | [Matched Chromium workflows](../../tests/native/apps/CONTROLLED.md#chromium-workflows) | The cost of other blueprints or devices |
 
 ## Index safety is independent
 

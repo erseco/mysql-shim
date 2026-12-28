@@ -130,7 +130,9 @@ p95, and median absolute deviations. A positive timing reduction means less time
 * `reload_ms` starts after the host confirms the persistence journal flush and
   ends at the original readiness checks. A second database probe then verifies
   both the persisted records and the execution backend on the reopened file.
-* `workflow_ms` measures Playwright test duration. The FacturaScripts user
+* In [controlled runs](CONTROLLED.md), `workflow_ms` starts immediately before
+  boot and stops after the last application assertion following reload. Earlier
+  files used Playwright test duration. Keep them separate. The FacturaScripts user
   posts three sales lines, including a discount and three VAT rates. The test
   checks €92.28 net, €15.26 VAT, €107.54 gross, the receipt and five ledger
   lines before and after reload. Omeka creates six multilingual items, then
