@@ -139,10 +139,41 @@ final class Engine
         }
     }
 
-    private function answer(string $sql): Result
+    /** Consume a SELECT once, on this connection, without retaining its rows. */
+    public function cursor(string $sql): Cursor
+    {
+        if (Schema::describes(SqlScanner::scan($sql)->skeleton)) {
+            throw new QueryException('Metadata answers cannot be streamed', 'HY000', 1235);
+        }
+        $result = $this->select($sql);
+        if (!$result instanceof Cursor) {
+            throw new QueryException('This SELECT cannot be streamed', 'HY000', 1235);
+        }
+
+        return $result;
+    }
+
+    /** A cursor for one SELECT, or its Result when the engine has the answer: LAST_INSERT_ID() and the metadata. */
+    public function select(string $sql): Cursor|Result
+    {
+        if (preg_match('~^\s*SELECT\b~i', SqlScanner::scan($sql)->skeleton) !== 1 || count(SqlScanner::split($sql)) !== 1) {
+            throw new QueryException('A cursor requires one SELECT statement', '42000', 1235);
+        }
+        try {
+            return $this->answer($sql, true);
+        } catch (\PDOException $error) {
+            throw QueryException::from($error);
+        }
+    }
+
+    private function answer(string $sql, bool $stream = false): Result|Cursor
     {
         $this->ids->start();
         $sql = self::withoutVersion($sql);
+        // SQLite substitutes NULL for an unbound marker, even in a DELETE.
+        if (str_contains($sql, '?') && !$this->markersAreQuoted($sql)) {
+            throw new QueryException('Invalid SQL or unbound parameter marker', '42000', 1064);
+        }
         $scan = SqlScanner::scan($sql);
         if (trim($scan->skeleton, " \t\r\n;") === '') {
             return self::nothing($sql);
@@ -176,10 +207,10 @@ final class Engine
             return $answer;
         }
 
-        return $this->run($sql, $scan);
+        return $this->run($sql, $scan, $stream);
     }
 
-    private function run(string $sql, ScannedSql $scan): Result
+    private function run(string $sql, ScannedSql $scan, bool $stream = false): Result|Cursor
     {
         [$original, $originalScan, $doubles, $isPlain, $kind] = [$sql, $scan, [], false, ''];
         if ($this->lexical) {
@@ -204,7 +235,7 @@ final class Engine
 
         if ($kind !== '' && !$this->informationSchema && $this->mayRunDirectly($kind, $scan)) {
             try {
-                $result = $this->runDirectly($kind, $sql, $scan, $doubles);
+                $result = $this->runDirectly($kind, $sql, $scan, $doubles, $stream);
                 if ($result !== null) {
                     ++$this->stats['direct'];
 
@@ -212,7 +243,7 @@ final class Engine
                 }
             } catch (\PDOException $e) {
                 if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
-                    return $this->run($original, $originalScan);
+                    return $this->run($original, $originalScan, $stream);
                 }
                 // SQLite undoes a failed statement. The translator gives the MySQL verdict.
                 if (in_array($e->errorInfo[1] ?? null, self::ENDS_THE_TRANSACTION, true)) {
@@ -222,8 +253,20 @@ final class Engine
             }
         }
 
+        if ($stream) {
+            // The translator prepares and executes in one call. Even a missing collation
+            // can come from a nested query in a function that has already run.
+            if ((!$this->lexical && !$this->schema->refresh()) || !$this->schema->collationsKnown) {
+                Collations::learnAll($this->pdo, $this->collations);
+                $this->schema->collationsKnown = true;
+            }
+            Collations::learnNames($this->pdo, $scan, $this->collations);
+
+            return $this->translate($sql, $scan, $doubles, true);
+        }
+
         try {
-            return $this->translate($sql, $scan, $doubles);
+            return $this->translate($sql, $scan, $doubles, false);
         } catch (QueryException $e) {
             if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
                 // The first time does not count.
@@ -239,7 +282,7 @@ final class Engine
             $this->ids->start();
             $rounded = Rewriter::rewrite($original, $originalScan, $this->schema, true);
 
-            return $this->translate($rounded, SqlScanner::scan($rounded));
+            return $this->translate($rounded, SqlScanner::scan($rounded), [], false);
         }
     }
 
@@ -249,6 +292,22 @@ final class Engine
         $this->schema->forget();
 
         return $this->query($sql);
+    }
+
+    private function markersAreQuoted(string $sql): bool
+    {
+        // The MySQL lexer knows which quotes and versioned comments are active.
+        // It can stop early on invalid input, leaving an unseen marker in the suffix.
+        foreach ($this->translator()->create_parser($sql)->get_tokens() as $token) {
+            if ($token->id === \WP_MySQL_Lexer::PARAM_MARKER) {
+                return false;
+            }
+            if ($token->id === \WP_MySQL_Lexer::EOF) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** A statement that is only for some versions of MySQL, as mysqldump writes them: /*!40101 SET … *\/. */
@@ -309,14 +368,31 @@ final class Engine
     /**
      * @param list<bool> $doubles See Result::read().
      *
-     * @return Result|null Null when the translator has to answer.
+     * @return Result|Cursor|null Null when the translator has to answer.
      */
-    private function runDirectly(string $kind, string $sql, ScannedSql $scan, array $doubles): ?Result
+    private function runDirectly(string $kind, string $sql, ScannedSql $scan, array $doubles, bool $stream): Result|Cursor|null
     {
+        // Checking the names below can send a statement back to the translator after SQLite
+        // has already evaluated its first row. Decide before execution for a one-shot cursor.
+        if ($stream && $scan->sqlite !== $sql) {
+            return null;
+        }
         $names = [];
         $sqlite = PassthroughPolicy::concatenated((string) $scan->sqlite, $names);
         if ($sqlite === null) {
             return null;
+        }
+        if ($stream) {
+            // A prepare error can safely fall through to the translator (e.g. HAVING without
+            // GROUP BY). Once execute starts, even a failed SELECT may have called user code.
+            $statement = $this->pdo->prepare($sqlite);
+            try {
+                $statement->execute();
+
+                return Result::read($statement, $doubles, $names, true);
+            } catch (\PDOException $error) {
+                throw QueryException::from($error);
+            }
         }
         $statement = $this->pdo->query($sqlite);
         if ($kind === PassthroughPolicy::SELECT) {
@@ -383,7 +459,7 @@ final class Engine
     }
 
     /** @param list<bool> $doubles See Result::read(). */
-    private function translate(string $sql, ScannedSql $scan, array $doubles = []): Result
+    private function translate(string $sql, ScannedSql $scan, array $doubles, bool $stream): Result|Cursor
     {
         $translator = $this->translator();
         $skeleton = $scan->skeleton;
@@ -440,7 +516,7 @@ final class Engine
         }
 
         if ($statement->columnCount() > 0) {
-            return Result::read($statement, $doubles);
+            return Result::read($statement, $doubles, [], $stream);
         }
 
         $rows = $statement->rowCount();

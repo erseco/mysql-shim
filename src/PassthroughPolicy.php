@@ -24,7 +24,8 @@ final class PassthroughPolicy
      * translator rewrites. Matched against the skeleton, so never against data.
      */
     private const RISKY = [
-        '~\|\|~', '~&&~', '~<=>~', '~:=~', '~@~', '~\^~', '~\{~', '~;\s*\S~', '~==~', '~\[~',
+        // SQLite reads :name, @name and even MySQL column names like $fee as parameters.
+        '~\|\|~', '~&&~', '~<=>~', '~[:@$]~', '~\^~', '~\{~', '~;\s*\S~', '~==~', '~\[~',
         '~\bLIMIT\s+-~i', '~\b(?:RETURNING|CONFLICT|GLOB|NULLS)\b~i',
         // SQLite calls the key of any table ROWID, OID and _ROWID_, and an UPDATE would change it.
         '~\b(?:ROWID|OID|_ROWID_|XOR|DIV|MOD|REGEXP|RLIKE|BINARY|CAST|CONVERT|INTERVAL|DUAL|IGNORE|DUPLICATE|STRAIGHT_JOIN|PARTITION)\b~i',
