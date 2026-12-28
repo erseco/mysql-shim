@@ -311,6 +311,13 @@ Every change to what a statement does needs a test that runs it on both paths
 (`passthrough` on and off) and expects the same rows: see the equivalence
 corpus in `tests/EngineTest.php`.
 
+PHP's Unicode case map affects persisted SQLite indexes that use `mysql_fold`.
+Run `php8.3 tests/collation-index.php php8.3` as a control, then
+`php8.4 tests/collation-index.php php8.3` to reproduce the change on a fresh fixture.
+PHP 8.4 considers U+1C89 and U+1C8A equal. The old unique index misses a row and
+returns a different order from a scan. Keep the case map consistent across readers
+and writers. Check for collisions without using the index before planning any rebuild.
+
 `tests/reference/` holds what a real server answers to the statements of
 `cases.php` and to the lists of `scripts.php`, each of which runs on a database
 of its own. After adding one, record the answers again:
