@@ -44,6 +44,18 @@ This prototype uses the existing PHP binder and translator, one buffered array p
 
 ## Evidence
 
+On PHP 8.4.29, MySQL 8.4.13 and MariaDB 11.8.10 agreed on the connection insert ID in
+40 trials (12 mysqli, 14 PDO with emulation and 14 PDO without). Insert a row, reuse
+a prepared insert for a second row and then trigger a duplicate. Both servers keep
+the second ID on the connection and report zero on the failed mysqli statement.
+A successful SELECT resets the client ID to zero. The SQL session value is separate.
+On the main PHP engine at `5206cc7`, the original plugin matched 8/40. Moving the
+connection reset to successful reads gave 39/40. Rejecting unbound markers on the
+text protocol before SQLite could substitute NULL gave 40/40. The CLI check covers
+these transitions, including a DELETE that would otherwise remove both rows.
+Native prepares still defer syntax and unknown-column errors until execution.
+This comparison covers IDs, not complete protocol equivalence.
+
 On the library at `3c08a10e6c434af2dc368ac6776fbc926cb02e3d`, `corpus.php` compared 24,735 statements per frontend with the PHP engine, including 73 matching errors each. The fixture checks column names, values and types, affected rows, insert IDs, transaction state, errors and route counts. This comparison checks the adapters, not equivalence to a live MySQL server.
 
 [Initial lookup samples](data/lookup.json) use PHP 8.4.29, SQLite 3.55.0, macOS ARM64, no CLI OPcache, warmed in-memory connections, 1,000 rows, one discarded round and 30 rounds alternating order. Each pair is wall nanoseconds and CPU microseconds for 100 checked lookups. The host was busy. Do not extrapolate these microseconds per lookup to an application speedup.

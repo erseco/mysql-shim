@@ -125,6 +125,10 @@ final class Session
                     throw new QueryException('No database selected', '3D000', 1046);
                 }
             }
+            // Text protocol has no bindings. SQLite would silently substitute NULL.
+            if (!is_array($params) && str_contains($sql, '?') && $this->countParams($sql) > 0) {
+                throw new QueryException('Unexpected parameter marker', '42000', 1064);
+            }
             // The caller chooses store_result or use_result only after mysqli_real_query.
             // Keep the statement open just for the form used by EasyAdmin's table export.
             $deferred = $params === false && str_starts_with($sql, 'SELECT * FROM `')

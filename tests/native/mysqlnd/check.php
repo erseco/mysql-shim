@@ -67,6 +67,10 @@ try {
     $insert->execute();
     fails(static fn () => $insert->execute(), 1062, '23000');
     check($insert->affected_rows === -1 && $insert->insert_id === 0, 'No stale upsert information after failure');
+    check($m->insert_id === 2, 'Execution failure must preserve the connection ID');
+    fails(static fn () => $m->query('DELETE FROM book WHERE ? IS NULL'), 1064, '42000');
+    check($m->insert_id === 2, 'Text protocol must reject unbound parameters before execution');
+    check($m->query("SELECT '?' AS `?` /* ? */")->fetch_row() === ['?'] && $m->insert_id === 0, 'Quoted markers');
     $bad = new stdClass();
     $insert->bind_param('s', $bad);
     fails(static fn () => $insert->execute(), 1235, 'HY000');
@@ -159,6 +163,11 @@ try {
     putenv('MYSQL_SQLITE_BRIDGE_DBNAME=lab');
     $p->beginTransaction();
     check($p->exec("INSERT INTO book (label) VALUES ('new')") === 1 && (int) $p->lastInsertId() > 2, 'PDO insert');
+    $insertId = $p->lastInsertId();
+    fails(static fn () => $p->exec("INSERT INTO book (label) VALUES ('new')"), 1062, '23000');
+    check($p->lastInsertId() === $insertId, 'Direct failure must preserve the connection ID');
+    check($p->query("SELECT label FROM book WHERE label='new'")->fetchColumn() === 'new'
+        && $p->lastInsertId() === '0', 'Result clears the API ID');
     $p->commit();
     unset($p);
     for ($i = 0; $i < 100; ++$i) {
