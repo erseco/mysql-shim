@@ -7,6 +7,7 @@ namespace MysqlShim\Doctrine\Dbal2;
 use Doctrine\DBAL\Driver\Connection as DriverConnection;
 use Doctrine\DBAL\Driver\ServerInfoAwareConnection;
 use Doctrine\DBAL\ParameterType;
+use MysqlShim\Cursor;
 use MysqlShim\Engine;
 use MysqlShim\ParameterBinder;
 use MysqlShim\QueryException;
@@ -18,16 +19,48 @@ use MysqlShim\SqlScanner;
  */
 final class Connection implements DriverConnection, ServerInfoAwareConnection
 {
+    // PDO::MYSQL_ATTR_USE_BUFFERED_QUERY is absent when pdo_mysql is not loaded.
+    private const MYSQL_BUFFERED_QUERY = 1000;
+
     private int $lastInsertId = 0;
     /** @var \WeakReference<Result>|null */
     private ?\WeakReference $firstRowset = null;
     private ?QueryException $lastError = null;
+    private bool $buffered = true;
 
     public function __construct(private readonly Engine $engine) {}
 
     public function engine(): Engine
     {
         return $this->engine;
+    }
+
+    /** Run one SELECT without keeping its rows, or with them when the engine has the answer itself. */
+    public function select(string $sql): Cursor|Result
+    {
+        try {
+            $result = $this->engine->select($sql);
+        } catch (QueryException $error) {
+            throw $this->failed($error);
+        }
+        $this->lastError = null;
+        // An open SELECT has no ID of its own. The engine keeps LAST_INSERT_ID().
+        $this->firstRowset = null;
+        $this->lastInsertId = 0;
+
+        return $result;
+    }
+
+    public function failed(QueryException $error): Exception
+    {
+        $this->lastError = $error;
+
+        return Exception::from($error);
+    }
+
+    public function buffered(): bool
+    {
+        return $this->buffered;
     }
 
     /**
@@ -77,9 +110,7 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
         try {
             $result = $this->engine->query($sql);
         } catch (QueryException $e) {
-            $this->lastError = $e;
-
-            throw Exception::from($e);
+            throw $this->failed($e);
         }
         $this->lastError = null;
         $this->firstRowset = null;
@@ -202,9 +233,10 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
      * The PDO attributes an application may read from the wrapped connection,
      * as pdo_mysql would answer them. Anything else is null.
      */
-    public function getAttribute(int $attribute): ?string
+    public function getAttribute(int $attribute): string|bool|null
     {
         return match ($attribute) {
+            self::MYSQL_BUFFERED_QUERY => $this->buffered,
             \PDO::ATTR_SERVER_VERSION => (string) $this->engine->query('SELECT VERSION()')->rows[0][0],
             \PDO::ATTR_CLIENT_VERSION => 'mysql-shim on SQLite ' . $this->engine->pdo()->getAttribute(\PDO::ATTR_SERVER_VERSION),
             \PDO::ATTR_DRIVER_NAME => 'mysql',
@@ -212,11 +244,12 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
         };
     }
 
-    /**
-     * Accepted and ignored: how to read the rows or report the errors is not configurable here.
-     */
+    /** The MySQL buffering option selects a cursor for eligible reads; other options are accepted as before. */
     public function setAttribute(int $attribute, mixed $value): bool
     {
+        if ($attribute === self::MYSQL_BUFFERED_QUERY) {
+            $this->buffered = (bool) $value;
+        }
         return true;
     }
 

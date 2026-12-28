@@ -43,7 +43,7 @@ final class Result
      * @param list<bool>            $doubles Which columns are a DOUBLE, although they are computed: see Expressions::rewrite().
      * @param array<string, string> $names   What has to be called in another way: see PassthroughPolicy::concatenated().
      */
-    public static function read(\PDOStatement $statement, array $doubles = [], array $names = []): self
+    public static function read(\PDOStatement $statement, array $doubles = [], array $names = [], bool $stream = false): self|Cursor
     {
         if ($statement instanceof \WP_MySQL_On_SQLite_Statement) {
             // Its own getColumnMeta() asks two queries for each column, to tell the type that MySQL would give. SQLite knows
@@ -58,6 +58,10 @@ final class Result
                 ? str_replace("''", "'", $literal[1])
                 : strtr((string) $meta['name'], $names);
             $computed[] = ($meta['table'] ?? '') === '' && !($doubles[$i] ?? false);
+        }
+
+        if ($stream) {
+            return new Cursor($statement, $columns, $computed);
         }
 
         // An error in the middle of the rows. Before PHP 8.5 it does not throw: fetchAll() returns the ones it had.

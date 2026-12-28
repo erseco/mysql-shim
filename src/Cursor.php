@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MysqlShim;
+
+/** One SQLite statement, consumed once without retaining earlier rows. */
+final class Cursor implements \IteratorAggregate
+{
+    public function __construct(
+        private ?\PDOStatement $statement,
+        public readonly array $columns,
+        public readonly array $computed,
+    ) {}
+
+    public function fetch(): array|false
+    {
+        if ($this->statement === null) {
+            return false;
+        }
+        try {
+            $row = $this->statement->fetch(\PDO::FETCH_NUM);
+        } catch (\Throwable $error) {
+            $this->close();
+            throw $error instanceof \PDOException ? QueryException::from($error) : $error;
+        }
+        if ($row !== false) {
+            return $row;
+        }
+        // Before PHP 8.5 a failed SQLite step can look like the end of the result.
+        $error = $this->statement->errorInfo();
+        $this->close();
+        if (($error[0] ?? \PDO::ERR_NONE) !== \PDO::ERR_NONE) {
+            throw new QueryException((string) ($error[2] ?? 'The row could not be read'), (string) $error[0], (int) ($error[1] ?? 1105));
+        }
+
+        return false;
+    }
+
+    public function close(): void
+    {
+        $statement = $this->statement;
+        $this->statement = null;
+        $statement?->closeCursor();
+    }
+
+    public function getIterator(): \Traversable
+    {
+        try {
+            while (($row = $this->fetch()) !== false) {
+                yield $row;
+            }
+        } finally {
+            $this->close();
+        }
+    }
+
+    public function __destruct()
+    {
+        $this->close();
+    }
+}

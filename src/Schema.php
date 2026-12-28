@@ -50,6 +50,8 @@ final class Schema
     public bool $isKnown = true;
     /** @var array<string, string> What the engine knows of the statements that it does not have to rewrite: see Rewriter::shape(). */
     public array $plain = [];
+    /** Whether translated cursors already know the collations used in this schema. */
+    public bool $collationsKnown = false;
     /** @var array<string, Result> The last answers about the tables, the oldest first. */
     private array $answers = [];
     private int $version = -1;
@@ -325,6 +327,7 @@ final class Schema
         $this->lists = [];
         $this->names = null;
         $this->plain = [];
+        $this->collationsKnown = false;
         $this->answers = [];
     }
 }

@@ -22,6 +22,250 @@ final class EngineTest extends TestCase
         return Engine::open(':memory:', $options + ['translator' => MYSQL_SHIM_TRANSLATOR]);
     }
 
+    public function testCursorConsumesOneStatementAndReleasesItOnEarlyStop(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY, label VARCHAR(50))');
+        $engine->query("INSERT INTO stream_test VALUES (1, 'café'), (2, 'Zoe')");
+        $before = $engine->stats();
+        $cursor = $engine->cursor('SELECT id, label FROM stream_test ORDER BY id');
+        self::assertSame(['id', 'label'], $cursor->columns);
+        self::assertSame($before['direct'] + 1, $engine->stats()['direct']);
+        self::assertSame([1, 'café'], $cursor->fetch());
+        $cursor->close();
+        self::assertFalse($cursor->fetch());
+        self::assertSame([[2]], $engine->query('SELECT COUNT(*) FROM stream_test')->rows);
+        self::assertSame([[1, 'café'], [2, 'Zoe']], iterator_to_array($engine->cursor('SELECT id, label FROM stream_test ORDER BY id')));
+        self::assertSame([[1, 'café'], [2, 'Zoe']], $engine->query('SELECT id, label FROM stream_test ORDER BY id')->rows);
+        $before = $engine->stats()['translated'];
+        self::assertSame([['café,Zoe']], iterator_to_array($engine->cursor('SELECT GROUP_CONCAT(label ORDER BY id) FROM stream_test')));
+        self::assertSame($before + 1, $engine->stats()['translated']);
+        $this->expectException(\MysqlShim\QueryException::class);
+        $engine->cursor('DELETE FROM stream_test');
+    }
+
+    public function testCursorDoesNotMaterializeRowsBeforeFetch(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $engine->query('INSERT INTO stream_test VALUES (1), (2), (3)');
+        $visits = 0;
+        $observe = static function (int $id) use (&$visits): int {
+            ++$visits;
+            return $id;
+        };
+        if (method_exists($engine->pdo(), 'createFunction')) {
+            $engine->pdo()->createFunction('observe_row', $observe, 1);
+        } else {
+            $engine->pdo()->sqliteCreateFunction('observe_row', $observe, 1);
+        }
+        $cursor = $engine->cursor('SELECT observe_row(id) FROM stream_test');
+        self::assertLessThanOrEqual(1, $visits);
+        self::assertSame([1], $cursor->fetch());
+        self::assertLessThanOrEqual(2, $visits);
+        $cursor->close();
+        self::assertLessThan(3, $visits);
+        self::assertSame([[3]], $engine->query('SELECT COUNT(*) FROM stream_test')->rows);
+    }
+
+    public function testCursorDoesNotReplayASelectToRecoverColumnNames(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY, label VARCHAR(50))');
+        $engine->query("INSERT INTO stream_test VALUES (1, 'año'), (2, 'ano')");
+        $visits = 0;
+        // LOWER is eligible for direct execution. SQLite changes the quotes in the column name.
+        $observe = static function (string $text) use (&$visits): string {
+            ++$visits;
+            return strtolower($text);
+        };
+        if (method_exists($engine->pdo(), 'createFunction')) {
+            $engine->pdo()->createFunction('lower', $observe, 1);
+        } else {
+            $engine->pdo()->sqliteCreateFunction('lower', $observe, 1);
+        }
+        $cursor = $engine->cursor('SELECT lower("Z") FROM stream_test');
+        self::assertSame(['lower("Z")'], $cursor->columns);
+        self::assertSame([['z'], ['z']], iterator_to_array($cursor));
+        self::assertSame(2, $visits);
+
+        // A missing collation prevents preparation, before any row has been evaluated.
+        $collations = static fn (): array => $engine->pdo()->query('PRAGMA collation_list')->fetchAll(\PDO::FETCH_COLUMN, 1);
+        self::assertNotContains('utf8mb4_spanish_ci', $collations());
+        $cursor = $engine->cursor('SELECT lower(label) FROM stream_test ORDER BY label COLLATE utf8mb4_spanish_ci');
+        self::assertSame([['ano'], ['año']], iterator_to_array($cursor));
+        self::assertContains('utf8mb4_spanish_ci', $collations());
+        self::assertSame(4, $visits);
+    }
+
+    public function testCursorReadsTypedRowsOnTheCurrentTransaction(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY, label VARCHAR(50), raw_value BLOB, amount DECIMAL(10,2), created DATETIME)');
+        $engine->query('START TRANSACTION');
+        $engine->query("INSERT INTO stream_test VALUES (1, 'niño', X'0041ff', 10.25, '2026-03-01 11:22:33'), (2, NULL, NULL, NULL, NULL)");
+        $sql = 'SELECT id, label AS label, raw_value AS label, amount, created FROM stream_test ORDER BY id';
+        $result = $engine->query($sql);
+        $cursor = $engine->cursor($sql);
+        self::assertSame($result->columns, $cursor->columns);
+        self::assertSame($result->computed, $cursor->computed);
+        self::assertSame($result->rows[0], $cursor->fetch());
+        self::assertSame([[2, null, null, null, null]], iterator_to_array($cursor));
+        $engine->query('ROLLBACK');
+        self::assertSame([], iterator_to_array($engine->cursor($sql)));
+    }
+
+    public function testCursorReportsFetchErrorsAndReleasesTheStatement(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $engine->query('INSERT INTO stream_test VALUES (1), (2)');
+        $cursor = $engine->cursor('SELECT abs(CASE WHEN id = 2 THEN -9223372036854775808 ELSE id END) FROM stream_test');
+        self::assertSame([1], $cursor->fetch());
+        try {
+            $cursor->fetch();
+            self::fail('The second row should fail');
+        } catch (\MysqlShim\QueryException $error) {
+            self::assertSame('HY000', $error->sqlState);
+        }
+        self::assertFalse($cursor->fetch());
+        self::assertSame([[2]], $engine->query('SELECT COUNT(*) FROM stream_test')->rows);
+    }
+
+    public function testCursorRejectsMultipleStatementsAndWritesBeforeExecutingThem(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $engine->query('INSERT INTO stream_test VALUES (1)');
+        self::assertSame([[1]], iterator_to_array($engine->cursor('select id FROM stream_test')));
+        foreach (['SELECT id FROM stream_test; DELETE FROM stream_test',
+            'DELETE FROM stream_test WHERE id IN (SELECT id FROM stream_test)'] as $sql) {
+            try {
+                $engine->cursor($sql);
+                self::fail('A cursor must reject writes and multiple statements');
+            } catch (\MysqlShim\QueryException $error) {
+                self::assertSame(1235, $error->errno);
+            }
+        }
+        self::assertSame([[1]], $engine->query('SELECT id FROM stream_test')->rows);
+    }
+
+    public function testCursorRejectsMetadataBeforeBufferingIt(): void
+    {
+        $engine = self::engine();
+        $before = $engine->stats();
+        try {
+            $engine->cursor('SELECT column_name FROM information_schema.columns');
+            self::fail('Metadata has no portable streaming statement');
+        } catch (QueryException $error) {
+            self::assertSame(1235, $error->errno);
+        }
+        self::assertSame($before, $engine->stats());
+    }
+
+    public function testCursorTranslatesASelectThatCannotBePreparedDirectly(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE b (id INT, name VARCHAR(20)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+        $engine->query("INSERT INTO b VALUES (1, 'José'), (2, 'JOSE'), (3, 'Jane')");
+        foreach ([
+            "SELECT id, name AS data FROM b HAVING data LIKE '%jose%' ORDER BY id",
+            "SELECT id, CONCAT(name, '') AS data FROM b HAVING data LIKE 'JOSÉ' ORDER BY id",
+        ] as $sql) {
+            $translated = $engine->stats()['translated'];
+            self::assertSame([[1, 'José'], [2, 'JOSE']], iterator_to_array($engine->cursor($sql)));
+            self::assertSame($translated + 1, $engine->stats()['translated']);
+        }
+    }
+
+    public function testCursorDoesNotRetryASelectAfterItsFunctionFails(): void
+    {
+        foreach ([['abs', true], ['abs', false], ['crash_on_read', false]] as [$name, $direct]) {
+            $engine = self::engine(['passthrough' => $direct]);
+            $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+            $engine->query('INSERT INTO stream_test VALUES (1), (2)');
+            $pdo = $engine->pdo();
+            $before = $engine->stats()['translated'];
+            $visits = 0;
+            // Even a genuine SQLite error in a nested query cannot justify replaying the outer SELECT.
+            $connection = \WeakReference::create($pdo);
+            $crash = static function (int $id) use (&$visits, $connection, $name): int {
+                if (++$visits === 1) {
+                    if ($name === 'crash_on_read') {
+                        throw new \RuntimeException('no such collation sequence: utf8mb4_spanish_ci');
+                    }
+                    $connection->get()->query("SELECT 'A' = 'a' COLLATE utf8mb4_spanish_ci");
+                }
+
+                return $id;
+            };
+            if (method_exists($pdo, 'createFunction')) {
+                $pdo->createFunction($name, $crash, 1);
+            } else {
+                $pdo->sqliteCreateFunction($name, $crash, 1);
+            }
+            try {
+                $engine->cursor("SELECT $name(id) FROM stream_test")->fetch();
+                self::fail('The SQLite function must fail');
+            } catch (QueryException $error) {
+                self::assertStringContainsString('no such collation sequence: utf8mb4_spanish_ci', $error->getMessage());
+                self::assertSame(1, $visits);
+                self::assertSame($before + (int) !$direct, $engine->stats()['translated']);
+                self::assertNotContains('utf8mb4_spanish_ci', $pdo->query('PRAGMA collation_list')->fetchAll(\PDO::FETCH_COLUMN, 1));
+            }
+        }
+    }
+
+    public function testCursorLearnsCollationsBeforeTranslationAfterReopening(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'shim');
+        try {
+            $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+            $engine->query("SELECT 'a' = 'A' COLLATE utf8mb4_spanish_ci");
+            $engine->pdo()->exec('CREATE TABLE stream_test (label TEXT COLLATE utf8mb4_spanish_ci)');
+            $engine->pdo()->exec("INSERT INTO stream_test VALUES ('año'), ('ano')");
+            unset($engine);
+
+            $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR, 'passthrough' => false]);
+            self::assertSame([[2]], iterator_to_array($engine->cursor('SELECT COUNT(DISTINCT label) FROM stream_test')));
+            $sql = "SELECT 'x' AS `? COLLATE utf8mb4_danish_ci`, COUNT(DISTINCT label COLLATE 'utf8mb4_swedish_ci') FROM stream_test";
+            self::assertSame([['x', 1]], iterator_to_array($engine->cursor($sql)));
+            $pdo = $engine->pdo();
+            self::assertNotContains('utf8mb4_danish_ci', $pdo->query('PRAGMA collation_list')->fetchAll(\PDO::FETCH_COLUMN, 1));
+            if (method_exists($pdo, 'createCollation')) {
+                $pdo->createCollation('utf8mb4_danish_ci', 'strcmp');
+            } else {
+                $pdo->sqliteCreateCollation('utf8mb4_danish_ci', 'strcmp');
+            }
+            self::assertSame([[2]], iterator_to_array($engine->cursor('SELECT COUNT(DISTINCT label COLLATE utf8mb4_danish_ci) FROM stream_test')));
+            $sql = "SELECT COUNT(DISTINCT label COLLATE 'UTF8MB4_ES_0900_AI_CI'), COUNT(DISTINCT label COLLATE 'utf8mb4_german2_ci') FROM stream_test";
+            self::assertSame([[2, 1]], iterator_to_array($engine->cursor($sql)));
+        } finally {
+            unset($engine, $pdo);
+            unlink($file);
+        }
+    }
+
+    public function testTranslatedCursorRefreshesCollationsAfterExternalDdl(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'shim');
+        try {
+            $reader = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+            // This mode disables the normal lexical rewrite and its schema check.
+            $reader->query("SET SESSION sql_mode = 'ANSI_QUOTES'");
+            self::assertSame([[1]], iterator_to_array($reader->cursor('SELECT 1')));
+
+            $writer = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+            $writer->query("SELECT 'a' = 'A' COLLATE utf8mb4_spanish_ci");
+            $writer->pdo()->exec('CREATE TABLE stream_test (label TEXT COLLATE utf8mb4_spanish_ci)');
+            $writer->pdo()->exec("INSERT INTO stream_test VALUES ('año'), ('ano')");
+            self::assertSame([[2]], iterator_to_array($reader->cursor('SELECT COUNT(DISTINCT label) FROM stream_test')));
+        } finally {
+            unset($reader, $writer);
+            unlink($file);
+        }
+    }
+
     private static function withUsers(array $options = []): Engine
     {
         $engine = self::engine($options);

@@ -9,9 +9,11 @@ use Doctrine\DBAL\Driver\Statement as DriverStatement;
 use Doctrine\DBAL\Driver\StatementIterator;
 use Doctrine\DBAL\FetchMode;
 use Doctrine\DBAL\ParameterType;
+use MysqlShim\Cursor;
 use MysqlShim\ParameterBinder;
 use MysqlShim\QueryException;
 use MysqlShim\Result;
+use MysqlShim\SqlScanner;
 
 /**
  * A statement whose parameters are written into the SQL when it runs, as the
@@ -28,6 +30,7 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
     /** @var list<string> */
     private array $columns = [];
     private ?Result $result = null;
+    private ?Cursor $cursor = null;
     private int $position = 0;
     private int $affectedRows = 0;
     private int $fetchMode = FetchMode::MIXED;
@@ -66,6 +69,9 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
      */
     public function execute($params = null)
     {
+        if ($this->cursor !== null) {
+            $this->free();
+        }
         $values = $this->values;
         $binary = $this->binary;
         if ($params !== null) {
@@ -79,8 +85,20 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
         } catch (QueryException $e) {
             throw Exception::from($e);
         }
-        $result = $this->connection->run($sql);
+        if (!$this->connection->buffered() && preg_match('~^\s*SELECT\b~i', SqlScanner::scan($sql)->skeleton) === 1
+            && count(SqlScanner::split($sql)) === 1) {
+            $this->result = null;
+            $result = $this->connection->select($sql);
+        } else {
+            $result = $this->connection->run($sql);
+        }
         $this->columns = $result->columns;
+        if ($result instanceof Cursor) {
+            $this->cursor = $result;
+            $this->affectedRows = 0;
+
+            return true;
+        }
         $this->result = $result;
         $this->affectedRows = $result->hasRows ? count($result->rows) : $result->affectedRows;
         $this->position = 0;
@@ -118,6 +136,8 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
 
     public function free(): void
     {
+        $this->cursor?->close();
+        $this->cursor = null;
         $this->result = null;
         $this->position = 0;
     }
@@ -137,6 +157,13 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
      */
     public function fetch($fetchMode = null, $cursorOrientation = \PDO::FETCH_ORI_NEXT, $cursorOffset = 0)
     {
+        if ($this->cursor !== null) {
+            if ($cursorOrientation !== \PDO::FETCH_ORI_NEXT || $cursorOffset !== 0) {
+                throw new \InvalidArgumentException('An unbuffered result only supports forward reads.');
+            }
+            $row = $this->fetchCursor($this->cursor);
+            return $row === false ? false : $this->shape($row, $fetchMode ?? $this->fetchMode);
+        }
         if (!isset($this->result->rows[$this->position])) {
             return false;
         }
@@ -151,6 +178,12 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
     {
         $mode = $fetchMode ?? $this->fetchMode;
         $all = [];
+        if ($this->cursor !== null) {
+            while (($row = $this->fetchCursor($this->cursor)) !== false) {
+                $all[] = $mode === FetchMode::COLUMN ? ($row[(int) $fetchArgument] ?? null) : $this->shape($row, $mode);
+            }
+            return $all;
+        }
         while (isset($this->result->rows[$this->position])) {
             $row = $this->result->rows[$this->position++];
             $all[] = $mode === FetchMode::COLUMN ? ($row[(int) $fetchArgument] ?? null) : $this->shape($row, $mode);
@@ -164,6 +197,10 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
      */
     public function fetchColumn($columnIndex = 0)
     {
+        if ($this->cursor !== null) {
+            $row = $this->fetchCursor($this->cursor);
+            return $row === false ? false : ($row[$columnIndex] ?? null);
+        }
         if (!isset($this->result->rows[$this->position])) {
             return false;
         }
@@ -239,7 +276,18 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
 
     public function getIterator(): \Traversable
     {
-        return new StatementIterator($this);
+        return $this->cursor === null ? new StatementIterator($this) : $this->iterate($this->cursor);
+    }
+
+    private function iterate(Cursor $cursor): \Generator
+    {
+        try {
+            while (($row = $this->fetchCursor($cursor)) !== false) {
+                yield $this->shape($row, $this->fetchMode);
+            }
+        } finally {
+            $cursor->close();
+        }
     }
 
     /**
@@ -269,5 +317,14 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
         }
 
         throw new \InvalidArgumentException('Unsupported fetch mode ' . $mode . '.');
+    }
+
+    private function fetchCursor(Cursor $cursor): array|false
+    {
+        try {
+            return $cursor->fetch();
+        } catch (QueryException $error) {
+            throw $this->connection->failed($error);
+        }
     }
 }
