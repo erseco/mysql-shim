@@ -118,6 +118,8 @@ final class EngineTest extends TestCase
                 'DELETE FROM book WHERE :1 IS NULL',
                 'DELETE FROM book WHERE :ñ IS NULL',
                 'DELETE FROM book WHERE 0 /*!80400 OR ? IS NULL */',
+                // The MySQL lexer stops at this invalid unquoted identifier. SQLite accepts it.
+                'DELETE FROM book WHERE EXISTS (SELECT 1 AS 😀) AND ? IS NULL',
                 'UPDATE book SET label = ?',
                 'INSERT INTO book VALUES (3, ?)',
                 'SELECT ?',

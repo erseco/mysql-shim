@@ -143,14 +143,9 @@ final class Engine
     {
         $this->ids->start();
         $sql = self::withoutVersion($sql);
-        // SQLite substitutes NULL for an unbound marker, even in a DELETE. Only the
-        // MySQL lexer knows which quotes and versioned comments are active.
-        if (str_contains($sql, '?')) {
-            foreach ($this->translator()->create_parser($sql)->get_tokens() as $token) {
-                if ($token->id === \WP_MySQL_Lexer::PARAM_MARKER) {
-                    throw new QueryException('Unexpected parameter marker', '42000', 1064);
-                }
-            }
+        // SQLite substitutes NULL for an unbound marker, even in a DELETE.
+        if (str_contains($sql, '?') && !$this->markersAreQuoted($sql)) {
+            throw new QueryException('Invalid SQL or unbound parameter marker', '42000', 1064);
         }
         $scan = SqlScanner::scan($sql);
         if (trim($scan->skeleton, " \t\r\n;") === '') {
@@ -186,6 +181,22 @@ final class Engine
         }
 
         return $this->run($sql, $scan);
+    }
+
+    private function markersAreQuoted(string $sql): bool
+    {
+        // The MySQL lexer knows which quotes and versioned comments are active.
+        // It can stop early on invalid input, leaving an unseen marker in the suffix.
+        foreach ($this->translator()->create_parser($sql)->get_tokens() as $token) {
+            if ($token->id === \WP_MySQL_Lexer::PARAM_MARKER) {
+                return false;
+            }
+            if ($token->id === \WP_MySQL_Lexer::EOF) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function run(string $sql, ScannedSql $scan): Result
