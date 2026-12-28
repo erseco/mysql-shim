@@ -1,6 +1,6 @@
 # 3. Keep the portable engine and stream exports on the original connection
 
-Proposed on 2026-12-28. This record changes no shipping default.
+Date: 2026-12-28. Status: proposed. This record changes no shipping default.
 
 ## Decision
 
@@ -15,7 +15,7 @@ a custom PHP-WASM runtime on the present evidence.
   covers 100,096 statements from 186 synthetic browser requests. Both Moodle
   versions and FacturaScripts agree with official mysqli on the plugin.
   Omeka exposed 118 statement insert-ID disagreements despite identical
-  persisted rows. [#49](https://github.com/erseco/mysql-shim/pull/49) fixes
+  persisted rows. [#49](https://github.com/erseco/mysql-shim/pull/49) fixed
   the portable adapter for those cases. Retrieve the client ID immediately
   after INSERT. SQL `LAST_INSERT_ID()` is separate session state.
 * **Avoid a copy.** On a file-backed 100,000-row fixture with 1 KiB of text
@@ -59,9 +59,9 @@ a custom PHP-WASM runtime on the present evidence.
 
 | Option | Disposition |
 | --- | --- |
-| Portable PHP | Default. Review #51 first to prevent raw markers from deleting rows. Review #49 independently, then resolve the DBAL overlap in #46. Retain the profiling tools. Require distinct evidence of time saved for #41. |
-| PHP plus an accelerator | Keep measurements and tests. The extra C, variant builds and Unicode version coupling lack a demonstrated repeatable workflow gain on this baseline. |
-| PHP plus mysqlnd | Keep #38 and #42 open for compatibility. Restrict to disposable processes. The plugin replaces nine connection and seven statement methods process-wide. |
+| Portable PHP | Default. Main has the three corrections: #51 ([1b56872](https://github.com/erseco/mysql-shim/commit/1b5687288bbd33c0c3a49f6467a002c6f42cc587)) keeps raw markers from deleting rows, #49 ([9e9e8b2](https://github.com/erseco/mysql-shim/commit/9e9e8b2eb21dbd1fb4ca0107e0b7ffa6b2bae181)) gives the insert ID of the statement, and #46 ([ebfee6a](https://github.com/erseco/mysql-shim/commit/ebfee6ae1e1080ed52f8785ff38ae07dd3502552)) adds the opt-in cursor. Retain the profiling tools. Require distinct evidence of time saved for #41. |
+| PHP plus an accelerator | #35, #36 and #43 are closed. Keep measurements and tests. The extra C, variant builds and Unicode version coupling lack a demonstrated repeatable workflow gain on this baseline. |
+| PHP plus mysqlnd | Keep #38 and #42 open for compatibility. #44 is closed: the portable cursor does its work. Restrict to disposable processes. The plugin replaces nine connection and seven statement methods process-wide. |
 | Both native components | More binaries and two sets of lifecycle constraints. No established advantage over the smaller candidates. |
 | Different native and browser defaults | Decline. Supporting both portable adapters and private native entry points would remain necessary. |
 | Direct replacements | Leave #37 and #39 retired. The official clients already run in the lab. Duplicating the public APIs adds maintenance and leaves type and parameter gaps. |
@@ -71,6 +71,15 @@ microbenchmarks. Revisit this decision if a controlled paired comparison shows
 a durable application gain or an official-client deployment can remove enough
 maintained adapters to justify the extra binaries and process isolation.
 A small slowdown could be acceptable for that compatibility benefit.
+
+## What the evidence covers
+
+| Question | Evidence | What it does not say |
+| --- | --- | --- |
+| Do the clients behave the same? | [Browser workflows and suites](../../tests/native/apps/COMPARISON.md#browser-checks) | Every route, plugin or API |
+| Do the statements give the same answers? | [Replays of 100,096 statements](../../tests/native/apps/COMPARISON.md#sql-correctness) | How long a page takes |
+| Does an export fit a PHP limit? | [Reads and exports with `memory_limit=32M`](../../tests/native/apps/COMPARISON.md#share-the-row-reader) | The peak memory of the process, which is not measured |
+| Is an application faster? | None on this baseline: [the controlled comparison is pending](../../tests/native/apps/COMPARISON.md#controlled-timing-pending) | |
 
 ## Index safety is independent
 

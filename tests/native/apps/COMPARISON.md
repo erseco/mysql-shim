@@ -4,6 +4,13 @@ Use only disposable installations with synthetic accounts. The [decision](../../
 The [original findings](RESULTS.md) and [historical matrix](VARIANTS.md) used different inputs.
 Keep those samples separate.
 
+These runs came before the corrections were in main, and keep the revisions they used. Main has since merged
+[#51](https://github.com/erseco/mysql-shim/commit/1b5687288bbd33c0c3a49f6467a002c6f42cc587), [#49](https://github.com/erseco/mysql-shim/commit/9e9e8b2eb21dbd1fb4ca0107e0b7ffa6b2bae181) and
+[#46](https://github.com/erseco/mysql-shim/commit/ebfee6ae1e1080ed52f8785ff38ae07dd3502552). Its library is the one of the [integrated portable control](#integrated-portable-control)
+with one more correction: an unbuffered DBAL connection also reads `LAST_INSERT_ID()` and the metadata, which failed
+with error 1235 in the control. #35, #36, #37, #39, #43 and #44 are closed. Their commits stay available as evidence,
+and no check in this repository needs them.
+
 ## Software
 
 | Label | Library or overlay | Revision |
@@ -735,6 +742,13 @@ jq -c --slurpfile meta "$stage/bridge.json" --arg id "$id" '
     | {label:$meta[0].label,status,activity:{payloads}})' "$D/safari.json" > "$D/sizes.jsonl"
 node "$APP/sizes.mjs" "$stage" "$D/sizes.jsonl"
 ```
+
+### Controlled timing (pending)
+
+Nobody has compared the times of #41, #38 and #42 on this baseline yet. Put that evidence here, with one file for the
+samples in `results/integrated/timing.jsonl` and the [paired protocol](VARIANTS.md) that made them. Give the revisions,
+the machine, the number of blocks and the spread, and keep each runtime apart. Until then nothing in this document says
+that an option is faster.
 
 ### Interpretation
 
