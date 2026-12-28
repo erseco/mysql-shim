@@ -79,6 +79,8 @@ final class Calls
             $name === 'UNIX_TIMESTAMP' && $count < 2 => self::datePart('%s', $arguments[0] ?? "'now'"),
             $name === 'DATEDIFF' && $count === 2 => 'CAST(JULIANDAY(DATE(' . $arguments[0] . ')) - JULIANDAY(DATE(' . $arguments[1] . ')) AS INTEGER)',
             $name === 'TIMESTAMPDIFF' && $count === 3 => self::timestampDiff($arguments),
+            $name === 'ADDDATE' && $count === 2 => self::addDays($arguments[0], '', $arguments[1]),
+            $name === 'SUBDATE' && $count === 2 => self::addDays($arguments[0], '-', $arguments[1]),
             $name === 'LAST_DAY' && $count === 1 => 'DATE(' . $arguments[0] . ", 'start of month', '+1 month', '-1 day')",
             $name === 'DATE_FORMAT' && $count === 2 => self::dateFormat($arguments[0], $arguments[1]),
             $name === 'WEEKOFYEAR' && $count === 1 => self::sql('WEEK', [$arguments[0], '3']),
@@ -235,6 +237,14 @@ final class Calls
         }
 
         return 'CAST(' . self::php('TIMESTAMPDIFF', ["'" . $match[1] . "'", $arguments[1], $arguments[2]]) . ' AS INTEGER)';
+    }
+
+    /** Whole days: a number is rounded, and a text is cut. A date without a time stays so. */
+    private static function addDays(string $date, string $sign, string $days): string
+    {
+        $move = "$sign(CASE TYPEOF($days) WHEN 'text' THEN CAST($days AS INTEGER) ELSE CAST(ROUND($days) AS INTEGER) END) || ' DAY'";
+
+        return "CASE WHEN LENGTH($date) = 10 THEN DATE($date, $move) ELSE DATETIME($date, $move) END";
     }
 
     private static function dateFormat(string $date, string $format): string

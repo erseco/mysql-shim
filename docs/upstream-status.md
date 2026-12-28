@@ -1,35 +1,60 @@
 # What is waiting upstream
 
 Upstream is [WordPress/sqlite-database-integration](https://github.com/WordPress/sqlite-database-integration).
-This library installs its release 3.2.1. A patch leaves `bin/patch-translator.php`
-when a release has the fix and the library moves to it.
+This library installs its release 3.2.1, and [stays on it for now](adr/0002-stay-on-the-pinned-translator.md). A patch leaves
+`bin/patch-translator.php` when a release has the fix and the library moves to it.
 
-Checked on 2026-12-27 against trunk `13cf432`: every patch still applies there, and none is unnecessary yet.
+Checked on 2026-12-27 against trunk `13cf432`: none of the 28 patches is unnecessary there. Each one makes tests fail when it is
+left out.
 
-**Before moving to the release after 3.2.1**, take the rewriting of `GROUP_CONCAT(x SEPARATOR s)` out of `Rewriter` in the
-same commit. That release translates it ([#637](https://github.com/WordPress/sqlite-database-integration/pull/637)), and reads
-the `GROUP_CONCAT(x, s)` that `Rewriter` writes as two values: `1/2` becomes `1/,2/`, without an error. The rewriting of
-`GROUP_CONCAT(DISTINCT x SEPARATOR s)` has to stay, because upstream refuses it.
+## Before moving to the release after 3.2.1
 
-| Patch | Effect without it | Upstream |
-|---|---|---|
-| `update-with-outer-join`, `update-list-source`, `update-list-value` | `UPDATE … JOIN … USING` writes every row; outer joins skip rows | [#681](https://github.com/WordPress/sqlite-database-integration/pull/681), open, by us |
-| `month-arithmetic` | January 31 plus a month is March 2 | [#683](https://github.com/WordPress/sqlite-database-integration/pull/683), open, by us |
-| `auto-increment-name` | `SELECT AUTO_INCREMENT FROM information_schema.TABLES` fails | [#684](https://github.com/WordPress/sqlite-database-integration/pull/684), open, by us |
-| `having-without-group-by` | Rows are lost, or an error | [#682](https://github.com/WordPress/sqlite-database-integration/issues/682), reported by us |
-| `drop-table-constraints` | A dropped table cannot be created again | [#645](https://github.com/WordPress/sqlite-database-integration/pull/645), open |
-| `trim-function` | `TRIM(LEADING 'x' FROM y)` fails | [#588](https://github.com/WordPress/sqlite-database-integration/pull/588), open |
-| `update-join-condition`, `show-index-condition`, `show-condition` | `UPDATE … JOIN … WHERE a OR b` changes rows that do not match the join; `SHOW COLUMNS … WHERE a OR b` lists other tables | [#675](https://github.com/WordPress/sqlite-database-integration/pull/675), open; taken from commit `d93b8de` |
-| `delete-with-alias`, `delete-tables`, `delete-with-one-alias` | `DELETE a FROM t AS a` fails; with the same alias in a subquery, rows of the wrong table are deleted; `DELETE FROM t x` fails | [#665](https://github.com/WordPress/sqlite-database-integration/pull/665), open; the last two taken from commit `a2e4edb` |
-| `binary-column-collation`, `table-collation`, `column-default-collation` | `_bin` columns ignore case | [#456](https://github.com/WordPress/sqlite-database-integration/issues/456), no PR |
-| `substring-function` | Position 0 and some negative positions give other text | Not reported yet |
-| `insert-value-count`, `insert-query-value-count` | `INSERT INTO t (a) VALUES (1, 2)` stores the row and drops the 2 | [#688](https://github.com/WordPress/sqlite-database-integration/pull/688), open, by us; taken from commit `5f0792e` |
-| `show-create-collation` | `SHOW CREATE TABLE` leaves out `COLLATE utf8mb4_bin`, and a renamed table loses it | Not reported yet |
-| `function-calls`, `keyword-function-calls` | Hooks for `Calls`, the functions that upstream lacks | Partly in open PRs, such as [#583](https://github.com/WordPress/sqlite-database-integration/pull/583) |
-| `empty-information-schema-tables` | Tables such as `VIEWS` do not exist | Not reported yet |
-| `translator-speed.diff` | The same answers, more slowly: parsing takes most of the time of a simple statement | [#667](https://github.com/WordPress/sqlite-database-integration/pull/667), merged after 3.2.1, and three drafts in our fork: [4](https://github.com/erseco/sqlite-database-integration/pull/4), [5](https://github.com/erseco/sqlite-database-integration/pull/5) and [6](https://github.com/erseco/sqlite-database-integration/pull/6) |
+In the same commit, because an old rewriting gives wrong answers there without an error:
 
-Outside the patches:
+1. In `Rewriter`, stop rewriting `GROUP_CONCAT()` without `DISTINCT`. That release translates `SEPARATOR` and several values
+   ([#637](https://github.com/WordPress/sqlite-database-integration/pull/637)), and reads the `GROUP_CONCAT(x, s)` that `Rewriter` writes as two values: `1/2` becomes `1/,2/`. The rewriting of
+   `GROUP_CONCAT(DISTINCT x SEPARATOR s)` has to stay, because upstream refuses it.
+2. In `Accents::order()`, add `SEPARATOR` to the words that end an `ORDER BY`: `LIMIT|FOR|LOCK`, and an `S` next to `FL`. Without
+   it, `GROUP_CONCAT(name ORDER BY name SEPARATOR ';')` gives `beto;zoe;álvaro`, and MySQL `álvaro;beto;zoe`.
+3. Change the texts that `RewriterTest` expects of `GROUP_CONCAT()`.
+4. Make `translator-speed.diff` again. Its pieces 4, 6, 7, 9 and 10 do not find their text on trunk, because [#667](https://github.com/WordPress/sqlite-database-integration/pull/667) changed it.
+5. Pin by checksum: trunk still says that it is version 3.2.1.
+
+With these changes the suite passes on trunk, and the recorded sessions of the three applications (245,380 statements) get the
+same answers as on 3.2.1. On 3.2.1 itself, steps 1 and 2 are wrong.
+
+## The patches
+
+- **Upstream**: an open pull request has the fix. The patch goes with the release that has it.
+- **Keep**: a fix for everybody that nobody has proposed yet.
+- **Adapter**: it calls a class of this library, or is about what only this library has. It stays.
+
+| Patch | Effect without it | Class | Upstream |
+|---|---|---|---|
+| `update-with-outer-join`, `update-list-source`, `update-list-value` | `UPDATE … JOIN … USING` writes every row; outer joins skip rows | Upstream | [#681](https://github.com/WordPress/sqlite-database-integration/pull/681), by us. When several rows match, it stores the last one, and the servers the first: change that before, or one test fails |
+| `month-arithmetic` | January 31 plus a month is March 2 | Upstream | [#683](https://github.com/WordPress/sqlite-database-integration/pull/683), by us |
+| `auto-increment-name` | `SELECT AUTO_INCREMENT FROM information_schema.TABLES` fails | Upstream | [#684](https://github.com/WordPress/sqlite-database-integration/pull/684), by us |
+| `insert-value-count`, `insert-query-value-count` | `INSERT INTO t (a) VALUES (1, 2)` stores the row and drops the 2 | Upstream | [#688](https://github.com/WordPress/sqlite-database-integration/pull/688), by us; taken from commit `5f0792e` |
+| `table-collation`, `column-default-collation`, `show-create-collation` | A table takes the collation of its first column, and its columns do not take the one of the table; `SHOW CREATE TABLE` leaves out `COLLATE utf8mb4_bin`, and a renamed table loses it | Upstream | [#689](https://github.com/WordPress/sqlite-database-integration/pull/689), by us |
+| `drop-table-constraints` | A dropped table cannot be created again | Upstream | [#645](https://github.com/WordPress/sqlite-database-integration/pull/645) |
+| `update-join-condition`, `show-index-condition`, `show-condition` | `UPDATE … JOIN … WHERE a OR b` changes rows that do not match the join; `SHOW INDEX` and `SHOW COLUMNS … WHERE a OR b` list other tables | Upstream | [#675](https://github.com/WordPress/sqlite-database-integration/pull/675); taken from commit `d93b8de` |
+| `delete-with-alias`, `delete-tables`, `delete-with-one-alias` | `DELETE a FROM t AS a` fails; with the same alias in a subquery, rows of the wrong table are deleted; `DELETE FROM t x` fails | Upstream | [#665](https://github.com/WordPress/sqlite-database-integration/pull/665); the last two taken from commit `a2e4edb` |
+| `binary-column-collation` | `_bin` columns ignore case, also in unique keys | Keep | [#456](https://github.com/WordPress/sqlite-database-integration/issues/456), planned, no pull request |
+| `having-without-group-by` | Rows are lost, or an error | Keep | [#682](https://github.com/WordPress/sqlite-database-integration/issues/682), reported by us |
+| `column-key` | The first column of a unique key with several columns has the `COLUMN_KEY` `UNI`, and not `MUL` | Keep | Not reported yet |
+| `add-date-function` | `ADDDATE()` and `SUBDATE()` with an `INTERVAL` are syntax errors | Keep | Not reported yet |
+| `add-column-implicit-default` | `ALTER TABLE t ADD x INT NOT NULL` fails when the table has rows. The servers give them 0 | Keep | Not reported yet |
+| `function-calls`, `keyword-function-calls` | Hooks for `Calls`, the functions that upstream lacks or gets wrong | Adapter | Partly in open pull requests, such as [#583](https://github.com/WordPress/sqlite-database-integration/pull/583) |
+| `trim-function` | `TRIM(LEADING 'x' FROM y)` fails | Adapter | [#588](https://github.com/WordPress/sqlite-database-integration/pull/588), conflicts with trunk |
+| `substring-function` | Position 0 and some negative positions give other text | Adapter | Not reported yet |
+| `geometry-types` | Two different points are equal, as in a text column | Adapter | No geometry functions there |
+| `empty-information-schema-tables` | Tables such as `VIEWS` do not exist | Adapter | Not reported yet |
+| `translator-speed.diff`, 15 pieces | The same answers, more slowly: parsing takes most of the time of a simple statement | Speed | [#667](https://github.com/WordPress/sqlite-database-integration/pull/667), merged after 3.2.1, and three drafts in our fork: [4](https://github.com/erseco/sqlite-database-integration/pull/4), [5](https://github.com/erseco/sqlite-database-integration/pull/5) and [6](https://github.com/erseco/sqlite-database-integration/pull/6) |
+
+**17 of the 28 go** when a release has the eight open pull requests, and 11 stay: 6 adapters and 5 fixes, 82 lines added and 15
+removed. Each of the eight was tried on trunk without our patch: only #681 changes a result.
+
+## Outside the patches
 
 | Code here | Upstream |
 |---|---|

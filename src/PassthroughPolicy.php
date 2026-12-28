@@ -43,13 +43,17 @@ final class PassthroughPolicy
         'EXISTS' => true, 'FROM' => true, 'HAVING' => true, 'IN' => true, 'JOIN' => true, 'NOT' => true,
         'ON' => true, 'OR' => true, 'SELECT' => true, 'THEN' => true, 'UNION' => true, 'USING' => true,
         'VALUES' => true, 'WHEN' => true, 'WHERE' => true,
-        'ABS' => true, 'AVG' => true, 'COALESCE' => true, 'COUNT' => true, 'IFNULL' => true,
-        'LOWER' => true, 'LTRIM' => true, 'MAX' => true, 'MIN' => true, 'MYSQL_AVG_DOUBLE' => true, 'MYSQL_COMPARE' => true, 'MYSQL_EXACT' => true, 'MYSQL_FOLD' => true, 'MYSQL_SUM_DOUBLE' => true, 'NULLIF' => true,
+        'ABS' => true, 'AVG' => true, 'COALESCE' => true, 'CONCAT' => true, 'COUNT' => true, 'IFNULL' => true,
+        'LOWER' => true, 'LTRIM' => true, 'MAX' => true, 'MIN' => true, 'MYSQL_AVG_DOUBLE' => true, 'MYSQL_COMPARE' => true, 'MYSQL_EXACT' => true, 'MYSQL_FOLD' => true, 'MYSQL_POSITION' => true, 'MYSQL_SUM_DOUBLE' => true, 'NULLIF' => true,
         'QUOTE' => true, 'REPLACE' => true, 'RTRIM' => true, 'SUBSTR' => true, 'SUBSTRING' => true,
         'SUM' => true, 'TRIM' => true, 'UPPER' => true,
     ];
 
     private const IDENTIFIER = '`?([A-Za-z0-9_$]+)`?';
+
+    /** In the statement for SQLite: a string or a quoted name, and a group that may have them inside. */
+    private const QUOTED = '\'[^\']*+(?:\'\'[^\']*+)*+\'|`[^`]*+`';
+    private const GROUP = '(\((?:[^()\'`]++|' . self::QUOTED . '|(?1))*+\))';
 
     /**
      * The statement kind when the statement may run on SQLite unchanged, or null.
@@ -77,6 +81,38 @@ final class PassthroughPolicy
         }
 
         return $kind;
+    }
+
+    /**
+     * CONCAT() as the translator writes it, see Calls. SQLite has a function with that name since 3.44, and there NULL
+     * is an empty text.
+     *
+     * @param array<string, string> $names What each call was, by what it is now: a column without an alias has it for a name.
+     *
+     * @return string|null Null for what has to go to the translator: an argument that is missing, which is an error, only
+     *                     one, which stays the number that it is, or two calls that would have the same name.
+     */
+    public static function concatenated(string $sqlite, array &$names = []): ?string
+    {
+        if (stripos($sqlite, 'CONCAT') === false) {
+            return $sqlite;
+        }
+        $isKnown = true;
+        $written = preg_replace_callback('~' . self::QUOTED . '|\bCONCAT\s*' . self::GROUP . '~i', static function (array $m) use (&$names, &$isKnown): string {
+            if (!isset($m[1])) {
+                return $m[0];
+            }
+            preg_match_all('~(?:^|,)((?:' . self::QUOTED . '|(\((?:[^()\'`]++|' . self::QUOTED . '|(?2))*+\))|[^()\'`,])*+)~', substr($m[1], 1, -1), $found);
+            $arguments = array_map(static fn (string $argument): ?string => trim($argument) === '' ? null : self::concatenated($argument), $found[1]);
+            $isKnown = $isKnown && count($arguments) > 1 && !in_array(null, $arguments, true);
+            $written = '((' . implode(') || (', $arguments) . '))';
+            // Two that are not written in the same way, as concat(a, b) and CONCAT(a, b), have two names.
+            $isKnown = $isKnown && ($names[$written] ??= $m[0]) === $m[0];
+
+            return $written;
+        }, $sqlite);
+
+        return $isKnown ? $written : null;
     }
 
     /**

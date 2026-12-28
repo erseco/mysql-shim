@@ -65,6 +65,7 @@ final class SchemaChangesTest extends TestCase
     public static function rebuilds(): iterable
     {
         yield 'add a column' => ['ALTER TABLE p ADD COLUMN extra INT DEFAULT NULL'];
+        yield 'add a column that is never null' => ['ALTER TABLE p ADD COLUMN extra INT NOT NULL AFTER id'];
         yield 'change a type' => ['ALTER TABLE p CHANGE n n VARCHAR(190) NOT NULL'];
         yield 'add an index' => ['ALTER TABLE p ADD INDEX n_idx (n)'];
         yield 'convert the character set' => ['ALTER TABLE p CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'];
@@ -116,6 +117,61 @@ final class SchemaChangesTest extends TestCase
 
             self::assertSame([[$rows]], self::rows($engine, 'SELECT COUNT(*) FROM p'), $sql);
         }
+    }
+
+    public function testANewColumnThatIsNeverNullHasNoDefaultForTheNextRow(): void
+    {
+        $engine = self::family();
+        $engine->query("ALTER TABLE lone ADD flag TINYINT(1) NOT NULL AFTER id, ADD kind ENUM('it''s','b') NOT NULL");
+
+        self::assertSame([[1, 0, "it's"], [2, 0, "it's"]], self::rows($engine, 'SELECT id, flag, kind FROM lone ORDER BY id'));
+        self::assertSame([['flag', 'NO', null], ['kind', 'NO', null]], array_map(
+            static fn (array $column): array => [$column[0], $column[2], $column[4]],
+            self::rows($engine, "SHOW COLUMNS FROM lone WHERE Field IN ('flag', 'kind')"),
+        ));
+        try {
+            $engine->query('INSERT INTO lone (id) VALUES (3)');
+            self::fail('A row without a value for the column must be refused.');
+        } catch (QueryException $e) {
+            // Like a column that was there from the start.
+            self::assertSame('NOT NULL constraint failed: lone.flag', $e->getMessage());
+        }
+    }
+
+    /** @return iterable<string, array{string, int}> */
+    public static function impossibleColumns(): iterable
+    {
+        yield 'a unique one, in two rows' => ['ALTER TABLE lone ADD extra INT NOT NULL UNIQUE', 1062];
+        yield 'a date, which cannot be zero' => ['ALTER TABLE lone ADD n INT NOT NULL, ADD extra DATE NOT NULL', 1292];
+        yield 'a geometry, which has no default' => ['ALTER TABLE lone ADD extra POINT NOT NULL', 1048];
+        yield 'a parent that does not exist' => ['ALTER TABLE lone ADD extra INT NOT NULL, ADD CONSTRAINT f FOREIGN KEY (extra) REFERENCES p (id)', 1452];
+    }
+
+    #[DataProvider('impossibleColumns')]
+    public function testANewColumnThatTheRowsCannotHaveChangesNothing(string $alter, int $errno): void
+    {
+        $engine = self::family();
+        try {
+            $engine->query($alter);
+            self::fail('The rows cannot have the new column.');
+        } catch (QueryException $e) {
+            self::assertSame($errno, $e->errno);
+        }
+
+        self::assertSame([[1, 1], [2, 99]], self::rows($engine, 'SELECT * FROM lone ORDER BY id'));
+        $engine->query('ALTER TABLE lone ADD extra INT NOT NULL');
+        self::assertSame([[1, 0], [2, 0]], self::rows($engine, 'SELECT id, extra FROM lone ORDER BY id'));
+        self::assertFamilyIsWhole($engine);
+    }
+
+    public function testATemporaryTableGetsANewColumnThatIsNeverNull(): void
+    {
+        $engine = self::family();
+        $engine->query('CREATE TEMPORARY TABLE lone (id INT)');
+        $engine->query('INSERT INTO lone VALUES (7)');
+        $engine->query('ALTER TABLE lone ADD extra VARCHAR(5) NOT NULL');
+
+        self::assertSame([[7, '']], self::rows($engine, 'SELECT id, extra FROM lone'));
     }
 
     public function testAChangeThatFailsLeavesTheForeignKeysOn(): void

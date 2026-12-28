@@ -210,9 +210,10 @@ final class FunctionsTest extends TestCase
     {
         $match = static fn (string $query, string $mode, string ...$columns): float => Functions::fulltextMatch($query, $mode, ...$columns);
 
-        // Natural language: any word, counted, whatever the case; words match from their start.
+        // Natural language: any whole word, counted, whatever the case.
         self::assertSame(1.0, $match('whales', 'NATURAL', 'First item about Whales'));
-        self::assertSame(2.0, $match('WHALE', 'NATURAL', 'whales', 'and a whale'));
+        self::assertSame(1.0, $match('WHALE', 'NATURAL', 'whales', 'and a whale'));
+        self::assertSame(0.0, $match('whale*', 'NATURAL', 'whales'));
         self::assertSame(0.0, $match('hales', 'NATURAL', 'whales'));
         self::assertSame(1.0, $match('ñandú', 'NATURAL', 'Second item about ÑANDÚ birds'));
         self::assertSame(2.0, $match('birds  whales', 'NATURAL', 'whales, birds'));
@@ -220,7 +221,24 @@ final class FunctionsTest extends TestCase
         self::assertSame(0.0, $match('', 'NATURAL', 'whales'));
         self::assertSame(0.0, $match('+ - ""', 'BOOLEAN', 'whales'));
         self::assertSame(1.0, $match("o'neil", 'NATURAL', "Mr O'Neil"));
-        self::assertSame(1.0, $match('a.b', 'NATURAL', 'x b'));
+        self::assertSame(1.0, $match('l’hora', 'NATURAL', "l'hora l'any"));
+        self::assertSame(1.0, $match('snake_case', 'NATURAL', 'snake_case snake'));
+        // What is not in the index of InnoDB: words with less than three letters or more than 84, and stop words.
+        self::assertSame(0.0, $match('a.b xy', 'NATURAL', 'x b xy'));
+        self::assertSame(1.0, $match('año', 'NATURAL', 'ano'));
+        self::assertSame(1.0, $match(str_repeat('ñ', 84), 'NATURAL', str_repeat('n', 84)));
+        self::assertSame(0.0, $match(str_repeat('n', 85), 'NATURAL', str_repeat('n', 85)));
+        self::assertSame(1.0, $match('casa de la villa', 'NATURAL', 'casa de la plaza, desde lagos'));
+        foreach (['about', 'are', 'com', 'for', 'from', 'how', 'that', 'the', 'this', 'was', 'what', 'when', 'where', 'who', 'will', 'with', 'und', 'www'] as $stop) {
+            self::assertSame(0.0, $match($stop . ' ' . strtoupper($stop), 'NATURAL', $stop), $stop);
+            self::assertSame(1.0, $match($stop . 'x', 'NATURAL', $stop . 'x'), $stop);
+        }
+        // The accents do not count on either side, nor do marks of their own.
+        self::assertSame(1.0, $match('cancion', 'NATURAL', 'Canción'));
+        self::assertSame(1.0, $match('CANCIÓN', 'NATURAL', 'cancion'));
+        self::assertSame(1.0, $match("cancio\u{301}n", 'NATURAL', 'Canción'));
+        self::assertSame(1.0, $match('canción', 'NATURAL', "Cancio\u{301}n"));
+        self::assertSame(1.0, $match('العربية', 'NATURAL', 'العَرَبِيَّة'));
         // Boolean mode.
         self::assertSame(2.0, $match('+whales birds', 'BOOLEAN', 'whales and birds'));
         self::assertSame(1.0, $match('+whales birds', 'BOOLEAN', 'whales only'));
@@ -233,12 +251,50 @@ final class FunctionsTest extends TestCase
         self::assertSame(0.0, $match('+"whales about"', 'BOOLEAN', 'item about whales'));
         self::assertSame(1.0, $match('"" whales', 'BOOLEAN', 'whales'));
         self::assertSame(1.0, $match('-birds whales', 'BOOLEAN', 'whales'));
-        self::assertSame(0.0, $match('"a.b"', 'BOOLEAN', 'axb'));
-        self::assertSame(1.0, $match('"a.b"', 'BOOLEAN', 'see a.b here'));
-        self::assertSame(1.0, $match('"c++ (x)"', 'BOOLEAN', 'about C++ (X)'));
+        self::assertSame(1.0, $match('wh*', 'BOOLEAN', 'a whale'));
+        self::assertSame(0.0, $match('hale*', 'BOOLEAN', 'whales'));
+        self::assertSame(1.0, $match('+birds* -whal', 'BOOLEAN', 'birdsong whales'));
+        self::assertSame(3.0, $match('+casa plaza', 'BOOLEAN', 'casa plaza casa'));
+        // A required word that is not in the index finds nothing, and an excluded one changes nothing.
+        self::assertSame(0.0, $match('+the whale', 'BOOLEAN', 'the whale'));
+        // With an accent it is another word, that "the" finds too.
+        self::assertSame(1.0, $match('thé', 'NATURAL', 'the THÉ'));
+        self::assertSame(1.0, $match('the', 'NATURAL', 'the thé'));
+        self::assertSame(2.0, $match('+thé +vert', 'BOOLEAN', 'thé vert'));
+        self::assertSame(0.0, $match('-thé vert', 'BOOLEAN', 'thé vert'));
+        self::assertSame(1.0, $match('-thé vert', 'BOOLEAN', 'vert the'));
+        self::assertSame(1.0, $match('the*', 'BOOLEAN', 'the thé'));
+        self::assertSame(1.0, $match('th*', 'BOOLEAN', 'the thé'));
+        self::assertSame(1.0, $match('"thé vert"', 'BOOLEAN', 'thé vert'));
+        self::assertSame(0.0, $match('"thé vert"', 'BOOLEAN', 'vert the'));
+        self::assertSame(1.0, $match('"the vert"', 'BOOLEAN', 'vert the'));
+        self::assertSame(1.0, $match('-the whale', 'BOOLEAN', 'the whale'));
+        self::assertSame(1.0, $match('+"" whale', 'BOOLEAN', 'whale'));
+        // A phrase: whole words, whatever is between them, in one column.
+        self::assertSame(1.0, $match('"casa. grande"', 'BOOLEAN', 'casa, GRANDE'));
+        self::assertSame(0.0, $match('"casa grande"', 'BOOLEAN', 'casagrande'));
+        self::assertSame(0.0, $match('"casa grande"', 'BOOLEAN', 'casa muy grande'));
+        self::assertSame(0.0, $match('"casa grand"', 'BOOLEAN', 'casa grande'));
+        self::assertSame(0.0, $match('"asa grande"', 'BOOLEAN', 'casa grande'));
+        self::assertSame(0.0, $match('"casa grande"', 'BOOLEAN', 'casa', 'grande'));
+        self::assertSame(1.0, $match('"casa grande"', 'NATURAL', 'casa grande'));
+        // Only its first words may be missing in the index.
+        self::assertSame(0.0, $match('"a.b"', 'BOOLEAN', 'see a.b here'));
+        self::assertSame(1.0, $match('"en xx siglo xv"', 'BOOLEAN', 'del siglo XV'));
+        self::assertSame(0.0, $match('"siglo xx"', 'BOOLEAN', 'del siglo XV'));
+        self::assertSame(0.0, $match('"casa en la villa"', 'BOOLEAN', 'casa de la villa'));
+        // The same words in the other mode, one query after the other.
+        self::assertSame(2.0, $match('+casa -villa', 'NATURAL', 'casa, villa'));
+        self::assertSame(0.0, $match('+casa -villa', 'BOOLEAN', 'casa, villa'));
         // NULL columns are empty; it is reachable from SQL.
-        self::assertSame(1.0, Functions::fulltextMatch('a', 'NATURAL', null, 'a'));
-        self::assertSame(0.0, Functions::fulltextMatch('a', 'NATURAL', null));
+        self::assertSame(1.0, Functions::fulltextMatch('abc', 'NATURAL', null, 'abc'));
+        // MySQL and MariaDB do not agree when every part before the star is too short.
+        self::assertSame(1.0, Functions::fulltextMatch("o'br*", 'BOOLEAN', "O'Brien"));
+        self::assertSame(0.0, Functions::fulltextMatch("o'br*", 'BOOLEAN', 'brown'));
+        // An application that cuts the text by bytes.
+        self::assertSame(1.0, Functions::fulltextMatch("casa canci\xC3", 'NATURAL', 'casa cancion'));
+        self::assertSame(1.0, Functions::fulltextMatch('casa', 'NATURAL', "casa canci\xC3"));
+        self::assertSame(0.0, Functions::fulltextMatch('abc', 'NATURAL', null));
         self::assertSame(2.0, self::value("fulltext_match('item', 'NATURAL', 'An item', NULL, 'item two')"));
     }
 
@@ -348,5 +404,34 @@ final class FunctionsTest extends TestCase
         } finally {
             date_default_timezone_set($zone);
         }
+    }
+
+    /** @return iterable<array{string|null, string|null, 2?: string}> A value of the list, or a number that was written, and its number. */
+    public static function positionProvider(): iterable
+    {
+        yield from [['b', '1'], ['A', '2'], ['a ', '2'], ['10', '3'], ['2', '2'], ['7', '7'], ['2.6', '2'], ['q', '0'], ['', '0'], [null, null]];
+        yield from [['x', '1', "set('x','y','z')"], ['Z,x', '5', "set('x','y','z')"], ['x,x,y', '3', "set('x','y','z')"], ['', '0', "set('x','y','z')"], ['6', '6', "set('x','y','z')"], ['x,q', '0', "set('x','y','z')"]];
+        // As it is written, before the case and the accents.
+        yield from [['a', '1', "set('a','A')"], ['A', '2', "set('a','A')"], ['a,A', '3', "set('a','A')"], ['Á', '1', "enum('a','á')"], ['á', '2', "enum('a','á')"], ["it's", '2', "enum('','it''s')"], ['', '1', "enum('','it''s')"]];
+        yield ['m40', '549755813888', "set('" . implode("','", array_map(static fn (int $i): string => 'm' . $i, range(1, 40))) . "')"];
+    }
+
+    #[DataProvider('positionProvider')]
+    public function testThePositionOfAValue(?string $value, ?string $position, string $list = "enum('b','a','10')"): void
+    {
+        self::assertSame($position, Functions::position($value, $list));
+    }
+
+    /** @return iterable<array{string, bool}> Whether a number that is written may be another value. */
+    public static function ambiguousProvider(): iterable
+    {
+        yield from [["enum('0','1')", true], ["enum('2','x')", true], ["set('2','1')", true], ["set('a','b','7')", true], ["set('a','3')", true]];
+        yield from [["enum('b','a')", false], ["enum('1','2','3')", false], ["enum('b','a','10')", false], ["enum('0','x')", false], ["set('1','2')", false], ["set('a','4')", false], ["set('a','b','8')", false], ["enum('x','01')", false]];
+    }
+
+    #[DataProvider('ambiguousProvider')]
+    public function testAListWithNumbers(string $list, bool $isAmbiguous): void
+    {
+        self::assertSame($isAmbiguous, Functions::isAmbiguous($list));
     }
 }

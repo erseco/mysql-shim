@@ -93,6 +93,18 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t\t?? \$this->translate_sequence( \$node->get_children() );\n\t\t}\n\t}\n\n"
             . "\t/**\n\t * Translate MySQL date arithmetic",
     ],
+    // ADDDATE() and SUBDATE() with an INTERVAL are other names of DATE_ADD() and DATE_SUB(). With a number, see Calls.
+    'add-date-function' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\tcase WP_MySQL_Lexer::DATE_SUB_SYMBOL:\n\t\t\t\t\$nodes = \$node->get_child_nodes();\n\t\t\t\treturn \$this->translate_interval_arithmetic(\n"
+            . "\t\t\t\t\t\$this->translate( \$nodes[0] ),\n\t\t\t\t\tarray( array( WP_MySQL_Lexer::DATE_SUB_SYMBOL === \$child->id, \$nodes[1], \$nodes[2] ) )\n",
+        'to' => "\t\t\tcase WP_MySQL_Lexer::DATE_SUB_SYMBOL:\n"
+            . "\t\t\t// mysql-shim: add-date-function.\n"
+            . "\t\t\tcase WP_MySQL_Lexer::ADDDATE_SYMBOL:\n\t\t\tcase WP_MySQL_Lexer::SUBDATE_SYMBOL:\n"
+            . "\t\t\t\t\$nodes = \$node->get_child_nodes();\n\t\t\t\treturn \$this->translate_interval_arithmetic(\n"
+            . "\t\t\t\t\t\$this->translate( \$nodes[0] ),\n"
+            . "\t\t\t\t\tarray( array( in_array( \$child->id, array( WP_MySQL_Lexer::DATE_SUB_SYMBOL, WP_MySQL_Lexer::SUBDATE_SYMBOL ), true ), \$nodes[1], \$nodes[2] ) )\n",
+    ],
     // TRIM(LEADING 'x' FROM y), which upstream passes on to SQLite as it is.
     'trim-function' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
@@ -150,6 +162,16 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t}\n"
             . "\t\t\t}\n"
             . "\t\t}\n",
+    ],
+    // Upstream says UNI for the first column of any unique key. With several columns, its values can repeat: it is MUL.
+    'column-key' => [
+        'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
+        'from' => "\t\t\t\t\t\t\tWHEN MAX(s.non_unique = 0 AND s.seq_in_index = 1) THEN 'UNI'\n",
+        'to' => "\t\t\t\t\t\t\t-- mysql-shim: column-key.\n"
+            . "\t\t\t\t\t\t\tWHEN MAX(s.non_unique = 0 AND s.seq_in_index = 1 AND NOT EXISTS (\n"
+            . "\t\t\t\t\t\t\t\tSELECT 1 FROM \" . \$this->connection->quote_identifier( \$statistics_table_name ) . \" AS o\n"
+            . "\t\t\t\t\t\t\t\tWHERE o.table_schema = s.table_schema AND o.table_name = s.table_name AND o.index_name = s.index_name AND o.seq_in_index = 2\n"
+            . "\t\t\t\t\t\t\t)) THEN 'UNI'\n",
     ],
     // Upstream turns UPDATE with joins into UPDATE ... FROM with every join condition in WHERE.
     // That leaves out the rows an outer join would add, and a condition written with USING.
@@ -343,6 +365,35 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t\$shim_rows = \$node->get_first_child_node( 'insertValues' )->get_first_child_node( 'valueList' )->get_child_nodes( 'values' );\n"
             . "\t\t\t\t\\MysqlShim\\Calls::checkValueCounts( array_map( array( \\MysqlShim\\Calls::class, 'countValues' ), \$shim_rows ), count( \$insert_list ) );\n"
             . "\t\t\t}\n",
+    ],
+    // Upstream leaves a new column out when it copies the rows of a table that changes. When it is NOT NULL and
+    // has no default, the rows that are already there get the implicit default of its type.
+    'add-column-implicit-default' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$select_list[] = \$value;\n\t\t}\n",
+        'to' => "\t\t\t\$select_list[] = \$value;\n\t\t}\n"
+            . "\t\t// mysql-shim: add-column-implicit-default.\n"
+            . "\t\t\$shim_known   = array_change_key_case( array_flip( \$column_map ) );\n"
+            . "\t\t\$shim_columns = \$this->execute_sqlite_query(\n"
+            . "\t\t\tsprintf(\n"
+            . "\t\t\t\t'SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE FROM %s WHERE table_schema = ? AND table_name = ?'\n"
+            . "\t\t\t\t. \" AND IS_NULLABLE = 'NO' AND COLUMN_DEFAULT IS NULL AND EXTRA <> 'auto_increment'\",\n"
+            . "\t\t\t\t\$this->quote_sqlite_identifier( \$columns_table )\n"
+            . "\t\t\t),\n"
+            . "\t\t\tarray( \$this->get_saved_db_name( \$this->main_db_name ), \$table_name )\n"
+            . "\t\t)->fetchAll( PDO::FETCH_NUM );\n"
+            . "\t\tforeach ( \$shim_columns as list( \$shim_name, \$shim_type, \$shim_full_type ) ) {\n"
+            . "\t\t\t\$shim_default = 'enum' === \$shim_type\n"
+            . "\t\t\t\t? str_replace( \"''\", \"'\", preg_replace( \"~^enum\\\\('((?:[^']|'')*+)'.*~is\", '\$1', \$shim_full_type ) )\n"
+            . "\t\t\t\t: self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$shim_type ] ?? null;\n"
+            . "\t\t\tif ( null === \$shim_default || isset( \$shim_known[ strtolower( \$shim_name ) ] ) ) {\n"
+            . "\t\t\t\tcontinue;\n"
+            . "\t\t\t}\n"
+            . "\t\t\t\$shim_default  = \$this->quote_sqlite_value( \$shim_default );\n"
+            . "\t\t\t\$column_map[]  = \$shim_name;\n"
+            . "\t\t\t// The SQL mode decides whether a date may be zero. MySQL does not ask it for a TIMESTAMP.\n"
+            . "\t\t\t\$select_list[] = 'timestamp' === \$shim_type ? \$shim_default : \$this->cast_value_for_saving( \$shim_type, \$shim_default );\n"
+            . "\t\t}\n",
     ],
     // Upstream turns the word into AUTOINCREMENT everywhere, so a column with that name, such as the
     // one of information_schema.TABLES, is not found.

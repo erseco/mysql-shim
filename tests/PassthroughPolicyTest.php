@@ -28,6 +28,7 @@ final class PassthroughPolicyTest extends TestCase
         yield 'datetime' => ["SELECT * FROM t WHERE d = '2024-01-05 10:20:30' OR d = '0000-00-00 00:00:00'", 'SELECT'];
         yield 'comparison made by our function' => ["SELECT * FROM t WHERE mysql_compare(quote(a), '5') > 0", 'SELECT'];
         yield 'string functions' => ["SELECT SUBSTR(a, 1, 2), SUBSTRING(a, 2), REPLACE(a, 'x', 'y'), TRIM(a), LTRIM(a), RTRIM(a) FROM t", 'SELECT'];
+        yield 'texts that are joined' => ["SELECT CONCAT(a, ':', COALESCE(b, 'x')) FROM t", 'SELECT'];
         yield 'subquery and in list' => ['SELECT * FROM t WHERE id IN (1, 2) AND EXISTS (SELECT 1 FROM u WHERE u.t = t.id) AND NOT (a = 1 OR (b = 2))', 'SELECT'];
         yield 'derived table and join' => ['SELECT x.id FROM (SELECT id FROM t) x JOIN u ON (u.id = x.id) LEFT JOIN v USING (id)', 'SELECT'];
         yield 'case expression' => ['SELECT CASE WHEN (a = 1) THEN (2) ELSE (3) END FROM t ORDER BY (a), b DESC', 'SELECT'];
@@ -50,6 +51,31 @@ final class PassthroughPolicyTest extends TestCase
         yield 'delete' => ['DELETE FROM mdl_user WHERE id = 5', 'DELETE'];
         yield 'delete everything' => ['DELETE FROM mdl_user', 'DELETE'];
         yield 'trailing semicolon' => ['SELECT 1;', 'SELECT'];
+    }
+
+    /** @return iterable<string, array{string, string|null}> */
+    public static function concatenationProvider(): iterable
+    {
+        yield 'two' => ['SELECT CONCAT(a, b) AS c', 'SELECT ((a) || ( b)) AS c'];
+        yield 'three' => ['SELECT concat (a, 1,`b`)', 'SELECT ((a) || ( 1) || (`b`))'];
+        yield 'only one, which stays a number' => ['SELECT CONCAT(a)', null];
+        yield 'only one inside another' => ['SELECT CONCAT(b, CONCAT(a))', null];
+        yield 'only one before a right one' => ['SELECT CONCAT(a), CONCAT(a, b)', null];
+        yield 'the same one twice' => ['SELECT CONCAT(a, b), CONCAT(a, b)', 'SELECT ((a) || ( b)), ((a) || ( b))'];
+        yield 'the same one with two names' => ['SELECT concat(a, b), CONCAT(a, b)', null];
+        yield 'none' => ['SELECT CONCAT()', null];
+        yield 'the first is missing' => ['SELECT CONCAT(,a)', null];
+        yield 'the last is missing' => ['SELECT CONCAT(a, )', null];
+        yield 'one in the middle is missing' => ['SELECT CONCAT(a,,b)', null];
+        yield 'a string with all that could confuse it' => ["SELECT CONCAT(a, 'it''s (, `) CONCAT(1, 2)', `b,(`)", "SELECT ((a) || ( 'it''s (, `) CONCAT(1, 2)') || ( `b,(`))"];
+        yield 'one inside another' => ["SELECT CONCAT(CONCAT(a, 1), COALESCE(b, ','))", "SELECT ((((a) || ( 1))) || ( COALESCE(b, ',')))"];
+        yield 'other functions' => ["SELECT GROUP_CONCAT(a), CONCAT_WS(a, b), 'CONCAT(a, b)', `CONCAT(a, b)`", "SELECT GROUP_CONCAT(a), CONCAT_WS(a, b), 'CONCAT(a, b)', `CONCAT(a, b)`"];
+    }
+
+    #[DataProvider('concatenationProvider')]
+    public function testConcatIsWrittenForSqlite(string $sql, ?string $expected): void
+    {
+        self::assertSame($expected, PassthroughPolicy::concatenated($sql));
     }
 
     #[DataProvider('directProvider')]
@@ -120,7 +146,7 @@ final class PassthroughPolicyTest extends TestCase
         yield 'sqlite catalog' => ['SELECT * FROM sqlite_master'];
         yield 'sqlite function' => ['SELECT sqlite_version()'];
         yield 'odbc escape' => ["SELECT {d '2024-01-05'}"];
-        yield 'unknown function' => ['SELECT CONCAT(a, b) FROM t'];
+        yield 'unknown function' => ['SELECT CONCAT_WS(a, b, c) FROM t'];
         yield 'date function' => ['SELECT NOW()'];
         yield 'group concat' => ['SELECT GROUP_CONCAT(a) FROM t'];
         yield 'window function' => ['SELECT COUNT(*) OVER (PARTITION BY a) FROM t'];

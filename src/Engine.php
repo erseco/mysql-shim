@@ -25,6 +25,9 @@ final class Engine
     /** The errors after which SQLite may undo the whole transaction: no memory, interrupted, input or output, full disk. */
     private const ENDS_THE_TRANSACTION = [7, 9, 10, 13];
 
+    /** How many statements to remember. A request has a few hundred that are not alike. */
+    private const STATEMENTS = 1000;
+
     private readonly \Closure $translatorFactory;
     private readonly bool $passthrough;
     private readonly ?string $sqlMode;
@@ -119,6 +122,11 @@ final class Engine
         return new self($pdo, $factory, $options);
     }
 
+    public function __destruct()
+    {
+        Statistics::refresh($this->pdo);
+    }
+
     /**
      * @throws QueryException When the statement fails.
      */
@@ -173,31 +181,43 @@ final class Engine
 
     private function run(string $sql, ScannedSql $scan): Result
     {
-        [$original, $originalScan, $doubles] = [$sql, $scan, []];
+        [$original, $originalScan, $doubles, $isPlain, $kind] = [$sql, $scan, [], false, ''];
         if ($this->lexical) {
-            $sql = Rewriter::rewrite($original, $scan, $this->schema, false, $doubles);
-            if ($sql !== $original) {
-                $scan = SqlScanner::scan($sql);
+            // An application sends a few statements again and again, with other values.
+            $shape = $this->schema->refresh() ? Rewriter::shape($scan) : null;
+            $kind = $this->schema->plain[$shape ?? ''] ?? null;
+            if ($kind === null) {
+                $sql = Rewriter::rewrite($original, $scan, $this->schema, false, $doubles, $isPlain);
+                if ($sql !== $original) {
+                    $scan = SqlScanner::scan($sql);
+                }
+                $kind = $this->passthrough ? PassthroughPolicy::directKind($scan) ?? '' : '';
+                if ($isPlain && $shape !== null && $this->schema->isKnown) {
+                    if (count($this->schema->plain) >= self::STATEMENTS) {
+                        // The ones of an import, which do not come back, must not keep the others out.
+                        $this->schema->plain = [];
+                    }
+                    $this->schema->plain[$shape] = $kind;
+                }
             }
         }
 
-        if ($this->passthrough && $this->lexical && !$this->informationSchema) {
-            $kind = PassthroughPolicy::directKind($scan);
-            if ($kind !== null && $this->mayRunDirectly($kind, $scan)) {
-                try {
-                    $result = $this->runDirectly($kind, $scan, $doubles);
+        if ($kind !== '' && !$this->informationSchema && $this->mayRunDirectly($kind, $scan)) {
+            try {
+                $result = $this->runDirectly($kind, $sql, $scan, $doubles);
+                if ($result !== null) {
                     ++$this->stats['direct'];
 
                     return $result;
-                } catch (\PDOException $e) {
-                    if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
-                        return $this->run($original, $originalScan);
-                    }
-                    // SQLite undoes a failed statement. The translator gives the MySQL verdict.
-                    if (in_array($e->errorInfo[1] ?? null, self::ENDS_THE_TRANSACTION, true)) {
-                        $this->endLostTransaction();
-                        throw $e;
-                    }
+                }
+            } catch (\PDOException $e) {
+                if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
+                    return $this->run($original, $originalScan);
+                }
+                // SQLite undoes a failed statement. The translator gives the MySQL verdict.
+                if (in_array($e->errorInfo[1] ?? null, self::ENDS_THE_TRANSACTION, true)) {
+                    $this->endLostTransaction();
+                    throw $e;
                 }
             }
         }
@@ -286,16 +306,47 @@ final class Engine
         return $columns !== [] && ($special === [] || PassthroughPolicy::storesAsWritten($kind, $scan, $special));
     }
 
-    /** @param list<bool> $doubles See Result::read(). */
-    private function runDirectly(string $kind, ScannedSql $scan, array $doubles): Result
+    /**
+     * @param list<bool> $doubles See Result::read().
+     *
+     * @return Result|null Null when the translator has to answer.
+     */
+    private function runDirectly(string $kind, string $sql, ScannedSql $scan, array $doubles): ?Result
     {
-        $statement = $this->pdo->query((string) $scan->sqlite);
+        $names = [];
+        $sqlite = PassthroughPolicy::concatenated((string) $scan->sqlite, $names);
+        if ($sqlite === null) {
+            return null;
+        }
+        $statement = $this->pdo->query($sqlite);
         if ($kind === PassthroughPolicy::SELECT) {
-            return Result::read($statement, $doubles);
+            if ($scan->sqlite !== $sql && !self::hasItsNames($statement, $names, $sql)) {
+                return null;
+            }
+
+            return Result::read($statement, $doubles, $names);
         }
         $rows = $statement->rowCount();
 
         return Result::done($rows, $kind === PassthroughPolicy::INSERT ? $this->ids->after($scan->skeleton, $rows) : $this->ids->given());
+    }
+
+    /**
+     * Whether the columns without an alias are called as they are written: SQLite got LOWER("a") as LOWER('a').
+     *
+     * @param array<string, string> $names See Result::read().
+     */
+    private static function hasItsNames(\PDOStatement $statement, array $names, string $sql): bool
+    {
+        for ($i = 0, $count = $statement->columnCount(); $i < $count; ++$i) {
+            $meta = $statement->getColumnMeta($i);
+            // Result::read() takes the quotes of a string off.
+            if (($meta['table'] ?? '') === '' && !str_starts_with($meta['name'], "'") && !str_contains($sql, strtr($meta['name'], $names))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
