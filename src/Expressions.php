@@ -1251,7 +1251,7 @@ final class Expressions
 
             if ($token === '+' && $this->position($term) !== null) {
                 // It does nothing, and the text of an ENUM stays a text.
-                return ['text' => $token . $gap . $term['text']] + $term;
+                return $term;
             }
             if ($token === '-' || $token === '+' || $token === '~') {
                 return self::value($token . $gap . $this->asNumber($term)['text'], self::NUMERIC) + ['scale' => $token === '~' ? null : $this->scale($term)];
