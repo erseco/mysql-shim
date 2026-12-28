@@ -427,7 +427,7 @@ final class FunctionsTest extends TestCase
     {
         yield from [["enum('0','1')", true], ["enum('2','x')", true], ["set('2','1')", true], ["set('a','b','7')", true], ["set('a','3')", true], ["enum('1.0','1.5','2.0')", true]];
         yield ["set('" . implode("','", range(1, 64)) . "')", true];
-        yield from [["enum('b','a')", false], ["enum('1','2','3')", false], ["enum('b','a','10')", false], ["enum('0','x')", false], ["set('1','2')", false], ["set('a','4')", false], ["set('a','b','8')", false], ["enum('x','01')", true]];
+        yield from [["enum('b','a')", false], ["enum('1','2','3')", false], ["enum('b','a','10')", false], ["enum('0','x')", false], ["set('1','2')", false], ["set('a','4')", false], ["set('a','b','8')", false], ["enum('x','01')", false], ["enum('01','02','03','10')", false], ["enum('1.0','2.0')", false]];
     }
 
     #[DataProvider('ambiguousProvider')]

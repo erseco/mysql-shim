@@ -600,10 +600,6 @@ final class Expressions
                 }
                 $isRenamed = $text !== $written || ($isColumn && str_starts_with($written, '('));
                 if ($alias === '' && preg_match('~^[\x01-\x7f]+$~D', $name) !== 1) {
-                    if (str_contains($text, 'mysql_position(')) {
-                        // It cannot have its name then. As it was written, it has.
-                        return [implode('', array_slice($this->tokens, $start, $this->at - $start)), $value];
-                    }
                     // The translator only takes names in ASCII. A sum is called like it is written, so SQLite adds it.
                     return [(string) preg_replace(['~\bMYSQL_(SUM|AVG)_DOUBLE\(\(((?:[^()]++|\((?2)\))*+)\) \* 1\.0\)~', '~\bMYSQL_(SUM|AVG)_DOUBLE\(~'], ['$1($2)', '$1('], $text), $value];
                 }
@@ -851,11 +847,15 @@ final class Expressions
         $stored = $this->store($value, $table, $name);
         unset($this->assigned[$name]);
         if (($this->target !== '' || count($this->scopes[0]['from']) === 1) && strcasecmp($stored, 'DEFAULT') !== 0) {
+            $isList = $this->position($value['operand'] ?? $value) !== null;
             // An integer column gives the next ones what it holds, and not what it was given.
-            $this->assigned[$name] = isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value) && preg_match('~^-?\d+$~D', $stored) !== 1
-                ? self::value('CAST(ROUND(' . $value['text'] . ', 0) AS SIGNED)', self::NUMERIC)
-                // The other column has the text of an ENUM.
-                : ($this->position($value['operand'] ?? $value) !== null ? self::value('(' . $stored . ')', self::TEXT) + ['binary' => $this->isBinary($value['operand'] ?? $value)] : ['text' => '(' . $stored . ')'] + ($value['operand'] ?? $value));
+            $this->assigned[$name] = match (true) {
+                // An ENUM is its position in a number, and its text in any other column.
+                $isList && in_array($this->schema?->storage($table, $name), ['INTEGER', 'REAL'], true) => self::value('(' . $stored . ')', self::NUMERIC),
+                $isList => self::value('(' . $stored . ')', self::TEXT) + ['binary' => $this->schema?->isBinary($table, $name) ?? false],
+                isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value) && preg_match('~^-?\d+$~D', $stored) !== 1 => self::value('CAST(ROUND(' . $value['text'] . ', 0) AS SIGNED)', self::NUMERIC),
+                default => ['text' => '(' . $stored . ')'] + ($value['operand'] ?? $value),
+            };
         }
 
         return $text . $stored;
@@ -1251,7 +1251,7 @@ final class Expressions
 
             if ($token === '+' && $this->position($term) !== null) {
                 // It does nothing, and the text of an ENUM stays a text.
-                return self::value($token . $gap . $term['text'], self::TEXT) + ['binary' => $this->isBinary($term)];
+                return ['text' => $token . $gap . $term['text']] + $term;
             }
             if ($token === '-' || $token === '+' || $token === '~') {
                 return self::value($token . $gap . $this->asNumber($term)['text'], self::NUMERIC) + ['scale' => $token === '~' ? null : $this->scale($term)];
@@ -2539,7 +2539,9 @@ final class Expressions
         if ($type === 'date' || $type === 'datetime' || $type === 'timestamp') {
             return $this->storeDate($value, $type, $column);
         }
-        if (($type === 'float' || $type === 'double') && ($position = $this->position($value['operand'] ?? $value)) !== null) {
+        // What a UNION gives is a text.
+        $position = $this->union === null ? $this->position($value['operand'] ?? $value) : null;
+        if (($type === 'float' || $type === 'double') && $position !== null) {
             return $position['text'];
         }
         if ($type !== 'decimal' && !isset(self::INTEGER_TYPES[$type])) {
@@ -2550,7 +2552,6 @@ final class Expressions
         if (strcasecmp(trim($text), 'DEFAULT') === 0 || $value['kind'] === self::NULL) {
             return $text;
         }
-        $position = $this->position($value['operand'] ?? $value);
         if ($position !== null) {
             return $position['text'];
         }

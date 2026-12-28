@@ -123,7 +123,8 @@ final class Functions
         [$numbers] = self::numbers($list);
         $last = $list[0] === 'e' ? count($numbers) : (count($numbers) < 63 ? (1 << count($numbers)) - 1 : PHP_INT_MAX);
         foreach ($numbers as $value => $number) {
-            if (is_numeric($value) && $value >= 1 && $value <= $last && (string) $value !== (string) $number) {
+            // A number that is written has no zeros before it.
+            if (is_numeric($value) && $value >= 1 && $value <= $last && $value != $number && preg_match('~^0\d~', (string) $value) !== 1) {
                 return true;
             }
         }
