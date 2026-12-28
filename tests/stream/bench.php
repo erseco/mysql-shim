@@ -6,7 +6,7 @@ use MysqlShim\Cursor;
 use MysqlShim\Engine;
 use MysqlShim\Tests\Mysqlnd\Session;
 
-// One connection and one statement per export. Keep the input database in memory for every mode.
+// One connection and one statement per export. Timed runs keep the database in memory.
 [, $dist, $mode, $rowCount, $rowBytes, $passes, $session] = $argv + [null, null, null, null, null, 1, null];
 if (!in_array($mode, ['buffered', 'cursor', 'generator', 'batch', 'translated', 'pdo', 'mysqlnd', 'mysqlnd-buffered'], true)
     || !is_file($dist . '/autoload.php')) {
@@ -20,6 +20,12 @@ foreach ([$rowCount, $rowBytes, $passes] as $number) {
 require $dist . '/autoload.php';
 $verify = getenv('VERIFY') === '1';
 $wasm = function_exists('post_message_to_js');
+$path = ':memory:';
+if ($verify && !$wasm && getenv('ON_DISK') === '1') {
+    // Keep the handle alive until shutdown. Each memory-limit check gets a fresh file.
+    $file = tmpfile();
+    $path = stream_get_meta_data($file)['uri'];
+}
 $mysqlnd = str_starts_with($mode, 'mysqlnd');
 $options = ['database' => 'lab', 'mysql_version' => 80400, 'pragmas' => ['journal_mode = MEMORY', 'synchronous = NORMAL']];
 if ($mysqlnd !== extension_loaded('mysqlnd_bridge') || extension_loaded('mysql_sqlite_bridge')) {
@@ -31,17 +37,20 @@ if ($mysqlnd) {
     }
     require $session;
     define('MYSQL_SQLITE_BRIDGE_OPTIONS', $options);
-    putenv('MYSQL_SQLITE_BRIDGE_PATH=:memory:');
+    putenv('MYSQL_SQLITE_BRIDGE_PATH=' . $path);
     putenv('MYSQL_SQLITE_BRIDGE_DBNAME=lab');
     $client = new PDO('mysql:host=bridge.invalid;dbname=lab', null, null, [PDO::ATTR_EMULATE_PREPARES => true]);
     $client->setAttribute(PHP_VERSION_ID >= 80400 ? Pdo\Mysql::ATTR_USE_BUFFERED_QUERY : PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, $mode === 'mysqlnd-buffered');
     $client->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_NUM);
     $engine = Session::$last->get()->engine;
 } else {
-    $engine = Engine::open(':memory:', $options + ['passthrough' => $mode !== 'translated']);
+    $engine = Engine::open($path, $options + ['passthrough' => $mode !== 'translated']);
 }
 $engine->query('CREATE TABLE payload (id INT NOT NULL PRIMARY KEY, label TEXT)');
 $pdo = $engine->pdo();
+if ($path !== ':memory:' && !is_file($pdo->query('PRAGMA database_list')->fetchColumn(2))) {
+    throw new RuntimeException('Expected a file-backed SQLite database');
+}
 $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_NUM);
 $insert = $pdo->prepare('WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < CAST(? AS INTEGER)) INSERT INTO payload SELECT i, ? FROM n');
 $insert->execute([(int) $rowCount, str_repeat('0', (int) $rowBytes)]);

@@ -238,8 +238,30 @@ final class EngineTest extends TestCase
                 $pdo->sqliteCreateCollation('utf8mb4_danish_ci', 'strcmp');
             }
             self::assertSame([[2]], iterator_to_array($engine->cursor('SELECT COUNT(DISTINCT label COLLATE utf8mb4_danish_ci) FROM stream_test')));
+            $sql = "SELECT COUNT(DISTINCT label COLLATE 'UTF8MB4_ES_0900_AI_CI'), COUNT(DISTINCT label COLLATE 'utf8mb4_german2_ci') FROM stream_test";
+            self::assertSame([[2, 1]], iterator_to_array($engine->cursor($sql)));
         } finally {
             unset($engine, $pdo);
+            unlink($file);
+        }
+    }
+
+    public function testTranslatedCursorRefreshesCollationsAfterExternalDdl(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'shim');
+        try {
+            $reader = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+            // This mode disables the normal lexical rewrite and its schema check.
+            $reader->query("SET SESSION sql_mode = 'ANSI_QUOTES'");
+            self::assertSame([[1]], iterator_to_array($reader->cursor('SELECT 1')));
+
+            $writer = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+            $writer->query("SELECT 'a' = 'A' COLLATE utf8mb4_spanish_ci");
+            $writer->pdo()->exec('CREATE TABLE stream_test (label TEXT COLLATE utf8mb4_spanish_ci)');
+            $writer->pdo()->exec("INSERT INTO stream_test VALUES ('año'), ('ano')");
+            self::assertSame([[2]], iterator_to_array($reader->cursor('SELECT COUNT(DISTINCT label) FROM stream_test')));
+        } finally {
+            unset($reader, $writer);
             unlink($file);
         }
     }

@@ -35,14 +35,15 @@ final class CursorTest extends TestCase
 
     public function testStatementErrorAfterFetchIsNotReportedAsEndOfRows(): void
     {
-        $statement = new CursorStatement([], ['HY000', 1105, 'read failed']);
+        $statement = new CursorStatement([], ['HY000', 10, 'disk I/O error']);
         $cursor = new Cursor($statement, [], []);
         try {
             $cursor->fetch();
             self::fail('The failed read must throw');
         } catch (QueryException $error) {
             self::assertSame('HY000', $error->sqlState);
-            self::assertSame(1105, $error->errno);
+            self::assertSame(10, $error->errno);
+            self::assertSame('disk I/O error', $error->getMessage());
         }
         self::assertSame(1, $statement->closes);
         self::assertFalse($cursor->fetch());

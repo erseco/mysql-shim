@@ -34,6 +34,10 @@ jobs:
         run: |
           sh bin/build-dist.sh "$RUNNER_TEMP/plain"
           php tests/stream/cursor-parity.php "$RUNNER_TEMP/plain"
+          for mode in cursor translated; do
+            VERIFY=1 ON_DISK=1 php -d memory_limit=32M tests/stream/bench.php "$RUNNER_TEMP/plain" "$mode" 100000 1024 > "$RUNNER_TEMP/$mode.json"
+            jq -e '.digest == "707bfd02baf156978050a0e124e223a9ff8f8f6948bfa9fe9179e20ee6f3bfb0"' "$RUNNER_TEMP/$mode.json"
+          done
           php tests/native/profile/instrument.php "$RUNNER_TEMP/plain" "$RUNNER_TEMP/measured"
           php tests/native/profile/instrument.php "$RUNNER_TEMP/plain" "$RUNNER_TEMP/cache" cache
           mkdir "$RUNNER_TEMP/dbal"

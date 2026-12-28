@@ -48,6 +48,10 @@ final class DriverTest extends TestCase
         self::assertFalse($cursor->fetch());
         self::assertFalse($statement->fetch());
         self::assertSame(['café', 'Zoe', 'Ada'], $connection->query('SELECT label FROM stream_test ORDER BY id')->fetchAll(FetchMode::COLUMN));
+        $remaining = $connection->query('SELECT id, label FROM stream_test ORDER BY id');
+        self::assertSame([1, 'café'], $remaining->fetchNumeric());
+        self::assertSame([['id' => 2, 'label' => 'Zoe'], ['id' => 3, 'label' => 'Ada']], $remaining->fetchAllAssociative());
+        self::assertSame([], $remaining->fetchAllNumeric());
         $columns = $connection->query('SELECT id, label FROM stream_test ORDER BY id');
         self::assertSame('café', $columns->fetchColumn(1));
         self::assertSame('Zoe', $columns->fetchColumn(1));
@@ -66,10 +70,12 @@ final class DriverTest extends TestCase
         $statement = $connection->prepare('SELECT id FROM stream_test WHERE id > ? ORDER BY id');
         $statement->execute([0]);
         $statement->setFetchMode(FetchMode::ASSOCIATIVE);
+        $first = null;
         foreach ($statement as $row) {
-            self::assertSame(['id' => 1], $row);
+            $first = $row;
             break;
         }
+        self::assertSame(['id' => 1], $first);
         // Keep the statement alive. An active SQLite reader would block this DDL.
         $connection->engine()->pdo()->exec('DROP TABLE stream_test');
         self::assertFalse($statement->fetch());

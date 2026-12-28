@@ -47,6 +47,23 @@ VERIFY=1 PASSES=2 node tests/stream/matrix.mjs 8.3 .cache/cursor 513 128
 
 Verification mode checks row counts, order, exact typed SHA-256 digests, direct and translated statement counts and the selected module. It omits performance results. The CLI and Node runs with [#44](https://github.com/erseco/mysql-shim/pull/44) included eight modes and produced one matching digest for all 32 exports.
 
+### File-backed read under a PHP memory limit
+
+The [cursor implementation](https://github.com/erseco/mysql-shim/commit/4b99873d077ac43246cf7aedcfeed07687918b3b) read 100,000 rows of 1 KiB each with `memory_limit=32M` on PHP 8.4.29 CLI and SQLite 3.55.0. Direct and translated cursors, PDO SQLite and #44's unbuffered PDO MySQL all produced the same ordered SHA-256 digest, `707bfd02baf156978050a0e124e223a9ff8f8f6948bfa9fe9179e20ee6f3bfb0`. The plugin reported 100,001 pulls including EOF. The test keeps SQLite data in a disposable file and consumes each row without retaining previous rows.
+
+```sh
+for mode in pdo cursor translated; do
+  VERIFY=1 ON_DISK=1 php -d opcache.enable_cli=0 -d memory_limit=32M \
+    tests/stream/bench.php .cache/cursor "$mode" 100000 1024
+done
+# Optional, after building the #44 copy and extension below.
+VERIFY=1 ON_DISK=1 php -d opcache.enable_cli=0 -d memory_limit=32M \
+  -d mysqli.allow_persistent=0 -d extension="$PWD/.cache/module/modules/mysqlnd_bridge.so" \
+  tests/stream/bench.php .cache/mysqlnd mysqlnd 100000 1024 1 "$n/Session.php"
+```
+
+In a separate disposable child reading the same fixture, the [buffered baseline](https://github.com/erseco/mysql-shim/blob/5206cc70f68469a26dfb3e27e752ac932615236f/src/Result.php#L65) failed inside `fetchAll()`. With the same 32 MiB configuration PHP reported a hard memory limit of 67,108,864 bytes (64 MiB) and exited with status 137. This negative control is excluded from CI. The successful reads establish completion under the configured PHP limit. They give no exact peak, throughput or bound on native allocations.
+
 ## Reproducing the memory comparison
 
 Run on an idle host. Each round starts a fresh process for every mode. The controller reverses each pair and rotates the starting position. `PASSES` controls consecutive exports on the same connection. Keep those observations together when comparing rounds. Set `BASELINE` to a clean installed copy built from `5206cc7` to use that code for the buffered arm. Otherwise all portable arms use the indicated installation.
@@ -80,14 +97,24 @@ Use [Omeka S 4.3.0](https://github.com/omeka/omeka-s/releases/tag/v4.3.0), [Comm
 
 ```sh
 # $OMEKA is the extracted release root. $BACKUP is EasyAdmin/src/Job/DatabaseBackup.php.
-php tests/stream/easyadmin.php .cache/cursor "$OMEKA" "$BACKUP" 20000
-node tests/stream/wasm.mjs 8.3 "$PWD/.cache/cursor" easyadmin 20000 "$OMEKA" "$BACKUP" cursor
+for rows in 1000 20000 100000; do
+  VERIFY=1 php -d memory_limit=32M tests/stream/easyadmin.php .cache/cursor "$OMEKA" "$BACKUP" "$rows"
+  VERIFY=1 node tests/stream/wasm.mjs 8.3 "$PWD/.cache/cursor" easyadmin "$rows" "$OMEKA" "$BACKUP" cursor
+done
 php tests/stream/easyadmin.php .cache/cursor "$OMEKA" "$BACKUP" restore
 node tests/stream/wasm.mjs 8.3 "$PWD/.cache/cursor" easyadmin restore "$OMEKA" "$BACKUP" cursor
 sh tests/stream/omeka.sh .cache/cursor "$OMEKA_ZIP" "$COMMON_ZIP" "$EASYADMIN_ZIP"
 ```
 
-* The table writer uses the actual `exportTableData()`, verifies the active buffering setting, checks the INSERT header, IDs and values, and discards output after hashing. For a baseline, supply its installed copy and specify `buffered` as the last argument. EasyAdmin itself accumulates up to 500 SQL tuples. The 503-row correctness fixture wrote 520,229 bytes, including a largest chunk of 516,892 bytes, with matching digests on CLI and Node.
+The table writer uses the actual `exportTableData()`, verifies the active buffering setting, checks the INSERT header, IDs and values, and discards output after hashing. For a baseline, supply its installed copy and specify `buffered` as the last argument. EasyAdmin itself accumulates up to 500 SQL tuples. CLI used `memory_limit=32M` for the following checks and Node used its normal harness limit of 1 GiB. Generated SQL sizes describe output volume, independently of PHP or SQLite allocations.
+
+| Rows of 1 KiB | SQL bytes | Largest chunk in bytes | Ordered values SHA-256 on both CLI and Node |
+| ---: | ---: | ---: | --- |
+| 1,000 | 1,034,128 | 517,001 | `e96bd7c7f58547912905d5e889323d691c31bcc19591f0dc9e62f2f1bdc47bc7` |
+| 20,000 | 20,710,991 | 518,000 | `d2f3f97f01da822cb55811dc6ca4b4ee3975812b37c3d09f308cd9bb1e05d31f` |
+| 100,000 | 103,598,832 | 518,001 | `f64844fc659df3d490f10c75c4cd921bd3b1fa7337f1e0b2f628e1e45f21676a` |
+
+* The earlier 503-row correctness fixture wrote 520,229 bytes, including a largest chunk of 516,892 bytes, with matching digests on CLI and Node.
 * `restore` interrupts a 501-row export after the first batch and verifies immediate table reuse. It then invokes EasyAdmin's PHP gzip writer on two synthetic tables, replays the generated SQL into a fresh file, reopens it and verifies hashes and foreign keys. This passed on PHP 8.4.29 CLI with SQLite 3.55.0 and PHP-WASM 8.3.37 with SQLite 3.51.0. The sample includes multilingual text, a 64 KiB field, binary bytes and NULL.
 * `omeka.sh` verifies all three archive checksums, installs a disposable Omeka site, activates both modules, creates a multilingual item with HTML media and calls the real `DatabaseBackup::perform()` job with default options and mysqldump off PATH. A separate process restores only that generated SQL. A fresh application request reauthenticates and reads the item and related media. On native PHP 8.4.29 this passed with 106 restore statements, 31 tables, 48 foreign-key columns and identical typed content for 411 rows across 28 tables. EasyAdmin excludes the contents of the three remaining tables.
 
