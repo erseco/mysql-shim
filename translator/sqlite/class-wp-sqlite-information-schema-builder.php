@@ -1,5 +1,5 @@
 <?php
-// Changed by the authors of mysql-shim on 2026-12-27: see README.txt.
+// Changed by the authors of mysql-shim on 2026-12-28. See README.txt.
 
 /**
  * SQLite information schema builder for MySQL.
@@ -2182,7 +2182,11 @@ class WP_SQLite_Information_Schema_Builder {
 					SELECT
 						CASE
 							WHEN MAX(s.index_name = 'PRIMARY') THEN 'PRI'
-							WHEN MAX(s.non_unique = 0 AND s.seq_in_index = 1) THEN 'UNI'
+							-- mysql-shim: column-key.
+							WHEN MAX(s.non_unique = 0 AND s.seq_in_index = 1 AND NOT EXISTS (
+								SELECT 1 FROM " . $this->connection->quote_identifier( $statistics_table_name ) . " AS o
+								WHERE o.table_schema = s.table_schema AND o.table_name = s.table_name AND o.index_name = s.index_name AND o.seq_in_index = 2
+							)) THEN 'UNI'
 							WHEN MAX(s.seq_in_index = 1) THEN 'MUL'
 							ELSE ''
 						END,

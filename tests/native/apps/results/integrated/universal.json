@@ -1,0 +1,355 @@
+{
+  "build": {
+    "main": "5206cc70f68469a26dfb3e27e752ac932615236f",
+    "project42": "a105b334103f286edee524b2c45f7c340082c470",
+    "harness36": "313b6a0b4615e0f1d2a94c69719a9b7c809b0e59",
+    "playground": "baf0247dacde173b27df990fe8b7bd1b93588cd6",
+    "pins": {
+      "tests/native/mysqlnd/bridge.c": "6100e6003bdec8aa8545aa8196b47633afd1e63827afaefba5f1e662ac07e529",
+      "tests/native/mysqlnd/check.php": "139b7696e2b273bc5f90ff81eefaa16d69dabbf5a6759753fcbf6b2dbe3c6812",
+      "tests/native/mysqlnd/Session.php": "a13c6f6a1f2a8b5d3bfa965286397be2d4c9edf6eac1c85fd4eac50a75a5b096",
+      "tests/native/mysqlnd/config.m4": "bfb0c9870bddf360acbc6856d82bddc1e8e4946f2a2ebc94e9dd7dce9341d69e",
+      "tests/native/mysqlnd-wasm/static.sh": "428ad490ba5c1a1e9495b6dd4c05eab215da765ef43a1e083e7ac85adcf1b56c",
+      "tests/native/wasm/package-lock.json": "4067147d32cb0724670d84df7e26f5e192e9b2486bdd2f2daaec9d8ecb84e3b9"
+    },
+    "session": {
+      "sha256": "a13c6f6a1f2a8b5d3bfa965286397be2d4c9edf6eac1c85fd4eac50a75a5b096",
+      "bytes": 4727,
+      "gzip9": 1679,
+      "brotli6": 1579
+    },
+    "binaries": {
+      "previous": {
+        "plugin": "67e81375c1843a01a26e8b757941d4e6e31fea1c",
+        "files": {
+          "php_8_3.js": {
+            "sha256": "c14fe90ba46d9990723d0660f5e8f37691199ff5b6f3881a3534895dd1c1a3a2",
+            "bytes": 207503,
+            "gzip9": 53505,
+            "brotli6": 50542
+          },
+          "8_3_37/php_8_3.wasm": {
+            "sha256": "0d6f1c52bf39fa1a2494fb9b27bbd94d130d954ea86816b0b9b351064847ca9d",
+            "bytes": 18609600,
+            "gzip9": 7114991,
+            "brotli6": 6056782
+          }
+        }
+      },
+      "corrected": {
+        "plugin": "d7ff8c281e720ca23b8832a15a1ec027fd0e347c",
+        "files": {
+          "php_8_3.js": {
+            "sha256": "bf719fe8acc9a84de2d0337d9e881dfb009bf3b1753133b3c5262a3c91eea34c",
+            "bytes": 207503,
+            "gzip9": 53505,
+            "brotli6": 50542
+          },
+          "8_3_37/php_8_3.wasm": {
+            "sha256": "d327204733f097200a37e4df2726e398ee0b662845196872175c964dfc1d50d2",
+            "bytes": 18609601,
+            "gzip9": 7114993,
+            "brotli6": 6058146
+          }
+        }
+      }
+    }
+  },
+  "contract": {
+    "previous-chromium.json": {
+      "engine": "161.0.8219.4",
+      "requests": 2,
+      "status": "FAIL",
+      "result": "Execution failure must preserve the connection ID"
+    },
+    "corrected-chromium.json": {
+      "engine": "161.0.8219.4",
+      "requests": 2,
+      "status": "PASS",
+      "result": "PASS PHP 8.3.37 mysqlnd 8.3.37 100 reopens"
+    },
+    "corrected-firefox.json": {
+      "engine": "162.0.1",
+      "requests": 2,
+      "status": "PASS",
+      "result": "PASS PHP 8.3.37 mysqlnd 8.3.37 100 reopens"
+    },
+    "corrected-webkit.json": {
+      "engine": "27.2",
+      "requests": 2,
+      "status": "PASS",
+      "result": "PASS PHP 8.3.37 mysqlnd 8.3.37 100 reopens"
+    },
+    "corrected-chrome.json": {
+      "engine": "159.0.8154.113",
+      "requests": 2,
+      "status": "PASS",
+      "result": "PASS PHP 8.3.37 mysqlnd 8.3.37 100 reopens"
+    }
+  },
+  "icu": {
+    "bytes": 30782896,
+    "sha256": "dc778b9ffe18ed319ad3fb70754f80e51cf7b6dbfff38fc0c0a5f27bb5463dad",
+    "gzip9": 12092641,
+    "brotli6": 9643685
+  },
+  "safariRunner": "beb1fd016e8e5b828f658bf4581e178befd6cc5c5a250892b937f81d609b27d6",
+  "safari": {
+    "omeka-s/4.3.0/main": {
+      "safari": "26.4",
+      "mode": "stock-asyncify",
+      "backend": "portable",
+      "driver": "MysqlShim\\Doctrine\\Dbal2\\Driver",
+      "plugin": null,
+      "probe_statements": {
+        "initial": 6,
+        "write": 7,
+        "stored": 6,
+        "reopened": 6,
+        "persisted": 6
+      },
+      "stage_worker_sha256": "0810d41412d5e79870f1d8c4b46ae35695a2dc6f0ca1ae5be281b2593864481a",
+      "wasm_sha256": "90d7ba00ddd53b26cb4e0c01e71f9dcc8d6ffe430352dca5d87a9f5c6123a00c",
+      "payloads": [
+        7841348,
+        18320925
+      ],
+      "status": "PASS"
+    },
+    "omeka-s/4.3.0/async": {
+      "safari": "26.4",
+      "mode": "static-asyncify",
+      "backend": "mysqlnd-both",
+      "driver": "Doctrine\\DBAL\\Driver\\PDO\\MySQL\\Driver",
+      "plugin": "0.1.0-dev",
+      "probe_statements": {
+        "initial": 6,
+        "write": 7,
+        "stored": 6,
+        "reopened": 6,
+        "persisted": 6
+      },
+      "stage_worker_sha256": "c477111a63f70902af0a4a93a419e761814c87817decb85171cc66aa136a6692",
+      "wasm_sha256": "d327204733f097200a37e4df2726e398ee0b662845196872175c964dfc1d50d2",
+      "payloads": [
+        7841348,
+        18609601
+      ],
+      "status": "PASS"
+    },
+    "facturascripts/2026.85/main": {
+      "safari": "26.4",
+      "mode": "stock-asyncify",
+      "backend": "portable",
+      "driver": "MysqlShim\\Mysqli\\Connection",
+      "plugin": null,
+      "probe_statements": {
+        "initial": 1,
+        "write": 3,
+        "stored": 1,
+        "reopened": 1,
+        "persisted": 1
+      },
+      "stage_worker_sha256": "9844f84a7204e665c13e6c724777d7c2027eb5336d9a4a85387bebe50c158c2f",
+      "wasm_sha256": "90d7ba00ddd53b26cb4e0c01e71f9dcc8d6ffe430352dca5d87a9f5c6123a00c",
+      "payloads": [
+        18320925
+      ],
+      "status": "PASS"
+    },
+    "facturascripts/2026.85/async": {
+      "safari": "26.4",
+      "mode": "static-asyncify",
+      "backend": "mysqlnd-both",
+      "driver": "mysqli",
+      "plugin": "0.1.0-dev",
+      "probe_statements": {
+        "initial": 2,
+        "write": 4,
+        "stored": 2,
+        "reopened": 2,
+        "persisted": 2
+      },
+      "stage_worker_sha256": "94a71283d141f98d76ebc70b6fa88738dc308f90c80606d1f102a96e16b34f19",
+      "wasm_sha256": "d327204733f097200a37e4df2726e398ee0b662845196872175c964dfc1d50d2",
+      "payloads": [
+        18609601
+      ],
+      "status": "PASS"
+    },
+    "moodle/4.5/main": {
+      "safari": "26.4",
+      "mode": "stock-asyncify",
+      "backend": "portable",
+      "driver": "mysqli_sqlite_moodle_database",
+      "plugin": null,
+      "probe_statements": {
+        "initial": 2,
+        "write": 302,
+        "stored": 4,
+        "reopened": 2,
+        "persisted": 4
+      },
+      "stage_worker_sha256": "f3b812752c0d9983144ea44611567a509ad805a9857a6621fe1fdde20ee6037b",
+      "wasm_sha256": "90d7ba00ddd53b26cb4e0c01e71f9dcc8d6ffe430352dca5d87a9f5c6123a00c",
+      "payloads": [
+        7841348,
+        18320925
+      ],
+      "status": "PASS"
+    },
+    "moodle/4.5/async": {
+      "safari": "26.4",
+      "mode": "static-asyncify",
+      "backend": "mysqlnd-both",
+      "driver": "mysqli_native_moodle_database",
+      "plugin": "0.1.0-dev",
+      "probe_statements": {
+        "initial": 3,
+        "write": 303,
+        "stored": 5,
+        "reopened": 3,
+        "persisted": 5
+      },
+      "stage_worker_sha256": "685b348ba1654a5256f4c97dfe6ccef952ebf57db90c8ff5d7a5267e619979e4",
+      "wasm_sha256": "d327204733f097200a37e4df2726e398ee0b662845196872175c964dfc1d50d2",
+      "payloads": [
+        7841348,
+        18609601
+      ],
+      "status": "PASS"
+    },
+    "moodle/5.3/main": {
+      "safari": "26.4",
+      "mode": "stock-asyncify",
+      "backend": "portable",
+      "driver": "mysqli_sqlite_moodle_database",
+      "plugin": null,
+      "probe_statements": {
+        "initial": 2,
+        "write": 315,
+        "stored": 4,
+        "reopened": 2,
+        "persisted": 4
+      },
+      "stage_worker_sha256": "f3b812752c0d9983144ea44611567a509ad805a9857a6621fe1fdde20ee6037b",
+      "wasm_sha256": "90d7ba00ddd53b26cb4e0c01e71f9dcc8d6ffe430352dca5d87a9f5c6123a00c",
+      "payloads": [
+        7841348,
+        18320925
+      ],
+      "status": "PASS"
+    },
+    "moodle/5.3/async": {
+      "safari": "26.4",
+      "mode": "static-asyncify",
+      "backend": "mysqlnd-both",
+      "driver": "mysqli_native_moodle_database",
+      "plugin": "0.1.0-dev",
+      "probe_statements": {
+        "initial": 3,
+        "write": 316,
+        "stored": 5,
+        "reopened": 3,
+        "persisted": 5
+      },
+      "stage_worker_sha256": "685b348ba1654a5256f4c97dfe6ccef952ebf57db90c8ff5d7a5267e619979e4",
+      "wasm_sha256": "d327204733f097200a37e4df2726e398ee0b662845196872175c964dfc1d50d2",
+      "payloads": [
+        7841348,
+        18609601
+      ],
+      "status": "PASS"
+    }
+  },
+  "resources": {
+    "FacturaScripts 2026.85": {
+      "safari-main": {
+        "bytes": 27110890,
+        "gzip9": 12863562,
+        "brotli6": 11258687
+      },
+      "safari-async": {
+        "bytes": 27615443,
+        "gzip9": 13010654,
+        "brotli6": 11387859
+      },
+      "chromium-dual": {
+        "bytes": 27148744,
+        "gzip9": 12913581,
+        "brotli6": 11319818
+      },
+      "chromium-async": {
+        "bytes": 27615443,
+        "gzip9": 13010654,
+        "brotli6": 11387859
+      }
+    },
+    "Omeka S 4.3.0": {
+      "safari-main": {
+        "bytes": 40015701,
+        "gzip9": 19744118,
+        "brotli6": 17845028
+      },
+      "safari-async": {
+        "bytes": 40519340,
+        "gzip9": 19891018,
+        "brotli6": 17974036
+      },
+      "chromium-dual": {
+        "bytes": 37722292,
+        "gzip9": 19401318,
+        "brotli6": 17618624
+      },
+      "chromium-async": {
+        "bytes": 38189005,
+        "gzip9": 19498374,
+        "brotli6": 17686664
+      }
+    },
+    "Moodle 4.5": {
+      "safari-main": {
+        "bytes": 67383030,
+        "gzip9": 46999744,
+        "brotli6": 45095523
+      },
+      "safari-async": {
+        "bytes": 67892576,
+        "gzip9": 47147137,
+        "brotli6": 45225019
+      },
+      "chromium-dual": {
+        "bytes": 65095917,
+        "gzip9": 46657437,
+        "brotli6": 44869589
+      },
+      "chromium-async": {
+        "bytes": 65562241,
+        "gzip9": 46754493,
+        "brotli6": 44937647
+      }
+    },
+    "Moodle 5.3": {
+      "safari-main": {
+        "bytes": 87452362,
+        "gzip9": 67069076,
+        "brotli6": 65164855
+      },
+      "safari-async": {
+        "bytes": 87961908,
+        "gzip9": 67216469,
+        "brotli6": 65294351
+      },
+      "chromium-dual": {
+        "bytes": 85165249,
+        "gzip9": 66726769,
+        "brotli6": 64938921
+      },
+      "chromium-async": {
+        "bytes": 85631573,
+        "gzip9": 66823825,
+        "brotli6": 65006979
+      }
+    }
+  }
+}

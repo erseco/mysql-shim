@@ -1,0 +1,16 @@
+{
+  "php": "8.4.29",
+  "sqlite": "3.55.0",
+  "samples": {
+    "store": {
+      "rows": 20000,
+      "pulls": 0,
+      "extraPeakPhpBytes": 30471720
+    },
+    "stream": {
+      "rows": 20000,
+      "pulls": 20001,
+      "extraPeakPhpBytes": 23384
+    }
+  }
+}

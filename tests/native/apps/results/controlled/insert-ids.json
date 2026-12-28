@@ -1,0 +1,132 @@
+[
+  {
+    "rt": "cli",
+    "arm": "m1",
+    "control": "m1",
+    "statements": 1088,
+    "differences": {
+      "columns": 0,
+      "rows": 0,
+      "affected": 0,
+      "clientInsertId": 0
+    },
+    "storedTables": 41
+  },
+  {
+    "rt": "cli",
+    "arm": "p1",
+    "control": "m1",
+    "statements": 1088,
+    "differences": {
+      "columns": 0,
+      "rows": 0,
+      "affected": 0,
+      "clientInsertId": 0
+    },
+    "storedTables": 41
+  },
+  {
+    "rt": "cli",
+    "arm": "p2",
+    "control": "m1",
+    "statements": 1088,
+    "differences": {
+      "columns": 0,
+      "rows": 0,
+      "affected": 0,
+      "clientInsertId": 0
+    },
+    "storedTables": 41
+  },
+  {
+    "rt": "cli",
+    "arm": "m2",
+    "control": "m1",
+    "statements": 1088,
+    "differences": {
+      "columns": 0,
+      "rows": 0,
+      "affected": 0,
+      "clientInsertId": 0
+    },
+    "storedTables": 41
+  },
+  {
+    "rt": "cli",
+    "arm": "pre49",
+    "control": "m1",
+    "statements": 1088,
+    "differences": {
+      "columns": 0,
+      "rows": 0,
+      "affected": 0,
+      "clientInsertId": 118
+    },
+    "storedTables": 41
+  },
+  {
+    "rt": "8.3",
+    "arm": "m1",
+    "control": "m1",
+    "statements": 1088,
+    "differences": {
+      "columns": 0,
+      "rows": 0,
+      "affected": 0,
+      "clientInsertId": 0
+    },
+    "storedTables": 41
+  },
+  {
+    "rt": "8.3",
+    "arm": "p1",
+    "control": "m1",
+    "statements": 1088,
+    "differences": {
+      "columns": 0,
+      "rows": 0,
+      "affected": 0,
+      "clientInsertId": 0
+    },
+    "storedTables": 41
+  },
+  {
+    "rt": "8.3",
+    "arm": "p2",
+    "control": "m1",
+    "statements": 1088,
+    "differences": {
+      "columns": 0,
+      "rows": 0,
+      "affected": 0,
+      "clientInsertId": 0
+    },
+    "storedTables": 41
+  },
+  {
+    "rt": "8.3",
+    "arm": "m2",
+    "control": "m1",
+    "statements": 1088,
+    "differences": {
+      "columns": 0,
+      "rows": 0,
+      "affected": 0,
+      "clientInsertId": 0
+    },
+    "storedTables": 41
+  },
+  {
+    "rt": "8.3",
+    "arm": "pre49",
+    "control": "m1",
+    "statements": 1088,
+    "differences": {
+      "columns": 0,
+      "rows": 0,
+      "affected": 0,
+      "clientInsertId": 118
+    },
+    "storedTables": 41
+  }
+]

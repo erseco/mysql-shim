@@ -1,0 +1,168 @@
+{
+  "environment": {
+    "php": "8.4.29",
+    "sqlite": "3.55.0",
+    "dbal": "2.13.9",
+    "phpunit": "11.5.58",
+    "wordpressTranslator": "3.2.1 patched",
+    "mysql": "8.4.13",
+    "mariadb": "11.8.10"
+  },
+  "snapshots": {
+    "main": {
+      "commit": "5206cc70f68469a26dfb3e27e752ac932615236f",
+      "srcTree": "02c088a6e9784095e9d2ff8511bc88b72b67a974",
+      "reusedPriorIdenticalSource": true,
+      "mariadb": {
+        "status": "PASS",
+        "summary": "OK (559 tests, 7430 assertions)"
+      },
+      "mysql": {
+        "status": "FAIL",
+        "summary": "Tests: 557, Assertions: 7216, Failures: 12."
+      },
+      "dates": {
+        "status": "PASS",
+        "summary": "OK (37 tests, 144 assertions)"
+      }
+    },
+    "41": {
+      "commit": "a120913ec9a9e67216e28ea07350f9afc2293932",
+      "srcTree": "1abfa01edb5fbe7246c8f4bc1a3f992f6067f137",
+      "reusedPriorIdenticalSource": true,
+      "mariadb": {
+        "status": "PASS",
+        "summary": "OK (559 tests, 7430 assertions)"
+      },
+      "mysql": {
+        "status": "FAIL",
+        "summary": "Tests: 557, Assertions: 7216, Failures: 12."
+      },
+      "dates": {
+        "status": "PASS",
+        "summary": "OK (37 tests, 144 assertions)"
+      }
+    },
+    "46": {
+      "commit": "e31190ed127adb0f06ed307a12adb90538012b22",
+      "srcTree": "a3257397446af48e7a959bf220219660217f26b1",
+      "reusedPriorIdenticalSource": false,
+      "mariadb": {
+        "status": "PASS",
+        "summary": "OK (559 tests, 7430 assertions)"
+      },
+      "mysql": {
+        "status": "FAIL",
+        "summary": "Tests: 557, Assertions: 7216, Failures: 12."
+      },
+      "dates": {
+        "status": "PASS",
+        "summary": "OK (37 tests, 144 assertions)"
+      },
+      "focused": "OK (37 tests, 237 assertions)",
+      "cursorParity": {
+        "auto": {
+          "statements": 1964,
+          "direct": 725,
+          "translated": 683,
+          "errors": 7,
+          "ids": 12,
+          "metadata": 5
+        },
+        "translated": {
+          "statements": 1964,
+          "direct": 0,
+          "translated": 1408,
+          "errors": 7,
+          "ids": 12,
+          "metadata": 5
+        }
+      },
+      "cursorDates": {
+        "auto": {
+          "groups": 18,
+          "probes": 15268,
+          "comparable": 12997,
+          "matched": 12997,
+          "calls": 14800,
+          "direct": 13041,
+          "translated": 1758,
+          "error": 1,
+          "unsupported": 0
+        },
+        "translated": {
+          "groups": 18,
+          "probes": 15268,
+          "comparable": 12997,
+          "matched": 12997,
+          "calls": 14800,
+          "direct": 0,
+          "translated": 14799,
+          "error": 1,
+          "unsupported": 0
+        }
+      }
+    },
+    "49": {
+      "commit": "d80972bb07101a2a69d89fbd6f98ddef56c9d2b7",
+      "srcTree": "d5d934bb2c0de0e8d844ec02e95cf5287745fb9e",
+      "reusedPriorIdenticalSource": false,
+      "mariadb": {
+        "status": "PASS",
+        "summary": "OK (559 tests, 7430 assertions)"
+      },
+      "mysql": {
+        "status": "FAIL",
+        "summary": "Tests: 557, Assertions: 7216, Failures: 12."
+      },
+      "dates": {
+        "status": "PASS",
+        "summary": "OK (37 tests, 144 assertions)"
+      },
+      "focused": "OK (31 tests, 199 assertions)",
+      "basicIds": {
+        "cases": 5,
+        "matchingApiChecks": 10,
+        "matchingSessionChecks": 5,
+        "otherDifferences": {}
+      },
+      "edgeIds": {
+        "cases": 17,
+        "matchingApiChecks": 49,
+        "matchingSessionChecks": 17,
+        "otherDifferences": {
+          "updateExprZero": [
+            "affected"
+          ],
+          "updateNoOp": [
+            "affected"
+          ],
+          "multiNext": [
+            "afterNext",
+            "nextRows",
+            "nextRowset"
+          ],
+          "upsertExpr": [
+            "affected"
+          ]
+        }
+      }
+    }
+  },
+  "fixtureSha256": {
+    "mysql/expected.json": "e82988cb16ebcea1edcbe9579fa1892f4c10624fc4fd2e5e5fce1f190fe1c80b",
+    "mysql/scripts.json": "8582aa6d904c7ec868cbcc9541ce574025db932901f11cf37dcf3b0f5b9a8de3",
+    "mariadb/expected.json": "b30012ba3304f668462df3d8c66e59c30dc91b455003f354fcb4f96a3ebcce1d",
+    "mariadb/scripts.json": "0c506eca3551f68c84955a5e88bb05d5f3f0508155a25b31d8a6efb8f82cf980",
+    "mysql/dates.json": "864193b224c96c8f1e92748ec6914d135c18a30d7a1e297c35a56a00ff23a9f3"
+  },
+  "inputs": {
+    "mariadbQueries": 183,
+    "mysqlQueries": 182,
+    "writes": 29,
+    "scriptStatements": 1719,
+    "generatedDateProbes": 15268,
+    "matchingDateAnswers": 12997
+  },
+  "rescuedIndexTest": "fe026f0c261b978b369f87a3f200bf7fdea55b60"
+}

@@ -1,0 +1,78 @@
+--- a/tests/native/mysqlnd/Session.php
++++ b/tests/native/mysqlnd/Session.php
+@@ -4,6 +4,7 @@
+
+ namespace MysqlShim\Tests\Mysqlnd;
+
++use MysqlShim\Cursor;
+ use MysqlShim\Engine;
+ use MysqlShim\Numbers;
+ use MysqlShim\ParameterBinder;
+@@ -64,20 +65,17 @@
+         return Numbers::text($value, $exact);
+     }
+
+-    /** Read the original statement once. PDO SQLite before 8.5 can report an error as a short result. */
+-    public static function read(\PDOStatement $cursor, bool $all): array|false|null
++    /** Return false at EOF and null for a failed read, as required by the plugin. */
++    public static function read(Cursor $cursor, bool $all): array|false|null
+     {
+         try {
+-            if (!$all) {
+-                ++self::$pulls;
++            if ($all) {
++                return iterator_to_array($cursor, false);
+             }
+-            $data = $all ? $cursor->fetchAll(\PDO::FETCH_NUM) : $cursor->fetch(\PDO::FETCH_NUM);
+-            if (($all || $data === false) && !in_array($cursor->errorCode(), [null, \PDO::ERR_NONE], true)) {
+-                return null;
+-            }
++            ++self::$pulls;
+
+-            return $data;
+-        } catch (\PDOException) {
++            return $cursor->fetch();
++        } catch (QueryException) {
+             return null;
+         }
+     }
+@@ -127,21 +125,15 @@
+             }
+             // The caller chooses store_result or use_result only after mysqli_real_query.
+             // Keep the statement open just for the form used by EasyAdmin's table export.
+-            $deferred = $params === false && str_starts_with($sql, 'SELECT * FROM `')
+-                && preg_match('~^SELECT \* FROM `[A-Za-z0-9_]+`$~D', $sql) === 1
+-                && property_exists($this->engine, 'deferRows');
+-            if ($deferred) {
+-                $this->engine->deferRows = true;
++            if ($params === false && str_starts_with($sql, 'SELECT * FROM `')
++                && preg_match('~^SELECT \* FROM `[A-Za-z0-9_]+`$~D', $sql) === 1) {
++                $cursor = $this->engine->cursor($sql);
++
++                return [$this->engine->inTransaction(), 0, $cursor->columns, $cursor, 0, 0, (bool) $this->pending, $cursor->computed];
+             }
+-            try {
+-                $result = $this->engine->query(is_array($params) ? ParameterBinder::bind($sql, $params) : $sql);
+-            } finally {
+-                if ($deferred) {
+-                    $this->engine->deferRows = false;
+-                }
+-            }
++            $result = $this->engine->query(is_array($params) ? ParameterBinder::bind($sql, $params) : $sql);
+
+-            return [$this->engine->inTransaction(), 0, $result->columns, $result->cursor ?? $result->rows, $result->affectedRows, $result->insertId, (bool) $this->pending, $result->computed];
++            return [$this->engine->inTransaction(), 0, $result->columns, $result->rows, $result->affectedRows, $result->insertId, (bool) $this->pending, $result->computed];
+         } catch (QueryException $error) {
+             $this->pending = [];
+
+--- a/tests/native/mysqlnd/cursor.php
++++ b/tests/native/mysqlnd/cursor.php
+@@ -26,7 +26,7 @@
+     throw new RuntimeException("Expected $errno");
+ }
+
+-check(phpversion('mysqlnd_bridge') === '0.1.0-dev' && property_exists(MysqlShim\Engine::class, 'deferRows'), 'Use the cursor build and patched lab package');
++check(phpversion('mysqlnd_bridge') === '0.1.0-dev' && !property_exists(MysqlShim\Engine::class, 'deferRows') && method_exists(MysqlShim\Engine::class, 'cursor') && class_exists(MysqlShim\Cursor::class), 'Use the cursor build and unpatched portable cursor package');
+ mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+ putenv('MYSQL_SQLITE_BRIDGE_PATH=:memory:');
+ putenv('MYSQL_SQLITE_BRIDGE_DBNAME=lab');

@@ -1,5 +1,5 @@
 <?php
-// Changed by the authors of mysql-shim on 2026-12-27: see README.txt.
+// Changed by the authors of mysql-shim on 2026-12-28. See README.txt.
 
 /*
  * The SQLite driver uses PDO. Enable PDO function calls:

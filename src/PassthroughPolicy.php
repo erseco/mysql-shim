@@ -24,7 +24,8 @@ final class PassthroughPolicy
      * translator rewrites. Matched against the skeleton, so never against data.
      */
     private const RISKY = [
-        '~\|\|~', '~&&~', '~<=>~', '~:=~', '~@~', '~\^~', '~\{~', '~;\s*\S~', '~==~', '~\[~',
+        // SQLite reads :name, @name and even MySQL column names like $fee as parameters.
+        '~\|\|~', '~&&~', '~<=>~', '~[:@$]~', '~\^~', '~\{~', '~;\s*\S~', '~==~', '~\[~',
         '~\bLIMIT\s+-~i', '~\b(?:RETURNING|CONFLICT|GLOB|NULLS)\b~i',
         // SQLite calls the key of any table ROWID, OID and _ROWID_, and an UPDATE would change it.
         '~\b(?:ROWID|OID|_ROWID_|XOR|DIV|MOD|REGEXP|RLIKE|BINARY|CAST|CONVERT|INTERVAL|DUAL|IGNORE|DUPLICATE|STRAIGHT_JOIN|PARTITION)\b~i',
@@ -44,7 +45,7 @@ final class PassthroughPolicy
         'ON' => true, 'OR' => true, 'SELECT' => true, 'THEN' => true, 'UNION' => true, 'USING' => true,
         'VALUES' => true, 'WHEN' => true, 'WHERE' => true,
         'ABS' => true, 'AVG' => true, 'COALESCE' => true, 'CONCAT' => true, 'COUNT' => true, 'IFNULL' => true,
-        'LOWER' => true, 'LTRIM' => true, 'MAX' => true, 'MIN' => true, 'MYSQL_AVG_DOUBLE' => true, 'MYSQL_COMPARE' => true, 'MYSQL_EXACT' => true, 'MYSQL_FOLD' => true, 'MYSQL_SUM_DOUBLE' => true, 'NULLIF' => true,
+        'LOWER' => true, 'LTRIM' => true, 'MAX' => true, 'MIN' => true, 'MYSQL_AVG_DOUBLE' => true, 'MYSQL_COMPARE' => true, 'MYSQL_EXACT' => true, 'MYSQL_FOLD' => true, 'MYSQL_POSITION' => true, 'MYSQL_SUM_DOUBLE' => true, 'NULLIF' => true,
         'QUOTE' => true, 'REPLACE' => true, 'RTRIM' => true, 'SUBSTR' => true, 'SUBSTRING' => true,
         'SUM' => true, 'TRIM' => true, 'UPPER' => true,
     ];

@@ -16,5 +16,9 @@ fi
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 mkdir -p "$1"
+if [ "$(cd "$1" && pwd -P)" = "$(cd "$ROOT" && pwd -P)" ]; then
+  echo "Choose a distribution directory outside the source tree." >&2
+  exit 2
+fi
 rm -rf "$1/src" "$1/translator"
-cp -R "$ROOT/src" "$ROOT/translator" "$ROOT/autoload.php" "$ROOT/LICENSE" "$1/"
+cp -R "$ROOT/src" "$ROOT/translator" "$ROOT/autoload.php" "$ROOT/LICENSE" "$ROOT/THIRD-PARTY-NOTICES.txt" "$1/"
