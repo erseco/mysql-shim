@@ -20,20 +20,21 @@ final class Cursor implements \IteratorAggregate
         }
         try {
             $row = $this->statement->fetch(\PDO::FETCH_NUM);
-        } catch (\PDOException $error) {
+        } catch (\Throwable $error) {
             $this->close();
-            throw QueryException::from($error);
+            throw $error instanceof \PDOException ? QueryException::from($error) : $error;
         }
+        if ($row !== false) {
+            return $row;
+        }
+        // Before PHP 8.5 a failed SQLite step can look like the end of the result.
         $error = $this->statement->errorInfo();
+        $this->close();
         if (($error[0] ?? \PDO::ERR_NONE) !== \PDO::ERR_NONE) {
-            $this->close();
             throw new QueryException((string) ($error[2] ?? 'The row could not be read'), (string) $error[0], (int) ($error[1] ?? 1105));
         }
-        if ($row === false) {
-            $this->close();
-        }
 
-        return $row;
+        return false;
     }
 
     public function close(): void

@@ -68,6 +68,45 @@ final class EngineTest extends TestCase
         self::assertSame([[3]], $engine->query('SELECT COUNT(*) FROM stream_test')->rows);
     }
 
+    public function testCursorDoesNotReplayASelectToRecoverColumnNames(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $engine->query('INSERT INTO stream_test VALUES (1), (2)');
+        $visits = 0;
+        // LOWER is eligible for direct execution. SQLite changes the quotes in the column name.
+        $observe = static function (string $text) use (&$visits): string {
+            ++$visits;
+            return strtolower($text);
+        };
+        if (method_exists($engine->pdo(), 'createFunction')) {
+            $engine->pdo()->createFunction('lower', $observe, 1);
+        } else {
+            $engine->pdo()->sqliteCreateFunction('lower', $observe, 1);
+        }
+        $cursor = $engine->cursor('SELECT lower("Z") FROM stream_test');
+        self::assertSame(['lower("Z")'], $cursor->columns);
+        self::assertSame([['z'], ['z']], iterator_to_array($cursor));
+        self::assertSame(2, $visits);
+    }
+
+    public function testCursorReadsTypedRowsOnTheCurrentTransaction(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY, label VARCHAR(50), raw_value BLOB, amount DECIMAL(10,2), created DATETIME)');
+        $engine->query('START TRANSACTION');
+        $engine->query("INSERT INTO stream_test VALUES (1, 'niño', X'0041ff', 10.25, '2026-03-01 11:22:33'), (2, NULL, NULL, NULL, NULL)");
+        $sql = 'SELECT id, label AS label, raw_value AS label, amount, created FROM stream_test ORDER BY id';
+        $result = $engine->query($sql);
+        $cursor = $engine->cursor($sql);
+        self::assertSame($result->columns, $cursor->columns);
+        self::assertSame($result->computed, $cursor->computed);
+        self::assertSame($result->rows[0], $cursor->fetch());
+        self::assertSame([[2, null, null, null, null]], iterator_to_array($cursor));
+        $engine->query('ROLLBACK');
+        self::assertSame([], iterator_to_array($engine->cursor($sql)));
+    }
+
     public function testCursorReportsFetchErrorsAndReleasesTheStatement(): void
     {
         $engine = self::engine();

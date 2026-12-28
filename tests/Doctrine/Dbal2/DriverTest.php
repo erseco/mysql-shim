@@ -57,6 +57,27 @@ final class DriverTest extends TestCase
         self::assertSame([[1, 'café'], [2, 'Zoe'], [3, 'Ada']], $connection->query('SELECT id, label FROM stream_test ORDER BY id')->fetchAll(FetchMode::NUMERIC));
     }
 
+    public function testInterruptedUnbufferedIterationReleasesTheTable(): void
+    {
+        $connection = (new Driver())->connect(['path' => ':memory:', 'dbname' => 'omeka'], null, null, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $connection->exec('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $connection->exec('INSERT INTO stream_test VALUES (1), (2)');
+        $connection->setAttribute(1000, false);
+        $statement = $connection->prepare('SELECT id FROM stream_test WHERE id > ? ORDER BY id');
+        $statement->execute([0]);
+        $statement->setFetchMode(FetchMode::ASSOCIATIVE);
+        foreach ($statement as $row) {
+            self::assertSame(['id' => 1], $row);
+            break;
+        }
+        // Keep the statement alive. An active SQLite reader would block this DDL.
+        $connection->engine()->pdo()->exec('DROP TABLE stream_test');
+        self::assertFalse($statement->fetch());
+        self::assertFalse($connection->getAttribute(1000));
+        $connection->setAttribute(1000, true);
+        self::assertTrue($connection->getAttribute(1000));
+    }
+
     public function testUnbufferedFetchErrorsUseDoctrineExceptionsAndConnectionState(): void
     {
         $connection = (new Driver())->connect(['path' => ':memory:', 'dbname' => 'omeka'], null, null, ['translator' => MYSQL_SHIM_TRANSLATOR]);
@@ -83,6 +104,33 @@ final class DriverTest extends TestCase
         }
         self::assertSame([2], $connection->query('SELECT COUNT(*) FROM stream_test')->fetchNumeric());
         self::assertNull($connection->errorCode());
+    }
+
+    public function testUnbufferedStatementRejectsSeekingAndReleasesOnFailedBinding(): void
+    {
+        $connection = (new Driver())->connect(['path' => ':memory:', 'dbname' => 'omeka'], null, null, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $connection->exec('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $connection->exec('INSERT INTO stream_test VALUES (1), (2)');
+        $connection->setAttribute(1000, false);
+        $statement = $connection->prepare('SELECT id FROM stream_test WHERE id > ? ORDER BY id');
+        $statement->execute([0]);
+        foreach ([[\PDO::FETCH_ORI_PRIOR, 0], [\PDO::FETCH_ORI_NEXT, 1]] as [$direction, $offset]) {
+            try {
+                $statement->fetch(FetchMode::NUMERIC, $direction, $offset);
+                self::fail('An unbuffered result cannot seek');
+            } catch (\InvalidArgumentException $error) {
+                self::assertStringContainsString('forward', $error->getMessage());
+            }
+        }
+        self::assertSame([1], $statement->fetchNumeric());
+        try {
+            $statement->execute([]);
+            self::fail('The statement requires a bound parameter');
+        } catch (Exception $error) {
+            self::assertSame('HY093', $error->getSQLState());
+        }
+        self::assertFalse($statement->fetch());
+        $connection->engine()->pdo()->exec('DROP TABLE stream_test');
     }
 
     public function testReexecutingAnUnbufferedStatementClosesItsPreviousCursor(): void

@@ -56,18 +56,39 @@ final class CursorTest extends TestCase
             self::assertSame(1105, $error->errno);
         }
     }
+
+    public function testThrownFetchErrorsReleaseTheStatement(): void
+    {
+        foreach ([new \RuntimeException('consumer failed'), new \PDOException('read failed')] as $failure) {
+            $statement = new CursorStatement([$failure]);
+            $cursor = new Cursor($statement, [], []);
+            try {
+                $cursor->fetch();
+                self::fail('The exception must be propagated');
+            } catch (\RuntimeException $error) {
+                self::assertSame($failure, $failure instanceof \PDOException ? $error->getPrevious() : $error);
+            }
+            self::assertSame(1, $statement->closes);
+            self::assertFalse($cursor->fetch());
+        }
+    }
 }
 
 final class CursorStatement extends \PDOStatement
 {
     public int $closes = 0;
 
-    /** @param list<list<mixed>> $rows */
+    /** @param list<list<mixed>|\Throwable> $rows */
     public function __construct(private array $rows, private array $error = ['00000', null, null]) {}
 
     public function fetch(int $mode = \PDO::FETCH_DEFAULT, int $cursorOrientation = \PDO::FETCH_ORI_NEXT, int $cursorOffset = 0): mixed
     {
-        return array_shift($this->rows) ?? false;
+        $row = array_shift($this->rows);
+        if ($row instanceof \Throwable) {
+            throw $row;
+        }
+
+        return $row ?? false;
     }
 
     public function errorInfo(): array

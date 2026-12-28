@@ -337,10 +337,15 @@ final class Engine
     /**
      * @param list<bool> $doubles See Result::read().
      *
-     * @return Result|null Null when the translator has to answer.
+     * @return Result|Cursor|null Null when the translator has to answer.
      */
     private function runDirectly(string $kind, string $sql, ScannedSql $scan, array $doubles, bool $stream): Result|Cursor|null
     {
+        // Checking the names below can send a statement back to the translator after SQLite
+        // has already evaluated its first row. Decide before execution for a one-shot cursor.
+        if ($stream && $scan->sqlite !== $sql) {
+            return null;
+        }
         $names = [];
         $sqlite = PassthroughPolicy::concatenated((string) $scan->sqlite, $names);
         if ($sqlite === null) {

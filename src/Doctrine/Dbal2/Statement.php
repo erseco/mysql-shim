@@ -69,6 +69,9 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
      */
     public function execute($params = null)
     {
+        if ($this->cursor !== null) {
+            $this->free();
+        }
         $values = $this->values;
         $binary = $this->binary;
         if ($params !== null) {
@@ -82,9 +85,9 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
         } catch (QueryException $e) {
             throw Exception::from($e);
         }
-        $this->free();
         if (!$this->connection->buffered() && preg_match('~^\s*SELECT\b~i', SqlScanner::scan($sql)->skeleton) === 1
             && count(SqlScanner::split($sql)) === 1) {
+            $this->rows = [];
             $this->cursor = $this->connection->cursor($sql);
             $this->columns = $this->cursor->columns;
             $this->affectedRows = 0;
@@ -152,6 +155,9 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
     public function fetch($fetchMode = null, $cursorOrientation = \PDO::FETCH_ORI_NEXT, $cursorOffset = 0)
     {
         if ($this->cursor !== null) {
+            if ($cursorOrientation !== \PDO::FETCH_ORI_NEXT || $cursorOffset !== 0) {
+                throw new \InvalidArgumentException('An unbuffered result only supports forward reads.');
+            }
             $row = $this->fetchCursor($this->cursor);
             return $row === false ? false : $this->shape($row, $fetchMode ?? $this->fetchMode);
         }
@@ -267,7 +273,18 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
 
     public function getIterator(): \Traversable
     {
-        return new StatementIterator($this);
+        return $this->cursor === null ? new StatementIterator($this) : $this->iterate($this->cursor);
+    }
+
+    private function iterate(Cursor $cursor): \Generator
+    {
+        try {
+            while (($row = $this->fetchCursor($cursor)) !== false) {
+                yield $this->shape($row, $this->fetchMode);
+            }
+        } finally {
+            $cursor->close();
+        }
     }
 
     /**
