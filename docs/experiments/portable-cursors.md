@@ -64,6 +64,31 @@ VERIFY=1 ON_DISK=1 php -d opcache.enable_cli=0 -d memory_limit=32M \
 
 In a separate disposable child reading the same fixture, the [buffered baseline](https://github.com/erseco/mysql-shim/blob/5206cc70f68469a26dfb3e27e752ac932615236f/src/Result.php#L65) failed inside `fetchAll()`. With the same 32 MiB configuration PHP reported a hard memory limit of 67,108,864 bytes (64 MiB) and exited with status 137. This negative control is excluded from CI. The successful reads establish completion under the configured PHP limit. They give no exact peak, throughput or bound on native allocations.
 
+### The same limit in stock PHP-WASM
+
+The Node runtime (PHP 8.3.37, SQLite 3.51.0) kept the synthetic database
+in SQLite's own memory. With PHP's `memory_limit` verified inside the guest
+at 32 MiB, each of these readers returned the same ordered digest as the
+CLI fixture twice on one connection. Both the original #44 session and
+[the session using the PHP cursor](https://github.com/erseco/mysql-shim/pull/50)
+recorded 100,001 native pulls per pass. The latter uses #46's unpatched
+distribution with the adapted session and the same #44 binary.
+
+```sh
+for mode in pdo cursor translated generator batch; do
+  VERIFY=1 VERIFY_LIMIT=32M node tests/stream/wasm.mjs 8.3 "$PWD/.cache/cursor" "$mode" 100000 1024 2
+done
+# Optional, using the local #44 inputs described below.
+VERIFY=1 VERIFY_LIMIT=32M node tests/stream/wasm.mjs 8.3 "$PWD/.cache/mysqlnd" mysqlnd 100000 1024 2 \
+  "$n/Session.php" "$MANIFEST"
+```
+
+In an isolated negative control, `buffered` on main failed on the first
+pass at `Result.php:65` with the same reported hard limit of 64 MiB (PHP
+exit 137). The guard detects an accidental full PHP result array. SQLite,
+linear memory and host RSS are outside this limit. CI checks the digest
+on both direct and translated reads, without native inputs or timing gates.
+
 ## Reproducing the memory comparison
 
 Run on an idle host. Each round starts a fresh process for every mode. The controller reverses each pair and rotates the starting position. `PASSES` controls consecutive exports on the same connection. Keep those observations together when comparing rounds. Set `BASELINE` to a clean installed copy built from `5206cc7` to use that code for the buffered arm. Otherwise all portable arms use the indicated installation.
@@ -75,7 +100,7 @@ PASSES=3 node tests/stream/matrix.mjs 8.3 .cache/cursor 20000 1024 10 > .cache/w
 
 `MODES` can restrict the default list of `buffered,cursor,generator,batch,translated,pdo`. The batch consumes up to 64 rows from the same cursor. The generator is the cursor's iterator. Every arm consumes the same `SELECT *` over a disposable in-memory table in a single pass and hashes each serialized row. The harness asserts increasing integer IDs because the #44 query shape does not allow an ORDER BY. A warm-up loads metadata before the measured export. Both runtimes disable OPcache for the comparison.
 
-To include #44, use a PHP build with mysqlnd, mysqli and pdo_mysql and an isolated checkout of [the exact experiment](https://github.com/erseco/mysql-shim/commit/3a2e169b619c7127789a6ee3a5dbc747a7d5348e) at `$LAB`. Point `$BASELINE` at the integrated baseline installation. The copy and module targets must be fresh. The stock Node 8.3 runtime in the pinned package already provides the MySQL frontend modules. Pass only the JSPI bridge manifest from the [experimental WASM build](https://github.com/erseco/mysql-shim/pull/42) with #44's plugin.
+To include #44, use a PHP build with mysqlnd, mysqli and pdo_mysql and an isolated checkout of [the updated experiment](https://github.com/erseco/mysql-shim/commit/78478f9f29af769af458deb4254a974ed02e0e92) at `$LAB`. Point `$BASELINE` at the integrated baseline installation. The copy and module targets must be fresh. The stock Node 8.3 runtime in the pinned package already provides the MySQL frontend modules. Pass only the JSPI bridge manifest from the [experimental WASM build](https://github.com/erseco/mysql-shim/pull/42) with #44's plugin.
 
 ```sh
 n="$LAB/tests/native/mysqlnd"

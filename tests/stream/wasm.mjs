@@ -5,10 +5,13 @@ import { PHP, setPhpIniEntries, __private__dont__use } from '@php-wasm/universal
 const [runtime, dist, mode, rows, ...options] = process.argv.slice(2);
 const [bytes, passes, session, ...manifests] = options;
 const easyadmin = mode === 'easyadmin';
+const verify = process.env.VERIFY === '1' || rows === 'restore';
+const limit = process.env.VERIFY_LIMIT ?? '1G';
+if (limit !== '1G' && (!verify || limit !== '32M')) throw Error('Use VERIFY_LIMIT=32M with VERIFY=1');
 const extensions = manifests.map(manifestUrl => ({ source: { format: 'manifest', manifestUrl } }));
 const php = new PHP(await loadNodeRuntime(runtime, { extensions, emscriptenOptions: { processId: 1 } }));
 try {
-  await setPhpIniEntries(php, { memory_limit: '1G', 'opcache.enable': '0', 'mysqli.allow_persistent': '0' });
+  await setPhpIniEntries(php, { memory_limit: limit, 'opcache.enable': '0', 'mysqli.allow_persistent': '0' });
   await php.mount('/dist', createNodeFsMountHandler(dist));
   if (easyadmin) {
     const [omeka, backup, backend] = options;
@@ -20,7 +23,6 @@ try {
     php.writeFile('/args.json', JSON.stringify(['bench.php', '/dist', mode, rows, bytes, passes, '/Session.php']));
   }
   php.writeFile('/bench.php', readFileSync(new URL(easyadmin ? 'easyadmin.php' : 'bench.php', import.meta.url)));
-  const verify = process.env.VERIFY === '1' || rows === 'restore';
   const measurements = [];
   let before;
   // Sample only outside the timed PHP loop. Linear memory includes SQLite and the loaded runtime.
@@ -45,7 +47,8 @@ try {
     } else throw Error('Unexpected measurement boundary');
   });
   const result = await php.run({
-    code: '<?php putenv("VERIFY=' + Number(verify) + '"); $argv = json_decode(file_get_contents("/args.json")); require "/bench.php";',
+    code: '<?php if (ini_get("memory_limit") !== "' + limit + '") throw new RuntimeException("Unexpected PHP limit"); ' +
+      'putenv("VERIFY=' + Number(verify) + '"); $argv = json_decode(file_get_contents("/args.json")); require "/bench.php";',
   });
   if (result.errors || result.exitCode !== 0) throw Error('PHP-WASM failed: ' + result.errors + result.text);
   const samples = result.text.trim().split('\n').map(line => JSON.parse(line));
