@@ -409,13 +409,13 @@ final class FunctionsTest extends TestCase
     /** @return iterable<array{string|null, int|null, 2?: string}> A value of the list, and its number. */
     public static function positionProvider(): iterable
     {
-        yield from [['b', 1], ['A', 2], ['10', 3], ['2', 2], ['7', 7], ['q', 0], ['', 0], [null, null]];
-        yield from [['x', 1, 'si["x","y","z"]'], ['Z,x', 5, 'si["x","y","z"]'], ['x,x,y', 3, 'si["x","y","z"]'], ['', 0, 'si["x","y","z"]'], ['6', 6, 'si["x","y","z"]'], ['x,q', 0, 'si["x","y","z"]'], [null, null, 'si["x"]']];
-        yield from [['a', 1, 'sb["a","A"]'], ['A', 2, 'sb["a","A"]'], ['a,A', 3, 'sb["a","A"]'], ['B', 0, 'eb["b"]'], ['b', 1, 'eb["b"]'], ['', 2, 'ei["x",""]'], ['c', 1, 'ei["C"]'], ['1.6', 1], ['2x', 2]];
+        yield from [['b', '1'], ['A', '2'], ['10', '3'], ['2', '2'], ['7', '7'], ['q', '0'], ['', '0'], [null, null]];
+        yield from [['x', '1', "iset('x','y','z')"], ['Z,x', '5', "iset('x','y','z')"], ['x,x,y', '3', "iset('x','y','z')"], ['', '0', "iset('x','y','z')"], ['6', '6', "iset('x','y','z')"], ['x,q', '0', "iset('x','y','z')"], [null, null, "iset('x')"]];
+        yield from [['a', '1', "bset('a','A')"], ['A', '2', "bset('a','A')"], ['a,A', '3', "bset('a','A')"], ['B', '0', "benum('b')"], ['b', '1', "benum('b')"], ['', '2', "ienum('x','')"], ['c', '1', "ienum('C')"], ['1.6', '1'], ['2x', '2']];
     }
 
     #[DataProvider('positionProvider')]
-    public function testThePositionOfAValue(?string $value, ?int $position, string $list = 'ei["b","a","10"]'): void
+    public function testThePositionOfAValue(?string $value, ?string $position, string $list = "ienum('b','a','10')"): void
     {
         self::assertSame($position, Functions::position($value, $list));
     }
@@ -424,11 +424,11 @@ final class FunctionsTest extends TestCase
     public static function memberProvider(): iterable
     {
         yield from [['1', 'b'], ['3', '10'], ['2.6', 'a'], ['0', ''], ['4', ''], ['-1', ''], [null, null]];
-        yield from [['5', 'x,z', 'si["x","y","z"]'], ['0', '', 'si["x","y","z"]'], ['8', '', 'si["x","y","z"]'], ['10', 'y', 'si["x","y","z"]'], [null, null, 'si["x"]']];
+        yield from [['5', 'x,z', "iset('x','y','z')"], ['0', '', "iset('x','y','z')"], ['8', '', "iset('x','y','z')"], ['10', 'y', "iset('x','y','z')"], [null, null, "iset('x')"]];
     }
 
     #[DataProvider('memberProvider')]
-    public function testTheValueOfAPosition(?string $number, ?string $value, string $list = 'ei["b","a","10"]'): void
+    public function testTheValueOfAPosition(?string $number, ?string $value, string $list = "ienum('b','a','10')"): void
     {
         self::assertSame($value, Functions::member($number, $list));
     }
@@ -437,13 +437,13 @@ final class FunctionsTest extends TestCase
     public static function listedProvider(): iterable
     {
         yield from [['B', 'b'], ['a', 'a'], ['2', 'a'], ['3', '10'], ['10', '10'], ['4', '4'], ['0', '0'], ['q', 'q'], ['', ''], ['2x', '2x'], ['x2', 'x2']];
-        yield from [['z,X', 'x,z', 'si["x","y","z"]'], ['x,x', 'x', 'si["x","y","z"]'], ['7', 'x,y,z', 'si["x","y","z"]'], ['8', '8', 'si["x","y","z"]'], ['x,q', 'x,q', 'si["x","y","z"]'], ['', '', 'si["x","y","z"]']];
-        yield from [['c', 'C', 'ei["C"]'], ['b,A', 'a,B', 'si["a","B"]'], ['A', 'A', 'eb["a"]'], ['a', 'a', 'eb["a"]'], ['A,a', 'a,A', 'sb["a","A"]']];
-        yield ['5', 'm0,m2', 'si' . json_encode(array_map(static fn (int $i): string => 'm' . $i, range(0, 63)))];
+        yield from [['z,X', 'x,z', "iset('x','y','z')"], ['x,x', 'x', "iset('x','y','z')"], ['7', 'x,y,z', "iset('x','y','z')"], ['8', '8', "iset('x','y','z')"], ['x,q', 'x,q', "iset('x','y','z')"], ['', '', "iset('x','y','z')"]];
+        yield from [['c', 'C', "ienum('C')"], ['b,A', 'a,B', "iset('a','B')"], ['A', 'A', "benum('a')"], ['a', 'a', "benum('a')"], ['A,a', 'a,A', "bset('a','A')"]];
+        yield ['5', 'm0,m2', "iset('" . implode("','", array_map(static fn (int $i): string => 'm' . $i, range(0, 63))) . "')"];
     }
 
     #[DataProvider('listedProvider')]
-    public function testATextThatIsWritten(string $text, string $stored, string $list = 'ei["b","a","10"]'): void
+    public function testATextThatIsWritten(string $text, string $stored, string $list = "ienum('b','a','10')"): void
     {
         self::assertSame($stored, Functions::listed($text, $list));
     }

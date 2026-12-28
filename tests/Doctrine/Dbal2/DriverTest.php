@@ -374,6 +374,21 @@ final class DriverTest extends TestCase
         $find->bindParam('flag', $flag, ParameterType::INTEGER);
         $find->execute();
         self::assertEquals([[2]], $find->fetchAllNumeric());
+
+        // What is bound is still an integer after a list of values.
+        $find->execute(['flag' => '1']);
+        self::assertEquals([[1], [3]], $find->fetchAllNumeric());
+        $find->execute();
+        self::assertEquals([[2]], $find->fetchAllNumeric());
+        foreach ([true, 1.0] as $value) {
+            $find->execute(['flag' => $value]);
+            self::assertEquals([[1], [3]], $find->fetchAllNumeric());
+        }
+        $find->execute(['flag' => false]);
+        self::assertEquals([[2]], $find->fetchAllNumeric());
+        $find->bindValue('flag', true, ParameterType::BOOLEAN);
+        $find->execute();
+        self::assertEquals([[2]], $find->fetchAllNumeric());
     }
 
     public function testAStatementCanBeExecutedAgainAndReadFromTheStart(): void

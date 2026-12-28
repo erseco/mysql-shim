@@ -97,20 +97,18 @@ final class Functions
      *
      * @param string $list See Schema::members().
      */
-    public static function position(mixed $value, string $list): ?int
+    public static function position(mixed $value, string $list): ?string
     {
         if ($value === null) {
             return null;
         }
-        [$isEnum, $isBinary, , $places] = self::places($list);
-        $text = $isBinary ? (string) $value : strtolower((string) $value);
-        $found = array_intersect_key($places, array_flip($isEnum ? [$text] : explode(',', $text)));
-        if ($found === [] || (!$isEnum && count($found) < count(array_unique(explode(',', $text))))) {
+        $places = self::places((string) $value, $list);
+        if ($places === null) {
             // It may be a number that was written before they became values.
-            return (int) $text;
+            return (string) (int) $value;
         }
 
-        return $isEnum ? reset($found) + 1 : array_sum(array_map(static fn (int $place): int => 1 << $place, $found));
+        return (string) (self::isEnum($list) ? $places[0] + 1 : array_sum(array_map(static fn (int $place): int => 1 << $place, $places)));
     }
 
     /**
@@ -123,36 +121,57 @@ final class Functions
         if ($number === null) {
             return null;
         }
-        [$isEnum, , $members] = self::places($list);
         $number = (int) $number;
+        $members = self::members($list)[0];
 
-        return $isEnum ? $members[$number - 1] ?? '' : implode(',', array_filter($members, static fn (int $place): bool => ($number >> $place & 1) === 1, ARRAY_FILTER_USE_KEY));
+        return self::isEnum($list) ? $members[$number - 1] ?? '' : implode(',', array_filter($members, static fn (int $place): bool => ($number >> $place & 1) === 1, ARRAY_FILTER_USE_KEY));
     }
 
     /** What a text is when it is written to one: as the list has it, or what its number stands for. */
     public static function listed(string $text, string $list): string
     {
-        [$isEnum, $isBinary, $members, $places] = self::places($list);
-        $parts = $isEnum ? [$text] : explode(',', $text);
-        $found = array_intersect_key($places, array_flip($isBinary ? $parts : array_map(strtolower(...), $parts)));
-        if ($found !== [] && count($found) === count(array_unique($isBinary ? $parts : array_map(strtolower(...), $parts)))) {
-            return implode(',', array_intersect_key($members, array_flip($found)));
+        $members = self::members($list)[0];
+        $places = self::places($text, $list);
+        if ($places !== null) {
+            return implode(',', array_intersect_key($members, array_flip($places)));
         }
         $number = ctype_digit($text) ? (int) $text : 0;
 
-        return $number > 0 && ($isEnum ? isset($members[$number - 1]) : $number >> min(count($members), 63) === 0) ? (string) self::member($number, $list) : $text;
+        return $number > 0 && (self::isEnum($list) ? isset($members[$number - 1]) : $number >> min(count($members), 63) === 0) ? (string) self::member($number, $list) : $text;
     }
 
-    /** @return array{bool, bool, list<string>, array<int|string, int>} Whether it is an ENUM, whether "a" is not "A", the values, and the place of each. */
-    private static function places(string $list): array
+    private static function isEnum(string $list): bool
     {
-        /** @var array<string, array{bool, bool, list<string>, array<int|string, int>}> $known */
+        return $list[1] === 'e';
+    }
+
+    /** @return non-empty-list<int>|null The places in the list of what a column holds. Null when some of it is not in the list. */
+    private static function places(string $text, string $list): ?array
+    {
+        [, $exact, $folded] = self::members($list);
+        $places = [];
+        foreach (self::isEnum($list) ? [$text] : explode(',', $text) as $part) {
+            $place = $exact[$part] ?? $folded[Accents::fold(rtrim($part, ' '))] ?? null;
+            if ($place === null) {
+                return null;
+            }
+            $places[$place] = $place;
+        }
+
+        return array_values($places);
+    }
+
+    /** @return array{list<string>, array<int|string, int>, array<int|string, int>} The values, the place of each, and without minding the case and the accents. */
+    private static function members(string $list): array
+    {
+        /** @var array<string, array{list<string>, array<int|string, int>, array<int|string, int>}> $known */
         static $known = [];
 
         if (!isset($known[$list])) {
-            $members = json_decode(substr($list, 2), flags: JSON_THROW_ON_ERROR);
-            $isBinary = $list[1] === 'b';
-            $known[$list] = [$list[0] === 'e', $isBinary, $members, array_flip($isBinary ? $members : array_map(strtolower(...), $members))];
+            preg_match_all("~'((?:[^']++|'')*+)'~", $list, $written);
+            $members = str_replace("''", "'", $written[1]);
+            // Of two that only differ in that, the first one counts.
+            $known[$list] = [$members, array_flip($members), $list[0] === 'b' ? [] : array_flip(array_reverse(array_map(Accents::fold(...), $members), true))];
         }
 
         return $known[$list];

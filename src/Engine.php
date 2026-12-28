@@ -262,7 +262,9 @@ final class Engine
     {
         $this->schema->refresh();
 
-        return $this->schema->has('list', Rewriter::names($sql)) && $this->schema->isKnown;
+        $names = Rewriter::names($sql);
+
+        return ($this->schema->has('list', $names) || $this->schema->has('lister', $names)) && $this->schema->isKnown;
     }
 
     public function pdo(): \PDO

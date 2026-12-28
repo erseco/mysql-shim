@@ -56,7 +56,6 @@ final class Rewriter
     private const ONLY_TEXT = [
         '~(?<=\bWHERE|\bAND|\bOR|\bON|\bHAVING|\bNOT|[(,])\s*' . self::NAME . '\s*(?:(?:<=>|<>|!=|[<>]=?|=|\bLIKE\b)\s*\?|(?:\bNOT\s+)?\bIN\s*\([\s?,]*\)|\bIS\s+(?:NOT\s+)?NULL\b)(?=\s*(?:$|[),;]|(?:AND|OR|GROUP|ORDER|HAVING|LIMIT|UNION|FOR|THEN)\b))~i',
         '~(?<=\bSELECT|\bDISTINCT|\bBY|,)\s*' . self::NAME . '(?:\s+(?:ASC|DESC)\b)?(?=\s*(?:$|[,;]|(?:FROM|ORDER|HAVING|LIMIT|UNION)\b))~i',
-        '~\b(?:FROM|JOIN)\s+' . self::NAME . '~i',
     ];
 
     /** Two columns that may be dates, and a number that may be one. */
@@ -200,7 +199,7 @@ final class Rewriter
         }
         $names = $schema === null ? [] : self::names($skeleton);
         // An INSERT may not name the column, but it does name the table.
-        if ($schema !== null && $schema->has('list', $names) && ($writes || self::usesPositions($skeleton, $schema))) {
+        if ($schema !== null && ($writes ? $schema->has('lister', $names) : $schema->has('list', $names) && self::usesPositions($skeleton, $schema))) {
             return true;
         }
         $hasDate = $schema !== null && $schema->has('date', $names);

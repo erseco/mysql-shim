@@ -212,6 +212,8 @@ final class Expressions
     private bool $early = false;
     private int $wrapped = 0;
     private readonly bool $hasUnion;
+    /** Whether a column may be an ENUM or a SET. */
+    private readonly bool $hasLists;
 
     /**
      * @param list<string>          $literals Grows when a literal is added.
@@ -229,6 +231,7 @@ final class Expressions
         $this->types = $matches['MARK'];
         $this->count = count($this->tokens);
         $this->hasUnion = preg_match('~\b(?:UNION|EXCEPT|INTERSECT)\b~i', $sql) === 1;
+        $this->hasLists = $schema !== null && $schema->hasLists();
     }
 
     /**
@@ -593,7 +596,11 @@ final class Expressions
                 $name = $isColumn ? self::lastPart($value['operand']['name']) : $this->nameOf($written);
                 $alias = $this->alias($value, $index, $isStar ? self::STAR . $written : $name);
                 if ($this->target !== '') {
-                    return [$this->store(['text' => $text] + $value, $this->target, $this->targetColumn($index)) . $alias, $value];
+                    // A star is an unknown number of columns, so the ones after it are not known either.
+                    $names = array_column(array_slice($this->scopes[$this->scope]['items'] ?? [], 0, $index + 1), 0);
+                    $column = array_filter($names, static fn (string $name): bool => str_starts_with($name, self::STAR)) === [] ? $this->targetColumn($index) : '';
+
+                    return [$this->store(['text' => $text] + $value, $this->target, $column) . $alias, $value];
                 }
                 $isRenamed = $text !== $written || ($isColumn && str_starts_with($written, '('));
                 if ($alias === '' && preg_match('~^[\x01-\x7f]+$~D', $name) !== 1) {
@@ -845,7 +852,7 @@ final class Expressions
         unset($this->assigned[$name]);
         if (($this->target !== '' || count($this->scopes[0]['from']) === 1) && strcasecmp($stored, 'DEFAULT') !== 0) {
             // An integer column gives the next ones what it holds, and not what it was given.
-            $isList = $this->schema?->members($table, $name) !== null;
+            $isList = $this->hasLists && $this->schema?->members($table, $name) !== null;
             $this->assigned[$name] = $isList || $this->position($value['operand'] ?? $value) !== null
                 ? self::value('(' . $stored . ')', in_array($this->schema?->storage($table, $name), ['INTEGER', 'REAL'], true) ? self::NUMERIC : self::TEXT) + ($isList ? ['list' => ['table' => $table, 'column' => $name]] : [])
                 : (isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value) && preg_match('~^-?\d+$~D', $stored) !== 1
@@ -1435,6 +1442,10 @@ final class Expressions
             default => self::UNKNOWN,
         };
         $value = self::value($text, $kind);
+        if ($word === 'VALUES' && isset($only['name']) && $this->target !== '') {
+            // What the INSERT could not add, as it was going to be stored.
+            $value['list'] = ['table' => $this->target, 'column' => strtolower(self::lastPart($only['name']))];
+        }
         $scale = $this->scaleOf($word, $arguments['items']);
         if ($scale !== null && $scale < 0 && ($word === 'SUM' || $word === 'AVG') && !$isDistinct && $text === $opening . $inner . ')') {
             // The servers add in order. A window needs the function of SQLite.
@@ -1896,7 +1907,7 @@ final class Expressions
                 [$column, $low] = [$this->matchDates($high, $column)[1], $this->matchDates($high, $low)[1]];
             }
         }
-        if (self::isNumber($this->resolved($low)) || self::isNumber($this->resolved($high))) {
+        if ($this->hasLists && (self::isNumber($this->resolved($low)) || self::isNumber($this->resolved($high)))) {
             // With one number, all three are, also a text that has none: it is 0.
             $position = $this->position($column);
             if ($position !== null) {
@@ -1963,10 +1974,10 @@ final class Expressions
             && !self::isNumber($this->kind($left)) && !self::isNumber($this->kind($right))) {
             return [$left, $right];
         }
-        if (self::isNumber($this->resolved($right)) && ($position = $this->position($left)) !== null) {
+        if ($this->hasLists && self::isNumber($this->resolved($right)) && ($position = $this->position($left)) !== null) {
             return [$position, $right];
         }
-        if (self::isNumber($this->resolved($left)) && ($position = $this->position($right)) !== null) {
+        if ($this->hasLists && self::isNumber($this->resolved($left)) && ($position = $this->position($right)) !== null) {
             return [$left, $position];
         }
         [[$left, $leftType], [$right, $rightType]] = [$this->dated($left), $this->dated($right)];
@@ -2089,13 +2100,17 @@ final class Expressions
      */
     private function position(array $value): ?array
     {
+        if (!$this->hasLists) {
+            return null;
+        }
         $sources = isset($value['list']) ? [$value['list']] : (isset($value['name']) ? $this->sources($value) : []);
         if (count($sources) !== 1 || !isset($sources[0]['table']) || isset($sources[0]['union'])) {
             return null;
         }
         $list = $this->schema?->members($sources[0]['table'], $sources[0]['column']);
 
-        return $list === null ? null : self::value('mysql_position(' . $value['text'] . ', ' . $this->add($list) . ')', self::NUMERIC) + ['position' => true];
+        // As text: before PHP 8.4, a function gives a number in 32 bits.
+        return $list === null ? null : self::value('CAST(mysql_position(' . $value['text'] . ', ' . $this->add($list) . ') AS SIGNED)', self::NUMERIC) + ['position' => true];
     }
 
     /** What is stored in an ENUM or a SET: the value that has a position, for a number or for a text with one. */
@@ -2273,7 +2288,9 @@ final class Expressions
             $pending = [...$pending, ...array_reverse($found)];
         }
 
-        return $this->found[$first] = $sources === [] ? self::NOBODY_KNOWS : array_map(static fn (array $source): array => $source + ($isUnion ? ['union' => true] : []), array_values($sources));
+        $sources = $sources === [] ? self::NOBODY_KNOWS : array_values($sources);
+
+        return $this->found[$first] = $isUnion ? array_map(static fn (array $source): array => $source + ['union' => true], $sources) : $sources;
     }
 
     /** @return list<array> What a name stands for where it is used: columns of tables, and values of the queries it is read from. */
@@ -2302,9 +2319,11 @@ final class Expressions
                     continue;
                 }
                 $columns = $this->columnsOf($from['query']);
-                $mark = count($this->queries[$from['query']]['selects']) > 1 ? ['union' => true] : [];
+                $isUnion = count($this->queries[$from['query']]['selects']) > 1;
                 foreach ($columns as [$selected, $values]) {
-                    $found = $selected === $column ? [...$found, ...array_map(static fn (array $value): array => $value + $mark, $values)] : $found;
+                    if ($selected === $column) {
+                        $found = [...$found, ...($isUnion ? array_map(static fn (array $value): array => $value + ['union' => true], $values) : $values)];
+                    }
                 }
                 if ($found === [] && $alias !== null) {
                     return [['kind' => self::UNKNOWN]];
@@ -2527,7 +2546,7 @@ final class Expressions
         }
         $type = $definition['type'];
         $literal = $value['operand']['literal'] ?? null;
-        $list = $this->schema->members($table, $column);
+        $list = $this->hasLists ? $this->schema->members($table, $column) : null;
         if (strcasecmp(trim($text), 'DEFAULT') === 0) {
             return $text;
         }

@@ -24,8 +24,8 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
     private array $values = [];
     /** @var array<int|string, bool> */
     private array $binary = [];
-    /** @var array<int|string, bool> The parameters that are said to be integers. */
-    private array $integers = [];
+    /** @var array<int|string, bool> The parameters that are said to be numbers. */
+    private array $numbers = [];
     /** @var list<string> */
     private array $columns = [];
     /** @var list<list<mixed>> */
@@ -48,7 +48,7 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
             default => $value,
         };
         $this->binary[$param] = $type === ParameterType::BINARY || $type === ParameterType::LARGE_OBJECT;
-        $this->integers[$param] = $type === ParameterType::INTEGER;
+        $this->numbers[$param] = $type === ParameterType::INTEGER || $type === ParameterType::BOOLEAN;
 
         return true;
     }
@@ -60,7 +60,7 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
     {
         $this->values[$param] = &$variable;
         $this->binary[$param] = $type === ParameterType::BINARY || $type === ParameterType::LARGE_OBJECT;
-        $this->integers[$param] = $type === ParameterType::INTEGER;
+        $this->numbers[$param] = $type === ParameterType::INTEGER || $type === ParameterType::BOOLEAN;
 
         return true;
     }
@@ -72,15 +72,16 @@ final class Statement implements \IteratorAggregate, DriverStatement, DriverResu
     {
         $values = $this->values;
         $binary = $this->binary;
+        $numbers = $this->numbers;
         if ($params !== null) {
             // Like PDO: a list is numbered from one, and every value is a string.
             $values = array_is_list($params) && $params !== [] ? array_combine(range(1, count($params)), $params) : $params;
-            $binary = $this->integers = [];
+            $binary = $numbers = [];
         }
-        if (array_filter($values, is_int(...)) !== [] && $this->connection->engine()->namesList($this->sql)) {
-            // PDO sends an integer as a string, unless it is told what it is, and for an ENUM 1 and '1' are not the same.
+        if ($this->connection->engine()->namesList($this->sql)) {
+            // PDO sends a number as a string, unless it is told what it is, and for an ENUM 1 and '1' are not the same.
             foreach ($values as $param => $value) {
-                $values[$param] = is_int($value) && !($this->integers[$param] ?? false) ? (string) $value : $value;
+                $values[$param] = !($numbers[$param] ?? false) && (is_int($value) || is_float($value) || is_bool($value)) ? (string) +$value : $value;
             }
         }
 

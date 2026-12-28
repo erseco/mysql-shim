@@ -42,7 +42,7 @@ final class Schema
     private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
-    /** @var array<string, array<string, string|null>> */
+    /** @var array<string, array<string, string>> Empty for a column that is neither. */
     private array $members = [];
     /** @var array<string, array<string, true>>|null The columns of all the tables, by kind: see has(). */
     private ?array $names = null;
@@ -115,25 +115,29 @@ final class Schema
     }
 
     /**
-     * The values that an ENUM or a SET may have, for the functions of SQLite that need them: "e" or "s", "b" when it tells
-     * "a" from "A", and the values in their order, as JSON. Null for any other column.
+     * The values that an ENUM or a SET may have, for the functions of SQLite that need them: "b" when it tells "a" from "A",
+     * or "i", and the type as it was written, such as ENUM('a','b'). Null for any other column.
      */
     public function members(string $table, string $column): ?string
     {
-        return $this->members[$table][$column] ??= $this->listed($table, $column);
+        return ($this->members[$table][$column] ??= $this->listed($table, $column)) ?: null;
     }
 
-    private function listed(string $table, string $column): ?string
+    /** Whether some table may have an ENUM or a SET. Most databases have none. */
+    public function hasLists(): bool
     {
-        $type = $this->type($table, $column);
-        if ($type !== 'enum' && $type !== 'set') {
-            return null;
+        return ($this->names['list'] ?? null) !== [];
+    }
+
+    private function listed(string $table, string $column): string
+    {
+        if (!in_array($this->type($table, $column), ['enum', 'set'], true)) {
+            return '';
         }
         $from = $this->isTemporary($table) ? self::SAVED_TEMPORARY : self::SAVED;
-        $written = $this->pdo->query('SELECT column_type FROM ' . sprintf(self::COLUMNS, $from, $this->pdo->quote($table)) . ' AND column_name = ' . $this->pdo->quote($column))->fetchColumn();
-        preg_match_all("~'((?:[^']++|'')*+)'~", (string) $written, $members);
 
-        return $type[0] . ($this->isBinary($table, $column) ? 'b' : 'i') . json_encode(str_replace("''", "'", $members[1]), JSON_THROW_ON_ERROR);
+        return ($this->isBinary($table, $column) ? 'b' : 'i')
+            . $this->pdo->query('SELECT column_type FROM ' . sprintf(self::COLUMNS, $from, $this->pdo->quote($table)) . ' AND column_name = ' . $this->pdo->quote($column))->fetchColumn();
     }
 
     /**
@@ -142,7 +146,7 @@ final class Schema
      * It is all the tables, and not the ones of the statement: a view, or a table that others made, is often a copy of one.
      * refresh() comes first, once for each statement.
      *
-     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'list' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE; an ENUM or a SET, or a table that has one.
+     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'list'|'lister' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE; an ENUM or a SET; a table that has one.
      * @param list<string>                            $names In lower case.
      */
     public function has(string $kind, array $names): bool
@@ -167,7 +171,7 @@ final class Schema
      */
     private function named(): array
     {
-        $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'list' => []];
+        $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'list' => [], 'lister' => []];
         foreach ([self::SAVED, ...($this->isTemporary(substr(self::SAVED_TEMPORARY, 5) . 'columns') ? [self::SAVED_TEMPORARY] : [])] as $from) {
             foreach ($this->pdo->query("SELECT column_name, data_type, collation_name FROM {$from}columns")->fetchAll(\PDO::FETCH_NUM) as [$name, $type, $collation]) {
                 $name = strtolower($name);
@@ -184,7 +188,7 @@ final class Schema
             }
             if ($found['list'] !== []) {
                 $tables = $this->pdo->query("SELECT DISTINCT table_name FROM {$from}columns WHERE data_type IN ('enum', 'set')")->fetchAll(\PDO::FETCH_COLUMN);
-                $found['list'] += array_fill_keys(array_map(strtolower(...), $tables), true);
+                $found['lister'] += array_fill_keys(array_map(strtolower(...), $tables), true);
             }
         }
 
