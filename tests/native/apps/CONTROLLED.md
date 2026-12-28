@@ -95,7 +95,9 @@ reopening. The clock runs from just before boot through the final application
 assertion. [Test boundaries](README.md#initial-pilot-protocol) describe
 the gradebook, multilingual items and posted sales invoice. The readiness
 checks include polling. Dashboard means elapsed from cold boot. Warm is an
-uncached authenticated GET. Do not add these overlapping or separate clocks.
+uncached authenticated GET. Warm medians and p95 use all 96 GETs per arm
+and application. Paired comparisons use one median per round.
+Do not add these overlapping or separate clocks.
 Moodle restores the normal snapshot here. All times are ms.
 
 The four arms ran sequentially in a balanced order. Each second round reverses
@@ -265,6 +267,69 @@ admin-defaults marker. All arms retain the 512 MiB setting. This validates
 the staged installer. The normal Moodle suite still restores a snapshot.
 The [earlier Moodle 4.5 plugin registry issue](COMPARISON.md#full-suites-and-failures)
 is a separate compatibility limitation.
+
+### Browser compatibility
+
+These are functional checks outside the timing sample. Each cell gives
+**P1 · P2** passes per test count. Combine the portable rows in the [Chromium checks](results/controlled/chromium.jsonl)
+with the [other suites](results/controlled/browser-suites.jsonl), including
+Moodle 4.5. This gives 109/112 and 110/112 respectively. Each suite verified
+its PHP build, portable client, statements and reopened database in a separate
+request probe. Each test used a fresh context and zero retries.
+
+| Browser | Moodle 5.3 | Moodle 4.5 | Omeka S | FacturaScripts |
+| --- | ---: | ---: | ---: | ---: |
+| Chromium 161.0.8219.4 | 8/8 · 8/8 | 8/8 · 8/8 | 5/5 · 5/5 | 7/7 · 7/7 |
+| Firefox 162.0.1 | 8/8 · 8/8 | 8/8 · 8/8 | 5/5 · 5/5 | **FAIL 5/7 · 5/7** |
+| WebKit 27.2 | 8/8 · 8/8 | 8/8 · 8/8 | **FAIL 4/5** · 5/5 | 7/7 · 7/7 |
+| Installed Chrome 159.0.8154.113 | 8/8 · 8/8 | 8/8 · 8/8 | 5/5 · 5/5 | 7/7 · 7/7 |
+
+[Installed Safari 26.4](results/controlled/safari.json) ran a smaller check.
+Both portable builds passed launch, read, write and reopen on all four hosts
+using stock Asyncify. The historical dual-client control passed on a custom
+static Asyncify build. Dynamic clients on stock Safari remained **BLOCKED**.
+The thirteenth case covers the portable Omeka writer and recovery. The full
+Playwright suites in the table were **NOT TESTED** on Safari.
+
+In the original WebKit run on Omeka P1, the title did not appear after
+submitting a multilingual item. The test stopped before checking storage.
+The [isolated workflow](results/controlled/isolated-webkit.jsonl) then
+passed once on each build with `node "$A/run.mjs" "$W/p1" webkit workflow`
+and the corresponding P2 command. The timeout remains unexplained. Those
+two runs are separate from the table.
+
+#### FacturaScripts saves in Firefox
+
+**FAIL** for both original confirmation screens on both builds. A separate
+[observation of the same forms](results/controlled/save-navigation.jsonl)
+kept the original assertions and read back state in [a test hook](save-state.inc).
+The manufacturer and full credit forms submitted with zero invalid fields.
+For each, the service worker returned a navigation POST response with status
+200, no `Location` and a zero-delay `Refresh` targeting the same controller
+with `code` and `action=save-ok`. Chromium followed with GET 200. Firefox
+showed a blank document and made no such GET before the assertion timed out.
+The service worker and PHP worker hashes were identical between P1 and P2.
+
+* **PASS for persistence.** The list contained the one expected manufacturer
+  after the timeout and again after reloading. The invoice and credit showed
+  ±92.28 net, ±15.26 VAT and ±107.54 gross. All six lines and ten ledger
+  entries matched the fixture. The ordered digest of both headers, lines and
+  entries agreed before and after reopening across both browsers and PHP builds.
+* In [fresh diagnostic copies](results/controlled/firefox-control.jsonl),
+  the [existing 303 control](firefox-save.patch) changed only those empty
+  responses. All 14 original Firefox checks passed. The worker returned a redirect
+  after the original POST. Playwright exposed the resulting save GET 200
+  in Firefox. It did not expose a separate 303 response event. No POST
+  was replayed. This isolates a pre-existing navigation issue in this host. It does not
+  establish a general Firefox defect or change the stock result.
+
+For the diagnostic use separate copies of the qualified FacturaScripts
+directories. Run the unchanged suite first, then append `save-state.inc`
+to both `tests/e2e/database.spec.mjs` and `tests/e2e/mysql-shim.spec.mjs`
+in a fresh copy. Run `node "$A/run.mjs" "$copy" firefox suite` and retain
+`tests[].operation.save` even on failure. Repeat with Chromium. For the
+303 control follow the [service worker recipe](COMPARISON.md#full-suites-and-failures)
+before running the original and observed tests. Do not time these copies.
 
 ## SQL replay
 

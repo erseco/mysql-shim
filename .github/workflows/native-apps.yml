@@ -45,6 +45,7 @@ jobs:
         run: |
           node --check safari.mjs
           node --check actions.mjs
+          node --input-type=module --check < save-state.inc
           node --check restore.mjs
           node --check restore.spec.mjs
           node --test protocol.test.mjs
