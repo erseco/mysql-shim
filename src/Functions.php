@@ -103,12 +103,13 @@ final class Functions
         if ($value === null) {
             return null;
         }
-        [$numbers, $folded] = self::numbers($list);
+        [$numbers, $lower, $folded] = self::numbers($list);
         $position = 0;
         foreach (array_unique($list[0] === 'e' ? [(string) $value] : explode(',', (string) $value)) as $part) {
-            $number = $numbers[$part] ?? $folded[Accents::fold(rtrim($part, ' '))] ?? null;
+            $part = rtrim($part, ' ');
+            $number = $numbers[$part] ?? $lower[self::lower($part)] ?? $folded[Accents::fold($part)] ?? null;
             if ($number === null) {
-                return (string) (int) $value;
+                return is_numeric($value) ? (string) (int) $value : '0';
             }
             $position |= $number;
         }
@@ -120,9 +121,10 @@ final class Functions
     public static function isAmbiguous(string $list): bool
     {
         [$numbers] = self::numbers($list);
-        $last = $list[0] === 'e' ? count($numbers) : array_sum($numbers);
+        $last = $list[0] === 'e' ? count($numbers) : (count($numbers) < 63 ? (1 << count($numbers)) - 1 : PHP_INT_MAX);
         foreach ($numbers as $value => $number) {
-            if (is_int($value) && $value > 0 && $value <= $last && $value !== $number) {
+            // A number that is written has no zeros before it.
+            if (is_numeric($value) && $value >= 1 && $value <= $last && $value != $number && preg_match('~^0\d~', (string) $value) !== 1) {
                 return true;
             }
         }
@@ -130,21 +132,24 @@ final class Functions
         return false;
     }
 
-    /** @return array{array<int|string, int>, array<int|string, int>} The number of each value, and the same without minding the case and the accents. */
+    /** @return array{array<int|string, int>, array<int|string, int>, array<int|string, int>} The number of each value, the same without minding the case, and without the accents either. */
     private static function numbers(string $list): array
     {
-        /** @var array<string, array{array<int|string, int>, array<int|string, int>}> $known */
+        /** @var array<string, array{array<int|string, int>, array<int|string, int>, array<int|string, int>}> $known */
         static $known = [];
 
         if (!isset($known[$list])) {
             preg_match_all("~'((?:[^']++|'')*+)'~", $list, $written);
-            $numbers = $folded = [];
+            $numbers = $lower = $folded = [];
             foreach (str_replace("''", "'", $written[1]) as $i => $value) {
+                // MySQL takes the spaces at the end away.
+                $value = rtrim($value, ' ');
                 $numbers[$value] = $list[0] === 'e' ? $i + 1 : 1 << $i;
                 // Of two that only differ in that, the first one counts.
+                $lower += [(string) self::lower($value) => $numbers[$value]];
                 $folded += [Accents::fold($value) => $numbers[$value]];
             }
-            $known[$list] = [$numbers, $folded];
+            $known[$list] = [$numbers, $lower, $folded];
         }
 
         return $known[$list];

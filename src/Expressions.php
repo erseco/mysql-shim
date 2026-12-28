@@ -847,11 +847,15 @@ final class Expressions
         $stored = $this->store($value, $table, $name);
         unset($this->assigned[$name]);
         if (($this->target !== '' || count($this->scopes[0]['from']) === 1) && strcasecmp($stored, 'DEFAULT') !== 0) {
+            $isList = $this->position($value['operand'] ?? $value) !== null;
             // An integer column gives the next ones what it holds, and not what it was given.
-            $this->assigned[$name] = isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value) && preg_match('~^-?\d+$~D', $stored) !== 1
-                ? self::value('CAST(ROUND(' . $value['text'] . ', 0) AS SIGNED)', self::NUMERIC)
-                // The other column has the text of an ENUM.
-                : ($this->position($value['operand'] ?? $value) !== null ? self::value('(' . $stored . ')', self::TEXT) : ['text' => '(' . $stored . ')'] + ($value['operand'] ?? $value));
+            $this->assigned[$name] = match (true) {
+                // An ENUM is its position in a number, and its text in any other column.
+                $isList && in_array($this->schema?->storage($table, $name), ['INTEGER', 'REAL'], true) => self::value('(' . $stored . ')', self::NUMERIC),
+                $isList => self::value('(' . $stored . ')', self::TEXT) + ['binary' => $this->schema?->isBinary($table, $name) ?? false],
+                isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value) && preg_match('~^-?\d+$~D', $stored) !== 1 => self::value('CAST(ROUND(' . $value['text'] . ', 0) AS SIGNED)', self::NUMERIC),
+                default => ['text' => '(' . $stored . ')'] + ($value['operand'] ?? $value),
+            };
         }
 
         return $text . $stored;
@@ -1245,6 +1249,10 @@ final class Expressions
                 return self::value($token . $gap . $term['text'], self::NUMBER);
             }
 
+            if ($token === '+' && $this->position($term) !== null) {
+                // It does nothing, and the text of an ENUM stays a text.
+                return $term;
+            }
             if ($token === '-' || $token === '+' || $token === '~') {
                 return self::value($token . $gap . $this->asNumber($term)['text'], self::NUMERIC) + ['scale' => $token === '~' ? null : $this->scale($term)];
             }
@@ -1909,7 +1917,7 @@ final class Expressions
             $position = $this->position($column);
             if ($position !== null) {
                 $column = $position;
-                [$low, $high] = array_map(fn (array $bound): array => isset($bound['literal']) ? self::value((string) (float) $this->literals[$bound['literal']], self::NUMBER) : $bound, [$low, $high]);
+                [$low, $high] = array_map(fn (array $bound): array => isset($bound['literal']) ? self::value($this->number($bound) ?? (string) max(-1.0e308, min(1.0e308, (float) $this->literals[$bound['literal']])), self::NUMBER) : $bound, [$low, $high]);
             }
         }
         [$value, $first] = $this->matchDates($column, $low);
@@ -2107,7 +2115,7 @@ final class Expressions
         $list = $this->schema?->list($sources[0]['table'], $sources[0]['column']);
 
         // As text: before PHP 8.4, a function gives a number in 32 bits.
-        return $list === null || Functions::isAmbiguous($list) ? null : self::value('CAST(mysql_position(' . $value['text'] . ', ' . $this->add($list) . ') AS SIGNED)', self::NUMERIC) + ['position' => true];
+        return $list === null || Functions::isAmbiguous($list) ? null : self::value('(mysql_position(' . $value['text'] . ', ' . $this->add($list) . ') + 0)', self::NUMERIC) + ['position' => true];
     }
 
     /** A value in an operation with numbers. */
@@ -2531,6 +2539,11 @@ final class Expressions
         if ($type === 'date' || $type === 'datetime' || $type === 'timestamp') {
             return $this->storeDate($value, $type, $column);
         }
+        // What a UNION gives is a text.
+        $position = $this->union === null ? $this->position($value['operand'] ?? $value) : null;
+        if (($type === 'float' || $type === 'double') && $position !== null) {
+            return $position['text'];
+        }
         if ($type !== 'decimal' && !isset(self::INTEGER_TYPES[$type])) {
             return $literal !== null && !isset(self::DATE_TYPES[$type]) && PassthroughPolicy::changesAsDate($this->literals[$literal])
                 ? $this->split($literal)
@@ -2538,6 +2551,9 @@ final class Expressions
         }
         if (strcasecmp(trim($text), 'DEFAULT') === 0 || $value['kind'] === self::NULL) {
             return $text;
+        }
+        if ($position !== null) {
+            return $position['text'];
         }
         $number = $literal !== null ? $this->literals[$literal] : ($value['kind'] === self::NUMBER ? $text : '');
         if (preg_match('~^-?\d*\.?\d+(?:e[+-]?\d+)?$~Di', $number) === 1) {
