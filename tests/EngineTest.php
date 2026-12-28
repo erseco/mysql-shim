@@ -71,8 +71,8 @@ final class EngineTest extends TestCase
     public function testCursorDoesNotReplayASelectToRecoverColumnNames(): void
     {
         $engine = self::engine();
-        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY)');
-        $engine->query('INSERT INTO stream_test VALUES (1), (2)');
+        $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY, label VARCHAR(50))');
+        $engine->query("INSERT INTO stream_test VALUES (1, 'año'), (2, 'ano')");
         $visits = 0;
         // LOWER is eligible for direct execution. SQLite changes the quotes in the column name.
         $observe = static function (string $text) use (&$visits): string {
@@ -88,6 +88,14 @@ final class EngineTest extends TestCase
         self::assertSame(['lower("Z")'], $cursor->columns);
         self::assertSame([['z'], ['z']], iterator_to_array($cursor));
         self::assertSame(2, $visits);
+
+        // A missing collation prevents preparation, before any row has been evaluated.
+        $collations = static fn (): array => $engine->pdo()->query('PRAGMA collation_list')->fetchAll(\PDO::FETCH_COLUMN, 1);
+        self::assertNotContains('utf8mb4_spanish_ci', $collations());
+        $cursor = $engine->cursor('SELECT lower(label) FROM stream_test ORDER BY label COLLATE utf8mb4_spanish_ci');
+        self::assertSame([['ano'], ['año']], iterator_to_array($cursor));
+        self::assertContains('utf8mb4_spanish_ci', $collations());
+        self::assertSame(4, $visits);
     }
 
     public function testCursorReadsTypedRowsOnTheCurrentTransaction(): void
