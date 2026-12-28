@@ -16,10 +16,11 @@ Keep those samples separate.
 | mysqlnd | main with #38 and #42 | `67e81375c1843a01a26e8b757941d4e6e31fea1c`, `663a30e6b685ca54f331e75d56027538c18ea563` |
 | expr-mysqlnd, combined | Same plugin over expressions or compact respectively | Same inputs as above |
 | native-cursor | Apply only #44's cursor patch, session and plugin to main | `3a2e169b619c7127789a6ee3a5dbc747a7d5348e` |
-| portable-guard | #46 on main | `e31190ed127adb0f06ed307a12adb90538012b22` |
+| portable-guard | #46 on main | `7819d2bd75667bd28c3463c11937e1faacfdeffd` |
 | dbal-id | #49 on main, Omeka only | `d80972bb07101a2a69d89fbd6f98ddef56c9d2b7` |
 | allportable | Disposable #46, #49 and #51 control | Git tree `d31307a830a9d8b9f42a13e9b3907097ccd9e634` |
 | nd-fixed | Updated #38 and #42 on the same main | `d7ff8c281e720ca23b8832a15a1ec027fd0e347c`, `a105b334103f286edee524b2c45f7c340082c470` |
+| dual-fixed, static-asyncify | Both official clients, stock JSPI or custom Asyncify | Same source as nd-fixed, [binary and session digests](results/integrated/universal.json) |
 | expr-fixed, combined-fixed | Updated plugin on expressions or compact | Same inputs as nd-fixed |
 | cursor-fixed | Updated #44 with the #42 toolchain | `78478f9f29af769af458deb4254a974ed02e0e92` |
 | thin-fixed | Updated #44 binary and the delegated session on #46 | [Session patch](delegate-cursor.patch) |
@@ -28,6 +29,8 @@ The staged expression overlay is `de9cf49628d90cc8becedead74855171f4bc58aa`'s ch
 `Expressions.php` on main. Its source matches the updated #41. The portable cursor
 stages used `4b99873d077ac43246cf7aedcfeed07687918b3b`. Its `src` tree
 `a3257397446af48e7a959bf220219660217f26b1` is unchanged at the reported #46 head.
+The integrated tree recipe pins the intermediate #46 commit `e31190e`.
+The subsequent change is limited to the WASM regression harness, CI and docs.
 
 Use [the host build instructions](README.md#inputs) with the following locks.
 Keep the same source bundle and SQL settings within each comparison.
@@ -161,8 +164,9 @@ disposable databases. Replace both the plugin and its PHP session. Rebuild
 the JSPI bridge using [the pinned toolchain](https://github.com/erseco/mysql-shim/blob/a105b334103f286edee524b2c45f7c340082c470/tests/native/mysqlnd-wasm/README.md)
 and keep the same official client modules. For #44 apply the cursor patch
 to a fresh copy of the library, or [delegate to #46](#share-the-row-reader).
-The earlier #42 compiler checkout had identical build scripts. Keep the
-original static results separate. No static runtime was rebuilt in this pass.
+The earlier #42 compiler checkout had identical build scripts. The
+[static rebuild](#static-compatibility-and-installed-safari) is separate
+from this dynamic comparison.
 
 * **PASS** for the two official clients, 100 reopens, Node and the four
   Playwright browsers. Node and Chromium matched 25,055 statements per
@@ -177,6 +181,41 @@ original static results separate. No static runtime was rebuilt in this pass.
   variants also passed the CLI 100,000-row
   check under 32 MiB with the same digest. The delegated session reuses
   the #44 binary.
+
+### Native lifetime checks
+
+The [private FPM worker test](https://github.com/erseco/mysql-shim/blob/d7ff8c281e720ca23b8832a15a1ec027fd0e347c/tests/native/mysqlnd/worker.py)
+passed 30 consecutive requests on the same PHP 8.4.29 NTS worker with OPcache
+on macOS 26.4 arm64, SQLite 3.55.0. Both clients observed committed rows and
+the uncommitted write rolled back on each shutdown. Use a disposable pool.
+
+On Debian 13 arm64 with PHP 8.4.29 CLI, SQLite 3.46.1 and GCC 14.2, build
+each plugin separately. In a PHP build with mysqlnd and PDO SQLite built in,
+run the following as an unprivileged user. Set `n` to that revision's
+`tests/native/mysqlnd`, `module` to its freshly built extension and `dist`
+to a fresh PHP distribution. Apply #44's `cursor.patch` only to a separate
+copy for the export tests.
+
+```sh
+python3 "$n/worker.py" /path/to/matching/php-fpm "$module" "$dist"  # #38
+memcheck() {
+    USE_ZEND_ALLOC=0 valgrind --leak-check=full --keep-debuginfo=yes \
+        --show-leak-kinds=definite --errors-for-leak-kinds=definite --error-exitcode=22 \
+        php -n -d zend_extension=opcache -d extension=mysqli -d extension=pdo_mysql \
+        -d pcre.jit=0 -d opcache.enable_cli=0 -d mysqli.allow_persistent=0 \
+        -d "extension=$module" "$@"
+}
+memcheck "$n/check.php" "$dist" 0          # #38 and #44
+memcheck "$n/check.php" "$export" 0        # #44 only
+memcheck "$n/cursor.php" "$export"         # #44 only
+```
+
+Valgrind 3.24.0 reported zero errors and zero definite leaks across the
+four CLI tests, including 100 reopens per `check.php` invocation. The full
+image configuration **failed** with five contexts and 224 bytes definitely
+lost even without the bridge. Loading Imagick 3.8.1 alone reproduced them.
+The remaining image extensions without Imagick passed the startup control.
+No suppressions were used. This leaves other ABIs untested under Memcheck.
 
 ### Text queries and data integrity
 
@@ -300,6 +339,15 @@ sleep interrupted the first attempt. The other applications use `initial`,
 `refresh`, `portable` and `integrated`. The table excludes the diagnostic
 host changes below. The ledger also keeps the original runs and other variants.
 
+The `universal` group runs both official clients together in the updated
+JSPI and Asyncify builds. All 32 separate business workflows passed.
+The first whole suites passed 110/112 on JSPI and 109/112 on Asyncify.
+Both hit the two FacturaScripts failures described below. An older copy of
+the Moodle fixture still reloaded while requests were pending. The 5.3
+Asyncify Firefox run recorded 20 console errors in that test. The complete
+5.3 Firefox suite passed with the dashboard readiness check. Keep these
+outcomes separate from the single-client comparison above.
+
 * **Moodle.** Reloading while dashboard AJAX was pending produced 24 or 28
   console errors in Firefox on 5.3. The updated fixture waits for the dashboard
   and its pending JS before storing and starting the reload clock. A separate
@@ -354,7 +402,9 @@ Keep the staged ICU files. Pass the absolute root containing these directories.
 node "$APP/safari.mjs" "$STAGES" > "$D/safari.json"
 ```
 
-[Safari 26.4](results/integrated/safari.json) passed eight separate smoke tests.
+The [first Safari 26.4 run](results/integrated/safari.json) and the [repeat
+with the corrected plugin](results/integrated/universal.json) each passed
+eight separate smoke tests.
 Each verified an authenticated landing, a dashboard, five database probes, a
 write, a journal flush and persistence after reload. The committed values were
 a completed quiz with grade 10, question version and attachment, a multilingual
@@ -364,6 +414,31 @@ worker and WASM digests. Only Moodle and Omeka request ICU. Safari selected
 Asyncify. Dynamic external extensions on the stock Safari runtime were **BLOCKED**.
 The custom build demonstrated compatibility. The Safari smoke has narrower
 coverage than the Playwright suites.
+
+The static build uses the same #38 session as the dual JSPI build. As a
+negative control we kept that session fixed and ran the updated
+[check.php](https://github.com/erseco/mysql-shim/blob/d7ff8c281e720ca23b8832a15a1ec027fd0e347c/tests/native/mysqlnd/check.php)
+on the earlier binary. Chromium failed twice because a failed statement lost
+the connection's insert ID. After rebuilding, Chromium, Firefox, WebKit and
+Chrome each passed two requests including 100 reopens per request. This
+contract check is separate from application installation and login.
+
+To stage both clients from the same input, set `BASE` to the clean portable
+stage for one host, `MODULES` to the #42 dynamic module directory for PHP 8.3,
+`SESSION` to that revision's Session.php and `STATIC` to its freshly built
+`static-both-plugin-asyncify` directory. Take the versions from the software
+table. Put the matching main stage next to the two outputs.
+
+```sh
+node "$APP/driver.mjs" "$BASE" "$D/both" mysqlnd-both "$MODULES" "$SESSION"
+node "$APP/qualify.mjs" "$D/both" "$D/dual" dual-fixed "$revision" "$release"
+node "$APP/static.mjs" "$D/dual" "$D/async" "$STATIC"
+for backend in dual async; do
+    for browser in chromium firefox webkit chrome; do
+        node "$APP/run.mjs" "$D/$backend" "$browser" suite > "$D/$backend-$browser.json"
+    done
+done
+```
 
 ## Verify the EasyAdmin writer
 
@@ -399,6 +474,14 @@ PDO MySQL constant. The official clients use the original constant. Nothing in
 this check stores the final exported SQL in JavaScript. A file sink, SQLite
 temporary tables, sorting, the largest row and a retained writer batch all have
 their own storage costs.
+
+In the [fixed-limit controls](results/integrated/fixed-limit.json),
+the real PHP writer produced identical ordered value hashes, byte counts
+and largest chunks on CLI and Node with `memory_limit=32M` on both.
+At 100,000 rows the sink received 103,598,832 SQL bytes in chunks up to
+518,001 bytes. The two-table gzip round trip also agreed. Reproduce the
+[#46 steps](https://github.com/erseco/mysql-shim/blob/7819d2bd75667bd28c3463c11937e1faacfdeffd/docs/experiments/portable-cursors.md#easyadmin)
+with `VERIFY=1 VERIFY_LIMIT=32M` for Node and `-d memory_limit=32M` for PHP.
 
 Separately, the [#46 CLI fixture](https://github.com/erseco/mysql-shim/tree/e31190ed127adb0f06ed307a12adb90538012b22/tests/stream)
 installed stock Omeka S, ran the default backup job, restored 106 statements in a
@@ -460,10 +543,27 @@ row counts, digests, relationships and login checks held after adding #49 and
 #51. To repeat, qualify the combined distribution with label `allportable`
 and its Git tree ID as the revision. Use it in place of `portable-guard`
 in both recipes, including the directory name in `case_id`. The two runners
-check the label, revision and installed file digest as a unit. The original
-standalone #46 records use [the earlier runner](https://github.com/erseco/mysql-shim/tree/fbbcee2dfd3f50e731718be1fec10911c4a83b6a/tests/native/apps).
+check the label, revision and installed file digest as a unit. Both rejected
+an older integration tree at staging even though the installed PHP bytes
+matched. The [first standalone proof](https://github.com/erseco/mysql-shim/tree/fbbcee2dfd3f50e731718be1fec10911c4a83b6a/tests/native/apps)
+predates the shared reader check. All 16 JSPI recoveries and both portable
+Safari recoveries passed again with the shared probe.
+
+Both Safari cases also ran the same 20,000-row EasyAdmin writer on the
+reopened copy. Both produced 40 batches, 500 pulls before the first batch
+and 20,001 pulls in total. The large table is temporary and created after
+the second login. Only the small backup is restored.
 
 ### Share the row reader
+
+The [fixed-limit regression](https://github.com/erseco/mysql-shim/blob/7819d2bd75667bd28c3463c11937e1faacfdeffd/docs/experiments/portable-cursors.md#the-same-limit-in-stock-php-wasm)
+also passed in stock Node PHP 8.3.37 with SQLite 3.51.0. Two consecutive
+exports per mode returned the CLI digest for 100,000 rows of 1 KiB each
+with PHP configured at 32 MiB. This includes PDO SQLite, #46 direct and
+translated, a generator, a 64-row consumer, #44 and the delegated session.
+Both mysqlnd variants reported 100,001 pulls on each pass. Main failed
+on its first buffered read with PHP exit 137 in Result.php. SQLite held the
+fixture in memory outside the guest PHP allocation limit.
 
 Apply [the lab-only adapter](delegate-cursor.patch) in a disposable copy
 of #44. This leaves its C code unchanged. Supply #46 as the complete PHP
@@ -490,6 +590,20 @@ result, busy state and reference to the cursor. Only a requested stored result
 drains the iterator into an array. This removes the experimental PHP flag
 and shares the underlying statement reader. The plugin still supports only
 the existing simple table export shape, and prepared driver queries still buffer.
+
+The [shared recovery test](results/integrated/recovery-mysqlnd.jsonl) also
+passed all eight JSPI cases with the original PDO MySQL frontend. Run the
+same `extras.mjs` and `restore.mjs` commands on `cursor-fixed` and `thin-fixed`.
+The guest checks the exact embedded session (including the call counter)
+and uses the unmodified EasyAdmin constant. Each job needed 430 native pulls
+and the same two item fetches. The server had to deliver all three driver
+modules. The test checks the live SQLite path and a one-query increase in
+the expected engine's counters on each connection. Only the new connection
+uses the restored path. A test preload selects that path for the two logins.
+All eight imports passed the same contents and relationship checks as the
+portable fixture. Digests compare source to copy within each case. This
+exercise does not address unbuffered prepared PDO statements or imply that
+the native cursor can run on stock Safari.
 
 ## Cost of the alternatives
 
@@ -546,10 +660,9 @@ Gzip figures use level 9 on separate binaries and manifests, with the session
 file for mysqlnd. The PHP deltas are separate per-file estimates. For a real
 stage, use `sizes.mjs` as in [the paired protocol](VARIANTS.md). It counts the
 worker including embedded session code and the compressed application bundle.
-The static dual-client Asyncify WASM and JS total 7,168,496 gzip bytes versus
-7,084,254 for stock Asyncify, a difference of 84,242 bytes before worker
-integration. Do not attribute the entire difference to the plugin since
-the generated glue also changes.
+The initial static dual-client Asyncify WASM and JS totaled 7,168,496 gzip
+bytes. The corrected build adds two bytes. Compare the [whole staged
+resources](#both-official-clients) because the generated glue also changes.
 
 ### Transfer size of the staged resources
 
@@ -583,6 +696,44 @@ jq -ce 'select(.status=="PASS" and .scope=="suite" and .browser=="chromium")
      | {label:$s.label,status:$s.status,activity:{payloads:map(select(.type!="core").bytes)|unique}})' \
   "$D/suite.json" > "$D/size-input.jsonl"
 node "$APP/sizes.mjs" "$STAGE" "$D/size-input.jsonl"
+```
+
+#### Both official clients
+
+The [universal build](results/integrated/universal.json) adds the following
+bytes to the corresponding stock runtime in **the same browser**. Chromium
+used dynamic JSPI and Safari used static Asyncify. Both columns include the
+change in the staged worker (including the PHP session) and all required
+driver files. The Safari base includes common ICU data for Moodle and Omeka.
+Adding the same data to Chromium would leave its deltas unchanged.
+
+| Application | Chromium delta | Safari base | Safari delta |
+| --- | ---: | ---: | ---: |
+| Moodle 4.5 | +98,397 | 59,092,385 | +147,393 |
+| Moodle 5.3 | +98,397 | 79,161,717 | +147,393 |
+| Omeka S | +97,904 | 31,836,759 | +146,900 |
+| FacturaScripts | +98,079 | 12,863,562 | +147,092 |
+
+The custom Asyncify JS and WASM alone total 18,817,104 bytes, 7,168,498
+gzip or 6,108,688 Brotli quality 6. The gzip difference against the stock
+Asyncify pair is 84,244 bytes. The table includes the staged loader cost.
+Use the worker before substituting the loopback ICU URL. Count ICU once
+where requested (30,782,896 bytes, 12,092,641 gzip, 9,643,685 Brotli).
+Safari requested a different Intl module from Chromium even with the same
+custom PHP. Compare the requested binary sizes recorded by each browser.
+
+For Safari set `id` to a case such as `omeka-s/4.3.0/async`. Run the following
+for both stages and add ICU separately to the totals for the two affected
+applications.
+
+```sh
+stage="$STAGES/$id"
+jq -c --slurpfile meta "$stage/bridge.json" --arg id "$id" '
+  {sources:$meta}, (.cases[] | select(.id==$id and .status=="PASS"
+    and .installed_sha256==$meta[0].installed_sha256
+    and .stage_worker_sha256==$meta[0].worker_sha256)
+    | {label:$meta[0].label,status,activity:{payloads}})' "$D/safari.json" > "$D/sizes.jsonl"
+node "$APP/sizes.mjs" "$stage" "$D/sizes.jsonl"
 ```
 
 ### Interpretation

@@ -302,7 +302,8 @@ function browser({ action, path, app, origin }, done) {
     const target = new URL(scoped + (recovery ? "/modules/MysqlShimProbe/probe.php" : path), origin);
     if (target.origin !== origin) throw Error();
     const response = await host.fetch(target.href, recovery ? {
-      method: "POST", cache: "no-store", body: new host.URLSearchParams({ recovery: path }),
+      method: "POST", cache: "no-store", body: new host.URLSearchParams(path === "export"
+        ? { mapping: "export" } : { recovery: path }),
     } : { cache: "no-store" });
     if (!response.ok || (response.url && new URL(response.url).origin !== origin)) throw Error();
     if (action === "dashboard") {
@@ -420,6 +421,13 @@ async function exercise(row, { origin, url, nd, app }, send) {
       row.phase = "item";
       await exec("go", "/admin/item");
       await wait(s => s.item);
+      if (reopen) {
+        row.phase = "writer";
+        const writer = await probe("export", [], "export");
+        assert.deepEqual(writer, [{ insert: true, finished: true, rows: 20000, batches: 40,
+          firstBatchPulls: 500, pulls: 20001 }]);
+        row.writer = writer[0];
+      }
       await exec("go", "/admin/module");
       await wait(s => s.landing);
       row.reload = reopen;

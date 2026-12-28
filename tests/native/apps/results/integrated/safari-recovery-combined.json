@@ -1,10 +1,10 @@
 {
-  "runner_sha256": "a10305fc619e13fb21e78c60b6672d5a24160418683a584b5968ffce06dcb589",
+  "runner_sha256": "beb1fd016e8e5b828f658bf4581e178befd6cc5c5a250892b937f81d609b27d6",
   "cases": [
     {
       "id": "omeka-s/4.3.0/allportable-export",
       "inputs_sha256": "e907dd87766306b3dd917bf126da995d6b4dd740575c938b7c9adb5dc04d5198",
-      "recovery_sha256": "70bf8293e4462aa84f7e76c882dd8891dcc5bf9bf18c15432487cf8cc7f1003b",
+      "recovery_sha256": "dbda73cd7f3af8dfc60bec1086be05714165acf9d748ee99cedfd86808f53411",
       "release": "4.3.0",
       "backend": "portable",
       "application_sha": "796d258ca6d53cabcb17c04f55fb413f57df9679",
@@ -13,7 +13,7 @@
       "stage_worker_sha256": "fbf4aacbd6cd80305405b4acdc520bec2689e7d2e947fa6a827826b7e036b08b",
       "local_worker_sha256": "ac30f64c5c7bbcf22b783c5f978b0f11e9fe8cc632b3bf6b5a8fe90c7261e1a3",
       "spec_sha256": "3115172894c3bcf0553a217ddbb00d35e5c40d991e55c29629a6cbba8bedac64",
-      "probe_sha256": "f91ff5f5f4521b03328260a045c12c5fde5d617f21bd91996636448e85153049",
+      "probe_sha256": "f7b61cbbf41906bbd1f170da040496710d6b2a2f81ccae65ce8186d3975c2062",
       "icu_sha256": "dc778b9ffe18ed319ad3fb70754f80e51cf7b6dbfff38fc0c0a5f27bb5463dad",
       "runtime": "3.1.71",
       "safari": "26.4",
@@ -26,7 +26,8 @@
         "reopened": 6,
         "persisted": 6,
         "reopened_select-copy": 5,
-        "reopened_verify": 5
+        "reopened_verify": 5,
+        "export": 5
       },
       "driver": "MysqlShim\\Doctrine\\Dbal2\\Driver",
       "plugin": null,
@@ -45,6 +46,18 @@
       },
       "logins": 2,
       "reload": true,
+      "writer": {
+        "insert": true,
+        "finished": true,
+        "batches": 40,
+        "rows": 20000,
+        "firstBatchPulls": 500,
+        "pulls": 20001
+      },
+      "payloads": [
+        7841348,
+        18320925
+      ],
       "wasm_sha256": "90d7ba00ddd53b26cb4e0c01e71f9dcc8d6ffe430352dca5d87a9f5c6123a00c",
       "mode": "stock-asyncify",
       "status": "PASS"

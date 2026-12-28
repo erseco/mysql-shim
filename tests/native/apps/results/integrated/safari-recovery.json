@@ -1,10 +1,10 @@
 {
-  "runner_sha256": "537e2a16c05ec3c0e18826820512a261473846feba5324a6227b8dd71d2d1526",
+  "runner_sha256": "beb1fd016e8e5b828f658bf4581e178befd6cc5c5a250892b937f81d609b27d6",
   "cases": [
     {
       "id": "omeka-s/4.3.0/portable-guard-export",
       "inputs_sha256": "e907dd87766306b3dd917bf126da995d6b4dd740575c938b7c9adb5dc04d5198",
-      "recovery_sha256": "70bf8293e4462aa84f7e76c882dd8891dcc5bf9bf18c15432487cf8cc7f1003b",
+      "recovery_sha256": "dbda73cd7f3af8dfc60bec1086be05714165acf9d748ee99cedfd86808f53411",
       "release": "4.3.0",
       "backend": "portable",
       "application_sha": "796d258ca6d53cabcb17c04f55fb413f57df9679",
@@ -13,7 +13,7 @@
       "stage_worker_sha256": "0810d41412d5e79870f1d8c4b46ae35695a2dc6f0ca1ae5be281b2593864481a",
       "local_worker_sha256": "d7a9c8236ce222e955b50d7618f02d1d8a6468ff02300c1bc149754209705f9a",
       "spec_sha256": "accdb9627c916967f80de2289344a25ffac7ac89bea82a6bfbc18d1826b5a2d8",
-      "probe_sha256": "f656a9f6bfcd10b35138053063f14b7fa309ef98f8867fbade4ea9233da778ea",
+      "probe_sha256": "3a72cea303a300f48ec6ded55b13d2d44b4dcad25ae8a8fb70f5170c1e484e13",
       "icu_sha256": "dc778b9ffe18ed319ad3fb70754f80e51cf7b6dbfff38fc0c0a5f27bb5463dad",
       "runtime": "3.1.71",
       "safari": "26.4",
@@ -26,7 +26,8 @@
         "reopened": 6,
         "persisted": 6,
         "reopened_select-copy": 5,
-        "reopened_verify": 5
+        "reopened_verify": 5,
+        "export": 5
       },
       "driver": "MysqlShim\\Doctrine\\Dbal2\\Driver",
       "plugin": null,
@@ -45,6 +46,18 @@
       },
       "logins": 2,
       "reload": true,
+      "writer": {
+        "insert": true,
+        "finished": true,
+        "batches": 40,
+        "rows": 20000,
+        "firstBatchPulls": 500,
+        "pulls": 20001
+      },
+      "payloads": [
+        7841348,
+        18320925
+      ],
       "wasm_sha256": "90d7ba00ddd53b26cb4e0c01e71f9dcc8d6ffe430352dca5d87a9f5c6123a00c",
       "mode": "stock-asyncify",
       "status": "PASS"

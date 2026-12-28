@@ -20,13 +20,17 @@ a custom PHP-WASM runtime on the present evidence.
   after INSERT. SQL `LAST_INSERT_ID()` is separate session state.
 * **Avoid a copy.** On a file-backed 100,000-row fixture with 1 KiB of text
   per row, the direct and translated PHP cursors, PDO SQLite and #44 returned
-  identical ordered digests under a 32 MiB PHP limit. The buffered control
-  exhausted a 64 MiB limit. In the [EasyAdmin writer](../../tests/native/apps/results/integrated/writer.json),
+  identical ordered digests. All used `memory_limit=32M`. With the same
+  setting the buffered control failed in `fetchAll()` and PHP reported a
+  64 MiB hard limit. [Stock PHP-WASM](../../tests/native/apps/COMPARISON.md#share-the-row-reader)
+  reproduced the pass and failure with an in-memory SQLite fixture. In the
+  [EasyAdmin writer](../../tests/native/apps/results/integrated/writer.json),
   PHP and #44 both consumed 500 rows before the first batch and 20,001 fetches
   including EOF. The portable solution needs no extension and keeps the original
   transaction. A [small EasyAdmin backup and restore](../../tests/native/apps/COMPARISON.md#restore-the-portable-browser-database)
   also passed in four JSPI browsers and Safari 26.4 with stock Asyncify. It
   restored 416 rows and verified the item and media after login and reload.
+  Safari also exported 20,000 rows from the reopened copy.
   The test importer holds a whole small archive. This evidence does not bound
   SQLite sort memory, WASM memory or output storage. Keep normal buffered
   semantics for counts, seeks and mysqli.
@@ -36,16 +40,19 @@ a custom PHP-WASM runtime on the present evidence.
   totaling 396 lines and Omeka's DBAL selection. No application file
   was removed. PHP fallback and Moodle snapshot generation still need adapters.
   #42 alone rejected EasyAdmin's unbuffered query with error 1235. A session
-  using the PHP cursor worked with #44's existing binary.
+  using the PHP cursor worked with #44's existing binary. Both variants
+  passed [eight JSPI recovery cases](../../tests/native/apps/results/integrated/recovery-mysqlnd.jsonl).
+  Maintaining a second PHP statement reader inside #44 is unnecessary.
   All four [browser suite variants](../../tests/native/apps/COMPARISON.md#full-suites-and-failures)
   passed 110 of 112 checks each. All hit the same two Firefox navigation
   failures in FacturaScripts. A separate service worker control passed.
 * **Distribution matters.** Stock JSPI can load the official client modules.
   The [updated dual-client set](../../tests/native/apps/results/integrated/refresh.json),
   manifests and session add 97,547 gzip bytes before
-  worker packaging. [Safari 26.4](../../tests/native/apps/results/integrated/safari.json)
-  used Asyncify. It passed smoke tests on portable PHP and on a custom static
-  build. The custom build entails rebuilding PHP and its private mysqlnd
+  worker packaging. [The staged application comparison](../../tests/native/apps/COMPARISON.md#both-official-clients)
+  adds 97,904–98,397 bytes in Chromium. Safari 26.4 used Asyncify and
+  passed smoke tests with stock portable PHP and a custom static build.
+  That build adds 146,900–147,393 gzip bytes and requires rebuilding PHP and its private mysqlnd
   interfaces with every relevant ABI change.
 
 ## Alternatives and consequences

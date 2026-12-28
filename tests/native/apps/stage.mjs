@@ -35,7 +35,8 @@ export function verifyRecovery(meta) {
     assert.equal(meta.library_revision, "d31307a830a9d8b9f42a13e9b3907097ccd9e634");
     assert.equal(meta.installed_sha256, "2ff538af4905673b20bd7914381fe4a841a0d954f4a5646a9da673b2ff490534");
   } else {
-    assert.ok(["4b99873d077ac43246cf7aedcfeed07687918b3b", "e31190ed127adb0f06ed307a12adb90538012b22"].includes(meta.library_revision));
+    assert.ok(["4b99873d077ac43246cf7aedcfeed07687918b3b", "e31190ed127adb0f06ed307a12adb90538012b22",
+      "7819d2bd75667bd28c3463c11937e1faacfdeffd"].includes(meta.library_revision));
     assert.equal(meta.installed_sha256, "c7ceaac17b6b42e059525a2b3168df47f0e2fcc14105def1aac498326602c659");
     if (meta.label === "thin-fixed") return "fc8baf3e4d947587af7d3943a85ad06c0297dd7ecea7dd3642dee30ef443a57c";
   }
