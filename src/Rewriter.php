@@ -52,6 +52,13 @@ final class Rewriter
     /** A number that a column may be compared with: it only matters if the column has text or dates. */
     private const WITH_NUMBER = '~(' . self::NAME . ')\s*(?:[<>]=?|(?:NOT\s+)?BETWEEN(?:\s+\S+\s+AND)?)[\s<>=]*[-\d.]~i';
 
+    /** A column that is compared with texts, selected, written, or sorted by: where an ENUM is only its text. */
+    private const ONLY_TEXT = [
+        '~\bINTO\s+' . self::NAME . '\s*\([^()]*\)~i',
+        '~(?<=\bWHERE|\bAND|\bOR|\bON|\bHAVING|\bNOT|\bSET|[(,])\s*' . self::NAME . '\s*(?:(?:<=>|<>|!=|[<>]=?|=|\bLIKE\b)\s*\?|(?:\bNOT\s+)?\bIN\s*\([\s?,]*\)|\bIS\s+(?:NOT\s+)?NULL\b)(?=\s*(?:$|[),;]|(?:AND|OR|WHERE|GROUP|ORDER|HAVING|LIMIT|UNION|FOR|THEN)\b))~i',
+        '~(?<=\bSELECT|\bDISTINCT|\bBY|,)\s*' . self::NAME . '(?:\s+(?:ASC|DESC)\b)?(?=\s*(?:$|[,;]|(?:FROM|ORDER|HAVING|LIMIT|UNION)\b))~i',
+    ];
+
     /** Two columns that may be dates, and a number that may be one. */
     private const WITH_DATE = ['~(?:[<>]=?|\bBETWEEN\b)\s*[A-Za-z_`]~i', '~\b0*(?:\d\d)?\d\d[01]\d[0-3]\d(?:\d{6})?\b~'];
 
@@ -193,6 +200,9 @@ final class Rewriter
             }
         }
         $names = $schema === null ? [] : self::names($skeleton);
+        if ($schema !== null && $schema->has('list', $names) && self::usesPositions($skeleton, $schema)) {
+            return true;
+        }
         $hasDate = $schema !== null && $schema->has('date', $names);
         if (self::matches(self::WITH_DATE, $skeleton) && ($writes || $schema === null || $hasDate || $schema->has('binary', $names))) {
             return true;
@@ -215,6 +225,16 @@ final class Rewriter
         }
 
         return false;
+    }
+
+    /** Whether a statement may take an ENUM or a SET for a number. Most of them only compare it with texts, select it, write it or sort by it. */
+    private static function usesPositions(string $skeleton, Schema $schema): bool
+    {
+        if (preg_match('~\bIN\s*\((?!\s*SELECT\b)(?![\s?,\d.+-]*\))~i', $skeleton) === 1) {
+            return true;
+        }
+
+        return $schema->has('list', self::names(preg_replace(self::ONLY_TEXT, ' ', $skeleton) ?? $skeleton));
     }
 
     /** @param list<string> $patterns */

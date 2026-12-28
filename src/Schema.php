@@ -42,6 +42,8 @@ final class Schema
     private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
+    /** @var array<string, array<string, string>> Empty for a column that is neither an ENUM nor a SET. */
+    private array $lists = [];
     /** @var array<string, array<string, true>>|null The columns of all the tables, by kind: see has(). */
     private ?array $names = null;
     /** Whether has() could read them for the last statement. */
@@ -112,13 +114,35 @@ final class Schema
             ?? $this->columns($table);
     }
 
+    /** Whether some table may have an ENUM or a SET. Most databases have none. */
+    public function hasLists(): bool
+    {
+        return ($this->names['list'] ?? null) !== [];
+    }
+
+    /** An ENUM or a SET as it was written, such as enum('a','b'). Null for any other column. */
+    public function list(string $table, string $column): ?string
+    {
+        return ($this->lists[$table][$column] ??= $this->written($table, $column)) ?: null;
+    }
+
+    private function written(string $table, string $column): string
+    {
+        if (!in_array($this->type($table, $column), ['enum', 'set'], true)) {
+            return '';
+        }
+        $from = $this->isTemporary($table) ? self::SAVED_TEMPORARY : self::SAVED;
+
+        return (string) $this->pdo->query('SELECT column_type FROM ' . sprintf(self::COLUMNS, $from, $this->pdo->quote($table)) . ' AND column_name = ' . $this->pdo->quote($column))->fetchColumn();
+    }
+
     /**
      * Whether some table has a column of a kind with one of these names. True when it is not known.
      *
      * It is all the tables, and not the ones of the statement: a view, or a table that others made, is often a copy of one.
      * refresh() comes first, once for each statement.
      *
-     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE.
+     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'list' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE; an ENUM or a SET.
      * @param list<string>                            $names In lower case.
      */
     public function has(string $kind, array $names): bool
@@ -143,13 +167,16 @@ final class Schema
      */
     private function named(): array
     {
-        $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => []];
+        $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'list' => []];
         foreach ([self::SAVED, ...($this->isTemporary(substr(self::SAVED_TEMPORARY, 5) . 'columns') ? [self::SAVED_TEMPORARY] : [])] as $from) {
             foreach ($this->pdo->query("SELECT column_name, data_type, collation_name FROM {$from}columns")->fetchAll(\PDO::FETCH_NUM) as [$name, $type, $collation]) {
                 $name = strtolower($name);
                 $found[self::KINDS[$type] ?? 'text'][$name] = true;
                 if ($type === 'double' || $type === 'float') {
                     $found['double'][$name] = true;
+                }
+                if ($type === 'enum' || $type === 'set') {
+                    $found['list'][$name] = true;
                 }
                 if (strcasecmp(substr((string) $collation, -4), '_bin') === 0) {
                     $found['binary'][$name] = true;
@@ -295,6 +322,7 @@ final class Schema
         $this->columns = [];
         $this->types = [];
         $this->binary = [];
+        $this->lists = [];
         $this->names = null;
         $this->plain = [];
         $this->answers = [];
