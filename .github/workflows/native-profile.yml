@@ -2,6 +2,7 @@ name: Replay validation
 on:
   pull_request:
     paths:
+      - 'tests/collation-index.php'
       - 'tests/native/profile/**'
       - '.github/workflows/native-profile.yml'
       - 'src/**'
@@ -22,9 +23,18 @@ jobs:
           persist-credentials: false
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, mbstring
+          coverage: none
+      - name: Check the index with the writer's case map
+        run: php8.3 tests/collation-index.php php8.3
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
           php-version: '8.4'
           extensions: pdo_sqlite, mbstring
           coverage: none
+      - name: Detect the PHP 8.3 to 8.4 case collision on a disposable index
+        run: php8.4 tests/collation-index.php php8.3
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '26'
