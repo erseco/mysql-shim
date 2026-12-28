@@ -163,26 +163,44 @@ final class EngineTest extends TestCase
         self::assertSame($before, $engine->stats());
     }
 
+    public function testCursorTranslatesASelectThatCannotBePreparedDirectly(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE b (id INT, name VARCHAR(20)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+        $engine->query("INSERT INTO b VALUES (1, 'José'), (2, 'JOSE'), (3, 'Jane')");
+        foreach ([
+            "SELECT id, name AS data FROM b HAVING data LIKE '%jose%' ORDER BY id",
+            "SELECT id, CONCAT(name, '') AS data FROM b HAVING data LIKE 'JOSÉ' ORDER BY id",
+        ] as $sql) {
+            $translated = $engine->stats()['translated'];
+            self::assertSame([[1, 'José'], [2, 'JOSE']], iterator_to_array($engine->cursor($sql)));
+            self::assertSame($translated + 1, $engine->stats()['translated']);
+        }
+    }
+
     public function testCursorDoesNotRetryASelectAfterItsFunctionFails(): void
     {
         $engine = self::engine();
         $engine->query('CREATE TABLE stream_test (id INT PRIMARY KEY)');
         $engine->query('INSERT INTO stream_test VALUES (1)');
-        $visits = 0;
-        $crash = static function (int $id) use (&$visits): int {
-            ++$visits;
-            throw new \RuntimeException('Stop reading');
-        };
-        if (method_exists($engine->pdo(), 'createFunction')) {
-            $engine->pdo()->createFunction('crash_on_read', $crash, 1);
-        } else {
-            $engine->pdo()->sqliteCreateFunction('crash_on_read', $crash, 1);
-        }
-        try {
-            $engine->cursor('SELECT crash_on_read(id) FROM stream_test')->fetch();
-            self::fail('The SQLite function must fail');
-        } catch (QueryException) {
-            self::assertSame(1, $visits);
+        // ABS runs directly. An unknown function takes the translator path.
+        foreach (['abs', 'crash_on_read'] as $name) {
+            $visits = 0;
+            $crash = static function (int $id) use (&$visits, $name): int {
+                ++$visits;
+                throw $name === 'abs' ? new \PDOException('Stop reading') : new \RuntimeException('Stop reading');
+            };
+            if (method_exists($engine->pdo(), 'createFunction')) {
+                $engine->pdo()->createFunction($name, $crash, 1);
+            } else {
+                $engine->pdo()->sqliteCreateFunction($name, $crash, 1);
+            }
+            try {
+                $engine->cursor("SELECT $name(id) FROM stream_test")->fetch();
+                self::fail('The SQLite function must fail');
+            } catch (QueryException) {
+                self::assertSame(1, $visits);
+            }
         }
     }
 

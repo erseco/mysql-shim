@@ -236,9 +236,6 @@ final class Engine
                 if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
                     return $this->run($original, $originalScan, $stream);
                 }
-                if ($stream) {
-                    throw $e;
-                }
                 // SQLite undoes a failed statement. The translator gives the MySQL verdict.
                 if (in_array($e->errorInfo[1] ?? null, self::ENDS_THE_TRANSACTION, true)) {
                     $this->endLostTransaction();
@@ -351,13 +348,25 @@ final class Engine
         if ($sqlite === null) {
             return null;
         }
+        if ($stream) {
+            // A prepare error can safely fall through to the translator (e.g. HAVING without
+            // GROUP BY). Once execute starts, even a failed SELECT may have called user code.
+            $statement = $this->pdo->prepare($sqlite);
+            try {
+                $statement->execute();
+
+                return Result::read($statement, $doubles, $names, true);
+            } catch (\PDOException $error) {
+                throw QueryException::from($error);
+            }
+        }
         $statement = $this->pdo->query($sqlite);
         if ($kind === PassthroughPolicy::SELECT) {
             if ($scan->sqlite !== $sql && !self::hasItsNames($statement, $names, $sql)) {
                 return null;
             }
 
-            return Result::read($statement, $doubles, $names, $stream);
+            return Result::read($statement, $doubles, $names);
         }
         $rows = $statement->rowCount();
 
