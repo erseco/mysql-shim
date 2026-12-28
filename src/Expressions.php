@@ -1063,7 +1063,7 @@ final class Expressions
             $value = $isValue ? null : $this->comparison();
             if ($value !== null) {
                 $i = $this->next();
-                if ($this->word($this->word($i) === 'NOT' ? $i + 2 : $i) === 'LIKE' && ($this->isBytes($value) || ($this->isBinary($value) && $this->kind($value) === self::UNKNOWN))) {
+                if ($this->word($this->word($i) === 'NOT' ? $i + 2 : $i) === 'LIKE' && $this->isBytes($value)) {
                     // In some systems, such as Debian, SQLite never finds bytes with LIKE.
                     $value = ['text' => 'CAST(' . $value['text'] . ' AS CHAR)'] + $value;
                 }
@@ -1249,7 +1249,7 @@ final class Expressions
                 return self::value($token . $gap . $this->asNumber($term)['text'], self::NUMERIC) + ['scale' => $token === '~' ? null : $this->scale($term)];
             }
 
-            return self::value($token . $gap . $term['text'], self::TEXT) + ['collated' => true, 'binary' => true] + ($this->isBytes($term) ? ['bytes' => true] : []);
+            return self::value($token . $gap . $term['text'], self::TEXT) + ['collated' => true, 'binary' => true];
         }
         $term = $this->primary();
         while ($term !== null && $this->word($this->next()) === 'COLLATE') {
@@ -2432,14 +2432,6 @@ final class Expressions
         }
 
         return $all;
-    }
-
-    /** Whether a word is a part of the statement, and not a value or a name. */
-    public static function isWord(string $word): bool
-    {
-        $word = strtoupper($word);
-
-        return isset(self::CLAUSES[$word]) || isset(self::CONNECTORS[$word]) || preg_match(self::MODIFIERS, $word) === 1;
     }
 
     private static function isNumber(int $kind): bool

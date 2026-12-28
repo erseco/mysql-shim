@@ -144,21 +144,18 @@ final class Accents
         $pattern = '~(?:^|[(,=]|\b(?:WHERE|AND|OR|NOT|ON|WHEN|THEN|ELSE|SELECT|DISTINCT|HAVING|BY)\b|\|\||&&)\s*+\K(' . self::OPERAND . ')(\s+(?:NOT\s+)?LIKE\s+)(?!BINARY\b)(' . self::OPERAND . ')~i';
 
         preg_match_all($pattern, $sql, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        // With them, a name may be what another query gives. WHERE and ON do not see the names of their own SELECT.
+        $isCertain = preg_match('~\(\s*SELECT\b|\b(?:WITH|UNION|HAVING)\b~i', $sql) !== 1;
         $result = '';
         $end = 0;
         foreach ($matches as [[$text, $at], [$left], , [$like], [$right]]) {
             $result .= substr($sql, $end, $at - $end);
             $end = $at + strlen($text);
-            if (preg_match('~\G\s*\x00~', $sql, $rest, 0, $end) === 1) {
-                // It is not all of the pattern: _utf8mb4'x', x'ff', or 'a' 'b'.
-                $result .= $text;
-                continue;
-            }
             $compared = Rewriter::names($left . ' ' . $right);
             // The collation that the pattern names comes first.
             $isNamed = preg_match('~\G\s+COLLATE\s+(\w+)~i', $sql, $collation, 0, $end) === 1 && Collations::isFolded($collation[1]);
             // A name that the statement gives may be any of its columns.
-            if (!$isNamed && ($schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared) || self::isBytes($left, substr($sql, 0, $at), $sql, $schema) || self::isBytes($right, substr($sql, 0, $at), $sql, $schema))) {
+            if (!$isNamed && ($schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared) || ($isCertain && (self::isBytes($left, $schema) || self::isBytes($right, $schema))))) {
                 $result .= $text;
                 continue;
             }
@@ -378,47 +375,12 @@ final class Accents
             && $schema->has('text', $name) && !$schema->has('binary', $name) && !$schema->has('number', $name);
     }
 
-    /**
-     * Whether it is a column with bytes. It is not known when another table has a text with that name, or when the statement
-     * gives the name to something else.
-     */
-    private static function isBytes(string $item, string $before, string $sql, Schema $schema): bool
+    /** Whether it is a column with bytes. When another table has a text with that name, it is not known. */
+    private static function isBytes(string $item, Schema $schema): bool
     {
-        if (!self::isColumn($item) || !self::hasBytes($item, $schema)) {
-            return false;
-        }
-        // WHERE and ON do not see the names that their own SELECT gives.
-        if (preg_match('~\bHAVING\b(?!.*\b(?:SELECT|WHERE)\b)~is', $before) !== 1 && preg_match('~\bWITH\b|(?:\bFROM|\bJOIN|,)\s*\(~i', $sql) !== 1) {
-            return true;
-        }
         $name = array_slice(Rewriter::names($item), -1);
-        preg_match_all('~' . self::NAME . '|\S~', $sql, $tokens);
-        $words = $tokens[0];
-        foreach ($words as $i => $token) {
-            if ($i === 0 || Rewriter::names($token) !== $name || preg_match('~^(?:[,)]|FROM|)$~Di', $words[$i + 1] ?? '') !== 1) {
-                continue;
-            }
-            $isNamed = strcasecmp($words[$i - 1], 'AS') === 0;
-            $value = $words[$i - ($isNamed ? 2 : 1)] ?? '';
-            if ($value === ')') {
-                // MAX(data) AS data has bytes too. What another function gives is a text.
-                if (preg_match('~\b(?:MAX|MIN|ANY_VALUE|COALESCE|IFNULL|NULLIF|IF|GREATEST|LEAST)\s*(\((?:[^()]++|(?1))*+\))(?:\s*AS)?$~Di', implode(' ', array_slice($words, 0, $i)), $call) !== 1
-                    || array_filter(Rewriter::names($call[1]), static fn (string $inner): bool => self::hasBytes($inner, $schema)) === []) {
-                    return false;
-                }
-            } elseif (($isNamed || (preg_match('~^[\w`\0]~', $value) === 1 && !Expressions::isWord($value))) && !self::hasBytes($value, $schema)) {
-                return false;
-            }
-        }
 
-        return true;
-    }
-
-    private static function hasBytes(string $column, Schema $schema): bool
-    {
-        $name = array_slice(Rewriter::names($column), -1);
-
-        return $schema->has('bytes', $name) && !$schema->has('text', $name);
+        return self::isColumn($item) && $schema->has('bytes', $name) && !$schema->has('text', $name);
     }
 
     private static function isColumn(string $text): bool
