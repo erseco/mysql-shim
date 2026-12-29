@@ -452,7 +452,7 @@ done
 
 ## Verify the EasyAdmin writer
 
-Prepare Omeka stages as above. Use `buffer` for current main, `stream` for
+Prepare Omeka stages as above. Use `buffer` for the `main` stage of [the table](#software), `stream` for
 a cursor candidate and the same stream check for the unsupported #42 control.
 Use the [pinned add-on fixtures](inputs.json) and a fresh destination.
 
