@@ -24,9 +24,16 @@ if ($row === null || (string) $row['id'] !== '1' || $row['d'] !== '2024-02-01') 
     fwrite(STDERR, 'Unexpected row: ' . json_encode($row) . "\n");
     exit(1);
 }
-// The names until 0.2, which installed sites still have in their configuration.
-if (!class_exists('MysqlShim\Mysqli\Connection') || !$connection instanceof MysqlShim\Mysqli\Connection || class_exists('MysqlShim\Missing')) {
+// The names until 0.2, which installed sites still have in their configuration and their code.
+if (!$connection instanceof MysqlShim\Mysqli\Connection || !$connection->engine() instanceof MysqlShim\Engine || !class_exists('MysqlShim\SqlScanner') || class_exists('MysqlShim\Missing')) {
     fwrite(STDERR, "The old names of the classes do not work.\n");
     exit(1);
 }
-echo "OK\n";
+try {
+    $connection->engine()->query('SELECT * FROM missing');
+} catch (MysqlShim\QueryException $e) {
+    echo "OK\n";
+    exit(0);
+}
+fwrite(STDERR, "The error was not thrown.\n");
+exit(1);

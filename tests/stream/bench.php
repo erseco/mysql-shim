@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use MysqlSqliteBridge\Cursor;
 use MysqlSqliteBridge\Engine;
-use MysqlSqliteBridge\Tests\Mysqlnd\Session;
+use MysqlShim\Tests\Mysqlnd\Session;
 
 // One connection and one statement per export. Timed runs keep the database in memory.
 [, $dist, $mode, $rowCount, $rowBytes, $passes, $session] = $argv + [null, null, null, null, null, 1, null];

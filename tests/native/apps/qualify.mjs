@@ -133,7 +133,7 @@ if (app === "facturascripts") {
 }
 const pdo = reference ? "$sqlite" : plugin ? "$session->engine->pdo()" :
   !meta.modules ? "$observed->pdo()" : omeka ? "$wrapped->getAttribute(10001)" :
-  "MysqlSqliteBridge\\Tests\\Mysqli\\Session::$last->get()->engine->pdo()";
+  "MysqlShim\\Tests\\Mysqli\\Session::$last->get()->engine->pdo()";
 const metrics = fixtureCode("./metrics.inc")
   .replace("SHIM_ENGINE", String(!reference))
   .replace("NATIVE_WEIGHTS", String(meta.features?.includes("unicode") ?? false))

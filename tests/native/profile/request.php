@@ -82,11 +82,11 @@ if ($sqliteOnly) {
 } elseif ($backend === 'mysqli' || $backend === 'mysqlnd-mysqli') {
     mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
     $driver = new mysqli($mysqlnd ? 'bridge.invalid' : 'localhost', '', '', $database);
-    $session = ($mysqlnd ? MysqlSqliteBridge\Tests\Mysqlnd\Session::$last : MysqlSqliteBridge\Tests\Mysqli\Session::$last)->get();
+    $session = ($mysqlnd ? MysqlShim\Tests\Mysqlnd\Session::$last : MysqlShim\Tests\Mysqli\Session::$last)->get();
     $pdo = $session->engine->pdo();
 } elseif ($mysqlnd) {
     $driver = new $client("mysql:host=bridge.invalid;dbname=$database");
-    $session = MysqlSqliteBridge\Tests\Mysqlnd\Session::$last->get();
+    $session = MysqlShim\Tests\Mysqlnd\Session::$last->get();
     $pdo = $session->engine->pdo();
 } elseif ($pdoDriver) {
     $driver = new $client("$scheme:host=localhost;dbname=$database");

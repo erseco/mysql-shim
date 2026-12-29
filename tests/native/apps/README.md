@@ -19,6 +19,11 @@ original two-arm experiment below remains a separate observation.
 
 ## Inputs
 
+The revisions and the lab sessions below are from before the namespace changed
+([ADR 0005](../../../docs/adr/0005-name-and-namespace.md)). `autoload.php` keeps the old
+names, but `get_class()` gives the new one, and the pinned Omeka S specification compares
+the driver with the old one: use the library of v0.2.4 to repeat those measurements.
+
 | Playground revision | Application | Web runtime |
 | --- | --- | --- |
 | [Moodle](https://github.com/ateeducacion/moodle-playground/tree/8fa51d2513068c03b55ecdf303cd43e134cf37b6) | 5.3.2+ `e1db652ad257c0343e3fbb2c16c70629f91a551c` and 4.5.17+ `6c9700dc14937fc483502983acebc1ad86157d3e` | @php-wasm/web 3.1.71 |
