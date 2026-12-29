@@ -12,11 +12,27 @@ composer test             # PHPUnit
 composer lint             # check coding standards
 composer analyse          # PHPStan
 composer mutation         # Infection requires pcov or Xdebug
-composer mutation -- --git-diff-lines --git-diff-base=origin/main   # only the lines that change, as in a pull request
+composer mutation -- --git-diff-lines --git-diff-base=origin/main   # only the lines that change
+```
+
+`composer install` needs PHP 8.4, which the tools for linting and mutation ask for. With PHP 8.1 to 8.3, leave
+them out as CI does, and do not commit what that changes:
+
+```sh
+composer remove --dev --no-update friendsofphp/php-cs-fixer phpstan/phpstan infection/infection
+composer update
 ```
 
 Pull requests run mutation tests on changed lines in `src/`. Main runs the full matrix.
-Use `gh workflow run ci.yml --ref <branch>` for a full pre-merge run.
+Use `gh workflow run ci.yml --ref <branch>` for a full pre-merge run. A pull request has to kill 90% of the
+mutants of the lines that it changes, and Codecov asks that 90% of those lines are covered. CI runs the command above after
+`git config diff.renames false`, because Infection leaves out a file with a new name, and with
+`--ignore-msi-with-no-mutations`, for a change without PHP in `src/`.
+
+A change in `src/` or `translator/` also runs `native-apps.yml`, which starts FacturaScripts in Chromium with the
+library, and `native-profile.yml`, which checks the cursors in PHP and in PHP-WASM, and an index that PHP 8.3
+writes and PHP 8.4 reads. The public demo is in `site/`; `pages.yml` has the commands that build it and check
+it in Chromium.
 
 ## The translator
 
