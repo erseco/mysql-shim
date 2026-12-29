@@ -33,11 +33,19 @@ try {
       assert.ok(trace.includes('||'));
       assert.doesNotMatch(trace, /CONCAT/i);
     }
+    if (label === 'Grouping') {
+      assert.match(trace, /AS BLOB/i);
+      assert.deepEqual(await page.locator('#result td').allTextContents(), ['11', '2', '12', '1']);
+    }
     if (label === 'Book lookup') {
       assert.equal(outcome, 'SQLite · Unchanged');
       assert.equal(trace, await page.inputValue('#sql'));
     }
-    if (label === 'Table structure') assert.equal(outcome, 'SQLite · Translated');
+    if (label === 'Table structure') {
+      assert.equal(outcome, 'SQLite · Translated');
+      assert.doesNotMatch(trace.trim(), /^COMMIT;?$/i);
+      assert.match(trace, /SELECT|PRAGMA/i);
+    }
   }
   await page.fill('#sql', 'SELECT title FROM book WHERE id = 1;');
   assert.equal(await page.innerText('#outcome'), 'SQLite');

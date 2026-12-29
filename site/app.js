@@ -5,7 +5,7 @@ const examples = [
   ['CONCAT', "SELECT CONCAT('#', id, ' ', title) AS label\nFROM book ORDER BY id", 'Compare CONCAT in MySQL with the || operator in SQLite.'],
   ['Book lookup', 'SELECT id, title FROM book WHERE id = 1', 'A simple lookup can go straight to SQLite.'],
   ['Pagination', 'SELECT title FROM book ORDER BY id LIMIT 1, 2', 'Skip the first book and return the next two. SQLite also accepts this MySQL syntax.'],
-  ['Grouping', 'SELECT LENGTH(title) AS letters, COUNT(*) AS books\nFROM book GROUP BY LENGTH(title) ORDER BY letters', 'Two titles have the same length. GROUP BY puts them in one row.'],
+  ['Grouping', 'SELECT LENGTH(title) AS letters, COUNT(*) AS books\nFROM book GROUP BY LENGTH(title) ORDER BY letters', 'MySQL LENGTH counts bytes. Look for the BLOB cast that preserves this in SQLite.'],
   ['Missing values', "SELECT title, IFNULL(NULLIF(id, 1), 'missing') AS shelf\nFROM book ORDER BY id", 'NULLIF turns the first ID into NULL. IFNULL supplies a fallback.'],
   ['Self join', 'SELECT a.title, b.title AS next_title FROM book a\nLEFT JOIN book b ON b.id = a.id + 1 ORDER BY a.id', 'The last book has no successor. A left join keeps it in the results.'],
   ['Table structure', 'SHOW COLUMNS FROM book', 'Inspect MySQL column metadata reconstructed from the SQLite schema.'],
@@ -35,7 +35,10 @@ sql.oninput = () => {
 const normalize = statement => statement.trim().replace(/;$/, '').trimEnd();
 function showSQL(query, data) {
   const statements = data.trace;
-  const prepared = statements.at(-1);
+  // A metadata lookup can end with COMMIT. Keep transaction control in
+  // the full trace without presenting it as the translated query.
+  const relevant = statements.filter(s => !/^(?:BEGIN(?: TRANSACTION)?|COMMIT|ROLLBACK)$/i.test(normalize(s)));
+  const prepared = relevant.at(-1) || statements.at(-1);
   const same = prepared && normalize(prepared) === normalize(query);
   const translated = data.routes.includes('translated');
   let label = translated ? 'Translated' : 'No SQL captured';
@@ -44,7 +47,7 @@ function showSQL(query, data) {
   byId('outcome').textContent = 'SQLite · ' + label;
   trace.textContent = prepared || 'No PDO statement captured.';
   byId('details').hidden = false;
-  if (statements.length > 1) trace.title = 'Last statement. Expand the PDO trace for all statements.';
+  if (statements.length > 1) trace.title = 'Last relevant statement. Expand the PDO trace for all statements.';
   else trace.removeAttribute('title');
   byId('route').textContent = 'Engine counters: ' + (data.routes.join(', ') || 'none');
   byId('all').textContent = statements.join('\n\n');
@@ -75,7 +78,7 @@ run.onclick = () => {
     worker.onmessage = ({data}) => {
       if (data.error) return fail(data.error);
       showSQL(sql.value, data);
-      finish([data.ms.toFixed(2)+' ms', data.columns.length ? data.rows.length + ' rows shown (max 100)' : data.affected+' affected'].join(' · '));
+      finish([data.ms.toFixed(2)+' ms', data.columns.length ? data.rows.length + (data.rows.length === 1 ? ' row' : ' rows') + ' shown (max 100)' : data.affected+' affected'].join(' · '));
       if (!data.columns.length) return;
       const table = document.createElement('table');
       for (const [i,row] of [data.columns,...data.rows].entries()) {
