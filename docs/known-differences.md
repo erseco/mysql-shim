@@ -119,10 +119,33 @@
   `@variable := value` inside a query, `EXTRACT()` of two parts
   (`YEAR_MONTH`), generated columns, the date `0000-00-00`,
   and the spatial functions, except the ones that store a geometry and read it back:
-  `ST_GeomFromText()`, `ST_PointFromText()`, `ST_AsBinary()`, `ST_AsText()`,
-  `ST_GeometryType()`, `ST_SRID()`, `ST_X()` and `ST_Y()`. The column keeps the
+  `ST_GeomFromText()`, `ST_GeometryFromText()`, `ST_PointFromText()`, `ST_LineStringFromText()`,
+  `ST_PolygonFromText()`, `ST_AsBinary()`, `ST_AsWKB()`, `ST_AsText()`, `ST_AsWKT()`,
+  `ST_GeometryType()`, `ST_SRID()`, `ST_X()`, `ST_Y()`, `ST_NumPoints()` and `ST_ExteriorRing()`,
+  and except `ST_Buffer()` and `ST_Intersects()`, which the next entry is about. What measures,
+  contains or builds another geometry is error 1305, like a function that does not exist: `ST_Distance()`,
+  `ST_Distance_Sphere()`, `ST_Contains()`, `ST_Within()`, `MBRContains()`, `ST_Envelope()` and
+  `ST_Centroid()`, which the searches of the Omeka S modules DataTypeGeometry and Cartography ask
+  for, and `ST_Collect()`, `ST_ConvexHull()` and `ST_AsGeoJSON()`, which the groups of maps of
+  Mapping ask for. The column keeps the
   bytes that MySQL keeps, but it does not refuse a text. Of the reference systems that
-  have the latitude first, only 4326 does here.
+  have the latitude first, only 4326 does here. `ST_SRID()` with a second argument, which MariaDB
+  does not have, changes the number as MySQL does, and no coordinate. It takes any number: there
+  is no list of reference systems here, and MySQL refuses the ones that it does not know.
+- `ST_Buffer()` and `ST_Intersects()` answer in the plane, for geometries without a reference
+  system, which is how the Mapping module of Omeka S looks for the features around a place. With
+  another reference system they are error 1235, because MySQL measures on the ellipsoid there,
+  with the radius in metres. `ST_Buffer()` takes a point, and not a line or a polygon, nor a third
+  argument or `ST_Buffer_Strategy()`. It gives the polygon of MySQL 8.4, with its 32 corners and
+  the same bytes, and not the one of 126 corners of MariaDB: a feature next to the edge of a radius
+  is found or not as in MySQL, which is not always as in MariaDB. As in MySQL, a radius of
+  0.00000000001 or less gives the point back, a negative one is error 1210, and one under
+  0.000000008435, or lost in the rounding of the coordinates, is error 3035, because the polygon
+  has no area. `ST_Intersects()` takes points, lines and polygons, with holes, and many of them in
+  one geometry. Like MySQL, and unlike MariaDB, it takes two numbers that differ in their last bit
+  for the same one, and it is error 3033 for two different reference systems. It may not answer as
+  MySQL for shapes smaller than 0.00000001, or for a line with two consecutive points that differ
+  in their last bit only: fewer than one answer in 5,000 of random pairs of those was another.
 - There are no views, triggers, routines or events. `information_schema` has
   their tables, empty.
 - `MATCH … AGAINST` finds the words that InnoDB finds with its default settings, for which `de` or `la`
