@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Tests;
+namespace MysqlSqliteBridge\Tests;
 
-use MysqlShim\Collations;
-use MysqlShim\Engine;
-use MysqlShim\QueryException;
+use MysqlSqliteBridge\Collations;
+use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\QueryException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -169,7 +169,7 @@ final class CollationsTest extends TestCase
 
     public function testAnUnknownCollationIsStillAnError(): void
     {
-        $this->expectException(\MysqlShim\QueryException::class);
+        $this->expectException(\MysqlSqliteBridge\QueryException::class);
 
         Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR])->query("SELECT 'a' = 'A' COLLATE klingon_ci");
     }

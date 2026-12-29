@@ -187,7 +187,7 @@ const old = text.match(/\$library = null;[\s\S]*?\n\/\/ Called from the existing
 change(fixture, old, [
   "$library = null;", moodle ? "if ($connection instanceof mysqli) {" : "{", identity,
   ...omitted, ...frontendCheck, ...evidence,
-  "$file = (new ReflectionClass(MysqlShim\\Engine::class))->getFileName();",
+  "$file = (new ReflectionClass(MysqlSqliteBridge\\Engine::class))->getFileName();",
   "$directory = dirname($file, 2);",
   "$library = ['file' => $file, 'source' => json_decode(file_get_contents($directory . '/SOURCE.json'), true),",
   "    'sha256' => " + (moodle ? "installed_checksum" : "installedChecksum") + "($directory), 'statements' => array_sum($routes)];",

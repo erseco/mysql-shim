@@ -40,8 +40,8 @@ $server->query("CREATE DATABASE `$database` CHARACTER SET utf8mb4 COLLATE utf8mb
 $server->select_db($database);
 // The connection of the library speaks UTC and has no time zones.
 $server->query("SET SESSION time_zone = '+00:00'");
-$engine = MysqlShim\Engine::open(':memory:', ['translator' => $translator, 'database' => $database, 'mysql_version' => (int) ($options['version'] ?? 80400), 'passthrough' => ($options['passthrough'] ?? '1') === '1']);
-$library = new MysqlShim\Mysqli\Connection($engine, 'replay');
+$engine = MysqlSqliteBridge\Engine::open(':memory:', ['translator' => $translator, 'database' => $database, 'mysql_version' => (int) ($options['version'] ?? 80400), 'passthrough' => ($options['passthrough'] ?? '1') === '1']);
+$library = new MysqlSqliteBridge\Mysqli\Connection($engine, 'replay');
 
 /** What is not expected to be equal: what the server says of itself, the clock and chance. */
 $own = '~\b(?:SHOW\s+(?:VARIABLES|STATUS|ENGINES|WARNINGS|PROCESSLIST|GLOBAL|SESSION|COLLATION|CHARACTER|TABLE\s+STATUS|GRANTS)|@@|VERSION\s*\(|CONNECTION_ID|GET_LOCK|RELEASE_LOCK|IS_FREE_LOCK|RAND\s*\(|NOW\s*\(|CURRENT_TIMESTAMP(?!\s*(?:ON|,|\)))|UNIX_TIMESTAMP\s*\(\s*\)|CURDATE|CURTIME|SYSDATE|UUID\s*\()~i';

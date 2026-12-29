@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim;
+namespace MysqlSqliteBridge;
 
 /**
  * Runs MySQL statements on a SQLite connection.

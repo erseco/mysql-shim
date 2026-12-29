@@ -1,0 +1,111 @@
+# Known differences from MySQL
+
+- One connection: named locks are always granted; nothing ever blocks.
+- `LIKE` and `ORDER BY` ignore the case and the accents, as in MySQL. `=`, `IN`,
+  `GROUP BY`, `DISTINCT` and unique keys only ignore the case of ASCII letters:
+  `name = 'Jose'` does not find `José`. So does an `ORDER BY` in a `UNION`, by a
+  name that a subquery gives, or by a position after a `*`. Columns with bytes or a `_bin` collation, and what is
+  computed from them, are case-sensitive. When such a column is compared with an
+  ordinary one with `=` or `IN`, and nothing is computed, the one on the left
+  decides. Rows, as in `(a, b) = (1, 'x')`, are compared byte by byte. A `UNION`
+  whose first query has `DISTINCT`, `GROUP BY`, `HAVING` or `LIMIT` compares the
+  texts like that query, although another one has a `_bin` column. Older versions
+  of SQLite, such as 3.46, ignore the `DISTINCT` of the other queries.
+- `LIKE` and `ORDER BY` ignore the case of what is computed from a column with bytes, as in
+  `CONCAT(raw, 'x') LIKE 'a%'`. `LIKE` also ignores the one of such a column when a text column of any table
+  has the same name, and in a statement that reads from a subquery, or has `WITH` or `HAVING`.
+- `COLLATE x` counts, with the letters of their own that Spanish, Swedish and Danish have, such
+  as the ñ. Those of other languages sort like `utf8mb4_0900_ai_ci`. The collation of a column
+  only counts if it ends in `_bin`.
+- What gives values of a `DATE` and a `DATETIME`, such as `UNION` or `COALESCE()`,
+  shows the `DATE` without a time, and `DISTINCT` takes it for another value.
+- A date in a row, or next to `IN (SELECT …)`, is only equal to a value of its own
+  type: `day IN (SELECT n FROM t)` does not find the number 20240105.
+- A `TIME` is compared with a `DATE` or a `DATETIME` as text. For MySQL it is a time
+  of today.
+- `DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second,
+  not even as `DATETIME(3)`. It is dropped and not rounded.
+- A date is compared as text with a text that is not a constant, such as a
+  `VARCHAR` column, or whose year has two digits, as in `'240101'`. MySQL reads a
+  date in that text.
+- `=` between a date and a number of less than six digits is never true, and MySQL
+  reads `0` as `0000-00-00` and `101` as `2000-01-01`. The other comparisons do.
+- A number that is computed, as in `made > 20240100 + 5`, or that is in a column,
+  is compared with a `DATETIME` as a number, and MySQL reads a date in some of them.
+- `day BETWEEN 20240101 AND 99999999` gives the later days. MySQL gives none, as
+  for any limit that is not a date, or a time for a `TIME`.
+- A comparison never fails: MySQL in strict mode refuses an `UPDATE` or a `DELETE`
+  with `day < 3000`, because 3000 is not a date.
+- `SELECT *` from `a JOIN b USING (x)`, or from a `NATURAL JOIN`, gives the columns
+  in the order of the tables. MySQL puts first the ones that they share.
+- `VARCHAR` lengths are not enforced, nor the range of a number: a `TINYINT` keeps 300. A
+  `DOUBLE(20,8)` or a `FLOAT(7,3)` keeps every digit.
+- `rowid`, `oid` and `_rowid_` can be read in any table, because they are SQLite's names for
+  its key. Assigning one is error 1054, as in MySQL.
+- Numbers follow SQLite: 64-bit signed integers, no unsigned types. Decimals
+  are stored with the digits of their column but shown without the final zeros
+  (`2.5`, not `2.50000`), and a division shows all its digits. What does not fit an
+  integer or decimal column, or is not in an `ENUM`, is stored and not refused.
+- JSON is written without white space, and `->` compares its result as JSON text.
+- `UNION` may keep the last of two texts that are equal except for the case.
+- A string is a number for a comparison only when all of it is one. MySQL also
+  reads `'12abc'` as 12 and `'abc'` as 0.
+- Two columns of different types that are not dates, and a text column with `=` or `IN` and a
+  number (`code = 5` does not find `'05'`), are compared by SQLite's rules, so
+  that indexes can be used.
+- `GROUP BY … WITH ROLLUP` is refused. So is a function that is in neither
+  SQLite, the translator nor `Calls`.
+- `SET foreign_key_checks` inside a transaction takes effect when it ends.
+- Affected rows count what the statement matched: an `UPDATE` that changes
+  nothing gives 1 and not 0, and `REPLACE` or `ON DUPLICATE KEY UPDATE` give 1
+  and not 2.
+- `ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0 when it
+  assigns the `AUTO_INCREMENT` column or writes to a temporary table.
+  Then `lastInsertId()` of the `PDO` object itself gives -1.
+  `VALUES (…) AS new` is an error.
+- An `ENUM` or a `SET` is its position when it is compared with a number, in a calculation and in
+  `CAST(kind AS UNSIGNED)`. Not when a value of the list may be the position of another one, as in
+  `ENUM('0','1')`: `flag = 1` finds the `'1'` there, and MySQL the first value. A number that is written is
+  stored as it is, and shows as that number, but it counts as the position. Everywhere else the column is
+  its text: `ORDER BY kind` sorts by the text, and MySQL by the position (use `kind + 0`), `WHERE kind`,
+  `SUM(kind)` and other functions read a number in the text, and so do `kind IN (SELECT n …)`, `USING` and
+  a `CHECK`.
+- `0x41 = 'A'` is false, and so is a binary column compared with a number. `x'41' = 'A'` is true.
+- Trailing spaces count: `'a ' = 'a'` is false. It is true in MySQL with the older
+  collations, such as `utf8mb4_unicode_ci`.
+- `LEFT()`, `RIGHT()`, `REPEAT()` and `LPAD()` cut a length with decimals instead
+  of rounding it, and `TIMEDIFF()` drops the fraction of a second.
+- `CONCAT(5 / 2)` gives `2.5`, and MySQL gives `2.5000`. A `DOUBLE` without decimals has them
+  in a text: `CONCAT(d, 'x')` gives `3.0x`, and not `3x`. `CONCAT(ROUND(d), 'x')` gives `3x`.
+- `GROUP_CONCAT(DISTINCT … ORDER BY …)` sorts text that looks like a number as a
+  number.
+- The date that `DATE_ADD()` gives is not equal to one without zeros, as `'2024-1-6'`. It and
+  `ADDDATE()` take `'2024-02-30'` for the first of March and not for `NULL`, do not read a date in
+  the number `20240105`, and drop the fraction of a second. `ADDDATE()` rounds 2.5 days to 3, also
+  when it is a `DOUBLE`, which MySQL rounds to 2.
+- The index that a foreign key needs in the child table can be dropped. SQLite does not use it.
+- `INSERT()`, the function, and `XOR` are errors. So is an `UPDATE` that reads a column
+  after giving it a random value: `SET a = UUID(), b = a`.
+- A full disk undoes the whole transaction, and not only the statement that fails with
+  error 1114. When a row references another one twice, once with `ON DELETE CASCADE`,
+  which of the two foreign keys counts first may not be the same.
+- `ADD COLUMN … AFTER` and `FIRST` put the column at the end, which shows in
+  `SELECT *` and in an `INSERT` without a list of columns. Dropping a column, an
+  index or a foreign key that does not exist is not an error.
+- These fail with an error: an `UPDATE` that writes to two tables, `INSERT
+  IGNORE` with a row that breaks a foreign key, `RENAME COLUMN` or
+  `RENAME TO` among other changes, `= ANY (…)`, `> ALL (…)`, `DEFAULT` in a list of values, `INSERT INTO t () VALUES ()`,
+  `@variable := value` inside a query, `EXTRACT()` of two parts
+  (`YEAR_MONTH`), generated columns, the date `0000-00-00`,
+  and the spatial functions, except the ones that store a geometry and read it back:
+  `ST_GeomFromText()`, `ST_PointFromText()`, `ST_AsBinary()`, `ST_AsText()`,
+  `ST_GeometryType()`, `ST_SRID()`, `ST_X()` and `ST_Y()`. The column keeps the
+  bytes that MySQL keeps, but it does not refuse a text. Of the reference systems that
+  have the latitude first, only 4326 does here.
+- There are no views, triggers, routines or events. `information_schema` has
+  their tables, empty.
+- `MATCH … AGAINST` finds the words that InnoDB finds with its default settings, for which `de` or `la`
+  are nothing, with `+`, `-`, `word*` and quoted phrases in boolean mode. It ignores the case and
+  the accents, also in a column with a `_bin` collation, where MySQL does not. `ß` is not `ss`, nor `œ`
+  the same as `oe`. There is no relevance weighting, so rows may come in another order. Parentheses, `>`, `<`
+  and `~` are ignored, and a query with a mistake is not an error.

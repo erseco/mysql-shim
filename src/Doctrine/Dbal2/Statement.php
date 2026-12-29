@@ -2,18 +2,18 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Doctrine\Dbal2;
+namespace MysqlSqliteBridge\Doctrine\Dbal2;
 
 use Doctrine\DBAL\Driver\Result as DriverResult;
 use Doctrine\DBAL\Driver\Statement as DriverStatement;
 use Doctrine\DBAL\Driver\StatementIterator;
 use Doctrine\DBAL\FetchMode;
 use Doctrine\DBAL\ParameterType;
-use MysqlShim\Cursor;
-use MysqlShim\ParameterBinder;
-use MysqlShim\QueryException;
-use MysqlShim\Result;
-use MysqlShim\SqlScanner;
+use MysqlSqliteBridge\Cursor;
+use MysqlSqliteBridge\ParameterBinder;
+use MysqlSqliteBridge\QueryException;
+use MysqlSqliteBridge\Result;
+use MysqlSqliteBridge\SqlScanner;
 
 /**
  * A statement whose parameters are written into the SQL when it runs, as the

@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Tests;
+namespace MysqlSqliteBridge\Tests;
 
-use MysqlShim\Calls;
-use MysqlShim\Functions;
+use MysqlSqliteBridge\Calls;
+use MysqlSqliteBridge\Functions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 

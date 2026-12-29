@@ -364,9 +364,9 @@ async function exercise(row, { origin, url, nd, app }, send) {
       assert.deepEqual(modules, { mysqlnd_bridge: "0.1.0-dev", mysqli: d.php, pdo_mysql: d.php, mysqlnd: "mysqlnd " + d.php });
     } else assert(!d.driver && Object.keys(modules).length === 0);
     if (moodle) assert.equal(driver, nd ? "mysqli_native_moodle_database" : "mysqli_sqlite_moodle_database");
-    else if (omeka) assert.equal(driver, nd ? "Doctrine\\DBAL\\Driver\\PDO\\MySQL\\Driver" : "MysqlShim\\Doctrine\\Dbal2\\Driver");
+    else if (omeka) assert.equal(driver, nd ? "Doctrine\\DBAL\\Driver\\PDO\\MySQL\\Driver" : "MysqlSqliteBridge\\Doctrine\\Dbal2\\Driver");
     else assert.equal(driver, undefined); // FacturaScripts verifies its actual connection inside the fixture.
-    row.driver = driver ?? (nd ? "mysqli" : "MysqlShim\\Mysqli\\Connection");
+    row.driver = driver ?? (nd ? "mysqli" : "MysqlSqliteBridge\\Mysqli\\Connection");
     row.plugin = d.driver?.version ?? null;
     row.php = d.php;
     row.sqlite = d.sqlite;

@@ -1,10 +1,10 @@
 {
-    "name": "erseco/mysql-shim",
-    "description": "MySQL dialect on SQLite for PHP-WASM playgrounds: a mysqli lookalike and a Doctrine DBAL driver that send statements straight to SQLite and fall back to the WordPress MySQL-on-SQLite translator.",
+    "name": "erseco/mysql-sqlite-bridge",
+    "description": "Run MySQL-based PHP applications on SQLite with PDO SQLite, a mysqli-compatible adapter and an optional Doctrine DBAL 2 driver for PHP and WebAssembly.",
     "type": "library",
     "license": "GPL-2.0-or-later",
-    "homepage": "https://github.com/erseco/mysql-shim",
-    "keywords": ["mysql", "sqlite", "mysqli", "doctrine", "php-wasm"],
+    "homepage": "https://github.com/erseco/mysql-sqlite-bridge",
+    "keywords": ["mysql", "sqlite", "mysqli", "doctrine", "dbal", "php-wasm", "webassembly", "compatibility"],
     "authors": [
         {
             "name": "Ernesto Serrano",
@@ -12,8 +12,8 @@
         }
     ],
     "support": {
-        "issues": "https://github.com/erseco/mysql-shim/issues",
-        "source": "https://github.com/erseco/mysql-shim"
+        "issues": "https://github.com/erseco/mysql-sqlite-bridge/issues",
+        "source": "https://github.com/erseco/mysql-sqlite-bridge"
     },
     "require": {
         "php": ">=8.1",
@@ -35,16 +35,16 @@
         "wordpress/mysql-on-sqlite": "*"
     },
     "suggest": {
-        "doctrine/dbal": "^2.13.9, for MysqlShim\\Doctrine\\Dbal2\\Driver. DBAL 3 and 4 do not work with it."
+        "doctrine/dbal": "^2.13.9, for MysqlSqliteBridge\\Doctrine\\Dbal2\\Driver. DBAL 3 and 4 do not work with it."
     },
     "autoload": {
         "psr-4": {
-            "MysqlShim\\": "src/"
+            "MysqlSqliteBridge\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "MysqlShim\\Tests\\": "tests/"
+            "MysqlSqliteBridge\\Tests\\": "tests/"
         }
     },
     "scripts": {

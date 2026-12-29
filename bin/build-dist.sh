@@ -2,7 +2,7 @@
 # Copy what an application needs, without Composer:
 #
 #   <target>/autoload.php
-#   <target>/src/            the MysqlShim classes
+#   <target>/src/            the MysqlSqliteBridge classes
 #   <target>/translator/     the WordPress MySQL-on-SQLite translator, with our fixes
 #
 # Usage: bin/build-dist.sh <target directory>

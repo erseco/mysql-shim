@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use MysqlShim\Engine;
-use MysqlShim\QueryException;
+use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\QueryException;
 
 // Run with php tests/stream/cursor-parity.php <installed copy>. These fixtures have small results.
 require ($argv[1] ?? throw new InvalidArgumentException('Supply an installed copy')) . '/autoload.php';

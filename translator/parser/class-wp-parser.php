@@ -1,5 +1,5 @@
 <?php
-// Changed by the authors of mysql-shim on 2026-12-28. See README.txt.
+// Changed by the authors of MySQL SQLite Bridge on 2026-12-29. See README.txt.
 
 /**
  * A recursive descent parser.

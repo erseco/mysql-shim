@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Mysqli;
+namespace MysqlSqliteBridge\Mysqli;
 
-use MysqlShim\Engine;
-use MysqlShim\Numbers;
-use MysqlShim\QueryException;
-use MysqlShim\SqlScanner;
+use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\Numbers;
+use MysqlSqliteBridge\QueryException;
+use MysqlSqliteBridge\SqlScanner;
 
 /**
  * The part of the mysqli class that applications use, on top of the engine.

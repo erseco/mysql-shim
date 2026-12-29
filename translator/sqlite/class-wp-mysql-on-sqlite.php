@@ -1,5 +1,5 @@
 <?php
-// Changed by the authors of mysql-shim on 2026-12-28. See README.txt.
+// Changed by the authors of MySQL SQLite Bridge on 2026-12-29. See README.txt.
 
 /*
  * The SQLite driver uses PDO. Enable PDO function calls:
@@ -272,7 +272,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		'longblob'           => 'BLOB',
 
 		// Spatial data types:
-		// mysql-shim: geometry-types.
+		// mysql-sqlite-bridge: geometry-types.
 		'geometry'           => 'BLOB',
 		'point'              => 'BLOB',
 		'linestring'         => 'BLOB',
@@ -2827,9 +2827,9 @@ class WP_MySQL_On_SQLite extends PDO {
 			throw $this->new_not_supported_exception( 'UPDATE statement modifying multiple tables' );
 		}
 
-		// mysql-shim: update-with-outer-join.
+		// mysql-sqlite-bridge: update-with-outer-join.
 		$shim_tables = $node->get_first_child_node( 'tableReferenceList' );
-		if ( \MysqlShim\Calls::hasOuterJoin( $shim_tables ) ) {
+		if ( \MysqlSqliteBridge\Calls::hasOuterJoin( $shim_tables ) ) {
 			$shim_from  = 'FROM ' . $this->translate( $shim_tables );
 			$shim_where = $this->translate( $node->get_first_child_node( 'whereClause' ) ) ?? 'WHERE 1';
 			$shim_rowid = $this->quote_sqlite_identifier( $update_target ) . '.rowid';
@@ -2918,7 +2918,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		// With JOINs, we need to use the JOIN expressions in the WHERE clause.
 		$join_exprs = array_filter( array_column( $table_alias_map, 'join_expr' ) );
 		if ( count( $join_exprs ) > 0 ) {
-			// mysql-shim: update-join-condition.
+			// mysql-sqlite-bridge: update-join-condition.
 			$shim_where   = $where_clause ? array( substr( ltrim( $where_clause ), strlen( 'WHERE ' ) ) ) : array();
 			$where_clause = ' WHERE (' . implode( ') AND (', array_merge( $shim_where, array_values( $join_exprs ) ) ) . ')';
 		}
@@ -2972,12 +2972,12 @@ class WP_MySQL_On_SQLite extends PDO {
 			// 2. Create an alias to table name map.
 			$alias_map      = array();
 			$table_ref_list = $node->get_first_child_node( 'tableReferenceList' );
-			// mysql-shim: delete-tables.
-			foreach ( \MysqlShim\Calls::tables( $table_ref_list ) as $single_table ) {
+			// mysql-sqlite-bridge: delete-tables.
+			foreach ( \MysqlSqliteBridge\Calls::tables( $table_ref_list ) as $single_table ) {
 				$table_ref  = $single_table->get_first_child_node( 'tableRef' );
 				$alias_node = $single_table->get_first_child_node( 'tableAlias' );
 				if ( $alias_node ) {
-					// mysql-shim: delete-with-alias.
+					// mysql-sqlite-bridge: delete-with-alias.
 					$alias = $this->unquote_sqlite_identifier( $this->translate( $alias_node->get_first_child_node( 'identifier' ) ) );
 				} else {
 					$alias = $this->unquote_sqlite_identifier( $this->translate( $table_ref ) );
@@ -3095,7 +3095,7 @@ class WP_MySQL_On_SQLite extends PDO {
 			return;
 		}
 
-		// mysql-shim: delete-with-one-alias.
+		// mysql-sqlite-bridge: delete-with-one-alias.
 		$shim_parts = array();
 		foreach ( $node->get_children() as $child ) {
 			$shim_parts[] = $child instanceof WP_Parser_Node && 'tableAlias' === $child->rule_name
@@ -3698,7 +3698,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		$where = $node->get_first_child_node( 'whereClause' );
 		if ( null !== $where ) {
 			$value     = $this->translate( $where->get_first_child_node( 'expr' ) );
-			// mysql-shim: show-index-condition.
+			// mysql-sqlite-bridge: show-index-condition.
 			$condition = sprintf( 'AND (%s)', $value );
 		} else {
 			$condition = '';
@@ -4613,18 +4613,18 @@ class WP_MySQL_On_SQLite extends PDO {
 			case 'functionCall':
 				return $this->translate_function_call( $node );
 			case 'trimFunction':
-				// mysql-shim: trim-function.
+				// mysql-sqlite-bridge: trim-function.
 				if ( ! $node->has_child_token( WP_MySQL_Lexer::FROM_SYMBOL ) ) {
 					return $this->translate_sequence( $node->get_children() );
 				}
 				$arguments = array_map( array( $this, 'translate' ), $node->get_child_nodes() );
 				$text      = array_pop( $arguments );
 				$side      = $node->get_child_tokens()[2]->get_value();
-				return \MysqlShim\Calls::trim( 'FROM' === strtoupper( $side ) ? 'BOTH' : $side, $arguments[0] ?? null, $text );
+				return \MysqlSqliteBridge\Calls::trim( 'FROM' === strtoupper( $side ) ? 'BOTH' : $side, $arguments[0] ?? null, $text );
 			case 'substringFunction':
 				$nodes = $node->get_child_nodes();
-				// mysql-shim: substring-function.
-				$shim_sql = \MysqlShim\Calls::sql( 'SUBSTRING', array_map( array( $this, 'translate' ), $nodes ) );
+				// mysql-sqlite-bridge: substring-function.
+				$shim_sql = \MysqlSqliteBridge\Calls::sql( 'SUBSTRING', array_map( array( $this, 'translate' ), $nodes ) );
 				if ( null !== $shim_sql ) {
 					return $shim_sql;
 				}
@@ -4792,7 +4792,7 @@ class WP_MySQL_On_SQLite extends PDO {
 			case WP_MySQL_Lexer::NCHAR_TEXT:
 				// A national string, such as N'abc', is a regular string in SQLite.
 				return $this->translate_string_literal( $token->get_value() );
-			// mysql-shim: auto-increment-name.
+			// mysql-sqlite-bridge: auto-increment-name.
 			case WP_MySQL_Lexer::BINARY_SYMBOL:
 				/*
 				 * "BINARY expr" is translated in "translate_simple_expr_body()".
@@ -5217,8 +5217,8 @@ class WP_MySQL_On_SQLite extends PDO {
 				} elseif ( $child instanceof WP_Parser_Node && 'havingClause' === $child->rule_name ) {
 					// SQLite doesn't allow using the "HAVING" clause without "GROUP BY".
 					// In such cases, let's prefix the "HAVING" clause with "GROUP BY 1".
-					// mysql-shim: having-without-group-by.
-					if ( ! $group_by && ! \MysqlShim\Calls::hasAggregate( $node ) ) {
+					// mysql-sqlite-bridge: having-without-group-by.
+					if ( ! $group_by && ! \MysqlSqliteBridge\Calls::hasAggregate( $node ) ) {
 						$condition = substr( $having_clause, strlen( 'HAVING ' ) );
 						if ( $node->has_child_node( 'whereClause' ) ) {
 							$condition = '(' . substr( array_pop( $parts ), strlen( 'WHERE ' ) ) . ') AND (' . $condition . ')';
@@ -5226,7 +5226,7 @@ class WP_MySQL_On_SQLite extends PDO {
 						$parts[] = 'WHERE ' . $condition;
 						continue;
 					}
-					if ( ! $group_by && ! \MysqlShim\Calls::hasAggregate( $node->get_first_child_node( 'selectItemList' ) ) ) {
+					if ( ! $group_by && ! \MysqlSqliteBridge\Calls::hasAggregate( $node->get_first_child_node( 'selectItemList' ) ) ) {
 						$parts[] = 'GROUP BY NULL';
 					}
 					$parts[] = $having_clause;
@@ -5509,7 +5509,7 @@ class WP_MySQL_On_SQLite extends PDO {
 				return 'CURRENT_TIMESTAMP';
 			case WP_MySQL_Lexer::DATE_ADD_SYMBOL:
 			case WP_MySQL_Lexer::DATE_SUB_SYMBOL:
-			// mysql-shim: add-date-function.
+			// mysql-sqlite-bridge: add-date-function.
 			case WP_MySQL_Lexer::ADDDATE_SYMBOL:
 			case WP_MySQL_Lexer::SUBDATE_SYMBOL:
 				$nodes = $node->get_child_nodes();
@@ -5525,8 +5525,8 @@ class WP_MySQL_On_SQLite extends PDO {
 					$this->translate( $nodes[1] )
 				);
 			default:
-				// mysql-shim: keyword-function-calls.
-				return \MysqlShim\Calls::sql( strtoupper( $child->get_value() ), array_map( array( $this, 'translate' ), $node->get_child_nodes() ) )
+				// mysql-sqlite-bridge: keyword-function-calls.
+				return \MysqlSqliteBridge\Calls::sql( strtoupper( $child->get_value() ), array_map( array( $this, 'translate' ), $node->get_child_nodes() ) )
 					?? $this->translate_sequence( $node->get_children() );
 		}
 	}
@@ -5573,7 +5573,7 @@ class WP_MySQL_On_SQLite extends PDO {
 				$value_sql = '-' . $value_sql;
 			}
 			$modifiers[] = sprintf( "%s || ' %s'", $value_sql, $unit );
-			// mysql-shim: month-arithmetic.
+			// mysql-sqlite-bridge: month-arithmetic.
 			if ( in_array( $unit, array( 'MONTH', 'YEAR' ), true ) && version_compare( $this->get_sqlite_version(), '3.46.0', '>=' ) ) {
 				$modifiers[] = "'floor'";
 			}
@@ -5611,8 +5611,8 @@ class WP_MySQL_On_SQLite extends PDO {
 			}
 		}
 
-		// mysql-shim: function-calls.
-		$shim_sql = \MysqlShim\Calls::sql( $name, $args );
+		// mysql-sqlite-bridge: function-calls.
+		$shim_sql = \MysqlSqliteBridge\Calls::sql( $name, $args );
 		if ( null !== $shim_sql ) {
 			return $shim_sql;
 		}
@@ -6019,8 +6019,8 @@ class WP_MySQL_On_SQLite extends PDO {
 				}
 			}
 
-			// mysql-shim: empty-information-schema-tables.
-			$shim_sql = \MysqlShim\CannedAnswers::emptyTable( $table_name );
+			// mysql-sqlite-bridge: empty-information-schema-tables.
+			$shim_sql = \MysqlSqliteBridge\CannedAnswers::emptyTable( $table_name );
 			if ( null !== $shim_sql ) {
 				return $shim_sql;
 			}
@@ -6158,7 +6158,7 @@ class WP_MySQL_On_SQLite extends PDO {
 			}
 			$select_list[] = $value;
 		}
-		// mysql-shim: add-column-implicit-default.
+		// mysql-sqlite-bridge: add-column-implicit-default.
 		$shim_known   = array_change_key_case( array_flip( $column_map ) );
 		$shim_columns = $this->execute_sqlite_query(
 			sprintf(
@@ -6363,7 +6363,7 @@ class WP_MySQL_On_SQLite extends PDO {
 			$value = $this->translate(
 				$where_clause->get_first_child_node( 'expr' )
 			);
-			// mysql-shim: show-condition.
+			// mysql-sqlite-bridge: show-condition.
 			return sprintf( 'AND (%s)', $value );
 		}
 
@@ -6539,8 +6539,8 @@ class WP_MySQL_On_SQLite extends PDO {
 				'SELECT * FROM (' . $this->translate( $expr ) . ') LIMIT 1'
 			);
 			$stmt->execute();
-			// mysql-shim: insert-query-value-count.
-			\MysqlShim\Calls::checkValueCounts( array( $stmt->columnCount() ), count( $insert_list ) );
+			// mysql-sqlite-bridge: insert-query-value-count.
+			\MysqlSqliteBridge\Calls::checkValueCounts( array( $stmt->columnCount() ), count( $insert_list ) );
 
 			for ( $i = 0; $i < $stmt->columnCount(); $i++ ) {
 				/*
@@ -6568,10 +6568,10 @@ class WP_MySQL_On_SQLite extends PDO {
 			foreach ( array_keys( $insert_list ) as $position ) {
 				$select_list[] = 'column' . ( $position + 1 );
 			}
-			// mysql-shim: insert-value-count.
+			// mysql-sqlite-bridge: insert-value-count.
 			if ( 'insertFromConstructor' === $node->rule_name ) {
 				$shim_rows = $node->get_first_child_node( 'insertValues' )->get_first_child_node( 'valueList' )->get_child_nodes( 'values' );
-				\MysqlShim\Calls::checkValueCounts( array_map( array( \MysqlShim\Calls::class, 'countValues' ), $shim_rows ), count( $insert_list ) );
+				\MysqlSqliteBridge\Calls::checkValueCounts( array_map( array( \MysqlSqliteBridge\Calls::class, 'countValues' ), $shim_rows ), count( $insert_list ) );
 			}
 		}
 
@@ -6832,7 +6832,7 @@ class WP_MySQL_On_SQLite extends PDO {
 				}
 			}
 
-			// mysql-shim: update-list-value.
+			// mysql-sqlite-bridge: update-list-value.
 			if ( null !== $shim_source ) {
 				$value = '(SELECT ' . $value . ' ' . $shim_source . ')';
 			}
@@ -7792,7 +7792,7 @@ class WP_MySQL_On_SQLite extends PDO {
 			// COLLATE NOCASE emulates the same behavior in SQLite.
 			// @TODO: Respect the actual column and index collation.
 			if ( 'TEXT' === $type ) {
-				// mysql-shim: binary-column-collation.
+				// mysql-sqlite-bridge: binary-column-collation.
 				$query .= '_bin' === substr( (string) ( $column['COLLATION_NAME'] ?? '' ), -4 ) ? ' COLLATE BINARY' : ' COLLATE NOCASE';
 			}
 			if ( 'NO' === $column['IS_NULLABLE'] ) {
@@ -8100,7 +8100,7 @@ class WP_MySQL_On_SQLite extends PDO {
 			$sql  = '  ';
 			$sql .= $this->quote_mysql_identifier( $column['COLUMN_NAME'] );
 			$sql .= ' ' . $column['COLUMN_TYPE'];
-			// mysql-shim: show-create-collation.
+			// mysql-sqlite-bridge: show-create-collation.
 			if ( null !== $column['COLLATION_NAME'] && $column['COLLATION_NAME'] !== $table_info['TABLE_COLLATION'] ) {
 				$sql .= ' CHARACTER SET ' . $column['CHARACTER_SET_NAME'] . ' COLLATE ' . $column['COLLATION_NAME'];
 			}

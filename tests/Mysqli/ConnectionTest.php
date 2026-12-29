@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Tests\Mysqli;
+namespace MysqlSqliteBridge\Tests\Mysqli;
 
-use MysqlShim\Engine;
-use MysqlShim\Mysqli\Connection;
-use MysqlShim\Mysqli\Result;
+use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\Mysqli\Connection;
+use MysqlSqliteBridge\Mysqli\Result;
 use PHPUnit\Framework\TestCase;
 
 final class ConnectionTest extends TestCase

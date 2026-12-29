@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use MysqlShim\Collations;
+use MysqlSqliteBridge\Collations;
 
 require __DIR__ . '/../autoload.php';
 
@@ -11,7 +11,7 @@ $binary = $argv[1] ?? throw new InvalidArgumentException('Supply the PHP 8.3 exe
 $prepare = <<<'PHP'
     require $argv[1];
     $db = new PDO('sqlite:' . $argv[2]);
-    MysqlShim\Collations::register($db);
+    MysqlSqliteBridge\Collations::register($db);
     // Reverse the IDs so that the reader must break a tie in the opposite order.
     $db->exec("CREATE TABLE words(id INTEGER PRIMARY KEY, label TEXT COLLATE mysql_fold);
         CREATE UNIQUE INDEX ix ON words(label);

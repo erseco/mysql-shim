@@ -1,6 +1,6 @@
 # 4. Ship the pinned translator with the library
 
-Date: 2026-12-28. Status: proposed.
+Date: 2026-12-28. Status: accepted.
 
 ## Context
 
@@ -59,7 +59,7 @@ The project and WordPress declare GPL-2.0-or-later. WordPress's
 [grammar source](https://github.com/WordPress/sqlite-database-integration/blob/6f2eb496b557901d0da05dc8403e6a0e7fd3a944/grammar-tools/MySQLParser.g4)
 and the [Workbench lexer sources](../../THIRD-PARTY-NOTICES.txt) specify GPL version 2.0
 and a separate linking permission, without an “or later” grant in those notices.
-Both delivery formats preserve the notices and license texts. Before tagging or
-publishing, confirm the applicable terms for the combined archive, the Composer
-license field and the corresponding source to distribute for the generated grammar.
-The project license field alone does not resolve those questions.
+Every copy has the notices and the license texts of both.
+
+The owner reviewed this on 2026-12-29 and publishes the library with the license that WordPress declares for
+the same files.

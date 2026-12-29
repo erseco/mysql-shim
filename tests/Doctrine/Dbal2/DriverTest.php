@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Tests\Doctrine\Dbal2;
+namespace MysqlSqliteBridge\Tests\Doctrine\Dbal2;
 
 use Doctrine\DBAL\Connection as DbalConnection;
 use Doctrine\DBAL\DriverManager;
@@ -13,10 +13,10 @@ use Doctrine\DBAL\FetchMode;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Platforms\MySqlPlatform;
 use Doctrine\DBAL\Schema\Table;
-use MysqlShim\Doctrine\Dbal2\Connection;
-use MysqlShim\Doctrine\Dbal2\Driver;
-use MysqlShim\Doctrine\Dbal2\Exception;
-use MysqlShim\Doctrine\Dbal2\Statement;
+use MysqlSqliteBridge\Doctrine\Dbal2\Connection;
+use MysqlSqliteBridge\Doctrine\Dbal2\Driver;
+use MysqlSqliteBridge\Doctrine\Dbal2\Exception;
+use MysqlSqliteBridge\Doctrine\Dbal2\Statement;
 use PHPUnit\Framework\TestCase;
 
 final class DriverTest extends TestCase
@@ -259,7 +259,7 @@ final class DriverTest extends TestCase
         self::assertStringStartsWith('8.0.38-', $connection->getAttribute(\PDO::ATTR_SERVER_VERSION));
         self::assertSame('mysql', $connection->getAttribute(\PDO::ATTR_DRIVER_NAME));
         self::assertSame(
-            'mysql-shim on SQLite ' . $connection->engine()->pdo()->getAttribute(\PDO::ATTR_SERVER_VERSION),
+            'MySQL SQLite Bridge on SQLite ' . $connection->engine()->pdo()->getAttribute(\PDO::ATTR_SERVER_VERSION),
             $connection->getAttribute(\PDO::ATTR_CLIENT_VERSION),
         );
         self::assertMatchesRegularExpression('~ on SQLite 3\.\d+\.\d+~', $connection->getAttribute(\PDO::ATTR_CLIENT_VERSION));

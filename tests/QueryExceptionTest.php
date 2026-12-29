@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Tests;
+namespace MysqlSqliteBridge\Tests;
 
-use MysqlShim\QueryException;
-use MysqlShim\Result;
+use MysqlSqliteBridge\QueryException;
+use MysqlSqliteBridge\Result;
 use PHPUnit\Framework\TestCase;
 
 final class QueryExceptionTest extends TestCase

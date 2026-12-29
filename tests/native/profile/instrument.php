@@ -107,7 +107,7 @@ $methods = [
     'WP_Parser' => ['parse' => 'parse'],
     'WP_MySQL_On_SQLite_Statement' => ['getColumnMetadata' => 'columnMeta'],
 ];
-if (method_exists(MysqlShim\Rewriter::class, 'shape')) {
+if (method_exists(MysqlSqliteBridge\Rewriter::class, 'shape')) {
     $methods['Rewriter']['shape'] = 'shape';
 }
 if ($detail) {
@@ -118,7 +118,7 @@ if ($detail) {
     ];
 }
 foreach ($methods as $class => $probes) {
-    $class = str_starts_with($class, 'WP_') ? $class : 'MysqlShim\\' . $class;
+    $class = str_starts_with($class, 'WP_') ? $class : 'MysqlSqliteBridge\\' . $class;
     foreach ($probes as $method => $key) {
         $reflection = new ReflectionMethod($class, $method);
         $file = $reflection->getFileName();
@@ -135,8 +135,8 @@ foreach ($methods as $class => $probes) {
             throw new RuntimeException("Cannot instrument $class::$method");
         }
         // Keep original line numbers for the other methods of this class.
-        $lines[$start] = rtrim($lines[$start]) . ' $priorNs = \MysqlShim\Profile::$accounted; $enteredNs = hrtime(true); try {' . "\n";
-        $lines[$end] = '} finally { \MysqlShim\Profile::end(' . var_export($key, true) . ', $enteredNs, $priorNs); }' . $lines[$end];
+        $lines[$start] = rtrim($lines[$start]) . ' $priorNs = \MysqlSqliteBridge\Profile::$accounted; $enteredNs = hrtime(true); try {' . "\n";
+        $lines[$end] = '} finally { \MysqlSqliteBridge\Profile::end(' . var_export($key, true) . ', $enteredNs, $priorNs); }' . $lines[$end];
         if (!file_put_contents($file, implode('', $lines))) {
             throw new RuntimeException("Cannot write $file");
         }
@@ -149,11 +149,11 @@ $replace('src/Functions', '->sqliteCreateFunction($name, $function,', '->sqliteC
 $replace('src/Collations', '->createCollation($name, $compare)', '->createCollation($name, Profile::callback("cmp:$name", $compare))');
 $replace('src/Collations', '->sqliteCreateCollation($name, $compare)', '->sqliteCreateCollation($name, Profile::callback("cmp:$name", $compare))');
 $replace('src/Schema', '$answer ??= $ask();', 'if ($answer !== null) Profile::count("metadataHit"); $answer ??= $ask();');
-$replace('translator/sqlite/class-wp-mysql-on-sqlite', '$entry = $this->ast_cache[ $key ];', '\MysqlShim\Profile::count("astHit"); $entry = $this->ast_cache[ $key ];');
+$replace('translator/sqlite/class-wp-mysql-on-sqlite', '$entry = $this->ast_cache[ $key ];', '\MysqlSqliteBridge\Profile::count("astHit"); $entry = $this->ast_cache[ $key ];');
 $replace(
     'translator/sqlite/class-wp-sqlite-connection',
     '$stmt = $this->pdo->prepare( $sql );' . "\n\t\t" . '$stmt->execute( $params );',
-    '$stmt = \MysqlShim\Profile::query($this->pdo, $sql, $params);',
+    '$stmt = \MysqlSqliteBridge\Profile::query($this->pdo, $sql, $params);',
 );
 
 if (isset($methods['Rewriter']['shape'])) {
@@ -186,7 +186,7 @@ if ($detail) {
                     Profile::count("walker:$verb:$outcome:" . Profile::$trigger);
                     return $rewritten ?? $sql;
         PHP);
-    if (method_exists(MysqlShim\Expressions::class, 'listedValue')) {
+    if (method_exists(MysqlSqliteBridge\Expressions::class, 'listedValue')) {
         $replace(
             'src/Expressions',
             '$value = $this->listedValue();',

@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Doctrine\Dbal2;
+namespace MysqlSqliteBridge\Doctrine\Dbal2;
 
 use Doctrine\DBAL\Driver\AbstractMySQLDriver;
-use MysqlShim\Engine;
+use MysqlSqliteBridge\Engine;
 
 /**
  * Doctrine DBAL 2 driver: the application and Doctrine speak MySQL, the data

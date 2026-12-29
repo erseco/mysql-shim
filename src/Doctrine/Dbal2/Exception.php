@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Doctrine\Dbal2;
+namespace MysqlSqliteBridge\Doctrine\Dbal2;
 
 use Doctrine\DBAL\Driver\AbstractDriverException;
-use MysqlShim\QueryException;
+use MysqlSqliteBridge\QueryException;
 
 /**
  * A failed statement, in the shape Doctrine uses to pick its own exception

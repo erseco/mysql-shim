@@ -32,7 +32,7 @@ if (isset($_POST['recovery'])) {
                 }
             };
             $check($connection, $session, $expected);
-        } elseif (!$wrapped instanceof MysqlShim\Doctrine\Dbal2\Connection || $modules) {
+        } elseif (!$wrapped instanceof MysqlSqliteBridge\Doctrine\Dbal2\Connection || $modules) {
             throw new RuntimeException('Unexpected portable fixture');
         }
         if (!in_array($phase, ['backup', 'verify', 'select-copy'], true)
@@ -134,7 +134,7 @@ if (isset($_POST['recovery'])) {
                 throw new RuntimeException('Unexpected or buffered export');
             }
             $result['pulls'] = RecoveryStatement::$pulls;
-            $statements = MysqlShim\SqlScanner::split(gzdecode(file_get_contents($files[0])));
+            $statements = MysqlSqliteBridge\SqlScanner::split(gzdecode(file_get_contents($files[0])));
             $step = 'inspect';
             $state = $snapshot($connection, $engine->pdo());
             $step = 'target';

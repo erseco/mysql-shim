@@ -208,11 +208,11 @@ const observing = "if (($_GET['bridge_sample'] ?? null) === '1') {";
 change(config, observing, observing + "\n    $GLOBALS['bridgeStart'] = hrtime(true);");
 const peak = "$counters['peak_php_bytes'] = memory_get_peak_usage();";
 change(config, peak, peak + "\n        $counters['php_after_hook_us'] = (hrtime(true) - $GLOBALS['bridgeStart']) / 1000;");
-const profile = "class_exists(MysqlShim\\\\Profile::class, false)";
+const profile = "class_exists(MysqlSqliteBridge\\\\Profile::class, false)";
 change(config, peak, [
   peak,
   "        if (" + profile + " !== " + meta.instrumented + ") { throw new RuntimeException('Unexpected profiler state'); }",
-  meta.instrumented ? "        $counters['sql'] = MysqlShim\\\\Profile::report();" : "",
+  meta.instrumented ? "        $counters['sql'] = MysqlSqliteBridge\\\\Profile::report();" : "",
 ].join("\n"));
 rebuild(dir);
 const digest = name => createHash("sha256").update(readFileSync(path(name))).digest("hex");

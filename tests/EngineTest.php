@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Tests;
+namespace MysqlSqliteBridge\Tests;
 
-use MysqlShim\Engine;
-use MysqlShim\QueryException;
-use MysqlShim\Result;
-use MysqlShim\Rewriter;
-use MysqlShim\SqlScanner;
+use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\QueryException;
+use MysqlSqliteBridge\Result;
+use MysqlSqliteBridge\Rewriter;
+use MysqlSqliteBridge\SqlScanner;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -40,7 +40,7 @@ final class EngineTest extends TestCase
         $before = $engine->stats()['translated'];
         self::assertSame([['café,Zoe']], iterator_to_array($engine->cursor('SELECT GROUP_CONCAT(label ORDER BY id) FROM stream_test')));
         self::assertSame($before + 1, $engine->stats()['translated']);
-        $this->expectException(\MysqlShim\QueryException::class);
+        $this->expectException(\MysqlSqliteBridge\QueryException::class);
         $engine->cursor('DELETE FROM stream_test');
     }
 
@@ -125,7 +125,7 @@ final class EngineTest extends TestCase
         try {
             $cursor->fetch();
             self::fail('The second row should fail');
-        } catch (\MysqlShim\QueryException $error) {
+        } catch (\MysqlSqliteBridge\QueryException $error) {
             self::assertSame('HY000', $error->sqlState);
         }
         self::assertFalse($cursor->fetch());
@@ -143,7 +143,7 @@ final class EngineTest extends TestCase
             try {
                 $engine->cursor($sql);
                 self::fail('A cursor must reject writes and multiple statements');
-            } catch (\MysqlShim\QueryException $error) {
+            } catch (\MysqlSqliteBridge\QueryException $error) {
                 self::assertSame(1235, $error->errno);
             }
         }
@@ -691,7 +691,7 @@ final class EngineTest extends TestCase
     /** In PHP-WASM the regular expressions have no JIT, and a limit that a long text could reach. */
     public function testALongTextWithoutTheJit(): void
     {
-        $code = 'require $argv[1]; $e = MysqlShim\Engine::open(":memory:", ["translator" => $argv[2]]); $e->query("CREATE TABLE t (id INT, b LONGTEXT)");'
+        $code = 'require $argv[1]; $e = MysqlSqliteBridge\Engine::open(":memory:", ["translator" => $argv[2]]); $e->query("CREATE TABLE t (id INT, b LONGTEXT)");'
             . '$long = str_repeat("a", 3000000); $e->query("INSERT INTO t (id, b) VALUES (1, \'$long\')"); $e->query("UPDATE t SET b = CONCAT(\'$long\', \'z\')");'
             . 'echo json_encode([$e->query("SELECT LENGTH(b), CONCAT(id, \':\') FROM t")->rows, $e->stats()["direct"]]);';
         exec(implode(' ', array_map(escapeshellarg(...), [PHP_BINARY, '-d', 'pcre.jit=0', '-r', $code, __DIR__ . '/../autoload.php', MYSQL_SHIM_TRANSLATOR])), $output);

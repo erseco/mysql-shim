@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Tests;
+namespace MysqlSqliteBridge\Tests;
 
-use MysqlShim\Engine;
-use MysqlShim\QueryException;
+use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\QueryException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -102,8 +102,8 @@ final class GeometryTest extends TestCase
 
         self::assertSame([['POINT(1 2)']], $engine->query("SELECT ST_AsText(x'$point')")->rows);
         // As an application gives them back.
-        $bytes = \MysqlShim\SqlScanner::quote((string) hex2bin($point));
-        $wkb = \MysqlShim\SqlScanner::quote(substr((string) hex2bin($point), 4));
+        $bytes = \MysqlSqliteBridge\SqlScanner::quote((string) hex2bin($point));
+        $wkb = \MysqlSqliteBridge\SqlScanner::quote(substr((string) hex2bin($point), 4));
         self::assertSame([[1, 1, 0]], $engine->query("SELECT ST_GeomFromText('POINT(1 2)') = $bytes, ST_AsBinary(ST_GeomFromText('POINT(1 2)')) = $wkb, ST_GeomFromText('POINT(1 3)') = $bytes")->rows);
         foreach (['', '00', '00000000', substr($point, 0, -2), $point . '00', str_replace('0101000000', '0001000000', $point), str_replace('0101000000', '0109000000', $point),
             str_replace('0101000000', '0100000000', $point), '00000000' . '0102000000' . 'FFFFFFFF', '00000000' . '0104000000' . '01000000' . '01', bin2hex('POINT(1 2)')] as $bytes) {

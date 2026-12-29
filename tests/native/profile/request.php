@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use MysqlShim\Engine;
-use MysqlShim\QueryException;
-use MysqlShim\Result;
+use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\QueryException;
+use MysqlSqliteBridge\Result;
 
 // The runner owns a fresh directory, a database file and one batch of SQL per request.
 [$backend, $copy, $database, $verify, $last, $batch, $metrics, $native, $dbal] = json_decode(
@@ -98,9 +98,9 @@ if ($sqliteOnly) {
     ]);
     $pdo = $driver->pdo();
     if ($mysqli) {
-        $driver = new MysqlShim\Mysqli\Connection($driver, '8.4.0');
+        $driver = new MysqlSqliteBridge\Mysqli\Connection($driver, '8.4.0');
     } elseif ($dbal) {
-        $driver = new MysqlShim\Doctrine\Dbal2\Connection($driver);
+        $driver = new MysqlSqliteBridge\Doctrine\Dbal2\Connection($driver);
     }
 }
 $connected = hrtime(true);
@@ -183,7 +183,7 @@ if ($dbal && (new ReflectionClass(Engine::class))->getFileName() !== realpath($c
 }
 $engine = $session->engine ?? ($mysqli || ($dbal && !$pdoDriver) ? $driver->engine() : $driver);
 $stats = $wordpress || $sqliteOnly ? [] : ($pdoDriver ? $driver->getAttribute(10000) : $engine->stats());
-$profile = class_exists('MysqlShim\\Profile', false) ? MysqlShim\Profile::report() : null;
+$profile = class_exists('MysqlSqliteBridge\\Profile', false) ? MysqlSqliteBridge\Profile::report() : null;
 if (($backend === 'profile') !== ($profile !== null)) {
     throw new RuntimeException('Profile instrumentation must be isolated from timing runs');
 }

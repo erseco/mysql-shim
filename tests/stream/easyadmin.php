@@ -5,8 +5,8 @@ declare(strict_types=1);
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Platforms\MySqlPlatform;
-use MysqlShim\Doctrine\Dbal2\Driver;
-use MysqlShim\SqlScanner;
+use MysqlSqliteBridge\Doctrine\Dbal2\Driver;
+use MysqlSqliteBridge\SqlScanner;
 
 // php tests/stream/easyadmin.php <installed copy> <Omeka directory> <EasyAdmin DatabaseBackup.php> <rows|restore> [cursor|buffered]
 [, $dist, $omeka, $backupClass, $rowCount, $mode] = $argv + [null, null, null, null, null, 'cursor'];

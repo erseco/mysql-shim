@@ -9,7 +9,7 @@
          displayDetailsOnTestsThatTriggerDeprecations="true"
          displayDetailsOnTestsThatTriggerWarnings="true">
     <testsuites>
-        <testsuite name="mysql-shim">
+        <testsuite name="mysql-sqlite-bridge">
             <directory>tests</directory>
         </testsuite>
     </testsuites>

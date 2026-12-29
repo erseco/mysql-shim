@@ -184,9 +184,9 @@ jobs:
         run: |
           sh bin/build-translator.sh "$RUNNER_TEMP/translator"
           diff -ru translator "$RUNNER_TEMP/translator"
-      - run: sh bin/build-dist.sh "$RUNNER_TEMP/mysql-shim"
-      - run: cmp THIRD-PARTY-NOTICES.txt "$RUNNER_TEMP/mysql-shim/README.txt"
-      - run: php tests/smoke.php "$RUNNER_TEMP/mysql-shim"
+      - run: sh bin/build-dist.sh "$RUNNER_TEMP/mysql-sqlite-bridge"
+      - run: cmp THIRD-PARTY-NOTICES.txt "$RUNNER_TEMP/mysql-sqlite-bridge/README.txt"
+      - run: php tests/smoke.php "$RUNNER_TEMP/mysql-sqlite-bridge"
 
   consumer:
     name: Installed with Composer (PHP ${{ matrix.php }})

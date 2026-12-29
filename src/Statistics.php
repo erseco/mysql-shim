@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim;
+namespace MysqlSqliteBridge;
 
 /**
  * Tells SQLite which indexes are better than it supposes. Without statistics it takes any of them for one with ten rows for

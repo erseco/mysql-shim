@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Tests;
+namespace MysqlSqliteBridge\Tests;
 
-use MysqlShim\Engine;
-use MysqlShim\Schema;
+use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\Schema;
 use PHPUnit\Framework\TestCase;
 
 final class SchemaTest extends TestCase

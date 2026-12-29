@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim;
+namespace MysqlSqliteBridge;
 
 /** Not part of the library: instrument.php copies it into an installed copy. */
 final class Trace

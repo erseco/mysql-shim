@@ -42,6 +42,10 @@ NAME=$("$PHP" -r '
     file_put_contents("$work/repository/packages.json", json_encode(["packages" => [$package["name"] => ["99.0.0" => $package]]], JSON_THROW_ON_ERROR));
     echo $package["name"];
 ' "$WORK" "$SHA" "$ROOT")
+if [ "$REF" = HEAD ] && [ "$NAME" != "erseco/mysql-sqlite-bridge" ]; then
+  echo "Expected the bridge package in the candidate archive, found $NAME." >&2
+  exit 1
+fi
 
 composer() {
   COMPOSER_HOME="$PROJECT.home" COMPOSER_CACHE_DIR="$PROJECT.cache" "$PHP" "$COMPOSER_BIN" --no-interaction --working-dir="$PROJECT" "$@" >> "$PROJECT.log" 2>&1 \
