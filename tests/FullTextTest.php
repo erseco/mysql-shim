@@ -874,6 +874,29 @@ final class FullTextTest extends TestCase
         }
     }
 
+    public function testANumberInAGroupIsAWord(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR, 'passthrough' => $passthrough]);
+            $engine->query('CREATE TABLE years (id INT PRIMARY KEY, body TEXT, FULLTEXT KEY years_ft (body))');
+            foreach ([[1, 'apple 2024 banana'], [2, 'apple 2025'], [3, 'cherry 2024 2024'], [4, 'kiwi']] as $row) {
+                $engine->query(ParameterBinder::bind('INSERT INTO years VALUES (?, ?)', $row));
+            }
+            $found = static fn (string $query): array => array_column($engine->query(ParameterBinder::bind(
+                'SELECT id, MATCH (body) AGAINST (? IN BOOLEAN MODE) FROM years WHERE MATCH (body) AGAINST (? IN BOOLEAN MODE) ORDER BY id',
+                [$query, $query],
+            ))->rows, 1, 0);
+            self::assertSame([1 => 0.1812381148338318, 2 => 0.0906190574169159, 3 => 0.1812381148338318], $found('2024 apple'));
+            self::assertSame([1 => 0.5437143445014954, 2 => 0.0906190574169159, 3 => 0.1812381148338318], $found('+(2024 apple) banana'));
+            self::assertSame([1 => 0.1812381148338318, 2 => 0.0906190574169159, 3 => 0.1812381148338318], $found('(2024) apple'));
+            self::assertSame([1 => 0.0906190574169159, 2 => 0.3624762296676636, 3 => 0.1812381148338318], $found('+(2024 2025) -(kiwi)'));
+            self::assertSame([1 => 1.0, 3 => 1.3624762296676636], $found('2024 >(2024 cherry)'));
+            self::assertSame([1 => 0.0906190574169159, 3 => 3.771856604828372E-9], $found('"apple 2024" (2024)'));
+            self::assertSame([1 => 0.1812381148338318, 2 => 0.0906190574169159, 3 => 0.1812381148338318], $found('+(2024 appl*) ~(2025)'));
+            self::assertSame([1 => -0.8187618255615234, 3 => 0.1812381148338318], $found('+2024 <(apple 2025)'));
+        }
+    }
+
     public function testAnIndexOnAColumnThatTellsTheCase(): void
     {
         foreach ([true, false] as $passthrough) {

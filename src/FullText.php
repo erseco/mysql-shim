@@ -607,7 +607,8 @@ final class FullText
         foreach ($found as $row => $rank) {
             $this->row($oper, $row, $rank);
             foreach (array_intersect_key($this->order, $foundWords[$row]) as $word => $_) {
-                $this->word($row, $word);
+                // PHP makes a number of the key "2024".
+                $this->word($row, (string) $word);
             }
         }
         $this->passed();
