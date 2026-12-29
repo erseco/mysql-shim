@@ -219,6 +219,7 @@ final class Engine
             $this->refuseAfterABrokenCollation();
         }
         $this->ids->start();
+        FullText::forget($this->pdo);
         $sql = self::withoutVersion($sql);
         // SQLite substitutes NULL for an unbound marker, even in a DELETE.
         if (str_contains($sql, '?') && !$this->markersAreQuoted($sql)) {

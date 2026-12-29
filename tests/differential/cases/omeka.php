@@ -108,7 +108,7 @@ return [
     ],
     'the full-text search and its order' => [
         'origin' => 'Omeka S 4.3.0, FulltextSearch::save() and Module::searchFulltext(), which sorts by MATCH … AGAINST',
-        'gaps' => ['fulltext-relevance', 'upsert-affected-rows'],
+        'gaps' => ['upsert-affected-rows'],
         'steps' => [
             ...$fulltext,
             $saved(1, 'Harbour lights', 'The harbour at night, with the lighthouse and the harbour master'),

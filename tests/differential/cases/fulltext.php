@@ -1,0 +1,241 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * MATCH … AGAINST as the search of Moodle, of Omeka S and of a site of its own use it: what it finds, in which order,
+ * and with which relevance. The rows are written one by one: after an INSERT of several, MySQL counts the rows of the
+ * table with an estimate until the next ANALYZE TABLE, and the relevance depends on that count.
+ */
+$articles = [
+    'CREATE TABLE articles (id INT PRIMARY KEY, title VARCHAR(200), body TEXT, FULLTEXT KEY articles_ft (title, body)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+    ...array_map(
+        static fn (array $article): array => ['INSERT INTO articles (id, title, body) VALUES (?, ?, ?)', $article],
+        [
+            [1, 'apple banana', 'apple banana cherry'],
+            [2, 'apple orange', 'apple orange'],
+            [3, 'apple', 'apple apple apple apple'],
+            [4, 'banana orange', 'banana orange kiwi'],
+            [5, "O'Brien", 'brown orange'],
+            [6, 'pineapple', 'pineapple applesauce'],
+            [7, 'apple pie', 'an apple a day'],
+            [8, 'orange', 'orange orange apple'],
+            [9, 'kiwi', 'it is a kiwi'],
+            [10, 'Café José', 'un thé à la menthe'],
+            [11, 'well-known', "don't tell 日本語"],
+            [12, 'Привет мир', 'foo_bar x_1 2024-01 123'],
+        ],
+    ),
+    // A row without a title, and one without anything.
+    'INSERT INTO articles (id, title, body) VALUES (13, NULL, \'The cherry and the banana\')',
+    'INSERT INTO articles (id, title, body) VALUES (14, NULL, NULL)',
+];
+$boolean = 'SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AGAINST (? IN BOOLEAN MODE) ORDER BY score DESC, id';
+$natural = 'SELECT id, MATCH (title, body) AGAINST (?) AS score FROM articles WHERE MATCH (title, body) AGAINST (?) ORDER BY score DESC, id';
+/** @var \Closure(string, list<string>): list<array{string, list<string>}> $each One statement for each search, which it has twice. */
+$each = static fn (string $sql, array $searches): array => array_map(static fn (string $search): array => [$sql, [$search, $search]], $searches);
+
+return [
+    'a boolean search and its operators' => [
+        'origin' => 'Shared: MATCH (…) AGAINST (? IN BOOLEAN MODE) as a filter and as a value, as Moodle and a search form send it',
+        // MariaDB writes the zeros of a rounded relevance.
+        'gaps' => ['servers-disagree'],
+        'steps' => [
+            ...$articles,
+            ...$each($boolean, [
+                'apple', '+apple', '-apple', '~apple', '<apple', '>apple', '+apple +banana', '+apple -banana', 'apple -banana', '-banana apple', '+apple banana', 'banana +apple',
+                '+kiwi banana apple', '+zzz apple', 'apple +zzz', '-apple -banana', '-apple apple', 'apple -apple', '~apple apple', 'apple ~apple', 'apple ~banana', '+apple ~banana',
+                '>apple <apple', '<apple >apple', '>apple >apple', '<apple ~apple', '+apple <banana', '+apple >banana', '<apple +banana +cherry', 'apple apple apple', 'kiwi banana apple',
+                // A word that the index does not have: it is too short, or a stop word.
+                'the', '+the apple', '-the apple', 'an apple', '+an apple', 'Apple +BANANA', '+café', 'JOSE', 'thé', '+THÉ', 'mir привет',
+            ]),
+            // The relevance rounded, as a filter with a threshold, and counted.
+            ['SELECT id, ROUND(MATCH (title, body) AGAINST (? IN BOOLEAN MODE), 4) AS score FROM articles WHERE MATCH (title, body) AGAINST (? IN BOOLEAN MODE) ORDER BY score DESC, id', ['+apple banana', '+apple banana']],
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (? IN BOOLEAN MODE) > 0.5 ORDER BY id', ['apple banana kiwi']],
+            ['SELECT COUNT(*) FROM articles WHERE MATCH (title, body) AGAINST (? IN BOOLEAN MODE)', ['apple -banana']],
+            ['SELECT id FROM articles WHERE NOT MATCH (title, body) AGAINST (? IN BOOLEAN MODE) ORDER BY id', ['apple orange']],
+            ['SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles ORDER BY id', ['<apple >kiwi ~banana']],
+            'SELECT id FROM articles WHERE MATCH (title, body) AGAINST (NULL IN BOOLEAN MODE) ORDER BY id',
+        ],
+    ],
+    'a boolean search with groups' => [
+        'origin' => 'Shared: the parentheses of a boolean search, also one inside another, and the operators before them',
+        'steps' => [
+            ...$articles,
+            ...$each($boolean, [
+                '(apple)', '(apple banana)', '+(apple banana)', '-(apple banana)', '+apple +(banana orange)', '+apple +(>banana <orange)', '+(apple banana) -(orange kiwi)',
+                '+(+apple +banana) orange', '+((apple banana) kiwi) -cherry', '(+apple -banana) kiwi', '(apple banana) (orange kiwi)', '(+apple) (+kiwi)', '+apple (-banana)',
+                '+(apple -banana)', 'apple (+banana)', '+apple (+banana)', '(apple ~banana)', '(apple) ~(banana)', '>(apple banana) orange', '<(apple banana) orange',
+                '+(>apple <kiwi) banana', 'apple -(banana orange)', '-(banana) apple', '+()', '()', '(()) apple', '+(zzz) apple', '+(apple) +(zzz) +(banana)', '~(apple) apple',
+                '(-apple) apple', '+(>(apple) <(kiwi))', 'apple(banana)', '+(apple +(banana -(cherry)))',
+            ]),
+        ],
+    ],
+    'the start of a word, and a phrase' => [
+        'origin' => 'Shared: word* and "some words" in a boolean search',
+        'steps' => [
+            ...$articles,
+            ...$each($boolean, [
+                'app*', 'apple*', '+app* +ban*', '-app* orange', '~app* apple', '<apple >app*', 'app app*', 'kiw*', 'zzz*', 'caf*', 'при*', '*apple', '+*app', '*app*', 'apple,ban*', '12*',
+                '"apple banana"', '"banana apple"', '"apple pie"', '"an apple"', '"apple a day"', '"apple day"', '"the cherry"', '"cherry and the banana"', '"the"', '"apple"', '"apple apple"',
+                '"apple zzz" apple', '"zzz apple" apple', '"apple banana" apple', '+"apple banana" +cherry', '+"the" apple', '+"" apple', '-"the" apple', '+" " apple', '+"zzz" apple',
+                '-"apple banana" apple', '~"apple banana" apple', '<"apple banana" apple', '>"apple banana" apple', '+kiwi +"apple banana"', '"apple pie" "an apple"', '"orange apple"',
+                '"well known"', '"well-known"', '"thé à la menthe"', '"the a la menthe"', '"café josé"', '"apple', 'apple"', '""', '"apple"banana',
+            ]),
+        ],
+    ],
+    'what a boolean search takes for a word' => [
+        'origin' => 'Shared: the texts that a visitor types in a search box, with their punctuation, digits and other alphabets',
+        // MariaDB looks for "o'brien" as two words where MySQL looks for one that no row has.
+        'gaps' => ['servers-disagree'],
+        'steps' => [
+            ...$articles,
+            ...$each($boolean, [
+                '+ apple', '- apple banana', 'apple-banana', 'apple+banana', 'apple~banana', 'apple<banana', 'apple>banana', 'apple*banana', 'apple%banana', '%',
+                "+o'neil", "+o'brien", "o'br*", "o'bri*", "+don't tell", "-don't tell", '+apple,banana', '-apple,banana kiwi', 'kiwi -apple,banana', 'apple,a,banana', 'a,apple',
+                '+well-known', 'foo_bar', '+foo', '2024-01', '123', '+123 +foo_bar', 'x_1', '+&', '+rock +& +roll', '日本語', '日*', "+apple\tbanana", "\tkiwi", "+apple\nbanana",
+            ]),
+        ],
+    ],
+    'a search in natural language, sorted by its relevance' => [
+        'origin' => 'Omeka S and a site of its own: MATCH (…) AGAINST (?) in the WHERE and in the ORDER BY, with the id to break a tie',
+        'gaps' => ['servers-disagree'],
+        'steps' => [
+            ...$articles,
+            ...$each($natural, [
+                'apple', 'apple banana', 'banana apple orange kiwi cherry', 'apple apple', 'zzz', '', 'APPLE Banana', 'cafe', 'JOSÉ', 'the', 'an', 'it is a', 'foo_bar', 'foo', '123',
+                '2024-01', 'привет', 'well-known', "don't", 'menthe the',
+                // Only the quotes and a star on its own mean something here.
+                '+apple -banana', '(apple) ~banana', '"apple banana"', '"apple banana" kiwi', 'app*', 'app *', 'kiw * banana', '* kiwi', '*kiwi', '**', '*', 'kiwi * *', '@ % "',
+            ]),
+            ['SELECT id, ROUND(MATCH (title, body) AGAINST (?), 4) AS score FROM articles WHERE MATCH (title, body) AGAINST (?) ORDER BY MATCH (title, body) AGAINST (?) DESC, id LIMIT 3', ['apple banana', 'apple banana', 'apple banana']],
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (? IN NATURAL LANGUAGE MODE) ORDER BY MATCH (title, body) AGAINST (? IN NATURAL LANGUAGE MODE) DESC, id DESC', ['orange kiwi', 'orange kiwi']],
+            ['SELECT a.id FROM articles a WHERE MATCH (a.title, a.body) AGAINST (?) > 0.3 ORDER BY MATCH (a.title, a.body) AGAINST (?) DESC, a.id', ['apple banana kiwi', 'apple banana kiwi']],
+            ['SELECT id, MATCH (title, body) AGAINST (?) AS fruit, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS both_of_them FROM articles ORDER BY fruit DESC, id LIMIT 4', ['apple', '+apple +orange']],
+            ['SELECT COUNT(*), ROUND(MAX(MATCH (title, body) AGAINST (?)), 4), ROUND(SUM(MATCH (title, body) AGAINST (?)), 4) FROM articles', ['apple', 'apple']],
+            'SELECT id FROM articles WHERE MATCH (title, body) AGAINST (NULL) ORDER BY id',
+            'SELECT id, MATCH (title, body) AGAINST (NULL) FROM articles WHERE id < 3 ORDER BY id',
+        ],
+    ],
+    'the mistakes of a search' => [
+        'origin' => 'Shared: what the servers refuse of a search, also when no row is looked at',
+        'gaps' => ['servers-disagree'],
+        'steps' => [
+            ...$articles,
+            'CREATE TABLE notes (id INT PRIMARY KEY, title VARCHAR(200), FULLTEXT KEY notes_ft (title)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+            ...$each($boolean, [
+                '+', '-', '~', '<', '>', 'apple +', '++apple', '+-apple', '+apple +-banana', '<>apple', '+(apple', 'apple)', ')', '(', '(()', '(apple (banana)', '+)', '*', 'apple**',
+                '"apple banana"*', '@', 'apple@2', '+"apple banana"@', '"apple banana"@x', '"apple banana"@2x', '"apple banana"@+',
+            ]),
+            ...$each($natural, ['"apple banana" *', 'kiwi * *']),
+            // No row is looked at.
+            ['SELECT id FROM notes WHERE MATCH (title) AGAINST (? IN BOOLEAN MODE)', ['+']],
+            ['SELECT id FROM articles WHERE id = 99 AND MATCH (title, body) AGAINST (? IN BOOLEAN MODE)', ['apple)']],
+            ['SELECT id FROM notes WHERE MATCH (title) AGAINST (? IN BOOLEAN MODE)', ['+(apple) ok']],
+            // The words must be the same for every row.
+            'SELECT id FROM articles WHERE MATCH (title, body) AGAINST (title) ORDER BY id',
+            'SELECT id FROM articles WHERE MATCH (title, body) AGAINST (CONCAT(\'app\', \'le\')) ORDER BY id',
+            // MySQL takes 32 groups in a search, and MariaDB as many as fit one inside another.
+            ...$each($boolean, [implode(' ', array_fill(0, 32, '(apple)')), implode(' ', array_fill(0, 33, '(apple)')), str_repeat('(', 33) . 'apple' . str_repeat(')', 33)]),
+        ],
+    ],
+    'the columns of MATCH and the index that has them' => [
+        'origin' => 'Shared: a table with two full-text indexes, another one with the same columns, and one without an index',
+        'steps' => [
+            ...$articles,
+            'ALTER TABLE articles ADD FULLTEXT KEY articles_title (title)',
+            // After it MySQL only estimates how many rows the table has, and the relevance of a word depends on that number.
+            'ANALYZE TABLE articles',
+            'CREATE TABLE drafts (id INT PRIMARY KEY, title VARCHAR(200), body TEXT) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+            ['INSERT INTO drafts (id, title, body) VALUES (?, ?, ?)', [1, 'banana', 'banana banana']],
+            ['INSERT INTO drafts (id, title, body) VALUES (?, ?, ?)', [2, 'apple', 'kiwi']],
+            // Each index counts its own words.
+            ['SELECT id, MATCH (title) AGAINST (?) AS score FROM articles WHERE MATCH (title) AGAINST (?) ORDER BY score DESC, id', ['apple banana', 'apple banana']],
+            ['SELECT id, MATCH (body, title) AGAINST (?) AS score FROM articles WHERE MATCH (body, title) AGAINST (?) ORDER BY score DESC, id', ['apple banana', 'apple banana']],
+            ['SELECT id, MATCH (title) AGAINST (? IN BOOLEAN MODE) AS in_title, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS anywhere FROM articles WHERE MATCH (title, body) AGAINST (? IN BOOLEAN MODE) ORDER BY id', ['kiwi', 'kiwi', 'kiwi']],
+            ['SELECT `a`.`id` FROM `articles` AS `a` WHERE MATCH (`a`.`title`, `a`.`body`) AGAINST (?) ORDER BY `a`.`id`', ['cherry']],
+            ['SELECT articles.id FROM articles WHERE MATCH (articles.title, articles.body) AGAINST (?) ORDER BY articles.id', ['cherry']],
+            ['SELECT found.id FROM (SELECT id FROM articles WHERE MATCH (title, body) AGAINST (? IN BOOLEAN MODE)) found ORDER BY found.id DESC', ['+banana -orange']],
+            ['SELECT a.id, d.id FROM articles a JOIN drafts d ON d.title = a.title WHERE MATCH (a.title, a.body) AGAINST (?) ORDER BY a.id', ['apple']],
+            // No index has exactly these columns.
+            ['SELECT id FROM articles WHERE MATCH (body) AGAINST (?)', ['apple']],
+            ['SELECT id FROM drafts WHERE MATCH (title, body) AGAINST (?)', ['banana']],
+            ['SELECT id FROM drafts WHERE MATCH (title) AGAINST (? IN BOOLEAN MODE)', ['+banana']],
+            ['SELECT a.id FROM articles a JOIN drafts d ON d.id = a.id WHERE MATCH (a.title, d.body) AGAINST (?)', ['apple']],
+            // An index that is made later, and one that is dropped.
+            'CREATE FULLTEXT INDEX drafts_ft ON drafts (title, body)',
+            'ANALYZE TABLE drafts',
+            ['SELECT id, MATCH (title, body) AGAINST (?) AS score FROM drafts WHERE MATCH (title, body) AGAINST (?) ORDER BY score DESC, id', ['banana kiwi', 'banana kiwi']],
+            ['SELECT d.id, a.id FROM drafts d JOIN articles a ON a.id = d.id WHERE MATCH (d.title, d.body) AGAINST (?) AND MATCH (a.title, a.body) AGAINST (?) ORDER BY d.id', ['banana kiwi', 'apple']],
+            'ALTER TABLE articles DROP INDEX articles_title',
+            ['SELECT id FROM articles WHERE MATCH (title) AGAINST (?)', ['apple']],
+        ],
+    ],
+    'an index on a column that tells the case' => [
+        'origin' => 'Shared: a full-text index on a column with utf8mb4_bin, as a site may have chosen for its codes',
+        'steps' => [
+            'CREATE TABLE labels (id INT PRIMARY KEY, label VARCHAR(200) COLLATE utf8mb4_bin, FULLTEXT KEY labels_ft (label)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+            ...array_map(
+                static fn (array $label): array => ['INSERT INTO labels (id, label) VALUES (?, ?)', $label],
+                [[1, 'Apple banana'], [2, 'apple Banana'], [3, 'APPLE'], [4, 'café José'], [5, 'cafe jose'], [6, 'The then THE thé'], [7, 'apple apple'], [8, 'apple banana']],
+            ),
+            ...$each('SELECT id, MATCH (label) AGAINST (? IN BOOLEAN MODE) AS score FROM labels WHERE MATCH (label) AGAINST (? IN BOOLEAN MODE) ORDER BY score DESC, id', [
+                'apple', 'Apple', 'APPLE', '+apple +banana', '+apple +Banana', 'app*', 'App*', '"Apple banana"', '"apple banana"', '"apple apple"', '"Apple"', '"café José"', 'café', 'cafe', 'José', 'jose', 'the', 'The', 'THE', 'thé', 'then',
+            ]),
+            ...$each('SELECT id, MATCH (label) AGAINST (?) AS score FROM labels WHERE MATCH (label) AGAINST (?) ORDER BY score DESC, id', ['apple Banana', 'CAFÉ', 'cafe']),
+        ],
+    ],
+    'the relevance after each write' => [
+        'origin' => 'Omeka S, FulltextSearch::save() and delete(): the same search before and after the rows of the table change',
+        'gaps' => ['fulltext-deleted-rows'],
+        'steps' => [
+            'CREATE TABLE pages (id INT PRIMARY KEY, title VARCHAR(200), body TEXT, FULLTEXT KEY pages_ft (title, body)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+            // An empty table.
+            ['SELECT id, MATCH (title, body) AGAINST (?) AS score FROM pages WHERE MATCH (title, body) AGAINST (?) ORDER BY score DESC, id', ['harbour', 'harbour']],
+            ['SELECT COUNT(*) FROM pages WHERE MATCH (title, body) AGAINST (? IN BOOLEAN MODE)', ['+harbour -lights']],
+            ['INSERT INTO pages (id, title, body) VALUES (?, ?, ?)', [1, 'Harbour lights', 'The harbour at night']],
+            // The only row has the word: it is not worth nothing.
+            ['SELECT id, MATCH (title, body) AGAINST (?) AS score FROM pages WHERE MATCH (title, body) AGAINST (?) ORDER BY score DESC, id', ['harbour', 'harbour']],
+            ['INSERT INTO pages (id, title, body) VALUES (?, ?, ?)', [2, 'Lighthouse keepers', 'A lighthouse, and nothing else for miles']],
+            ['SELECT id, MATCH (title, body) AGAINST (?) AS score FROM pages WHERE MATCH (title, body) AGAINST (?) ORDER BY score DESC, id', ['harbour', 'harbour']],
+            ['INSERT INTO pages (id, title, body) VALUES (?, ?, ?)', [3, 'Fishing boats', 'Boats in the harbour']],
+            ['INSERT INTO pages (id, title, body) VALUES (?, ?, ?)', [4, 'Mountain huts', 'Nothing about the sea']],
+            ['SELECT id, MATCH (title, body) AGAINST (?) AS score FROM pages WHERE MATCH (title, body) AGAINST (?) ORDER BY score DESC, id', ['harbour lighthouse', 'harbour lighthouse']],
+            ['SELECT id, ROUND(MATCH (title, body) AGAINST (? IN BOOLEAN MODE), 3) AS score FROM pages WHERE MATCH (title, body) AGAINST (? IN BOOLEAN MODE) ORDER BY score DESC, id', ['harbour >boats', 'harbour >boats']],
+            // The search of a statement that writes. The words that the row had are not the ones it has now.
+            ['UPDATE pages SET body = ? WHERE MATCH (title, body) AGAINST (? IN BOOLEAN MODE)', ['Far from any harbour', '+mountain -harbour']],
+            ['SELECT id, MATCH (title, body) AGAINST (?) AS score FROM pages WHERE MATCH (title, body) AGAINST (?) ORDER BY score DESC, id', ['harbour lighthouse', 'harbour lighthouse']],
+            ['SELECT id FROM pages WHERE MATCH (title, body) AGAINST (? IN BOOLEAN MODE) ORDER BY id', ['sea nothing']],
+            // One word alone weighs what the rows of the table give it.
+            ['SELECT id, MATCH (title, body) AGAINST (?) AS score FROM pages WHERE MATCH (title, body) AGAINST (?) ORDER BY score DESC, id', ['mountain', 'mountain']],
+            // In any other search InnoDB also counts the row as it was among the rows with "mountain", which weighs less.
+            ['SELECT id, MATCH (title, body) AGAINST (?) AS score FROM pages WHERE MATCH (title, body) AGAINST (?) ORDER BY score DESC, id', ['mountain lighthouse', 'mountain lighthouse']],
+            ['DELETE FROM pages WHERE MATCH (title, body) AGAINST (?)', ['boats']],
+            ['SELECT id FROM pages WHERE MATCH (title, body) AGAINST (?) ORDER BY MATCH (title, body) AGAINST (?) DESC, id', ['harbour lighthouse', 'harbour lighthouse']],
+            // And it counts the row that is gone among the ones with "harbour".
+            ['SELECT id, MATCH (title, body) AGAINST (?) AS score FROM pages WHERE MATCH (title, body) AGAINST (?) ORDER BY score DESC, id', ['harbour lighthouse', 'harbour lighthouse']],
+            'DELETE FROM pages',
+            ['SELECT id, MATCH (title, body) AGAINST (?) AS score FROM pages WHERE MATCH (title, body) AGAINST (?) ORDER BY score DESC, id', ['harbour', 'harbour']],
+        ],
+    ],
+    'the start of a word that a row has in several words' => [
+        'origin' => 'Shared: word* on rows with several words that start like that, and in a search that also has a phrase',
+        'gaps' => ['fulltext-prefix'],
+        'steps' => [
+            ...$articles,
+            ['INSERT INTO articles (id, title, body) VALUES (?, ?, ?)', [15, 'lights', 'lights lights lights lighthouse']],
+            ['INSERT INTO articles (id, title, body) VALUES (?, ?, ?)', [16, 'lighthouse', 'lighthouse lighthouse lights lighter']],
+            ...$each($boolean, ['light*', '+light* -lighter', '"apple banana" kiw*', '-oran* "an apple"']),
+        ],
+    ],
+    'what a search cannot do yet' => [
+        'origin' => 'Shared: the words that a search adds on its own, and the words that only have to be near each other',
+        'gaps' => ['fulltext-unsupported'],
+        'steps' => [
+            ...$articles,
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (? WITH QUERY EXPANSION) ORDER BY id', ['kiwi']],
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (? IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION) ORDER BY id', ['kiwi']],
+            ...$each($boolean, ['"apple banana"@2', '"apple cherry" @ 3', '+"apple day"@4 pie']),
+        ],
+    ],
+];

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MysqlSqliteBridge\Tests;
 
+use MysqlSqliteBridge\QueryException;
 use MysqlSqliteBridge\Rewriter;
 use MysqlSqliteBridge\SqlScanner;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -157,25 +158,35 @@ final class RewriterTest extends TestCase
             "UPDATE t SET a = 1 WHERE COALESCE(b, 0) = '5'",
             "UPDATE t SET a = 1 WHERE COALESCE(b, 0) IN ('5', 5)",
         ];
-        yield 'full-text search' => [
-            "SELECT id FROM f WHERE MATCH (f.title, f.text) AGAINST ('whales') > 0 ORDER BY MATCH(f.title, f.text) AGAINST ('whales') DESC",
-            "SELECT id FROM f WHERE fulltext_match('whales', 'NATURAL', f.title, f.text) > 0 ORDER BY fulltext_match('whales', 'NATURAL', f.title, f.text) DESC",
+        // Without the tables there is no index to read: the search has its number and its statement, and no rows.
+        $search = static fn (string $sql, int $number = 0): string => "'" . $number . ' ' . hash('xxh64', $sql) . "', NULL";
+        $sql = "SELECT id FROM f WHERE MATCH (f.title, f.text) AGAINST ('whales') > 0 ORDER BY MATCH(F.Title,  f.text) AGAINST ( 'whales' IN NATURAL LANGUAGE MODE) DESC";
+        yield 'full-text search, twice the same one' => [
+            $sql,
+            "SELECT id FROM f WHERE fulltext_match('whales', 'NATURAL', " . $search($sql) . ", f.title, f.text) > 0 ORDER BY fulltext_match( 'whales', 'NATURAL', " . $search($sql) . ', F.Title,  f.text) DESC',
         ];
-        yield 'full-text search in boolean mode' => [
-            "SELECT match (title) against ('+a -b' in boolean mode) FROM f",
-            "SELECT fulltext_match('+a -b', 'BOOLEAN', title) AS `match (title) against ('+a -b' in boolean mode)` FROM f",
+        $sql = "SELECT match (title) against ('+a -b' in boolean mode), MATCH (title) AGAINST ('+a -b'), MATCH (title) AGAINST ('+a  -b' IN BOOLEAN MODE), MATCH (t) AGAINST ('+a -b' IN BOOLEAN MODE) FROM f";
+        yield 'full-text searches that differ in their mode, their words or their columns' => [
+            $sql,
+            "SELECT fulltext_match('+a -b', 'BOOLEAN', " . $search($sql) . ", title) AS `match (title) against ('+a -b' in boolean mode)`, "
+                . "fulltext_match('+a -b', 'NATURAL', " . $search($sql, 1) . ", title) AS `MATCH (title) AGAINST ('+a -b')`, "
+                . "fulltext_match('+a  -b', 'BOOLEAN', " . $search($sql, 2) . ", title) AS `MATCH (title) AGAINST ('+a  -b' IN BOOLEAN MODE)`, "
+                . "fulltext_match('+a -b', 'BOOLEAN', " . $search($sql, 3) . ", t) AS `MATCH (t) AGAINST ('+a -b' IN BOOLEAN MODE)` FROM f",
         ];
-        yield 'full-text search with explicit natural mode and expansion' => [
-            "SELECT MATCH (title) AGAINST (CONCAT('a', 'b') IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION), MATCH (t) AGAINST ('x' WITH QUERY EXPANSION) FROM f",
-            "SELECT fulltext_match(CONCAT('a', 'b'), 'NATURAL', title) AS `MATCH (title) AGAINST (CONCAT('a', 'b') IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION)`, fulltext_match('x', 'NATURAL', t) AS `MATCH (t) AGAINST ('x' WITH QUERY EXPANSION)` FROM f",
-        ];
+        $sql = "SELECT MATCH (t) AGAINST (CONCAT(boolean, 'x')) FROM f";
         yield 'full-text boolean mode is read from the modifier only' => [
-            "SELECT MATCH (t) AGAINST (CONCAT(boolean, 'x')) FROM f",
-            "SELECT fulltext_match(CONCAT(boolean, 'x'), 'NATURAL', t) AS `MATCH (t) AGAINST (CONCAT(boolean, 'x'))` FROM f",
+            $sql,
+            "SELECT fulltext_match(CONCAT(boolean, 'x'), 'NATURAL', " . $search($sql) . ", t) AS `MATCH (t) AGAINST (CONCAT(boolean, 'x'))` FROM f",
         ];
+        $sql = "SELECT MATCH (a), MATCH (b AGAINST, MATCH (t) AGAINST ('x') FROM f";
         yield 'a match without against before a real one' => [
-            "SELECT MATCH (a), MATCH (b AGAINST, MATCH (t) AGAINST ('x') FROM f",
-            "SELECT MATCH (a), MATCH (b AGAINST, fulltext_match('x', 'NATURAL', t) FROM f",
+            $sql,
+            "SELECT MATCH (a), MATCH (b AGAINST, fulltext_match('x', 'NATURAL', " . $search($sql) . ', t) FROM f',
+        ];
+        $sql = "SELECT 'it''s', MATCH (t) AGAINST ('it''s') FROM f";
+        yield 'a full-text search in a statement with other texts' => [
+            $sql,
+            "SELECT 'it''s', fulltext_match('it''s', 'NATURAL', " . $search($sql) . ", t) AS `MATCH (t) AGAINST ('it''s')` FROM f",
         ];
         yield 'comparison with text, then with a number in a string' => [
             "SELECT 1 FROM t WHERE LENGTH(a) = 'x' AND LENGTH(b) = '5' AND (c + d) = 'y'",
@@ -449,6 +460,28 @@ final class RewriterTest extends TestCase
         yield 'quoted names with a quote' => ['SELECT a FROM t WHERE `a``b = 1` > 5', 'SELECT a FROM t WHERE `a``b = 2` > 5', false];
         yield 'a question mark that is not a text' => ["SELECT a FROM t WHERE b = 'x'", 'SELECT a FROM t WHERE b = ?', false];
         yield 'the longest' => ['SELECT ' . str_repeat('a', 1993), 'SELECT ' . str_repeat('a', 1993), true];
+    }
+
+    #[DataProvider('refusedProvider')]
+    public function testRefusesWhatItCannotRewrite(string $sql, int $errno, string $state, string $message): void
+    {
+        try {
+            Rewriter::rewrite($sql, SqlScanner::scan($sql));
+            self::fail('The statement was taken.');
+        } catch (QueryException $error) {
+            self::assertSame([$errno, $state, $message], [$error->errno, $error->sqlState, $error->getMessage()]);
+        }
+    }
+
+    /** @return iterable<string, array{string, int, string, string}> */
+    public static function refusedProvider(): iterable
+    {
+        $expansion = "This version of MySQL on SQLite doesn't yet support 'WITH QUERY EXPANSION'";
+        yield 'query expansion' => ["SELECT MATCH (t) AGAINST ('x' WITH QUERY EXPANSION) FROM f", 1235, '42000', $expansion];
+        yield 'query expansion after the mode' => ["SELECT MATCH (t) AGAINST (CONCAT('a', 'b') in natural language mode with query expansion) FROM f", 1235, '42000', $expansion];
+        yield 'a mistake in the words of a search' => ["SELECT MATCH (t) AGAINST ('+' IN BOOLEAN MODE) FROM f", 1064, '42000', 'syntax error, unexpected $end'];
+        yield 'a mistake in words between spaces' => ["SELECT MATCH (t) AGAINST (\n '(a' IN BOOLEAN MODE ) FROM f", 1064, '42000', 'syntax error, unexpected $end'];
+        yield 'a distance in the words of a search' => ["SELECT MATCH (t) AGAINST ('\"a b\"@2' IN BOOLEAN MODE) FROM f", 1235, '42000', "This version of MySQL on SQLite doesn't yet support 'a distance after a phrase of MATCH'"];
     }
 
     #[DataProvider('shapeProvider')]

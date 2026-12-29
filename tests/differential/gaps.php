@@ -51,13 +51,17 @@ return [
         'title' => 'The spatial functions that measure or build geometries, such as `ST_Distance()`, `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, with a reference system other than 0, both it and `ST_Intersects()`',
         'documented' => 'These fail with an error',
     ],
-    'fulltext-boolean' => [
-        'title' => 'A boolean full-text search ignores parentheses, `>`, `<` and `~`, and takes a query with a mistake',
-        'documented' => '`MATCH … AGAINST` finds the words that InnoDB finds',
+    'fulltext-prefix' => [
+        'title' => 'A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase',
+        'documented' => '`MATCH … AGAINST` searches and ranks as InnoDB does',
     ],
-    'fulltext-relevance' => [
-        'title' => '`MATCH … AGAINST` as a value is not the relevance of InnoDB, so rows sorted by it may come in another order',
-        'documented' => '`MATCH … AGAINST` finds the words that InnoDB finds',
+    'fulltext-deleted-rows' => [
+        'title' => 'The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word',
+        'documented' => '`MATCH … AGAINST` searches and ranks as InnoDB does',
+    ],
+    'fulltext-unsupported' => [
+        'title' => '`WITH QUERY EXPANSION`, and a distance after a phrase of a boolean search, are errors',
+        'documented' => '`MATCH … AGAINST` searches and ranks as InnoDB does',
     ],
     'decimal-display' => [
         'title' => 'A `DECIMAL` shows without the zeros of its scale, and what is computed from it with all its digits',

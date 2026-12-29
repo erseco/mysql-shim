@@ -1965,14 +1965,6 @@ final class EngineTest extends TestCase
             "SELECT COUNT(*) FROM mdl_user WHERE COALESCE(note, '007') = '7' OR CONCAT(age, '') = '30'",
             [[1]],
         ];
-        yield 'full-text search' => [
-            "SELECT name FROM mdl_user WHERE MATCH (name, note) AGAINST ('ÖNE zzz') > 0 ORDER BY MATCH (name, note) AGAINST ('ÖNE zzz') DESC, id",
-            [['one'], ['öne'], ['ÖNE']],
-        ];
-        yield 'full-text search in boolean mode' => [
-            "SELECT name FROM mdl_user WHERE MATCH (name) AGAINST ('+tw* -one' IN BOOLEAN MODE)",
-            [['Two']],
-        ];
         yield 'distinct group concat' => [
             "SELECT GROUP_CONCAT(DISTINCT LOWER(name) ORDER BY LOWER(name) DESC SEPARATOR '<,>') FROM mdl_user",
             [['öne<,>two<,>one']],

@@ -27,6 +27,32 @@ final class SchemaTest extends TestCase
         self::assertSame('REAL', $schema->storage('od"d', 'nope'));
     }
 
+    public function testTablesWithAFullTextIndexOnSomeColumns(): void
+    {
+        $describe = static fn (string $table): array => throw new \LogicException('Not needed.');
+        // Before the translator has made its tables, no table has an index.
+        self::assertSame([], (new Schema(mysql_shim_test_pdo(), $describe))->indexed(['title']));
+
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE a (id INT PRIMARY KEY, Title VARCHAR(50), body TEXT, note TEXT, FULLTEXT KEY a_ft (Title, body), FULLTEXT KEY a_note (note), KEY a_title (Title))');
+        $engine->query('CREATE TABLE b (id INT PRIMARY KEY, body TEXT, title VARCHAR(50), FULLTEXT KEY b_ft (body, title))');
+        $schema = new Schema($engine->pdo(), $describe);
+        // Whatever the order of the columns, in the index and in the question.
+        self::assertSame(['a', 'b'], $schema->indexed(['title', 'body']));
+        self::assertSame(['a', 'b'], $schema->indexed(['body', 'title']));
+        self::assertSame(['a'], $schema->indexed(['note']));
+        // An index of another kind is not one, nor one with more columns or with fewer.
+        self::assertSame([], $schema->indexed(['title']));
+        self::assertSame([], $schema->indexed(['body']));
+        self::assertSame([], $schema->indexed(['body', 'note', 'title']));
+
+        $engine->query('CREATE FULLTEXT INDEX b_body ON b (body)');
+        self::assertSame([], $schema->indexed(['body']));
+        $schema->forget();
+        self::assertSame(['b'], $schema->indexed(['body']));
+        self::assertSame(['a', 'b'], $schema->indexed(['body', 'title']));
+    }
+
     public function testColumnsAreDescribedOnceInTheirOrder(): void
     {
         $asked = [];

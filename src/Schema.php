@@ -46,6 +46,8 @@ final class Schema
     private array $lists = [];
     /** @var array<string, array<string, true>>|null The columns of all the tables, by kind: see has(). */
     private ?array $names = null;
+    /** @var array<string, list<string>>|null The tables with a FULLTEXT index, by its columns: see indexed(). */
+    private ?array $fulltext = null;
     /** Whether has() could read them for the last statement. */
     public bool $isKnown = true;
     /** @var array<string, string> What the engine knows of the statements that it does not have to rewrite: see Rewriter::shape(). */
@@ -225,6 +227,36 @@ final class Schema
     }
 
     /**
+     * The tables that have a FULLTEXT index on exactly these columns, in any order.
+     *
+     * @param list<string> $columns In lower case.
+     *
+     * @return list<string>
+     */
+    public function indexed(array $columns): array
+    {
+        if ($this->fulltext === null) {
+            $this->fulltext = $indexes = [];
+            try {
+                $parts = $this->pdo->query('SELECT table_name, index_name, column_name FROM ' . self::SAVED . "statistics WHERE index_type = 'FULLTEXT'")->fetchAll(\PDO::FETCH_NUM);
+            } catch (\PDOException) {
+                // The translator has not made its tables yet: there is no index.
+                $parts = [];
+            }
+            foreach ($parts as [$table, $index, $column]) {
+                $indexes[$table . "\0" . $index][] = strtolower($column);
+            }
+            foreach ($indexes as $name => $indexed) {
+                sort($indexed);
+                $this->fulltext[implode("\0", $indexed)][] = explode("\0", $name)[0];
+            }
+        }
+        sort($columns);
+
+        return $this->fulltext[implode("\0", $columns)] ?? [];
+    }
+
+    /**
      * Whether a column tells "a" from "A": one with bytes, or a text that was declared with a binary collation,
      * which is BINARY, or RTRIM when the table has the collations of MySQL.
      * It is in the definition that SQLite keeps.
@@ -327,6 +359,7 @@ final class Schema
         $this->binary = [];
         $this->lists = [];
         $this->names = null;
+        $this->fulltext = null;
         $this->plain = [];
         $this->collationsKnown = false;
         $this->answers = [];

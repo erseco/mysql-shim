@@ -2649,6 +2649,10 @@ final class Expressions
         if ($function === 'COUNT') {
             return 0;
         }
+        if ($function === 'FULLTEXT_MATCH') {
+            // The relevance of MATCH is a DOUBLE in the servers, with all its digits.
+            return -1;
+        }
         if ($function === 'ROUND' || $function === 'FORMAT') {
             $arguments = array_slice($arguments, 0, 1);
         } elseif (isset(self::CHOOSERS[$function])) {

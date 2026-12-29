@@ -47,6 +47,36 @@
         "13": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "14": {"types":{"both":{"is":["int","float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["9","12345679048.32"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
+    "fulltext: a boolean search and its operators": {
+        "57": {"rows":{"both":{"is":[["1","1.295"],["3","0.9998"],["2","0.3999"],["7","0.3999"],["8","0.2"]],"unlike":["mariadb-11.8"]}}}
+    },
+    "fulltext: what a boolean search takes for a word": {
+        "26": {"rows":{"both":{"is":[],"unlike":["mariadb-11.8"]}}},
+        "27": {"rows":{"both":{"is":[["8","0.8880301117897034"],["2","0.5920200943946838"],["4","0.5920200943946838"],["5","0.2960100471973419"]],"unlike":["mariadb-11.8"]}}}
+    },
+    "fulltext: a search in natural language, sorted by its relevance": {
+        "48": {"rows":{"both":{"is":[["1","1.295"],["3","0.9998"],["4","0.8951"]],"unlike":["mariadb-11.8"]}}}
+    },
+    "fulltext: the mistakes of a search": {
+        "50": {"answer":{"both":{"is":{"error":209,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "51": {"error":{"both":{"is":209,"unlike":["mariadb-11.8"]}}}
+    },
+    "fulltext: the relevance after each write": {
+        "15": {"rows":{"both":{"is":[["2","0.7249524593353271"],["4","0.3624762296676636"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "18": {"rows":{"both":{"is":[["2","0.45528939366340637"],["1","0.062016263604164124"],["4","0.031008131802082062"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "fulltext: the start of a word that a row has in several words": {
+        "17": {"rows":{"both":{"is":[["15","0.25517651438713074"],["16","0.25517651438713074"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "19": {"rows":{"both":{"is":[["9","1.6311430931091309"],["1","1.5674073696136475"],["4","0.8155715465545654"]],"unlike":["mysql-8.4"]}}},
+        "20": {"rows":{"both":{"is":[["3","1.2758824825286865"],["1","0.5103530287742615"],["7","0.5103530287742615"]],"unlike":["mysql-8.4"]}}}
+    },
+    "fulltext: what a search cannot do yet": {
+        "15": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "16": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "17": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "18": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "19": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
     "limits: spaces after the length are cut, and IGNORE cuts the rest": {
         "2": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "10": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}}
@@ -123,17 +153,6 @@
         "8": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "9": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
-    "moodle: the full-text search of the simple search engine": {
-        "9": {"rows":{"both":{"is":[["d1"],["d2"],["d3"],["d7"],["d8"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "10": {"rows":{"both":{"is":[["d1"],["d2"],["d3"],["d7"],["d8"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "11": {"rows":{"both":{"is":[["d1"],["d2"],["d3"],["d4"],["d7"],["d8"],["d9"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "13": {"rows":{"both":{"is":[["d1"],["d2"],["d3"],["d4"],["d7"],["d8"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "14": {"answer":{"both":{"is":{"columns":["docid"],"types":["null"],"rows":[],"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "15": {"answer":{"both":{"is":{"columns":["docid"],"types":["string"],"rows":[["d1"],["d2"],["d3"],["d7"],["d8"]],"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "16": {"answer":{"both":{"is":{"columns":["docid"],"types":["string"],"rows":[["d1"],["d2"],["d3"],["d7"],["d8"]],"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "17": {"answer":{"both":{"is":{"columns":["docid"],"types":["string"],"rows":[["d1"],["d2"],["d3"],["d7"],["d8"]],"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "18": {"answer":{"both":{"is":{"columns":["docid"],"types":["string"],"rows":[["d2"],["d3"],["d7"],["d8"]],"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB": [
         {"rows":{"both":{"is":[["POLYGON","33"]],"unlike":["mariadb-11.8"]}}},
         {"rows":{"both":{"is":[["0","1","0"]],"unlike":["mariadb-11.8"]}}},
@@ -159,8 +178,7 @@
     },
     "omeka: the full-text search and its order": {
         "6": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "7": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "11": {"rows":{"both":{"is":[["5"],["1"],["2"],["3"],["4"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "7": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "shared: texts are equal under the collation of their column [scan]": {
         "2": {"rows":{"both":{"is":[["2"],["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},

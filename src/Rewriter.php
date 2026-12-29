@@ -128,7 +128,7 @@ final class Rewriter
         $literals = $scan->literals;
         // What the constructs were, by what they have become: a column without an alias is called like that.
         $names = [];
-        $rewritten = $constructs ? self::constructs($numbered, $literals, $names) : $numbered;
+        $rewritten = $constructs ? self::constructs($numbered, $literals, $names, $schema) : $numbered;
         if ($hasTexts) {
             $rewritten = Accents::ignore($rewritten, $literals, $schema, $names);
         }
@@ -258,7 +258,7 @@ final class Rewriter
     }
 
     /** @param list<string> $literals Changed in place when a pattern is rewritten. */
-    private static function constructs(string $sql, array &$literals, array &$names): string
+    private static function constructs(string $sql, array &$literals, array &$names, ?Schema $schema): string
     {
         // LIKE 'a|%' ESCAPE '|' becomes LIKE 'a\%': the backslash is the only escape the translator knows.
         $sql = (string) preg_replace_callback(
@@ -321,7 +321,7 @@ final class Rewriter
             );
         }
 
-        $sql = self::fulltext($sql, $names);
+        $sql = self::fulltext($sql, $literals, $names, $schema);
 
         // POSITION(a IN b) is LOCATE(a, b).
         $sql = self::eachCall($sql, 'POSITION', static function (string $arguments): ?string {
@@ -365,12 +365,20 @@ final class Rewriter
     }
 
     /**
-     * MATCH (a, b) AGAINST (words [IN BOOLEAN MODE]) becomes a call to our fulltext_match().
+     * MATCH (a, b) AGAINST (words [IN BOOLEAN MODE]) becomes a call to our fulltext_match(), which also gets the number of
+     * the search in the statement and how to read the rows of the table: see FullText.
+     *
+     * @param list<string>          $literals Grows when a literal is added.
+     * @param array<string, string> $names
      */
-    private static function fulltext(string $sql, array &$names): string
+    private static function fulltext(string $sql, array &$literals, array &$names, ?Schema $schema): string
     {
         $offset = 0;
+        $searches = [];
+        $statement = null;
         while (preg_match('~\bMATCH\s*\(~i', $sql, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
+            // What was found is kept for a search of this statement: a cursor of another one may be read meanwhile.
+            $statement ??= hash('xxh64', self::spelled($sql, $literals));
             $start = $match[0][1];
             $open = $start + strlen($match[0][0]);
             $offset = $open;
@@ -387,16 +395,86 @@ final class Rewriter
             $mode = 'NATURAL';
             $modifier = self::topLevel($query, '~\s+(?:IN\s+(?:BOOLEAN|NATURAL\s+LANGUAGE)\s+MODE|WITH\s+QUERY\s+EXPANSION)\b~i');
             if ($modifier !== null) {
+                if (preg_match('~\bEXPANSION\b~i', substr($query, $modifier)) === 1) {
+                    // It searches again for the words of the rows it found: answering without them would be another search.
+                    throw new QueryException("This version of MySQL on SQLite doesn't yet support 'WITH QUERY EXPANSION'", '42000', 1235);
+                }
                 $mode = preg_match('~\bBOOLEAN\b~i', substr($query, $modifier)) === 1 ? 'BOOLEAN' : 'NATURAL';
                 $query = substr($query, 0, $modifier);
             }
-            $replacement = 'fulltext_match(' . $query . ", '" . $mode . "', " . substr($sql, $open, $close - $open) . ')';
+            $columns = substr($sql, $open, $close - $open);
+            $corpus = 'NULL';
+            if ($schema !== null) {
+                [$table, $indexed] = self::searched($sql, $columns, $schema);
+                $mode .= $schema->isBinary($table, $indexed[0]) ? ' EXACT' : '';
+                $literals[] = 'SELECT `' . implode('`, `', $indexed) . '` FROM `' . str_replace('`', '``', $table) . '`';
+                $corpus = "\0" . array_key_last($literals) . "\0";
+            }
+            if (preg_match('~^\s*\x00(\d+)\x00\s*$~D', $query, $literal) === 1) {
+                // The servers tell a mistake in the words even when no row is searched.
+                FullText::parse($literals[(int) $literal[1]], $mode);
+            }
+            // The same search twice, as in a column and in the ORDER BY, is one: the table is read once for both.
+            $search = $searches[strtolower((string) preg_replace('~\s+~', '', $columns)) . $mode . self::spelled(trim($query, self::BLANKS), $literals)] ??= count($searches);
+            $replacement = 'fulltext_match(' . $query . ", '" . $mode . "', '" . $search . ' ' . $statement . "', " . $corpus . ', ' . $columns . ')';
             $names[$replacement] = substr($sql, $start, $end + 1 - $start);
             $sql = substr($sql, 0, $start) . $replacement . substr($sql, $end + 1);
             $offset = $start + strlen($replacement);
         }
 
         return $sql;
+    }
+
+    /**
+     * The table that a MATCH searches: the one with a FULLTEXT index on its columns, as in the servers.
+     *
+     * @return array{string, list<string>} The table, and the columns as MATCH names them, without the table.
+     */
+    private static function searched(string $sql, string $columns, Schema $schema): array
+    {
+        $indexed = $owners = [];
+        foreach (explode(',', $columns) as $column) {
+            $parts = array_map(static fn (string $part): string => trim($part, self::BLANKS . '`'), explode('.', $column));
+            $indexed[] = (string) array_pop($parts);
+            $owners[(string) array_pop($parts)] = true;
+        }
+        unset($owners['']);
+        if (count($owners) > 1) {
+            throw new QueryException('Incorrect arguments to MATCH', 'HY000', 1210);
+        }
+        $owner = (string) array_key_first($owners);
+        $has = static fn (string $pattern): bool => preg_match('~' . $pattern . '~i', $sql) === 1;
+        $named = static fn (string $table): string => '(?<![\w`])`?' . preg_quote($table, '~') . '`?';
+        $alias = '(?:AS\s+)?`?' . preg_quote($owner, '~') . '`?(?![\w`])';
+        // Two tables may have the same columns in an index: it is the one that the statement names.
+        $tables = array_filter($schema->indexed(array_map(strtolower(...), $indexed)), static fn (string $table): bool => $has($named($table) . '(?![\w`])'));
+        if ($owner !== '') {
+            // The table before the columns, its alias, or the alias of a subquery that reads it.
+            $tables = array_filter($tables, static fn (string $table): bool => strcasecmp($table, $owner) === 0 || $has($named($table) . '\s+' . $alias))
+                ?: ($has('\)\s*' . $alias) ? $tables : []);
+        }
+        if ($tables === []) {
+            throw new QueryException("Can't find FULLTEXT index matching the column list", 'HY000', 1191);
+        }
+        if (count($tables) > 1) {
+            throw new QueryException("This version of MySQL on SQLite doesn't yet support 'MATCH on columns that several tables index, without the name of one'", '42000', 1235);
+        }
+
+        return [reset($tables), $indexed];
+    }
+
+    /**
+     * A piece of the numbered statement as it was written: two copies of one expression number their literals differently.
+     *
+     * @param list<string> $literals
+     */
+    private static function spelled(string $sql, array $literals): string
+    {
+        return (string) preg_replace_callback(
+            '~' . self::LITERAL . '~',
+            static fn (array $m): string => SqlScanner::quote($literals[(int) substr($m[0], 1, -1)]),
+            $sql,
+        );
     }
 
     /**
@@ -407,12 +485,7 @@ final class Rewriter
      */
     private static function groupConcatDistinct(string $arguments, array &$literals): ?string
     {
-        // Two copies of one expression number their literals differently: compare what they say.
-        $text = static fn (string $sql): string => (string) preg_replace_callback(
-            '~' . self::LITERAL . '~',
-            static fn (array $m): string => SqlScanner::quote($literals[(int) substr($m[0], 1, -1)]),
-            trim($sql, self::BLANKS),
-        );
+        $text = static fn (string $sql): string => self::spelled(trim($sql, self::BLANKS), $literals);
 
         $pattern = '~^\s*DISTINCT\s+(.+?)(?:\s+ORDER\s+BY\s+(.+?)(?:\s+(ASC|DESC))?)?(?:\s+SEPARATOR\s+(\x00\d+\x00))?\s*$~is';
         if (preg_match($pattern, $arguments, $m, PREG_UNMATCHED_AS_NULL) !== 1) {
