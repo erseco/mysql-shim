@@ -50,7 +50,7 @@ and streaming under a 32 MiB PHP limit. Run it from a full checkout.
 
 Create a GitHub release with a `vX.Y.Z` tag and the files of `sh bin/build-release.sh X.Y.Z <directory>`. Packagist
 reads the tag, and `publish.yml` sends the same PHP files to npm. The Docker images that use the library take
-it the next time that they are built.
+the latest 0.3 the next time that they are built. For another minor version, change the `^0.3` of their `Dockerfile`.
 
 ## What a statement answers
 

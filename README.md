@@ -82,7 +82,8 @@ echo $result->fetch_assoc()['title']; // The Odyssey
 ```
 
 It has the part of `mysqli` that Moodle and FacturaScripts use. As with reporting off, a statement that
-fails returns `false`, and the reason is in `error`, `errno` and `sqlstate`.
+fails returns `false`, and the reason is in `error`, `errno` and `sqlstate`. A function that declares the
+type `mysqli` does not accept it, nor one that declares `mysqli_result` its results.
 
 When the application itself writes `new mysqli(…)`, load `mysqli.php` before it, in a PHP without the
 `mysqli` extension. It defines the global class, and the host is then the path of the SQLite file:
@@ -140,7 +141,7 @@ no WebAssembly module of its own.
 
 ## How it works
 
-The engine reads each statement once. It answers by itself what needs no database, such as a named lock. It
+The engine scans each statement, and again when it has rewritten it. It answers by itself what needs no database, such as a named lock. It
 rewrites the expressions that SQLite evaluates in another way. A `SELECT`, `INSERT`, `UPDATE` or `DELETE`
 that SQLite then reads like MySQL runs directly. The rest, with most of the DDL and `information_schema`, goes
 through the [WordPress MySQL-on-SQLite translator](https://github.com/WordPress/sqlite-database-integration),
