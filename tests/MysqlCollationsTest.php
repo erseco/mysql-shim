@@ -1,0 +1,343 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MysqlSqliteBridge\Tests;
+
+use MysqlSqliteBridge\Collations;
+use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\QueryException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * The option "mysql_collations" of Engine::open() and Engine::migrateCollations(): see
+ * docs/adr/0006-give-text-columns-their-collation-on-request.md.
+ */
+final class MysqlCollationsTest extends TestCase
+{
+    private const PEOPLE = 'CREATE TABLE people (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(40) NOT NULL, code VARCHAR(9) COLLATE utf8mb4_bin, n INT,'
+        . ' UNIQUE KEY name_ux (name), UNIQUE KEY two (code, n)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+
+    private const MYSQL = ['name' => 'mysql_unicode_ci', 'code' => 'RTRIM'];
+    private const RELEASE = ['name' => 'NOCASE', 'code' => 'BINARY'];
+
+    private string $file;
+
+    protected function setUp(): void
+    {
+        $this->file = (string) tempnam(sys_get_temp_dir(), 'shim');
+    }
+
+    protected function tearDown(): void
+    {
+        gc_collect_cycles();
+        array_map(unlink(...), array_filter([$this->file, $this->file . '-journal', $this->file . '-wal', $this->file . '-shm'], is_file(...)));
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function paths(): iterable
+    {
+        yield 'direct' => [true];
+        yield 'translated' => [false];
+    }
+
+    private function open(bool $passthrough, bool $mysql, bool $inMemory = false): Engine
+    {
+        return Engine::open($inMemory ? ':memory:' : $this->file, ['translator' => MYSQL_SHIM_TRANSLATOR, 'database' => 'app', 'passthrough' => $passthrough, 'mysql_collations' => $mysql]);
+    }
+
+    /** @return list<list<mixed>> */
+    private static function rows(Engine $engine, string $sql): array
+    {
+        return $engine->query($sql)->rows;
+    }
+
+    private static function refused(Engine $engine, string $sql): QueryException
+    {
+        try {
+            $engine->query($sql);
+        } catch (QueryException $e) {
+            return $e;
+        }
+        self::fail('Not refused: ' . $sql);
+    }
+
+    #[DataProvider('paths')]
+    public function testANewTableComparesItsTextsAsMySql(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, true, true);
+        $engine->query(self::PEOPLE);
+        self::assertSame(self::MYSQL, Collations::columns($engine->pdo(), 'people'));
+        $engine->query("INSERT INTO people (name, code, n) VALUES ('José', 'Abc', 1), ('Peña', 'abc ', 2)");
+
+        // A unique key takes them for the text that it has.
+        foreach (["('jose', 'x', 1)", "('JOSÉ ', 'x', 1)", "('other', 'abc', 2)"] as $row) {
+            self::assertSame(1062, self::refused($engine, 'INSERT INTO people (name, code, n) VALUES ' . $row)->errno, $row);
+        }
+        $engine->query("INSERT INTO people (name, code, n) VALUES ('other', 'ABC', 2)");
+
+        self::assertSame([[1]], self::rows($engine, "SELECT id FROM people WHERE name = 'jose'"));
+        self::assertSame([[1]], self::rows($engine, "SELECT id FROM people WHERE name = 'JOSE  '"));
+        self::assertSame([[2], [3]], self::rows($engine, "SELECT id FROM people WHERE name <> 'JOSE' ORDER BY id"));
+        self::assertSame([[1], [2]], self::rows($engine, "SELECT id FROM people WHERE name IN ('pena', 'josé') ORDER BY id"));
+        self::assertSame([[2]], self::rows($engine, "SELECT id FROM people WHERE code = 'abc'"));
+        self::assertSame([[3]], self::rows($engine, "SELECT id FROM people WHERE code = 'ABC  '"));
+        // What is computed from a binary column is compared byte by byte too.
+        self::assertSame([], self::rows($engine, "SELECT id FROM people WHERE CONCAT(code, '') = 'aBC'"));
+        self::assertSame([[1, 1]], self::rows($engine, "SELECT COUNT(DISTINCT name), COUNT(*) FROM (SELECT name FROM people WHERE id = 1 UNION SELECT 'JOSE') u"));
+        self::assertSame([[2, 'José']], self::rows($engine, "SELECT COUNT(*), MIN(a.name) FROM people a JOIN (SELECT 'JOSE' AS name UNION ALL SELECT 'josé ') b ON a.name = b.name GROUP BY a.name"));
+
+        // MySQL is told what it declared.
+        self::assertStringContainsString('`code` varchar(9) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL', self::rows($engine, 'SHOW CREATE TABLE people')[0][1]);
+        self::assertSame(
+            [['name', 'utf8mb4_unicode_ci'], ['code', 'utf8mb4_bin']],
+            self::rows($engine, "SELECT COLUMN_NAME, COLLATION_NAME FROM information_schema.columns WHERE TABLE_NAME = 'people' AND COLLATION_NAME IS NOT NULL ORDER BY ORDINAL_POSITION"),
+        );
+    }
+
+    #[DataProvider('paths')]
+    public function testWithoutTheOptionATableIsTheOneOfTheRelease(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, false, true);
+        $engine->query(self::PEOPLE);
+        self::assertSame(self::RELEASE, Collations::columns($engine->pdo(), 'people'));
+        $engine->query("INSERT INTO people (name, code, n) VALUES ('José', 'abc ', 1), ('jose', 'abc', 1)");
+
+        self::assertSame([[2]], self::rows($engine, "SELECT id FROM people WHERE name = 'JOSE'"));
+        self::assertSame([[2]], self::rows($engine, "SELECT id FROM people WHERE code = 'abc'"));
+        // The comparison of such a column is there for a file that has one.
+        self::assertSame([1, 0], $engine->pdo()->query("SELECT 'José ' = 'jose' COLLATE mysql_unicode_ci, 'a ' = 'a' COLLATE mysql_0900_ai_ci")->fetch(\PDO::FETCH_NUM));
+    }
+
+    #[DataProvider('paths')]
+    public function testEachCollationThatHasATable(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, true, true);
+        $engine->query('CREATE TABLE t (a VARCHAR(9) COLLATE utf8mb4_general_ci, b VARCHAR(9) COLLATE utf8mb4_unicode_520_ci, c VARCHAR(9) COLLATE utf8mb4_spanish_ci, d VARCHAR(9),'
+            . " e VARCHAR(9) COLLATE utf8mb4_0900_bin, f VARCHAR(9) CHARACTER SET latin1, g VARCHAR(9) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin, h ENUM('x', 'y'), i DATE, j BLOB)");
+
+        self::assertSame(
+            ['a' => 'mysql_general_ci', 'b' => 'mysql_unicode_520_ci', 'c' => 'mysql_spanish_ci', 'd' => 'mysql_0900_ai_ci', 'e' => 'BINARY', 'f' => 'NOCASE', 'g' => 'RTRIM', 'h' => 'mysql_0900_ai_ci', 'i' => 'NOCASE'],
+            Collations::columns($engine->pdo(), 't'),
+        );
+        $engine->query("INSERT INTO t (a, b, c, d, e, g) VALUES ('Straße', 'Straße', 'Peña', 'a ', 'a ', 'a ')");
+        self::assertSame([[1, 0, 1, 0, 0, 1, 0, 1, 0, 1]], self::rows(
+            $engine,
+            "SELECT a = 'STRASE', a = 'strasse', b = 'STRASSE', c = 'pena', c = 'PEÑA  ' AND c = 'pena', c = 'peña', d = 'a', d = 'A ', e = 'a', g = 'a' FROM t",
+        ));
+    }
+
+    /** With the option, what a statement names is the collation of MySQL too. No column has such a name. */
+    #[DataProvider('paths')]
+    public function testACollationThatAStatementNames(bool $passthrough): void
+    {
+        $sql = "SELECT 'ß' = 'ss' COLLATE utf8mb4_unicode_ci, 'a ' = 'a' COLLATE utf8mb4_bin, 'a ' = 'a' COLLATE utf8mb4_0900_bin, 'a' = 'a ' COLLATE latin2_bin,"
+            . " 'a ' = 'a' COLLATE latin1_nopad_bin, 'ß' = 'ss' COLLATE utf8mb4_spanish_ci, 'ñ' = 'n' COLLATE utf8mb4_spanish_ci, 'a ' = 'a' COLLATE utf8mb4_0900_ai_ci,"
+            . " 'É' = 'e' COLLATE UTF8MB4_GENERAL_CI, 'A' = 'a' COLLATE utf8mb4_bin";
+
+        self::assertSame([[1, 1, 0, 1, 0, 1, 0, 0, 1, 0]], self::rows($this->open($passthrough, true, true), $sql));
+        self::assertSame([[0, 0, 0, 0, 0, 0, 0, 0, 1, 0]], self::rows($this->open($passthrough, false, true), $sql));
+    }
+
+    /** Only migrateCollations() changes how the texts of a table compare: not the option, and not a change of the table. */
+    #[DataProvider('paths')]
+    public function testATableThatExistsKeepsItsCollations(bool $passthrough): void
+    {
+        $release = $this->open($passthrough, false);
+        $release->query(self::PEOPLE);
+        $release->query("INSERT INTO people (name, code, n) VALUES ('José', 'a', 1), ('jose', 'a ', 1)");
+        unset($release);
+
+        $mysql = $this->open($passthrough, true);
+        $mysql->query('CREATE TABLE tags (id INT PRIMARY KEY, name VARCHAR(40) COLLATE utf8mb4_unicode_ci, UNIQUE KEY (name))');
+        $mysql->query("INSERT INTO tags VALUES (1, 'José')");
+        $mysql->query('ALTER TABLE people ADD extra VARCHAR(9) COLLATE utf8mb4_general_ci');
+        $mysql->query('OPTIMIZE TABLE people');
+        self::assertSame(self::RELEASE + ['extra' => 'NOCASE'], Collations::columns($mysql->pdo(), 'people'));
+        $mysql->query('RENAME TABLE people TO folks');
+        self::assertSame(self::RELEASE + ['extra' => 'NOCASE'], Collations::columns($mysql->pdo(), 'folks'));
+        self::assertSame([[2]], self::rows($mysql, "SELECT id FROM folks WHERE name = 'JOSE'"));
+        // A new table is the one of the connection, also when it is made like another.
+        $mysql->query('CREATE TABLE copy LIKE folks');
+        self::assertSame(self::MYSQL + ['extra' => 'mysql_general_ci'], Collations::columns($mysql->pdo(), 'copy'));
+        unset($mysql);
+
+        $release = $this->open($passthrough, false);
+        $release->query('ALTER TABLE tags ADD extra VARCHAR(9) COLLATE utf8mb4_bin');
+        $release->query('ALTER TABLE tags RENAME TO labels');
+        self::assertSame(['name' => 'mysql_unicode_ci', 'extra' => 'RTRIM'], Collations::columns($release->pdo(), 'labels'));
+        self::assertSame([[1]], self::rows($release, "SELECT id FROM labels WHERE name = 'jose'"));
+        self::assertSame(1062, self::refused($release, "INSERT INTO labels VALUES (2, 'JOSE', NULL)")->errno);
+        $release->query('CREATE TABLE copy2 LIKE labels');
+        self::assertSame(['name' => 'NOCASE', 'extra' => 'BINARY'], Collations::columns($release->pdo(), 'copy2'));
+    }
+
+    #[DataProvider('paths')]
+    public function testATemporaryTableKeepsItsCollationsWhenItIsRenamed(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, true, true);
+        $engine->query('CREATE TEMPORARY TABLE one (name VARCHAR(9) COLLATE utf8mb4_unicode_ci)');
+        // Another one with its name, that is not temporary and is as the release writes it.
+        Collations::writing(false, static fn () => $engine->query('CREATE TABLE two (name VARCHAR(9) COLLATE utf8mb4_unicode_ci)'));
+        Collations::writing(false, static fn () => $engine->query('ALTER TABLE one RENAME TO two'));
+
+        self::assertSame(['name' => 'mysql_unicode_ci'], Collations::columns($engine->pdo(), 'two', true));
+        self::assertSame(['name' => 'NOCASE'], Collations::columns($engine->pdo(), 'two'));
+        self::assertTrue(Collations::style($engine->pdo(), 'two', true));
+        self::assertFalse(Collations::style($engine->pdo(), 'two'));
+    }
+
+    public function testOpeningADatabaseChangesNothing(): void
+    {
+        $release = $this->open(true, false);
+        $release->query(self::PEOPLE);
+        $release->query("INSERT INTO people (name, code, n) VALUES ('José', 'a', 1), ('jose', 'a ', 1)");
+        unset($release);
+        gc_collect_cycles();
+        $before = sha1_file($this->file);
+
+        $mysql = $this->open(true, true);
+        self::assertSame([[2]], self::rows($mysql, "SELECT id FROM people WHERE name = 'JOSE'"));
+        self::assertSame([[1], [2]], self::rows($mysql, 'SELECT id FROM people ORDER BY name, id'));
+        unset($mysql);
+        gc_collect_cycles();
+
+        self::assertSame($before, sha1_file($this->file));
+    }
+
+    #[DataProvider('paths')]
+    public function testMigratingGivesTheTablesTheCollationsOfMySqlAndBack(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, false);
+        $engine->query(self::PEOPLE);
+        $engine->query('CREATE TABLE pets (id INT PRIMARY KEY, owner INT NOT NULL, born DATE, CONSTRAINT owned FOREIGN KEY (owner) REFERENCES people (id))');
+        $engine->query("INSERT INTO people (name, code, n) VALUES ('José', 'a', 1), ('Peña', 'a ', 2), ('gone', NULL, 1), ('last', NULL, 1)");
+        $engine->query("INSERT INTO pets VALUES (1, 2, '2020-01-02')");
+        $engine->query('DELETE FROM people WHERE id = 4');
+        // Names with the quote that is written around them.
+        $engine->query('CREATE TABLE `the``odd` (`na``me` VARCHAR(9), UNIQUE KEY `k``1` (`na``me`)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci');
+        $engine->query("INSERT INTO `the``odd` VALUES ('Straße'), ('strasse')");
+
+        // A table with no column that changes stays.
+        self::assertSame(['people', 'the`odd'], $engine->migrateCollations());
+        self::assertSame([], $engine->migrateCollations());
+        self::assertSame(self::MYSQL, Collations::columns($engine->pdo(), 'people'));
+        self::assertSame(['na`me' => 'mysql_general_ci'], Collations::columns($engine->pdo(), 'the`odd'));
+        self::assertSame(1062, self::refused($engine, "INSERT INTO `the``odd` VALUES ('STRASE')")->errno);
+        self::assertSame([[1, 'José', 'a', 1], [2, 'Peña', 'a ', 2], [3, 'gone', null, 1]], self::rows($engine, 'SELECT * FROM people ORDER BY id'));
+        self::assertSame([[1], [2]], self::rows($engine, "SELECT id FROM people WHERE name IN ('jose', 'PENA') ORDER BY id"));
+        self::assertSame([[2]], self::rows($engine, "SELECT id FROM people WHERE code = 'a' AND n = 2"));
+        self::assertSame(1062, self::refused($engine, "INSERT INTO people (name) VALUES ('JOSE')")->errno);
+        // The indexes, the foreign keys and the next id are the ones it had.
+        self::assertSame(['people__name_ux', 'people__two'], $engine->pdo()->query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'people' ORDER BY name")->fetchAll(\PDO::FETCH_COLUMN));
+        self::assertSame(1452, self::refused($engine, "INSERT INTO pets VALUES (2, 9, '2020-01-02')")->errno);
+        self::assertSame(1451, self::refused($engine, 'DELETE FROM people WHERE id = 2')->errno);
+        self::assertSame(5, $engine->query("INSERT INTO people (name) VALUES ('new')")->insertId);
+
+        // Release 0.3.0 can read it again.
+        self::assertSame(['people', 'the`odd'], $engine->migrateCollations(false));
+        self::assertSame([], $engine->migrateCollations(false));
+        self::assertSame(self::RELEASE, Collations::columns($engine->pdo(), 'people'));
+        self::assertSame([], self::rows($engine, "SELECT id FROM people WHERE name = 'jose'"));
+        self::assertSame(6, $engine->query("INSERT INTO people (name, code, n) VALUES ('JOSE', 'a', 2)")->insertId);
+        self::assertCount(5, self::rows($engine, 'SELECT id FROM people'));
+    }
+
+    /** The rows are looked for before any table changes, in every key that would refuse one of them. */
+    #[DataProvider('paths')]
+    public function testMigratingStopsAtTwoRowsThatBecomeOneText(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, false);
+        $engine->query('CREATE TABLE a_first (id INT PRIMARY KEY, name VARCHAR(40))');
+        $engine->query(self::PEOPLE);
+        $engine->query('CREATE TABLE codes (Code VARCHAR(9) COLLATE utf8mb4_bin PRIMARY KEY, n INT, UNIQUE KEY (n))');
+        // A key with a NULL refuses nothing, nor does the same text with another number.
+        $engine->query("INSERT INTO people (name, code, n) VALUES ('José', 'a', 1), ('Peña', 'a ', 2), ('jose', NULL, 1), ('x', NULL, 1), ('y', 'a ', NULL), ('z', 'a', NULL), ('v', 'a', 2)");
+        $engine->query("INSERT INTO codes VALUES ('k', 1), ('k ', 2)");
+        $end = '. Change one of the two rows and migrate again. No table has changed.';
+
+        foreach ([
+            "Duplicate entry 'k' for key 'codes.PRIMARY': with the collations of MySQL it is the same text as 'k '" => 'DELETE FROM codes WHERE n = 2',
+            "Duplicate entry 'José' for key 'people.name_ux': with the collations of MySQL it is the same text as 'jose'" => "UPDATE people SET name = 'w' WHERE id = 3",
+            "Duplicate entry 'a -2' for key 'people.two': with the collations of MySQL it is the same text as 'a-2'" => 'UPDATE people SET n = 3 WHERE id = 7',
+        ] as $message => $fix) {
+            try {
+                $engine->migrateCollations();
+                self::fail($message);
+            } catch (QueryException $e) {
+                self::assertSame([$message . $end, 1062, '23000'], [$e->getMessage(), $e->errno, $e->sqlState]);
+            }
+            self::assertSame(['name' => 'NOCASE'], Collations::columns($engine->pdo(), 'a_first'));
+            self::assertSame(self::RELEASE, Collations::columns($engine->pdo(), 'people'));
+            self::assertSame(['Code' => 'BINARY'], Collations::columns($engine->pdo(), 'codes'));
+            self::assertCount(7, self::rows($engine, 'SELECT id FROM people'));
+            // Whoever owns the rows decides which one stays.
+            $engine->query($fix);
+        }
+
+        self::assertSame(['a_first', 'codes', 'people'], $engine->migrateCollations());
+        self::assertSame(self::MYSQL, Collations::columns($engine->pdo(), 'people'));
+        self::assertSame([['k', 1]], self::rows($engine, "SELECT * FROM codes WHERE code = 'k  '"));
+    }
+
+    /** A table is written again in a transaction of its own: the ones before it stay changed, and it stays as it was. */
+    #[DataProvider('paths')]
+    public function testATableThatCannotBeWrittenAgainStaysAsItWas(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, false);
+        $engine->query('CREATE TABLE a_first (id INT PRIMARY KEY, name VARCHAR(40) COLLATE utf8mb4_unicode_ci)');
+        // No key refuses the row, and this does once "José" is "jose".
+        $engine->query("CREATE TABLE people (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(40) COLLATE utf8mb4_unicode_ci NOT NULL, CONSTRAINT not_jose CHECK (name <> 'jose'))");
+        $engine->query("INSERT INTO people (name) VALUES ('José'), ('x')");
+        $definition = $engine->pdo()->query("SELECT sql FROM sqlite_master WHERE name = 'people'")->fetchColumn();
+        $engine->query('START TRANSACTION');
+        $engine->query("INSERT INTO a_first VALUES (1, 'kept')");
+
+        try {
+            $engine->migrateCollations();
+            self::fail('The check does not hold.');
+        } catch (QueryException $e) {
+            self::assertStringStartsWith("Table 'people' is as it was, with its collations: ", $e->getMessage());
+            self::assertStringEndsWith('CHECK constraint failed: not_jose', $e->getMessage());
+        }
+        self::assertSame($definition, $engine->pdo()->query("SELECT sql FROM sqlite_master WHERE name = 'people'")->fetchColumn());
+        self::assertSame([[1, 'José'], [2, 'x']], self::rows($engine, 'SELECT * FROM people'));
+        self::assertSame(['name' => 'mysql_unicode_ci'], Collations::columns($engine->pdo(), 'a_first'));
+        // As any statement that changes a table, it ended the transaction.
+        self::assertFalse($engine->inTransaction());
+        self::assertSame([[1, 'kept']], self::rows($engine, 'SELECT * FROM a_first'));
+        // Nothing is left of the way the tables were being written.
+        $engine->query('CREATE TABLE later (name VARCHAR(9) COLLATE utf8mb4_unicode_ci)');
+        self::assertSame(['name' => 'NOCASE'], Collations::columns($engine->pdo(), 'later'));
+        // Calling again goes on with the tables that are left.
+        $engine->query('DELETE FROM people WHERE id = 1');
+        self::assertSame(['later', 'people'], $engine->migrateCollations());
+        self::assertSame(['name' => 'mysql_unicode_ci'], Collations::columns($engine->pdo(), 'people'));
+    }
+
+    /** SQLite without the library, and release 0.3.0, do not have the collation: they say so and answer nothing. */
+    public function testAnotherProgramIsToldThatItDoesNotKnowTheCollation(): void
+    {
+        $engine = $this->open(true, true);
+        $engine->query(self::PEOPLE);
+        $engine->query("INSERT INTO people (name, code, n) VALUES ('José', 'a', 1)");
+        unset($engine);
+        gc_collect_cycles();
+
+        $plain = new \PDO('sqlite:' . $this->file);
+        $plain->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        self::assertSame([[1, 'José']], $plain->query('SELECT id, name FROM people WHERE id = 1')->fetchAll(\PDO::FETCH_NUM));
+        // Counting reads the index of the names, which is the smallest.
+        foreach (["SELECT id FROM people WHERE name = 'José'", 'SELECT id FROM people ORDER BY name', "INSERT INTO people (name) VALUES ('x')", "UPDATE people SET name = 'x'", 'SELECT COUNT(*) FROM people', 'PRAGMA integrity_check'] as $sql) {
+            try {
+                $plain->query($sql);
+                self::fail($sql);
+            } catch (\PDOException $e) {
+                self::assertStringEndsWith('no such collation sequence: mysql_unicode_ci', $e->getMessage(), $sql);
+            }
+        }
+        // A column with RTRIM is of SQLite.
+        self::assertSame([[1]], $plain->query("SELECT id FROM people WHERE code = 'a  '")->fetchAll(\PDO::FETCH_NUM));
+    }
+}

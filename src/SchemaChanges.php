@@ -360,7 +360,8 @@ final class SchemaChanges
         $definition = self::definition($translator, $from);
         $own = self::foreignKeys($definition, $from, $to);
 
-        $translator->query('CREATE TABLE `' . $to . '`' . self::body($definition));
+        // With the collations that it has, and not the ones that this connection gives to a new table.
+        Collations::writing(Collations::style($this->pdo, $from), static fn () => $translator->query('CREATE TABLE `' . $to . '`' . self::body($definition)));
         try {
             $this->pdo->exec('INSERT INTO `' . $to . '` SELECT * FROM `' . $from . '`');
         } catch (\PDOException $e) {
@@ -386,7 +387,8 @@ final class SchemaChanges
         if ($this->exists($to, true)) {
             throw new QueryException("Table '" . $to . "' already exists", '42S01', 1050);
         }
-        $translator->query('CREATE TEMPORARY TABLE ' . self::quote($to) . self::body(self::definition($translator, $from)));
+        $create = 'CREATE TEMPORARY TABLE ' . self::quote($to) . self::body(self::definition($translator, $from));
+        Collations::writing(Collations::style($this->pdo, $from, true), static fn () => $translator->query($create));
         $this->pdo->exec('INSERT INTO temp.' . self::quote($to) . ' SELECT * FROM temp.' . self::quote($from));
         $translator->query('DROP TEMPORARY TABLE ' . self::quote($from));
 

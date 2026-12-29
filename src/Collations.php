@@ -8,6 +8,10 @@ namespace MysqlSqliteBridge;
  * Gives SQLite the collations of MySQL, so that "COLLATE utf8mb4_bin" is valid on both execution paths: the common ones
  * at once, and any other when SQLite asks for it, for a statement or for the definition of a table.
  *
+ * A text column can also have a collation with a name of this library, "mysql_unicode_ci", which compares the keys
+ * that a table of collations/ gives to two texts. The tables come from WEIGHT_STRING() of MySQL 8.4, so the answer is
+ * the one of MySQL and the same in every PHP. See docs/adr/0006-give-text-columns-their-collation-on-request.md.
+ *
  * ponytail: a collation of a language that is not in LETTERS sorts like utf8mb4_0900_ai_ci. Add its letters there.
  */
 final class Collations
@@ -35,6 +39,12 @@ final class Collations
         . '|latin1_(?:danish|german1|german2|spanish|swedish)_(?:nopad_)?ci|(?:latin2|cp1250)_(?:croatian_(?:nopad_)?ci|czech_cs)|latin2_hungarian_(?:nopad_)?ci'
         . '|latin5_turkish_(?:nopad_)?ci|latin7_estonian_cs|cp1250_polish_(?:nopad_)?ci|cp1251_(?:bulgarian|ukrainian)_(?:nopad_)?ci|cp1257_lithuanian_(?:nopad_)?ci)';
 
+    /** The collations of MySQL that have a table of keys in collations/, and the family that each one is there. */
+    private const FAMILIES = [
+        'utf8mb4_unicode_ci' => 'unicode_ci', 'utf8mb4_unicode_520_ci' => 'unicode_520_ci', 'utf8mb4_general_ci' => 'general_ci',
+        'utf8mb4_spanish_ci' => 'spanish_ci', 'utf8mb4_0900_ai_ci' => '0900_ai_ci',
+    ];
+
     /** How many texts each collation remembers, and how long they may be. */
     private const REMEMBERED = 10000;
     private const LONGEST = 200;
@@ -50,13 +60,232 @@ final class Collations
         '~_(?:danish|da)_~' => ['ä' => 'z' . self::LAST . '1', 'æ' => 'z' . self::LAST . '1', 'ö' => 'z' . self::LAST . '2', 'ø' => 'z' . self::LAST . '2', 'å' => 'z' . self::LAST . '3', 'ü' => 'y'],
     ];
 
-    public static function register(\PDO $pdo): void
+    /** @var \WeakMap<\PDO, true>|null The connections that asked for the collations of MySQL in the tables they create. */
+    private static ?\WeakMap $asked = null;
+
+    /** While a table is written again: what its text columns get, whatever the connection asked. */
+    private static ?bool $forced = null;
+
+    /** @var array<string, array{array<string, string>, bool, string|null, bool}> The table of each family, read once. */
+    private static array $tables = [];
+
+    /**
+     * @var array<string, array{array<string, string>, bool, bool}> What the name of a collation says, read once: every
+     *                                                             connection registers the same names.
+     */
+    private static array $named = [];
+
+    /**
+     * @param bool $mysql Whether the tables that this connection creates get the collations of MySQL: see mysql().
+     *                    A collation that a statement names is then the one of MySQL too: see comparison().
+     */
+    public static function register(\PDO $pdo, bool $mysql = false): void
     {
         foreach (self::COMMON as $name) {
-            self::define($pdo, $name, self::comparison($name));
+            self::define($pdo, $name, self::comparison($name, $mysql));
         }
         // The one that this library writes.
         self::define($pdo, 'mysql_fold', static fn (string $a, string $b): int => strcmp((string) Accents::fold($a), (string) Accents::fold($b)));
+        // The ones of the columns. Every connection has them, because any file may have such a column.
+        foreach (self::FAMILIES as $family) {
+            self::define($pdo, 'mysql_' . $family, self::exact($family));
+        }
+        if ($mysql) {
+            self::$asked ??= new \WeakMap();
+            self::$asked[$pdo] = true;
+        }
+    }
+
+    /**
+     * What the translator writes after the type of a text column, for its collation in MySQL, which the translator
+     * gives in lower case.
+     *
+     * Release 0.3.0 writes NOCASE, or BINARY for a "_bin" collation. With the collations of MySQL, a collation that
+     * has a table of keys is "mysql_" and its family, and a "_bin" one that pads is RTRIM of SQLite.
+     *
+     * @param bool $mysql What mysql() says of the table.
+     */
+    public static function column(bool $mysql, string $collation): string
+    {
+        return match (true) {
+            $mysql && isset(self::FAMILIES[$collation]) => ' COLLATE mysql_' . self::FAMILIES[$collation],
+            $mysql && self::pads($collation) => ' COLLATE RTRIM',
+            str_ends_with($collation, '_bin') => ' COLLATE BINARY',
+            default => ' COLLATE NOCASE',
+        };
+    }
+
+    /**
+     * Whether the text columns of a table that is about to be written get the collations of MySQL. A table that
+     * exists stays as it is when it is altered, so that only Engine::migrateCollations() changes how its texts
+     * compare. A new one is what the connection asked for, and needs no look at the file.
+     *
+     * ponytail: a table is known by its columns, so one that was created with the collations of MySQL and has no
+     * column with a table of keys counts as one of the release. Keep a mark in the file if that ever matters.
+     *
+     * @param string|null $table The table that is written again, or null for a new one.
+     */
+    public static function mysql(\PDO $pdo, bool $temporary, ?string $table): bool
+    {
+        return self::$forced ?? ($table === null ? null : self::style($pdo, $table, $temporary)) ?? isset(self::$asked[$pdo]);
+    }
+
+    /** Whether a "_bin" collation takes "a " for "a". The ones of MySQL do, but utf8mb4_0900_bin; MariaDB says "nopad". */
+    private static function pads(string $collation): bool
+    {
+        return preg_match('~^(?!.*_(?:0900|nopad)_)\w+_bin$~D', $collation) === 1;
+    }
+
+    /**
+     * How the text columns of a table are written: true with the collations of MySQL, false as release 0.3.0 writes
+     * them, and null when no column tells or there is no such table.
+     */
+    public static function style(\PDO $pdo, string $table, bool $temporary = false): ?bool
+    {
+        $collations = self::columns($pdo, $table, $temporary);
+
+        return $collations === [] ? null : array_diff($collations, ['NOCASE', 'BINARY']) !== [];
+    }
+
+    /**
+     * The collation that each text column of a table has in SQLite, by the name of the column as the translator wrote
+     * it, which is the one of information_schema. It is in the definition that SQLite keeps.
+     *
+     * @return array<string, string>
+     */
+    public static function columns(\PDO $pdo, string $table, bool $temporary = false): array
+    {
+        $definition = $pdo->query('SELECT sql FROM ' . ($temporary ? 'sqlite_temp_master' : 'sqlite_master') . " WHERE type = 'table' AND name = " . $pdo->quote($table) . ' COLLATE NOCASE')->fetchColumn();
+        preg_match_all('~^\s*([`"])((?:(?!\1).|\1\1)+)\1\s+TEXT\s+COLLATE\s+(\w+)~m', (string) $definition, $columns, PREG_SET_ORDER);
+        $collations = [];
+        // A name has the quote that is around it twice.
+        foreach ($columns as [, $quote, $name, $collation]) {
+            $collations[str_replace($quote . $quote, $quote, $name)] = $collation;
+        }
+
+        return $collations;
+    }
+
+    /**
+     * Runs $work with the text columns of every table it creates written one way, whatever the connection asked and
+     * whatever the table was: see mysql(). Null changes nothing.
+     *
+     * @template T
+     *
+     * @param callable(): T $work
+     *
+     * @return T
+     */
+    public static function writing(?bool $mysql, callable $work): mixed
+    {
+        [$before, self::$forced] = [self::$forced, $mysql ?? self::$forced];
+        try {
+            return $work();
+        } finally {
+            self::$forced = $before;
+        }
+    }
+
+    /**
+     * The key of a text for a family of collations/: two texts are one for the collation when their keys are the same
+     * bytes. A key is made one character at a time.
+     *
+     * @return \Closure(string): string
+     */
+    public static function keyOf(string $family): \Closure
+    {
+        [$keys, $pad, $astral, $hangul] = self::table($family);
+        // One call for each character that is not printable ASCII: strtr() with the whole table reads all of it every time.
+        $replace = static function (array $match) use ($keys, $astral, $hangul): string {
+            $character = $match[0];
+            if ($astral !== null && strlen($character) === 4) {
+                return $astral;
+            }
+            if ($hangul && strlen($character) === 3 && $character >= "\u{AC00}" && $character <= "\u{D7A3}") {
+                // The key of a syllable is its letters.
+                $syllable = mb_ord($character, 'UTF-8') - 0xAC00;
+
+                return mb_chr(0x1100 + intdiv($syllable, 588), 'UTF-8') . mb_chr(0x1161 + intdiv($syllable % 588, 28), 'UTF-8')
+                    . ($syllable % 28 === 0 ? '' : mb_chr(0x11A7 + $syllable % 28, 'UTF-8'));
+            }
+
+            return $keys[$character] ?? $character;
+        };
+
+        return static function (string $text) use ($pad, $replace): string {
+            if (preg_match('#[^\x20-\x7e]#', $text) === 1) {
+                $text = (string) preg_replace_callback('#[\xC2-\xF4][\x80-\xBF]{1,3}|[\x00-\x1F\x7F]#', $replace, $text);
+            }
+            // Not strtolower(), which read the locale until PHP 8.2.
+            $text = strtr($text, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz');
+
+            return $pad ? rtrim($text, ' ') : $text;
+        };
+    }
+
+    /**
+     * A table of collations/: the key of each character that is not its own key, whether the spaces at the end of a
+     * text count for nothing, the key of every character outside the first plane if they share one, and whether the
+     * key of a syllable of Hangul is its letters. A table may only have what differs from another one, its base.
+     *
+     * @return array{array<string, string>, bool, string|null, bool}
+     */
+    private static function table(string $family): array
+    {
+        if (!isset(self::$tables[$family])) {
+            $table = require __DIR__ . '/collations/' . $family . '.php';
+            $keys = $table['base'] === null ? [] : self::table($table['base'])[0];
+            foreach (json_decode($table['classes'], true, flags: JSON_THROW_ON_ERROR) as $key => $characters) {
+                foreach (mb_str_split($characters, 1, 'UTF-8') as $character) {
+                    $keys[$character] = (string) $key;
+                }
+            }
+            self::$tables[$family] = [$keys, $table['pad'], $table['astral'], $table['hangul']];
+        }
+
+        return self::$tables[$family];
+    }
+
+    /** @return \Closure(string, string): int The comparison of a "mysql_" collation. It reads the table at the first two texts. */
+    private static function exact(string $family): \Closure
+    {
+        $key = null;
+
+        return static function (string $a, string $b) use ($family, &$key): int {
+            if ($a === $b) {
+                return 0;
+            }
+            $key ??= self::remembered(self::keyOf($family));
+
+            return strcmp($key($a), $key($b));
+        };
+    }
+
+    /**
+     * To sort 10,000 rows, each text is compared more than ten times, so its key is made once.
+     *
+     * @param \Closure(string): string $make
+     *
+     * @return \Closure(string): string
+     */
+    private static function remembered(\Closure $make): \Closure
+    {
+        $keys = [];
+
+        return static function (string $text) use ($make, &$keys): string {
+            if (isset($keys[$text])) {
+                return $keys[$text];
+            }
+            $key = $make($text);
+            if (strlen($text) <= self::LONGEST) {
+                if (count($keys) >= self::REMEMBERED) {
+                    $keys = [];
+                }
+                $keys[$text] = $key;
+            }
+
+            return $key;
+        };
     }
 
     /**
@@ -71,7 +300,7 @@ final class Collations
             return false;
         }
         $known[$name = strtolower($missing[1])] = true;
-        self::define($pdo, $name, self::comparison($name));
+        self::define($pdo, $name, self::comparison($name, isset(self::$asked[$pdo])));
 
         return true;
     }
@@ -120,37 +349,36 @@ final class Collations
         }
     }
 
-    /** @return callable(string, string): int */
-    private static function comparison(string $name): callable
+    /**
+     * What a collation of MySQL is when a statement names it. A column never has one of these names, so no index
+     * depends on them, and a connection that asked for the collations of MySQL can have them as MySQL does: the keys
+     * of collations/, and a "_bin" one without the spaces at the end.
+     *
+     * @return callable(string, string): int
+     */
+    private static function comparison(string $name, bool $mysql = false): callable
     {
-        if (str_ends_with($name, '_bin')) {
-            return strcmp(...);
+        if ($mysql && isset(self::FAMILIES[$name])) {
+            return self::exact(self::FAMILIES[$name]);
         }
-        $letters = self::letters($name);
-        $case = preg_match('~_cs(?:_ks)?$~D', $name) === 1;
-        $accents = $case || self::mindsAccents($name);
-
-        // To sort 10,000 rows, each text is compared more than ten times.
-        $keys = [];
-        $key = static function (string $text) use ($letters, &$keys): string {
-            if (isset($keys[$text])) {
-                return $keys[$text];
-            }
-            $key = self::key($text, $letters);
-            if (strlen($text) <= self::LONGEST) {
-                if (count($keys) >= self::REMEMBERED) {
-                    $keys = [];
-                }
-                $keys[$text] = $key;
-            }
-
-            return $key;
-        };
+        if (str_ends_with($name, '_bin')) {
+            return $mysql && self::pads($name) ? static fn (string $a, string $b): int => strcmp(rtrim($a, ' '), rtrim($b, ' ')) : strcmp(...);
+        }
+        [$letters, $case, $accents] = self::$named[$name] ??= self::named($name);
+        $key = self::remembered(static fn (string $text): string => self::key($text, $letters));
 
         // The letters first. Then the accents, and last the case, with the small letters before the capitals.
         return static fn (string $a, string $b): int => $a === $b ? 0 : (strcmp($key($a), $key($b))
             ?: ($accents ? strcmp(mb_strtolower($a, 'UTF-8'), mb_strtolower($b, 'UTF-8')) : 0)
             ?: ($case ? strcmp($b, $a) : 0));
+    }
+
+    /** @return array{array<string, string>, bool, bool} The letters of its language, and whether it minds the case and the accents. */
+    private static function named(string $name): array
+    {
+        $case = preg_match('~_cs(?:_ks)?$~D', $name) === 1;
+
+        return [self::letters($name), $case, $case || self::mindsAccents($name)];
     }
 
     /** Whether a collation that does not mind the case tells "a" from "á". This one of latin1 does not say it. */

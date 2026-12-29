@@ -79,10 +79,12 @@ final class Engine
     /**
      * Open a SQLite database file and prepare it for MySQL statements.
      *
-     * @param array{translator?: string, database?: string, mysql_version?: int, pragmas?: list<string>,
+     * @param array{translator?: string, database?: string, mysql_version?: int, pragmas?: list<string>, mysql_collations?: bool,
      *              passthrough?: bool, sql_mode?: string|null, variables?: array<string, string|int>} $options
      *        "translator" is the path of the translator's load.php; by default, translator/load.php next to src/.
      *        "mysql_version" is the version to emulate, as an integer (80400 is 8.4.0).
+     *        "mysql_collations" gives the text columns of the tables that this connection creates the collation that
+     *        they have in MySQL, and not NOCASE: see Collations::mysql() and migrateCollations().
      */
     public static function open(string $path, array $options = []): self
     {
@@ -104,7 +106,8 @@ final class Engine
         }
         // The translator turns this on when it starts; statements that run before that need it too.
         $pdo->exec('PRAGMA foreign_keys = ON');
-        Collations::register($pdo);
+        // An application may read its options from an INI file, where everything is a text.
+        Collations::register($pdo, (bool) ($options['mysql_collations'] ?? false));
         Functions::register($pdo);
 
         $factory = static function (\PDO $pdo) use ($loader, $path, $database, $version): \WP_MySQL_On_SQLite {
@@ -364,6 +367,72 @@ final class Engine
     public function pdo(): \PDO
     {
         return $this->pdo;
+    }
+
+    /**
+     * Writes again the tables whose text columns do not have the collations that "mysql_collations" gives to a new
+     * table, so that they have them; or, with false, the ones of release 0.3.0 again, which that release can read.
+     * Nothing else changes the collations of a table that exists: not opening the database, nor ALTER TABLE.
+     *
+     * The collations of MySQL take for one text what NOCASE and BINARY take for two, such as "José" and "jose", or
+     * "a" and "a ". So the rows that a unique or primary key would refuse are looked for first, without the index.
+     * Each table is then written again in a transaction of its own, and one that fails stays as it was. As any
+     * statement that changes a table, this ends the transaction that is open.
+     *
+     * @return list<string> The tables that changed.
+     *
+     * @throws QueryException With number 1062, the table, the key and the two texts, when two rows would be one for
+     *                        a key. No table has changed then.
+     */
+    public function migrateCollations(bool $mysql = true): array
+    {
+        $tables = $collations = $keys = [];
+        $columns = 'SELECT TABLE_NAME, COLUMN_NAME, COLLATION_NAME FROM information_schema.columns WHERE TABLE_SCHEMA = DATABASE() AND COLLATION_NAME IS NOT NULL ORDER BY TABLE_NAME';
+        foreach ($this->query($columns)->rows as [$table, $column, $collation]) {
+            $collations[$table] ??= Collations::columns($this->pdo, $table);
+            $wanted = Collations::column($mysql, $collation);
+            if (isset($collations[$table][$column]) && ' COLLATE ' . $collations[$table][$column] !== $wanted) {
+                $tables[$table][$column] = $wanted;
+            }
+        }
+        // The collations of the release never take for one text what the ones of MySQL take for two.
+        $unique = 'SELECT TABLE_NAME, INDEX_NAME, COLUMN_NAME FROM information_schema.statistics WHERE TABLE_SCHEMA = DATABASE() AND NON_UNIQUE = 0 ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX';
+        foreach ($mysql ? $this->query($unique)->rows : [] as [$table, $key, $column]) {
+            $keys[$table][$key][] = $column;
+        }
+        foreach ($tables as $table => $changed) {
+            foreach ($keys[$table] ?? [] as $key => $columns) {
+                $names = array_map(self::name(...), $columns);
+                $compared = array_map(static fn (string $name, string $column): string => $name . ($changed[$column] ?? ''), $names, $columns);
+                // A key with a NULL refuses no row.
+                $pair = $compared === $names ? false : $this->pdo->query(
+                    'SELECT MIN(rowid), MAX(rowid) FROM ' . self::name($table) . ' WHERE ' . implode(' IS NOT NULL AND ', $names) . ' IS NOT NULL'
+                    . ' GROUP BY ' . implode(', ', $compared) . ' HAVING COUNT(*) > 1 LIMIT 1',
+                )->fetch(\PDO::FETCH_NUM);
+                if ($pair !== false) {
+                    [$one, $other] = array_map(fn (int $row): string => "'" . implode('-', $this->pdo->query(
+                        'SELECT ' . implode(', ', $names) . ' FROM ' . self::name($table) . ' WHERE rowid = ' . $row,
+                    )->fetch(\PDO::FETCH_NUM)) . "'", $pair);
+
+                    throw new QueryException('Duplicate entry ' . $one . " for key '" . $table . '.' . $key . "': with the collations of MySQL it is the same text as "
+                        . $other . '. Change one of the two rows and migrate again. No table has changed.', '23000', 1062);
+                }
+            }
+        }
+        foreach (array_keys($tables) as $table) {
+            foreach (Collations::writing($mysql, fn (): Result => $this->query('OPTIMIZE TABLE ' . self::name($table)))->rows as [, , $type, $text]) {
+                if ($type === 'Error') {
+                    throw new QueryException("Table '" . $table . "' is as it was, with its collations: " . $text);
+                }
+            }
+        }
+
+        return array_keys($tables);
+    }
+
+    private static function name(string $name): string
+    {
+        return '`' . str_replace('`', '``', $name) . '`';
     }
 
     public function inTransaction(): bool

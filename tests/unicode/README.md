@@ -5,8 +5,9 @@ The scripts behind [the experiment](../../docs/experiments/unicode-comparison.md
 joins, `GROUP BY`, `DISTINCT`, `UNION` and unique keys on a text column could follow the MySQL collation of the
 column.
 
-Nothing here changes the library, and PHPUnit does not run any of it: no file is a test case. The scripts need no
-Composer package. Each one says in its first comment how to run it.
+The library loads nothing from here, and no file is a test case. `pack.php` writes the tables of keys that the
+library ships, `src/collations`, from the ones of `keys/`, and `tests/CollationsTest.php` checks them with the
+texts of `lib.php`. The scripts need no Composer package. Each one says in its first comment how to run it.
 
 ## Strategies
 
@@ -40,7 +41,9 @@ the PHP that runs it. The other key, `mb`, is the folding of the release.
 | `persist.php cross` | a database written by one PHP and read by another | two PHP, as 8.3 and 8.4 |
 | `persist.php plain` | a database of each strategy opened by `sqlite3`, by PDO alone and by the release | `sqlite3` |
 | `existing.php` | what each strategy does with a database of the release, and how long it takes | a quiet machine |
-| `wasm.mjs` | runs `bench.php`, `digest.php` or `existing.php` in PHP-WASM | Node and `@php-wasm/node` |
+| `pack.php` | writes `src/collations` from `keys/`: what each table has that the one it starts from has not | nothing |
+| `connect.php` | what a connection that never uses the collations pays for having them, in two checkouts | a quiet machine |
+| `wasm.mjs` | runs `bench.php`, `digest.php`, `existing.php` or `connect.php` in PHP-WASM | Node and `@php-wasm/node` |
 
 ```bash
 php tests/unicode/correctness.php templates
@@ -52,7 +55,9 @@ php tests/unicode/report.php native.jsonl wasm.jsonl
 php8.4 tests/unicode/persist.php cross "$(command -v php8.3)"
 php tests/unicode/persist.php plain
 php tests/unicode/existing.php
+php tests/unicode/pack.php
+php tests/unicode/connect.php
 ```
 
-`rounds.php` and `existing.php` measure time: run one at a time, and not on a machine that is doing something else.
+`rounds.php`, `existing.php` and `connect.php` measure time: run one at a time, and not on a machine that is doing something else.
 `weights.php` and `corpus.php` create and drop a database of their own, `bridge_unicode` and `bridge_unicode_corpus`.

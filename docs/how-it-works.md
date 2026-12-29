@@ -12,6 +12,7 @@ The mysqli adapter records errors on the connection and returns `false`.
 | `sql_mode` | Requested SQL modes within the range the library emulates |
 | `variables` | Values for `SHOW VARIABLES` and `@@name` |
 | `pragmas` | SQLite PRAGMAs to apply at connection setup |
+| `mysql_collations` | Set to `true` to give the text columns of new tables [the collation they have in MySQL](#the-collations-of-mysql) |
 | `passthrough` | Set to `false` to disable direct execution when checking translation |
 | `translator` | Loader path, normally the bundled `translator/load.php` |
 
@@ -45,3 +46,55 @@ For file databases the library collects SQLite statistics when a connection
 closes after the file reaches 1 MB and again when it doubles. It avoids waiting
 for another writer. See [known differences](known-differences.md) before relying
 on server-specific behavior.
+
+## The collations of MySQL
+
+A text column is `TEXT COLLATE NOCASE` in the SQLite file, and `NOCASE` only takes `a` and `A` for the same
+letter: `name = 'jose'` does not find `José`, and a unique key takes both. With `'mysql_collations' => true`, a
+table that the connection creates gets, for each text column, a collation that compares as the one the column
+has in MySQL:
+
+| Collation of the column in MySQL | In the SQLite file |
+|---|---|
+| `utf8mb4_unicode_ci`, `utf8mb4_unicode_520_ci`, `utf8mb4_general_ci`, `utf8mb4_spanish_ci`, `utf8mb4_0900_ai_ci` | `COLLATE mysql_unicode_ci` and so on: a comparator in PHP, with the keys that `WEIGHT_STRING()` of MySQL 8.4 gives to every character |
+| One that ends in `_bin` and ignores the spaces at the end, such as `utf8mb4_bin` | `COLLATE RTRIM`, which is SQLite's own |
+| Any other one, such as `utf8mb4_0900_bin`, `utf8mb3_unicode_ci` or `latin1_swedish_ci` | What it is without the option: `BINARY` when it ends in `_bin`, `NOCASE` when it does not |
+
+`=`, `<>`, `IN`, joins, `GROUP BY`, `DISTINCT`, `UNION` and the unique and primary keys of such a column follow
+that collation, with no change in the statement: `name = 'jose'` finds `José` and `jose `, and the unique key
+refuses them with error 1062. A collation that a statement names, as in `name COLLATE utf8mb4_bin = 'x'`, is
+compared as MySQL does on a connection with the option. `SHOW CREATE TABLE` and `information_schema` give the
+names of MySQL, with and without it. [Known differences](known-differences.md) lists what the option does not
+change, and [decision record 6](adr/0006-give-text-columns-their-collation-on-request.md) says why it is not the
+default: every comparison of two texts of such a column is a call of PHP.
+
+The option only decides how a table is created:
+
+- A table keeps the collations that it was created with. Opening a database changes nothing in it, and
+  `ALTER TABLE`, `OPTIMIZE TABLE` and `RENAME TABLE` write a table again with the kind of collations that it had,
+  whatever the option of the connection. `CREATE TABLE … LIKE` and `CREATE TABLE … SELECT` create a table, so
+  they follow the option. A database can have tables of both kinds.
+- Every connection has the comparators, with or without the option, so any connection of this library reads and
+  writes a table of either kind.
+- Another program does not have them. `sqlite3`, PDO alone and release 0.3.0 of this library can read such a
+  table by its id, but anything that compares or writes one of its texts fails with
+  `no such collation sequence: mysql_unicode_ci`. Nothing is read or written wrong without an error.
+
+`$engine->migrateCollations()` gives these collations to the tables that do not have them, and returns their
+names. `$engine->migrateCollations(false)` gives every table the collations of release 0.3.0 again, which is the
+way back for a file that such a program has to open.
+
+- It first looks, without using an index, for two rows that a unique or primary key would now take for the same
+  one. If there are any, it changes nothing and throws a `QueryException` with number 1062 and the table, the key
+  and the two texts: `Duplicate entry 'José' for key 'people.name_ux': with the collations of MySQL it is the same
+  text as 'jose'. Change one of the two rows and migrate again. No table has changed.` Which row stays is for the
+  application to decide. Going back needs no such search: the collations of the release never take for one text
+  what the ones of MySQL take for two.
+- Then each table is written again in a transaction of its own, with its rows, its indexes and its next
+  `AUTO_INCREMENT` id. A table that cannot be written again stays as it was and the call throws; the tables
+  before it stay migrated, and calling again goes on with the rest.
+- As any statement that changes a table, it ends the transaction that is open. The file keeps the pages of the
+  old tables until a `VACUUM`.
+
+The keys are in `src/collations`, 75 KB for the five collations, and one is read when a connection first compares
+two different texts with it. They are the same in every PHP: they do not come from mbstring.

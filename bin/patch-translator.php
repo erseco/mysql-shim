@@ -21,12 +21,15 @@ const TRANSLATOR_NOTICE = "<?php\n// Changed by the authors of MySQL SQLite Brid
 const TRANSLATOR_PATCHES = [
     // Upstream creates every text column case-insensitive ("@TODO: Respect the actual
     // column and index collation"). A column declared with a binary collation must
-    // compare, and be unique, byte by byte.
+    // compare, and be unique, byte by byte; and a connection may ask for the collations
+    // of MySQL in its tables. Collations::column() says what each column gets, and
+    // Collations::mysql(), once for a table, whether it has them.
     'binary-column-collation' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\tif ( 'TEXT' === \$type ) {\n\t\t\t\t\$query .= ' COLLATE NOCASE';\n\t\t\t}\n",
         'to' => "\t\t\tif ( 'TEXT' === \$type ) {\n\t\t\t\t// mysql-sqlite-bridge: binary-column-collation.\n"
-            . "\t\t\t\t\$query .= '_bin' === substr( (string) ( \$column['COLLATION_NAME'] ?? '' ), -4 ) ? ' COLLATE BINARY' : ' COLLATE NOCASE';\n\t\t\t}\n",
+            . "\t\t\t\t\$mysql_collations ??= \\MysqlSqliteBridge\\Collations::mysql( \$this->connection->get_pdo(), \$table_is_temporary, null === \$new_table_name ? null : \$table_name );\n"
+            . "\t\t\t\t\$query .= \\MysqlSqliteBridge\\Collations::column( \$mysql_collations, (string) ( \$column['COLLATION_NAME'] ?? '' ) );\n\t\t\t}\n",
     ],
     // Upstream forgets the foreign keys and the checks of a table it drops ("@TODO: RESTRICT
     // vs. CASCADE"). Their names stay taken, so the same table cannot be created again.
