@@ -1,0 +1,42 @@
+name: Bridge demo
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', 'src/**', 'translator/**', 'autoload.php', 'docs/performance.svg', '.github/workflows/pages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: bridge-pages
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          echo '{"private":true}' > package.json
+          npm install --no-audit --no-fund @php-wasm/web@3.1.72 @php-wasm/universal@3.1.72 esbuild@0.28.2 playwright@1.66.1
+          node build.mjs
+          npx playwright install chromium --only-shell
+          python3 -m http.server 8765 --directory dist &
+          node smoke.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deploy
