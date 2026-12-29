@@ -75,6 +75,14 @@ echo $result->fetch_assoc()['title']; // The Odyssey
 It has the part of `mysqli` that Moodle and FacturaScripts use. As with reporting off, a statement that
 fails returns `false`, and the reason is in `error`, `errno` and `sqlstate`.
 
+When the application itself writes `new mysqli(…)`, load `mysqli.php` before it, in a PHP without the
+`mysqli` extension. It defines the global class, and the host is then the path of the SQLite file:
+
+```ini
+; php.ini
+auto_prepend_file = /path/to/vendor/erseco/mysql-sqlite-bridge/mysqli.php
+```
+
 ### With Doctrine DBAL 2
 
 ```php
@@ -111,7 +119,7 @@ Put the files of the package, or of the ZIP of a release, in the file system of 
 |---|---|
 | [Moodle Playground](https://github.com/ateeducacion/moodle-playground) | Moodle's own MySQL driver on `Mysqli\Connection`, in the browser |
 | [Omeka S Playground](https://github.com/ateeducacion/omeka-s-playground) | The Doctrine driver, in the browser |
-| [FacturaScripts Playground](https://github.com/erseco/facturascripts-playground) | A `mysqli` class, in the browser |
+| [FacturaScripts Playground](https://github.com/erseco/facturascripts-playground) | The global `mysqli` class, in the browser |
 | [Alpine Omeka S](https://github.com/erseco/alpine-omeka-s) | The Doctrine driver, for a container without a database service |
 
 ## How it works

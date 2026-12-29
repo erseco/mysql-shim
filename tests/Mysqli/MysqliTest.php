@@ -1,0 +1,222 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MysqlSqliteBridge\Tests\Mysqli;
+
+use MysqlSqliteBridge\Mysqli\Mysqli;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * A long statement is run in batches, and must do what MySQL does with it whole.
+ */
+final class MysqliTest extends TestCase
+{
+    private const UPSERT = 'ON DUPLICATE KEY UPDATE c = 2';
+
+    private static function connection(): Mysqli
+    {
+        $db = new Mysqli(':memory:', 'nobody', 'nothing', 'fs', 3306);
+        self::script($db, 'CREATE TABLE t (a INTEGER NOT NULL AUTO_INCREMENT, b VARCHAR(50), c DOUBLE, PRIMARY KEY (a)) ENGINE=InnoDB');
+        self::assertSame('', $db->error);
+
+        return $db;
+    }
+
+    /** How MysqlEngine::exec() of FacturaScripts runs a script. */
+    private static function script(Mysqli $db, string $sql): bool
+    {
+        if ($db->multi_query($sql)) {
+            while ($db->more_results() && $db->next_result());
+        }
+
+        return $db->errno === 0;
+    }
+
+    private static function value(Mysqli $db, string $expression, string $from = ''): string
+    {
+        return (string) $db->query("SELECT $expression AS v $from")->fetch_assoc()['v'];
+    }
+
+    /** Rows with what separates rows, inside a text. */
+    private static function rows(int $count): string
+    {
+        return implode(',', array_map(static fn (int $i): string => "($i,'a),(b;''x\\'y\\\\$i',-1.5)", range(1, $count)));
+    }
+
+    /** @return list<string> */
+    private static function batches(string $sql): array
+    {
+        return (new \ReflectionMethod(Mysqli::class, 'batches'))->invoke(null, $sql);
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function longInserts(): iterable
+    {
+        foreach (['INSERT INTO t (`a`,`b`,`c`) VALUES', 'INSERT INTO `t` VALUES', 'insert ignore into t values'] as $head) {
+            foreach (['', self::UPSERT] as $tail) {
+                yield "$head … $tail" => [$head, $tail];
+            }
+        }
+    }
+
+    #[DataProvider('longInserts')]
+    public function testABatchIsTheSameStatementWithSomeOfTheRows(string $head, string $tail): void
+    {
+        $rows = self::rows(4000);
+        $batches = self::batches(rtrim("$head $rows $tail"));
+
+        self::assertCount((int) ceil(strlen($rows) / 32768), $batches);
+        $joined = [];
+        foreach ($batches as $batch) {
+            self::assertStringStartsWith("$head (", $batch);
+            self::assertTrue(str_ends_with($batch, $tail));
+            self::assertLessThan(32768 + 200, strlen($batch));
+            $joined[] = trim(substr($batch, strlen($head), strlen($batch) - strlen($head) - strlen($tail)));
+        }
+        self::assertSame($rows, implode(',', $joined));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function wholeStatements(): iterable
+    {
+        yield 'a short one' => ['INSERT INTO t VALUES (1,2,3),(4,5,6)'];
+        yield 'an expression in a row' => ['INSERT INTO t VALUES ' . self::rows(4000) . ',(NOW(),1,2)'];
+        yield 'an alias of the rows' => ['INSERT INTO t VALUES ' . self::rows(4000) . ' AS new ON DUPLICATE KEY UPDATE c = new.c'];
+        yield 'a comment in a row' => ['INSERT INTO t VALUES ' . self::rows(4000) . ',(1,2,3 -- )' . "\n)"];
+        yield 'another statement' => ['UPDATE t SET b = ' . "'" . str_repeat('x', 40000) . "'"];
+        // The limit is what is longer than this, and not what is as long.
+        yield 'as long as a batch' => [str_pad('INSERT INTO t VALUES (1,2,3),(4,5,6)', 32768)];
+    }
+
+    #[DataProvider('wholeStatements')]
+    public function testOtherStatementsAreNotSplit(string $sql): void
+    {
+        self::assertSame([$sql], self::batches($sql));
+    }
+
+    public function testALongStatementThatFailsInsertsNothing(): void
+    {
+        $db = self::connection();
+        $db->query('INSERT INTO t (b) VALUES (\'first\')');
+        $db->query('DELETE FROM t');
+
+        self::assertFalse(self::script($db, 'INSERT INTO t VALUES ' . self::rows(4000) . ",(1,'repeated',1)"));
+        self::assertSame(1062, $db->errno);
+        self::assertSame('UNIQUE constraint failed: t.a', $db->error);
+        self::assertSame('23000', $db->sqlstate);
+        self::assertSame(-1, $db->affected_rows);
+        self::assertFalse($db->engine()->inTransaction());
+        self::assertSame('0', self::value($db, 'COUNT(*)', 'FROM t'));
+        self::assertSame('1', self::value($db, 'LAST_INSERT_ID()'));
+    }
+
+    public function testALongStatementThatFailsLeavesTheTransactionOfTheApplication(): void
+    {
+        $db = self::connection();
+        $db->query('START TRANSACTION');
+        $db->query("INSERT INTO t VALUES (9000,'mine',1)");
+
+        self::assertFalse(self::script($db, 'INSERT INTO t VALUES ' . self::rows(4000) . ",(1,'repeated',1); DELETE FROM t"));
+        self::assertTrue($db->engine()->inTransaction());
+        self::assertSame('mine', self::value($db, 'b', 'FROM t'));
+        // It can go on, and what comes after the statement that fails was not run.
+        self::assertTrue(self::script($db, 'INSERT INTO t VALUES ' . self::rows(4000)));
+        self::assertTrue($db->engine()->inTransaction());
+        $db->query('ROLLBACK');
+        self::assertSame('0', self::value($db, 'COUNT(*)', 'FROM t'));
+    }
+
+    public function testTheCountersAreTheOnesOfTheWholeStatement(): void
+    {
+        $db = self::connection();
+        $db->query("INSERT INTO t VALUES (9000,'before',1)");
+        $rows = implode(',', array_map(static fn (int $i): string => "(NULL,'" . str_repeat('x', 20) . "$i',1)", range(1, 3000)));
+
+        self::assertTrue($db->multi_query("INSERT INTO t VALUES $rows"));
+        self::assertFalse($db->more_results());
+        self::assertSame(3000, $db->affected_rows);
+        self::assertSame(9001, $db->insert_id);
+        self::assertSame('9001', self::value($db, 'LAST_INSERT_ID()'));
+        self::assertFalse($db->engine()->inTransaction());
+
+        // The rows bring their own ids: the last one that was generated does not change.
+        $db->query('DELETE FROM t');
+        self::assertTrue(self::script($db, 'INSERT INTO t VALUES ' . self::rows(4000)));
+        self::assertSame(4000, $db->affected_rows);
+        self::assertSame('9001', self::value($db, 'LAST_INSERT_ID()'));
+
+        // Only the second batch has a row without one.
+        $db->query('DELETE FROM t');
+        self::assertTrue(self::script($db, "INSERT INTO t VALUES (1,'" . str_repeat('x', 40000) . "',1),(NULL,'last',1)"));
+        self::assertSame('last', self::value($db, 'b', 'FROM t WHERE a = LAST_INSERT_ID()'));
+    }
+
+    public function testALongScriptRunsItsStatementsOneAfterAnother(): void
+    {
+        $db = self::connection();
+        $long = str_repeat('x', 40000);
+
+        self::assertTrue($db->multi_query("INSERT INTO t VALUES (1,'a',1) -- $long\n;\nSELECT b FROM t; INSERT INTO t VALUES (2,'b',1) # last\n;"));
+        self::assertTrue($db->more_results());
+        self::assertTrue($db->next_result());
+        self::assertSame(['b' => 'a'], $db->store_result()->fetch_assoc());
+        self::assertTrue($db->next_result());
+        self::assertFalse($db->more_results());
+        self::assertFalse($db->next_result());
+        self::assertSame('2', self::value($db, 'COUNT(*)', 'FROM t'));
+    }
+
+    public function testAShortScriptGoesToTheConnection(): void
+    {
+        $db = self::connection();
+
+        self::assertTrue($db->multi_query("INSERT INTO t VALUES (1,'a',1); INSERT INTO t VALUES (2,'b',1)"));
+        self::assertTrue($db->more_results());
+        self::assertTrue($db->next_result());
+        self::assertFalse($db->more_results());
+        self::assertSame('2', self::value($db, 'COUNT(*)', 'FROM t'));
+    }
+
+    public function testTheRestIsTheOneOfTheConnection(): void
+    {
+        $db = self::connection();
+
+        self::assertSame('8.4.0-sqlite', $db->server_info);
+        self::assertSame('8.4.0', self::value($db, '@@version'));
+        self::assertSame('2', self::value($db, '1 /*!80400 + 1 */ /*!80401 + 1 */'));
+        self::assertSame('fs', self::value($db, 'DATABASE()'));
+        self::assertTrue(isset($db->errno));
+        self::assertFalse(isset($db->connect_error));
+        self::assertTrue($db->set_charset('utf8mb4'));
+        self::assertSame('utf8mb4', $db->character_set_name());
+        self::assertSame("it\\'s", $db->escape_string("it's"));
+        self::assertSame("it\\'s", $db->real_escape_string("it's"));
+        self::assertSame('', $db->escape_string(null));
+    }
+
+    public function testWithoutAutocommitTheApplicationStillOpensItsTransactions(): void
+    {
+        $db = self::connection();
+
+        self::assertTrue($db->autocommit(false));
+        self::assertSame('0', self::value($db, 'COUNT(*)', 'FROM t'));
+        self::assertFalse($db->engine()->inTransaction());
+    }
+
+    /** Another PHP, because the class is a global one. */
+    public function testTheGlobalClassTakesThePlaceOfTheExtension(): void
+    {
+        $file = dirname(__DIR__, 2) . '/mysqli.php';
+        $code = 'try { require $argv[1]; } catch (LogicException $e) { exit($e->getMessage()); }'
+            . ' $db = new mysqli(":memory:"); echo $db instanceof mysqli ? "mysqli " : "", $db->query("SELECT 1 + 1 AS n")->fetch_assoc()["n"], " ", MYSQLI_USE_RESULT;';
+        exec(escapeshellarg(PHP_BINARY) . ' -d xdebug.mode=off -r ' . escapeshellarg($code) . ' ' . escapeshellarg($file), $output, $status);
+
+        self::assertSame(0, $status);
+        self::assertSame(
+            [extension_loaded('mysqli') ? 'Turn off the mysqli extension: its class is the one that the application would use.' : 'mysqli 2 1'],
+            $output,
+        );
+    }
+}
