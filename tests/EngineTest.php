@@ -2169,18 +2169,32 @@ final class EngineTest extends TestCase
         }
     }
 
-    /** MySQL reports the id of the row. Here it is not known when it changes, but it is never the one of another row. */
-    public function testAnUpsertThatCannotReportItsRow(): void
+    /** MySQL reports the id that the row is left with, also in a temporary table. The values were recorded on MySQL 8.4 and MariaDB 11.8. */
+    public function testAnUpsertThatChangesTheIdOfItsRow(): void
     {
         $engine = self::engine();
         $engine->query('CREATE TABLE b (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(99) UNIQUE, n INT)');
         $engine->query('CREATE TEMPORARY TABLE c (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(99) UNIQUE, n INT)');
         foreach (['b', 'c'] as $table) {
             $engine->query("INSERT INTO $table (k, n) VALUES ('x', 1), ('y', 2)");
+            foreach ([
+                // Statement, affected rows, id.
+                ["INSERT INTO $table (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE id = id + 100, n = 9", 2, 101],
+                ["INSERT INTO $table (k, n) VALUES ('y', 2) ON DUPLICATE KEY UPDATE id = id", 0, 0],
+                ["INSERT INTO $table (k, n) VALUES ('y', 3) ON DUPLICATE KEY UPDATE n = VALUES(n), id = id", 2, 2],
+                ["INSERT INTO $table (k, n) VALUES ('y', 4) ON DUPLICATE KEY UPDATE n = 4", 2, 2],
+                ["INSERT INTO $table (k, n) VALUES ('y', 4) ON DUPLICATE KEY UPDATE n = 4", 0, 0],
+                ["INSERT INTO $table (k, n) VALUES ('y', 4) ON DUPLICATE KEY UPDATE n = 4, id = LAST_INSERT_ID(id)", 0, 2],
+            ] as [$sql, $rows, $id]) {
+                $result = $engine->query($sql);
+                self::assertSame([$rows, $id], [$result->affectedRows, $result->insertId], $sql);
+            }
+            self::assertSame([[2, 'y', 4], [101, 'x', 9]], $engine->query("SELECT * FROM $table ORDER BY id")->rows);
         }
-        self::assertSame(0, $engine->query("INSERT INTO b (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE id = id + 100, n = 9")->insertId);
-        self::assertSame(1, $engine->query("INSERT INTO c (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE n = 9")->insertId);
-        self::assertSame([[2, 'y', 2], [101, 'x', 9]], $engine->query('SELECT * FROM b ORDER BY id')->rows);
+        // The value of a column that has just changed is not a plain one, so the id is not known. MySQL gives 8.
+        $result = $engine->query("INSERT INTO b (k, n) VALUES ('y', 3) ON DUPLICATE KEY UPDATE n = n + 2, id = id + n");
+        self::assertSame([2, 0], [$result->affectedRows, $result->insertId]);
+        self::assertSame([[8, 'y', 6], [101, 'x', 9]], $engine->query('SELECT * FROM b ORDER BY id')->rows);
     }
 
     public function testStatementsForLaterVersionsAreNotRun(): void
@@ -2433,5 +2447,352 @@ final class EngineTest extends TestCase
             self::assertSame(1235, $e->errno);
         }
         self::assertSame([['1'], ['2']], $engine->query('SELECT b FROM t ORDER BY b')->rows);
+    }
+
+    /** @return iterable<string, array{array<string, mixed>}> */
+    public static function pathProvider(): iterable
+    {
+        yield 'direct' => [[]];
+        yield 'translated' => [['passthrough' => false]];
+    }
+
+    private const COUNTERS = 'CREATE TABLE c (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(20) NOT NULL UNIQUE, v INT NOT NULL DEFAULT 0, note VARCHAR(20), amount DECIMAL(10,2), made DATETIME, f DOUBLE)';
+    private const COUNTED = "INSERT INTO c (k, v, note, amount, made, f) VALUES ('a', 1, 'x', 1.50, '2024-01-05 10:00:00', 0.5), ('b', 1, NULL, NULL, NULL, NULL), ('c', 2, 'X', 2.00, '2024-01-06 00:00:00', 1)";
+
+    /**
+     * The rows that each statement changes, as MySQL 8.4 and MariaDB 11.8 count them with their default flags.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAnUpdateCountsTheRowsThatItChanges(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query(self::COUNTERS);
+        $engine->query(self::COUNTED);
+        foreach ([
+            ["UPDATE c SET v = 1 WHERE k = 'a'", 0],
+            ['UPDATE c SET v = 1', 1],
+            ['UPDATE c SET v = v', 0],
+            ['UPDATE c SET v = v + 0, note = note WHERE id < 3', 0],
+            ["UPDATE c SET note = 'x' WHERE k = 'a'", 0],
+            // Only the case changes: it is another text.
+            ["UPDATE c SET note = 'X' WHERE k = 'a'", 1],
+            ["UPDATE c SET note = 'X' WHERE k = 'a'", 0],
+            ["UPDATE c SET note = NULL WHERE k = 'b'", 0],
+            ["UPDATE c SET note = '' WHERE k = 'b'", 1],
+            ["UPDATE c SET note = NULL WHERE k = 'b'", 1],
+            // What the column makes of the value is what counts.
+            ["UPDATE c SET amount = 1.5 WHERE k = 'a'", 0],
+            ["UPDATE c SET amount = '1.50' WHERE k = 'a'", 0],
+            ["UPDATE c SET amount = 1.504 WHERE k = 'a'", 0],
+            ["UPDATE c SET amount = 1.505 WHERE k = 'a'", 1],
+            ["UPDATE c SET made = '2024-01-05 10:00:00' WHERE k = 'a'", 0],
+            ["UPDATE c SET made = '2024-01-05T10:00:00' WHERE k = 'a'", 0],
+            ["UPDATE c SET f = 0.5 WHERE k = 'a'", 0],
+            ["UPDATE c SET f = 1 WHERE k = 'c'", 0],
+            ["UPDATE c SET v = '1' WHERE k = 'a'", 0],
+            ["UPDATE c SET v = 1.2 WHERE k = 'a'", 0],
+            ["UPDATE c SET v = v + 1 WHERE k = 'a'", 1],
+            // One of the two has the note already, and both get another number.
+            ["UPDATE c SET v = v + 1, note = 'X' WHERE k IN ('a', 'b')", 2],
+            ["UPDATE c SET v = 3, note = 'X' WHERE k IN ('a', 'b')", 1],
+            ["UPDATE c SET note = CONCAT(UPPER(note), '') WHERE k = 'a' OR k = 'c'", 0],
+            ["UPDATE c SET k = 'A' WHERE k = 'a'", 1],
+            ["UPDATE c SET k = 'A ' WHERE id = 1", 1],
+            ['UPDATE c SET id = id WHERE id = 1', 0],
+            ['UPDATE `c` SET `c`.`id` = 1 WHERE `id` = 1;', 0],
+            ["UPDATE c SET v = 3 WHERE k = \"A \" -- It's the same.", 0],
+            ["UPDATE c SET k = 'it''s' WHERE k = 'b'", 1],
+            ["UPDATE c SET k = 'it\\'s' WHERE id = 2", 0],
+        ] as [$sql, $rows]) {
+            self::assertSame($rows, $engine->query($sql)->affectedRows, $sql);
+        }
+        self::assertSame([[1, 'A ', 3, 'X', 1.51], [2, "it's", 3, 'X', null], [3, 'c', 1, 'X', 2.0]], $engine->query('SELECT id, k, v, note, amount FROM c ORDER BY id')->rows);
+    }
+
+    /**
+     * Where the new value may not be the same if it is worked out twice, the rows that match are counted, as before.
+     * MySQL gives 0 for each of these, which leave the row as it was.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAnUpdateThatCannotBeComparedCountsTheRowsThatItMatches(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query(self::COUNTERS);
+        $engine->query(self::COUNTED);
+        foreach ([
+            ["UPDATE c SET v = (SELECT 1) WHERE k = 'a'", 1],
+            ["UPDATE c SET v = 1 WHERE k IN ('a', 'b', 'c') ORDER BY id LIMIT 2", 2],
+            ["UPDATE c SET v = IF(v = 1, 1, v) WHERE k IN ('a', 'b', 'c')", 3],
+            ["UPDATE c SET v = v + 0, note = v WHERE k = 'none'", 0],
+        ] as [$sql, $rows]) {
+            self::assertSame($rows, $engine->query($sql)->affectedRows, $sql);
+        }
+        // A value that changes with the time, or with each row, is worked out once for each row.
+        $engine->query('UPDATE c SET note = UUID()');
+        self::assertSame([[3]], $engine->query('SELECT COUNT(DISTINCT note) FROM c')->rows);
+    }
+
+    /**
+     * With the option that mirrors CLIENT_FOUND_ROWS, the rows that match count: the answers of MySQL 8.4 and MariaDB 11.8
+     * with PDO::MYSQL_ATTR_FOUND_ROWS.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testFoundRowsCountsTheRowsThatMatch(array $options): void
+    {
+        foreach ([true, 1, '1'] as $on) {
+            $engine = self::engine($options + ['found_rows' => $on]);
+            $engine->query(self::COUNTERS);
+            $engine->query(self::COUNTED);
+            foreach ([
+                ["UPDATE c SET v = 1 WHERE k = 'a'", 1, 0],
+                ['UPDATE c SET v = v', 3, 0],
+                ["UPDATE c SET v = 5 WHERE k = 'none'", 0, 0],
+                // An upsert: a new row, one that changes, one that stays as it was, and the three at once.
+                ["INSERT INTO c (k, v) VALUES ('d', 1) ON DUPLICATE KEY UPDATE v = VALUES(v)", 1, 4],
+                ["INSERT INTO c (k, v) VALUES ('d', 2) ON DUPLICATE KEY UPDATE v = VALUES(v)", 2, 4],
+                ["INSERT INTO c (k, v) VALUES ('d', 2) ON DUPLICATE KEY UPDATE v = VALUES(v)", 1, 0],
+            ] as [$sql, $rows, $id]) {
+                $result = $engine->query($sql);
+                self::assertSame([$rows, $id], [$result->affectedRows, $result->insertId], $sql);
+            }
+            $three = $engine->query("INSERT INTO c (k, v) VALUES ('d', 2), ('a', 7), ('e', 1) ON DUPLICATE KEY UPDATE v = VALUES(v)");
+            self::assertSame(4, $three->affectedRows);
+            self::assertSame([[4]], $engine->query('SELECT ROW_COUNT()')->rows);
+            // The upserts that added no row took ids, as they do in MySQL, so the number is not the next one.
+            self::assertSame([['e', $three->insertId]], $engine->query('SELECT k, id FROM c WHERE id = LAST_INSERT_ID()')->rows);
+        }
+        foreach ([false, 0, '', null] as $off) {
+            $engine = self::engine($options + ['found_rows' => $off]);
+            $engine->query(self::COUNTERS);
+            $engine->query(self::COUNTED);
+            self::assertSame(0, $engine->query("UPDATE c SET v = 1 WHERE k = 'a'")->affectedRows);
+        }
+    }
+
+    /**
+     * ROW_COUNT() after each kind of statement, as MySQL 8.4 and MariaDB 11.8 give it.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testRowCountIsWhatTheLastStatementChanged(array $options): void
+    {
+        $engine = self::engine($options);
+        $count = static fn (): array => $engine->query('SELECT ROW_COUNT() AS n')->rows;
+        self::assertSame([[0]], $count());
+        $engine->query(self::COUNTERS);
+        self::assertSame([[0]], $count());
+        // After rows there is no count, and its own answer has rows.
+        self::assertSame([[-1]], $count());
+        foreach ([
+            [self::COUNTED, 3],
+            ["UPDATE c SET v = 1 WHERE k = 'a'", 0],
+            ["UPDATE c SET v = 5 WHERE k <> 'c'", 2],
+            ["DELETE FROM c WHERE k = 'none'", 0],
+            ["DELETE FROM c WHERE k = 'c'", 1],
+            ['START TRANSACTION', 0],
+            ["INSERT INTO c (k, v) VALUES ('a', 6), ('z', 1) ON DUPLICATE KEY UPDATE v = VALUES(v)", 3],
+            ['COMMIT', 0],
+            ['SET @x = 1', 0],
+            ['SELECT 1', -1],
+            ['SHOW TABLES', -1],
+            ["UPDATE IGNORE c SET k = 'b' WHERE id = 1", 0],
+        ] as [$sql, $rows]) {
+            $engine->query($sql);
+            self::assertSame([[$rows]], $count(), $sql);
+        }
+        $engine->query("DELETE FROM c WHERE k = 'z'");
+        self::assertSame([[1, 2, 'n']], $engine->query("SELECT ROW_COUNT(), row_count() + 1, CASE WHEN ROW_COUNT() = 1 THEN 'n' END")->rows);
+        // After an error, of the direct path or of the translator, and after a cursor.
+        foreach (["UPDATE c SET k = 'b' WHERE id = 1", 'SELECT nothing FROM nowhere', 'not a statement'] as $sql) {
+            $engine->query("DELETE FROM c WHERE k = 'none'");
+            try {
+                $engine->query($sql);
+                self::fail($sql);
+            } catch (QueryException) {
+            }
+            self::assertSame([[-1]], $count(), $sql);
+        }
+        $engine->query("DELETE FROM c WHERE k = 'none'");
+        iterator_to_array($engine->cursor('SELECT id FROM c'));
+        self::assertSame([[-1]], $count());
+        $engine->query("DELETE FROM c WHERE k = 'none'");
+        try {
+            $engine->select('SELECT nothing FROM nowhere');
+            self::fail('The cursor should fail.');
+        } catch (QueryException) {
+        }
+        self::assertSame([[-1]], $count());
+    }
+
+    /**
+     * An upsert counts 1 for a row that it adds, 2 for one that it changes and none for one that it leaves as it was, and
+     * its id is the first one that was generated or, when it adds no row, the one of the last row that it updated.
+     * The values were recorded on MySQL 8.4 and MariaDB 11.8.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAnUpsertCountsTwoForARowThatItChangesAndNoneForOneThatItLeaves(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE b (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(20) NOT NULL UNIQUE, v INT NOT NULL DEFAULT 0, made DATETIME, day DATE)');
+        $engine->query('CREATE TABLE nk (code VARCHAR(10) PRIMARY KEY, v INT, w VARCHAR(10))');
+        $engine->query("INSERT INTO b (k) VALUES ('a'), ('b'), ('c'), ('d')");
+        $engine->query("INSERT INTO nk VALUES ('a', 1, 'x'), ('b', 1, 'x')");
+        foreach ([
+            // Statement, affected rows, id.
+            ["INSERT INTO b (k, v) VALUES ('c', 6), ('a', 6) ON DUPLICATE KEY UPDATE v = VALUES(v)", 4, 1],
+            ["INSERT INTO b (k, v) VALUES ('a', 7), ('c', 6) ON DUPLICATE KEY UPDATE v = VALUES(v)", 2, 3],
+            ["INSERT INTO b (k, v) VALUES ('c', 6), ('a', 7) ON DUPLICATE KEY UPDATE v = VALUES(v)", 0, 0],
+            ["INSERT INTO b (k, v) VALUES ('b', 6), ('d', 0) ON DUPLICATE KEY UPDATE v = VALUES(v)", 2, 4],
+            ["INSERT INTO b (k, v) VALUES ('d', 0), ('b', 9) ON DUPLICATE KEY UPDATE v = VALUES(v)", 2, 2],
+            ["INSERT INTO b (k, v) VALUES ('c', 1) ON DUPLICATE KEY UPDATE v = v + 1", 2, 3],
+            ["INSERT INTO b (k, v) VALUES ('c', 1) ON DUPLICATE KEY UPDATE v = v", 0, 0],
+            ["INSERT INTO b (k, v) VALUES ('c', 1) ON DUPLICATE KEY UPDATE k = 'C'", 2, 3],
+            ["INSERT INTO b (k, v) VALUES ('c', 1) ON DUPLICATE KEY UPDATE k = 'C'", 0, 0],
+            ["INSERT INTO b (k, v) VALUES ('C', 1) ON DUPLICATE KEY UPDATE v = '8'", 2, 3],
+            ["INSERT INTO b (k, v) VALUES ('C', 1) ON DUPLICATE KEY UPDATE v = 8.2", 0, 0],
+            ["INSERT INTO b (k, v) VALUES ('C', 1) ON DUPLICATE KEY UPDATE v = 8, id = LAST_INSERT_ID(id)", 0, 3],
+            ["INSERT INTO b (k, v) VALUES ('C', 1) ON DUPLICATE KEY UPDATE v = 9, id = LAST_INSERT_ID(id)", 2, 3],
+            ["INSERT INTO b (k, v) VALUES ('C', 1) ON DUPLICATE KEY UPDATE id = id, v = 10", 2, 3],
+            ["INSERT INTO b (k, v) VALUES ('C', 1) ON DUPLICATE KEY UPDATE id = id, v = 10", 0, 0],
+            ["INSERT INTO b (id, k, v) VALUES (2, 'q', 1) ON DUPLICATE KEY UPDATE v = 12", 2, 2],
+            ["INSERT INTO b (id, k, v) VALUES (2, 'q', 1) ON DUPLICATE KEY UPDATE v = 12", 0, 0],
+            ["INSERT INTO b SET k = 'C', v = 1 ON DUPLICATE KEY UPDATE v = 13", 2, 3],
+            // The rows of a SELECT give no id when none is added.
+            ['INSERT INTO b (k, v) SELECT k, 15 FROM b WHERE id < 3 ON DUPLICATE KEY UPDATE v = VALUES(v)', 4, 0],
+            ['insert into b (k, v) select k, 14 from b where id < 3 on duplicate key update v = values(v)', 4, 0],
+            ['INSERT INTO b (k, v) SELECT k, 14 FROM b WHERE id < 3 ON DUPLICATE KEY UPDATE v = VALUES(v)', 0, 0],
+            // A query that is only one of the values is not the source of the rows.
+            ["INSERT INTO b (k, v) VALUES ('C', (SELECT 13)) ON DUPLICATE KEY UPDATE v = v", 0, 0],
+            ["INSERT INTO b (k, v) VALUES ('C', (SELECT 12)) ON DUPLICATE KEY UPDATE v = VALUES(v)", 2, 3],
+            ["INSERT INTO b (k, v) VALUES ('C', (SELECT 13)) ON DUPLICATE KEY UPDATE v = VALUES(v)", 2, 3],
+            // Only a date is assigned, and then a date and a number that is given twice.
+            ["INSERT INTO b (k) VALUES ('a') ON DUPLICATE KEY UPDATE made = '2024-01-05 10:00:00'", 2, 1],
+            ["INSERT INTO b (k) VALUES ('a') ON DUPLICATE KEY UPDATE made = '2024-01-05 10:00:00'", 0, 0],
+            ["INSERT INTO b (k) VALUES ('a'), ('b') ON DUPLICATE KEY UPDATE made = '2024-01-05 10:00:00', day = '2024-01-05'", 4, 2],
+            ["INSERT INTO b (k) VALUES ('a') ON DUPLICATE KEY UPDATE day = '2024-01-06', v = 3, v = 4, made = NULL", 2, 1],
+            // A table without an id.
+            ["INSERT INTO nk VALUES ('a', 2, 'x'), ('c', 2, 'x') ON DUPLICATE KEY UPDATE v = VALUES(v)", 3, 0],
+            ["INSERT INTO nk VALUES ('a', 2, 'x'), ('c', 2, 'x') ON DUPLICATE KEY UPDATE v = VALUES(v)", 0, 0],
+            ["INSERT INTO nk VALUES ('a', 2, 'X') ON DUPLICATE KEY UPDATE v = VALUES(v), w = VALUES(w)", 2, 0],
+            ["INSERT INTO nk VALUES ('a', 2, NULL) ON DUPLICATE KEY UPDATE w = VALUES(w)", 2, 0],
+            ["INSERT INTO nk VALUES ('a', 2, NULL) ON DUPLICATE KEY UPDATE w = VALUES(w)", 0, 0],
+            ["INSERT INTO nk (code, v) VALUES ('a', 5) ON DUPLICATE KEY UPDATE v = v + VALUES(v), w = CONCAT('n', v)", 2, 0],
+        ] as [$sql, $rows, $id]) {
+            $result = $engine->query($sql);
+            self::assertSame([$rows, $id], [$result->affectedRows, $result->insertId], $sql);
+        }
+        self::assertSame([[1, 'a', 4, null, '2024-01-06'], [2, 'b', 14, '2024-01-05 10:00:00', '2024-01-05'], [3, 'C', 13, null, null], [4, 'd', 0, null, null]], $engine->query('SELECT * FROM b ORDER BY id')->rows);
+        self::assertSame([['a', 7, 'n7'], ['b', 1, 'x'], ['c', 2, 'x']], $engine->query('SELECT * FROM nk ORDER BY code')->rows);
+        // It is one statement for SQLite, and the tracking leaves nothing behind.
+        self::assertSame([['b'], ['nk']], $engine->query('SHOW TABLES')->rows);
+    }
+
+    /**
+     * Where the rows cannot be told apart, an upsert counts what SQLite writes: 1 for each row.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAnUpsertThatCannotTellItsRowsApart(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE b (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(20) NOT NULL UNIQUE, v INT NOT NULL DEFAULT 0)');
+        $engine->query('CREATE TABLE days (day DATE PRIMARY KEY, seen DATETIME)');
+        $engine->query("INSERT INTO b (k, v) VALUES ('a', 1)");
+        $engine->query("INSERT INTO days VALUES ('2024-01-05', NULL)");
+        // A value that may change: the row counts as changed. MySQL gives 0 and no id.
+        $same = $engine->query("INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = (SELECT 1)");
+        self::assertSame([2, 1], [$same->affectedRows, $same->insertId]);
+        // Nothing but dates, which the translator writes more than once. MySQL gives 2, 0 and 1.
+        foreach (["('2024-01-05', NULL)" => 1, "('2024-01-05',  NULL)" => 1, "('2024-01-05', NULL), ('2024-01-06', NULL)" => 2] as $values => $rows) {
+            self::assertSame($rows, $engine->query("INSERT INTO days VALUES $values ON DUPLICATE KEY UPDATE seen = '2024-01-05 10:00:00'")->affectedRows, $values);
+        }
+        // With ANSI_QUOTES a name in double quotes is not read as one. MySQL gives 2 and the id of the row.
+        $engine->query("SET SESSION sql_mode = 'ANSI_QUOTES'");
+        $quoted = $engine->query('INSERT INTO b ("k", "v") VALUES (\'a\', 1) ON DUPLICATE KEY UPDATE "v" = 5');
+        self::assertSame([1, 0], [$quoted->affectedRows, $quoted->insertId]);
+        self::assertSame(1, $engine->query('UPDATE b SET "v" = 5')->affectedRows);
+        // Without them it is read, in that mode too.
+        $plain = $engine->query("INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = 6");
+        self::assertSame([2, 1], [$plain->affectedRows, $plain->insertId]);
+        self::assertSame(0, $engine->query('UPDATE b SET v = 6')->affectedRows);
+        self::assertSame([[1, 'a', 6]], $engine->query('SELECT * FROM b')->rows);
+    }
+
+    /**
+     * The id is the first one that the statement generated, also when some of its rows bring their own. The rows that
+     * LAST_INSERT_ID() points at are the ones of MySQL 8.4 and MariaDB 11.8, where the numbers are higher: they take ids
+     * that they do not use.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testTheFirstGeneratedIdOfRowsOfWhichSomeBringTheirOwn(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE a (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(10), v INT)');
+        $engine->query("INSERT INTO a (id, k) VALUES (100, 'h')");
+        $last = static fn (): array => $engine->query('SELECT id, k FROM a WHERE id = LAST_INSERT_ID()')->rows;
+        self::assertSame([], $last());
+        foreach ([
+            // Statement, the id for the driver, and the row of LAST_INSERT_ID().
+            ["INSERT INTO a (id, k) VALUES (NULL, 'i'), (200, 'j'), (NULL, 'l')", 101, 'i'],
+            ["INSERT INTO a (id, k) VALUES (300, 'm'), (NULL, 'n'), (NULL, 'o')", 301, 'n'],
+            ["INSERT INTO a (id, k) VALUES (0, 'p'), (400, 'q'), (0, 'r')", 303, 'p'],
+            // No row gets one: the id of the last row, and the function keeps what it had.
+            ["INSERT INTO a (id, k) VALUES (500, 's'), (501, 't')", 501, 'p'],
+            ["INSERT INTO a (k, id) VALUES ('u', 600), ('v', NULL)", 601, 'v'],
+            ["INSERT INTO a VALUES (NULL, 'w', 1), (700, 'x', 1), (null, 'y', 1)", 602, 'w'],
+            // An id that is lower than the ones there are, and values with parentheses and commas.
+            ["INSERT INTO a (id, k, v) VALUES (NULL, CONCAT('a', 'a'), (1)), (50, 'ab', ABS(-1)), (0, 'ac', 1)", 702, 'aa'],
+            ["INSERT INTO a (`id`, k) VALUES (60, 'ad'), (NULL, 'ae');", 704, 'ae'],
+            ["REPLACE INTO a (id, k) VALUES (NULL, 'af'), (60, 'ag'), (NULL, 'ah')", 705, 'af'],
+            ["INSERT INTO a (id, k) VALUES (61, 'ai'), (62, 'aj'), (NULL, 'ak'), (63, 'al')", 707, 'ak'],
+            // All of them get one, and only one row.
+            ["INSERT INTO a (id, k) VALUES (NULL, 'am'), (0, 'an')", 708, 'am'],
+            ["INSERT INTO a (k) VALUES ('ao'), ('ap')", 710, 'ao'],
+            ["INSERT INTO a (id, k) VALUES (NULL, 'aq')", 712, 'aq'],
+            ["INSERT INTO a (id, k) VALUES (64, 'ar')", 64, 'aq'],
+            // An id below zero is one that the row brings too.
+            ["INSERT INTO a (id, k) VALUES (NULL, 'as'), (-5, 'at')", 713, 'as'],
+        ] as [$sql, $id, $k]) {
+            self::assertSame([$id, $k], [$engine->query($sql)->insertId, $last()[0][1]], $sql);
+        }
+        self::assertSame([[713, 'as']], $last());
+    }
+
+    /**
+     * Where the ids of the rows cannot be read in the statement, or some rows may not go in, the id is worked out as
+     * before: from the last one, as if every row had got its own.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testTheIdOfRowsWhoseIdsAreNotPlain(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE a (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(10) UNIQUE)');
+        $engine->query("INSERT INTO a (id, k) VALUES (100, 'h')");
+        $last = static fn (): int => (int) $engine->query('SELECT LAST_INSERT_ID()')->rows[0][0];
+        foreach ([
+            // Statement, the id for the driver, LAST_INSERT_ID(). In MySQL the function gives 202 and 302 after the first two.
+            ["INSERT INTO a (id, k) VALUES (200 + 1, 'i'), (NULL, 'j')", 202, 0],
+            ["INSERT INTO a (id, k) VALUES ('301', 'l'), (NULL, 'm')", 302, 0],
+            // Rows that are not added: the first of the ones that are, as in MySQL.
+            ["INSERT IGNORE INTO a (id, k) VALUES (NULL, 'p'), (400, 'q'), (NULL, 'h'), (NULL, 'r')", 303, 303],
+            ["INSERT IGNORE INTO a (id, k) VALUES (NULL, 's'), (100, 'again'), (NULL, 'u')", 403, 403],
+        ] as [$sql, $id, $function]) {
+            self::assertSame([$id, $function], [$engine->query($sql)->insertId, $last()], $sql);
+        }
+        self::assertSame([['s']], $engine->query('SELECT k FROM a WHERE id = LAST_INSERT_ID()')->rows);
     }
 }

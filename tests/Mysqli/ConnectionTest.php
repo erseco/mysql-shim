@@ -50,6 +50,44 @@ final class ConnectionTest extends TestCase
         self::assertSame(0, $connection->insert_id);
     }
 
+    /** The counters of mysqli on MySQL, where a row that is left as it was does not count. */
+    public function testTheCountersTellTheRowsThatChange(): void
+    {
+        foreach ([[], ['passthrough' => false]] as $options) {
+            $connection = new Connection(Engine::open(':memory:', $options + ['translator' => MYSQL_SHIM_TRANSLATOR]), '8.4.0-test');
+            $connection->query('CREATE TABLE c (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(20) NOT NULL UNIQUE, v INT NOT NULL DEFAULT 0)');
+            foreach ([
+                // Statement, affected_rows, insert_id.
+                ["INSERT INTO c (k, v) VALUES ('a', 1), ('b', 1), ('c', 2)", 3, 1],
+                ['UPDATE c SET v = 1', 1, 0],
+                ['UPDATE c SET v = 1', 0, 0],
+                ["INSERT INTO c (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = VALUES(v)", 0, 0],
+                ["INSERT INTO c (k, v) VALUES ('a', 5) ON DUPLICATE KEY UPDATE v = VALUES(v)", 2, 1],
+            ] as [$sql, $rows, $id]) {
+                self::assertTrue($connection->query($sql));
+                self::assertSame([$rows, $id], [$connection->affected_rows, $connection->insert_id], $sql);
+            }
+            // The id is the one of the first row that got one: the upserts took numbers, as they do in MySQL.
+            foreach ([
+                ["INSERT INTO c (k, v) VALUES ('a', 5), ('b', 6), ('d', 7) ON DUPLICATE KEY UPDATE v = VALUES(v)", 'd'],
+                ["INSERT INTO c (id, k) VALUES (NULL, 'e'), (50, 'f'), (NULL, 'g')", 'e'],
+            ] as [$sql, $k]) {
+                self::assertTrue($connection->query($sql));
+                self::assertSame(3, $connection->affected_rows);
+                self::assertSame([['3', $k]], $connection->query('SELECT ROW_COUNT(), k FROM c WHERE id = ' . $connection->insert_id)->fetch_all(), $sql);
+            }
+            self::assertSame([['-1']], $connection->query('SELECT ROW_COUNT()')->fetch_all());
+
+            $found = new Connection(Engine::open(':memory:', $options + ['translator' => MYSQL_SHIM_TRANSLATOR, 'found_rows' => true]), '8.4.0-test');
+            $found->query('CREATE TABLE c (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(20) NOT NULL UNIQUE, v INT NOT NULL DEFAULT 0)');
+            $found->query("INSERT INTO c (k, v) VALUES ('a', 1), ('b', 1)");
+            self::assertTrue($found->query('UPDATE c SET v = 1'));
+            self::assertSame(2, $found->affected_rows);
+            self::assertTrue($found->query("INSERT INTO c (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = VALUES(v)"));
+            self::assertSame(1, $found->affected_rows);
+        }
+    }
+
     public function testSelectReturnsAResultWithStringsLikeTheTextProtocol(): void
     {
         $connection = self::connection();

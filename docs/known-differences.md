@@ -139,17 +139,39 @@
 - `SET foreign_key_checks` inside a transaction takes effect when it ends.
 - `autocommit(false)` of the global `mysqli` class does nothing: what is not between `START TRANSACTION` and
   `COMMIT` is committed. `SET autocommit = 0` does work.
-- After an `INSERT` where only some of the rows have an id of their own, `LAST_INSERT_ID()` may not be the first
-  one that was generated.
+- The id of an `INSERT` is the first one that it generated, as in MySQL, also when some of its rows bring
+  their own id as a plain number. The numbers may not be the ones of MySQL, because the ids that are taken and
+  not used are not the same: MySQL loses some after rows that bring their own id, and does not give again the
+  ones of a `ROLLBACK`. Here the id of a row that `INSERT IGNORE` skips or that `ON DUPLICATE KEY UPDATE` updates
+  is lost, and the ones of a `ROLLBACK` are given again. `LAST_INSERT_ID()` keeps its value after an `INSERT` of
+  several rows that fails, where MySQL leaves an id that no row has, and when the first row brings an id that
+  is not a plain number, such as `200 + 1` or `'301'`. After an `INSERT IGNORE` of several rows of which some
+  bring their own id, the id may be the one of another row of the statement.
 - A row that a unique key refuses with an error takes no `AUTO_INCREMENT` id: the next row gets the id that
   MySQL skips. One that `INSERT IGNORE` leaves out does take it, as in MySQL. With the option `mysql_collations`
   a unique key refuses rows that it took without it, so the ids that follow are no longer the ones of MySQL
   there.
-- Affected rows count what the statement matched: an `UPDATE` that changes
-  nothing gives 1 and not 0, and `REPLACE` or `ON DUPLICATE KEY UPDATE` give 1
-  and not 2.
-- `ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0 when it
-  assigns the `AUTO_INCREMENT` column or writes to a temporary table.
+- Affected rows are the rows that changed, which is what MySQL counts unless the client asks for the rows that
+  match: an `UPDATE` does not count a row that it leaves as it was, and `ON DUPLICATE KEY UPDATE` counts 1 for
+  a row that it adds, 2 for one that it changes and 0 for one that it leaves. **This is a change:** an `UPDATE`
+  used to count every row that it matched, and an upsert 1 for each row. The option `found_rows` of
+  `Engine::open()` counts the rows that match, as `CLIENT_FOUND_ROWS`, `MYSQLI_CLIENT_FOUND_ROWS` and
+  `PDO::MYSQL_ATTR_FOUND_ROWS` do: then an upsert counts 1 for a row that it leaves. The Doctrine driver takes
+  it, or `PDO::MYSQL_ATTR_FOUND_ROWS`, in `driverOptions`; the global `mysqli` class has no place for it.
+  Without the option an `UPDATE` still counts the rows that match, and an upsert 2 for a row that it leaves,
+  when a new value may not be the same if it is worked out twice: one with a subquery, a variable, `CASE` or a
+  function other than `ABS()`, `COALESCE()`, `CONCAT()`, `GREATEST()`, `IFNULL()`, `LEAST()`, `LOWER()`,
+  `NULLIF()`, `ROUND()`, `TRIM()`, `UPPER()` and `VALUES()`, or one that reads a column that the same statement
+  assigns before. So does an `UPDATE` with `ORDER BY`, `LIMIT`, `IGNORE`, an alias, a table with its database or
+  several tables, or with a `"` in the `ANSI_QUOTES` mode, and one that gives a `BLOB` the bytes that it has, a
+  `CHAR` its text with spaces at the end, or a value to the same column twice. `REPLACE` counts 1 for each row
+  that it writes, and not the rows that it deletes too. `ROW_COUNT()` gives what the last statement counted.
+- `ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0 when it gives the `AUTO_INCREMENT`
+  column a value that reads a column that the same statement assigns before, as in `n = n + 1, id = id + n`, or
+  that has a function other than the ones above. MySQL gives the id that the row is left with, as is done here
+  for `id = id`, `id = id + 100` and `id = LAST_INSERT_ID(id)`, and in a temporary table. An upsert of a table
+  that only has date and time columns, or with a `"` in the `ANSI_QUOTES` mode, counts 1 for each row and leaves
+  an `insert_id` of 0 when it adds no row.
   Then `lastInsertId()` of the `PDO` object itself gives -1.
   `VALUES (…) AS new` is an error.
 - An `ENUM` or a `SET` is its position when it is compared with a number, in a calculation and in

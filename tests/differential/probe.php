@@ -8,6 +8,7 @@ declare(strict_types=1);
  *
  *     php tests/differential/probe.php < statements.sql
  *     php tests/differential/probe.php 'NO_ENGINE_SUBSTITUTION' < statements.sql
+ *     php tests/differential/probe.php 'STRICT_TRANS_TABLES' found_rows < statements.sql
  *
  * The servers are the ones of README.md, or DIFFERENTIAL_MYSQL and DIFFERENTIAL_MARIADB as "dsn user password".
  * It works in a database of its own, which it drops.
@@ -21,7 +22,7 @@ if (!class_exists(\MysqlSqliteBridge\Engine::class)) {
 require_once __DIR__ . '/harness.php';
 
 $steps = array_values(array_filter(array_map('trim', file('php://stdin') ?: []), static fn (string $line): bool => $line !== '' && ($line === RECONNECT || !str_starts_with($line, '--'))));
-$scenario = ['mode' => $argv[1] ?? SQL_MODE, 'steps' => $steps];
+$scenario = ['mode' => $argv[1] ?? SQL_MODE, 'found_rows' => ($argv[2] ?? '') === 'found_rows', 'steps' => $steps];
 $database = 'bridge_probe_' . getmypid();
 
 $answers = [];
@@ -31,7 +32,7 @@ foreach (['mysql-8.4' => ['DIFFERENTIAL_MYSQL', 'mysql:host=127.0.0.1;port=33984
     $admin = new \PDO($dsn . ';charset=utf8mb4', $user, $password, $options);
     $admin->exec('CREATE DATABASE ' . $database . ' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
     try {
-        $answers[SERVERS[$server]] = fromServer($scenario, static fn (): \PDO => new \PDO($dsn . ';dbname=' . $database . ';charset=utf8mb4', $user, $password, $options));
+        $answers[SERVERS[$server]] = fromServer($scenario, static fn (bool $foundRows): \PDO => new \PDO($dsn . ';dbname=' . $database . ';charset=utf8mb4', $user, $password, $options + [1005 => $foundRows]));
     } finally {
         $admin->exec('DROP DATABASE ' . $database);
     }

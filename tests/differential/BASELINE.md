@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 1783 statements in 90 scenarios, the engine answers 395 in another way than at least one of the two, in 66 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2042 statements in 104 scenarios, the engine answers 411 in another way than at least one of the two, in 70 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -25,12 +25,14 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="fulltext-unsupported"></a>`WITH QUERY EXPANSION`, and a distance after a phrase of a boolean search, are errors | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="decimal-display"></a>A `DECIMAL` shows without the zeros of its scale, and what is computed from it with all its digits | 3 | Under "Numbers follow SQLite" |
 | <a id="result-types"></a>A `DECIMAL`, and what the servers compute as one, such as `SUM()` and a division, is a number in PHP and not a text | 3 | No |
-| <a id="affected-rows"></a>An `UPDATE` counts the rows it matched, also the ones it left as they were | 2 | Under "Affected rows count what the statement matched" |
-| <a id="upsert-affected-rows"></a>`ON DUPLICATE KEY UPDATE` and `REPLACE` count 1 for a row that they change, and not 2, and 1 for a row that they leave as it was, and not 0 | 4 | Under "Affected rows count what the statement matched" |
+| <a id="affected-rows"></a>An `UPDATE` counts the rows it matched, also the ones it left as they were, when a new value may not be the same if it is worked out twice, and with `ORDER BY`, `LIMIT`, `IGNORE`, an alias, a column given twice, a `BLOB` or the spaces that a `CHAR` drops | 1 | Under "Affected rows are the rows that changed" |
+| <a id="upsert-affected-rows"></a>`ON DUPLICATE KEY UPDATE` counts 2, and gives its id, for a row that it leaves as it was, when a new value may not be the same if it is worked out twice | 1 | Under "Affected rows are the rows that changed" |
+| <a id="replace-affected-rows"></a>`REPLACE` counts 1 for each row that it writes, and not the rows that it deletes too | 3 | Under "Affected rows are the rows that changed" |
 | <a id="alter-affected-rows"></a>An `ALTER TABLE` that rewrites a table counts no rows | 8 | No |
-| <a id="insert-id"></a>The id after an `INSERT` of several rows of which some are ignored, updated or bring their own, and after a `ROLLBACK` or an `INSERT` of several rows that failed, is not always the one of the servers | 5 | Under "After an `INSERT` where only some of the rows have an id of their own" |
+| <a id="insert-id"></a>`LAST_INSERT_ID()` keeps its value after an `INSERT` of several rows that fails, or whose first row brings an id that is not a plain number, and it may be the id of another row after an `INSERT IGNORE` of which some rows bring their own | 3 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="refused-row-id"></a>A row that a unique key refuses takes no `AUTO_INCREMENT` id, and the next row gets the one that the servers skip | 9 | Under "A row that a unique key refuses" |
-| <a id="row-count"></a>`ROW_COUNT()` is an error | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
+| <a id="upsert-insert-id"></a>`ON DUPLICATE KEY UPDATE` gives no id for the row when it gives the `AUTO_INCREMENT` column a value that is built from another assignment | 1 | Under "`ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0" |
+| <a id="unused-ids"></a>The ids that are taken and not used are not the same ones, so the next id may be another number: the servers lose some after rows that bring their own id and keep the ones of a `ROLLBACK`, and the engine loses the one of a row that is ignored or updated | 4 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 21 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
@@ -616,17 +618,6 @@ Reasons: [unicode-equality](#unicode-equality).
 | 9 <code>SELECT v0&#95;.value AS value&#95;0, COUNT(&#42;) AS sclr&#95;1 FROM value v0&#95; WHERE v0&#95;.property&#95;id = 1 GROUP BY v0&#95;.value OR…</code> | rows | <code>&#91;&#91;"Jose","3"],&#91;"Strasse","2"],&#91;"Josefa","1"],&#91;null,"1"]]</code> | <code>&#91;&#91;"Jose","3"],&#91;"Strasse","2"],&#91;"Josefa","1"],&#91;null,"1"]]</code> | <code>&#91;&#91;"Jose","2"],&#91;"José","1"],&#91;"Josefa","1"],&#91;"Strasse","1"],&#91;"Straße","1"],&#91;null,"1"]]</code> |
 | 10 <code>SELECT COUNT(DISTINCT v0&#95;.value) AS sclr&#95;0 FROM value v0&#95;</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"5"]]</code> |
 
-### omeka: the full-text search and its order
-
-Omeka S 4.3.0, FulltextSearch::save() and Module::searchFulltext(), which sorts by MATCH … AGAINST.
-
-Reasons: [upsert-affected-rows](#upsert-affected-rows).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 6 <code>INSERT INTO &#96;fulltext&#95;search&#96; (&#96;id&#96;, &#96;resource&#96;, &#96;owner&#95;id&#96;, &#96;is&#95;public&#96;, &#96;title&#96;, &#96;text&#96;) VALUES (?, ?, ?, ?,…</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-| 7 <code>INSERT INTO &#96;fulltext&#95;search&#96; (&#96;id&#96;, &#96;resource&#96;, &#96;owner&#95;id&#96;, &#96;is&#95;public&#96;, &#96;title&#96;, &#96;text&#96;) VALUES (?, ?, ?, ?,…</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
-
 ### shared: texts are equal under the collation of their column [scan]
 
 Shared: utf8mb4_unicode_ci is the collation of Moodle and Omeka S, and the other ones are what a site may have chosen.
@@ -679,14 +670,13 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 
 Shared: mdl_user.username, the titles of Omeka S vocabularies and the references of FacturaScripts are all unique texts.
 
-Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spaces), [upsert-affected-rows](#upsert-affected-rows), [refused-row-id](#refused-row-id).
+Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spaces), [replace-affected-rows](#replace-affected-rows), [refused-row-id](#refused-row-id).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 2 <code>INSERT INTO tags (name, code) VALUES ('jose', 'b')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 2 |
 | 3 <code>INSERT INTO tags (name, code) VALUES ('JOSÉ', 'c')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 3 |
 | 4 <code>INSERT INTO tags (name, code) VALUES ('José ', 'd')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 4 |
-| 8 <code>INSERT INTO tags (name, code) VALUES ('jose', 'g') ON DUPLICATE KEY UPDATE code = 'h'</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
 | 8 <code>INSERT INTO tags (name, code) VALUES ('jose', 'g') ON DUPLICATE KEY UPDATE code = 'h'</code> | id | <code>1</code> | <code>1</code> | <code>2</code> |
 | 9 <code>REPLACE INTO tags (name, code) VALUES ('JOSEFA', 'i')</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
 | 9 <code>REPLACE INTO tags (name, code) VALUES ('JOSEFA', 'i')</code> | id | <code>10</code> | <code>10</code> | <code>9</code> |
@@ -708,16 +698,10 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 
 Shared: mysqli::$affected_rows and $insert_id, PDOStatement::rowCount() and LAST_INSERT_ID() after each kind of write.
 
-Reasons: [affected-rows](#affected-rows), [insert-id](#insert-id), [row-count](#row-count).
+Reasons: [unused-ids](#unused-ids).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 5 <code>UPDATE counters SET v = 1 WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-| 7 <code>UPDATE counters SET v = 2 WHERE k IN ('a', 'b')</code> | affected | <code>1</code> | <code>1</code> | <code>2</code> |
-| 8 <code>SELECT ROW&#95;COUNT() AS changed</code> | answer | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | error 1305 (42000) |
-| 14 <code>INSERT INTO counters (id, k, v) VALUES (NULL, 'i', 1), (200, 'j', 1), (NULL, 'l', 1)</code> | id | <code>101</code> | <code>101</code> | <code>199</code> |
-| 15 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"101"]]</code> | <code>&#91;&#91;"101"]]</code> | <code>&#91;&#91;"199"]]</code> |
-| 17 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"101"]]</code> | <code>&#91;&#91;"101"]]</code> | <code>&#91;&#91;"199"]]</code> |
 | 18 <code>INSERT INTO counters (k, v) SELECT CONCAT(k, k), v FROM counters WHERE k IN ('a', 'b')</code> | id | <code>203</code> | <code>203</code> | <code>202</code> |
 | 19 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"203"]]</code> | <code>&#91;&#91;"203"]]</code> | <code>&#91;&#91;"202"]]</code> |
 | 20 <code>SELECT id, k, v FROM counters ORDER BY id</code> | rows | <code>&#91;&#91;"1","a","2"],&#91;"2","b","2"],&#91;"3","c","1"],&#91;"100","h","1"],&#91;"101","i","1"],&#91;"200","j","1"],&#91;"201","l","1"],&#91;"203","aa","2"],&#91;"204","bb","2"]]</code> | <code>&#91;&#91;"1","a","2"],&#91;"2","b","2"],&#91;"3","c","1"],&#91;"100","h","1"],&#91;"101","i","1"],&#91;"200","j","1"],&#91;"201","l","1"],&#91;"203","aa","2"],&#91;"204","bb","2"]]</code> | <code>&#91;&#91;"1","a","2"],&#91;"2","b","2"],&#91;"3","c","1"],&#91;"100","h","1"],&#91;"101","i","1"],&#91;"200","j","1"],&#91;"201","l","1"],&#91;"202","aa","2"],&#91;"203","bb","2"]]</code> |
@@ -726,18 +710,12 @@ Reasons: [affected-rows](#affected-rows), [insert-id](#insert-id), [row-count](#
 
 Shared: INSERT … ON DUPLICATE KEY UPDATE, REPLACE and INSERT IGNORE, as the caches and the settings of the three applications write.
 
-Reasons: [upsert-affected-rows](#upsert-affected-rows), [insert-id](#insert-id).
+Reasons: [replace-affected-rows](#replace-affected-rows), [unused-ids](#unused-ids).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 2 <code>INSERT INTO counters (k, v) VALUES ('a', 5) ON DUPLICATE KEY UPDATE v = VALUES(v)</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
-| 4 <code>INSERT INTO counters (k, v) VALUES ('a', 5) ON DUPLICATE KEY UPDATE v = VALUES(v)</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-| 4 <code>INSERT INTO counters (k, v) VALUES ('a', 5) ON DUPLICATE KEY UPDATE v = VALUES(v)</code> | id | <code>0</code> | <code>0</code> | <code>1</code> |
-| 7 <code>INSERT INTO counters (k, v) VALUES ('a', 6), ('y', 9) ON DUPLICATE KEY UPDATE v = VALUES(v)</code> | affected | <code>3</code> | <code>3</code> | <code>2</code> |
 | 7 <code>INSERT INTO counters (k, v) VALUES ('a', 6), ('y', 9) ON DUPLICATE KEY UPDATE v = VALUES(v)</code> | id | <code>6</code> | <code>6</code> | <code>7</code> |
 | 8 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"6"]]</code> | <code>&#91;&#91;"6"]]</code> | <code>&#91;&#91;"7"]]</code> |
-| 9 <code>INSERT INTO counters (k, v) VALUES ('a', 7) ON DUPLICATE KEY UPDATE v = VALUES(v), id = LAST&#95;INSERT&#95;ID(id)</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
-| 11 <code>INSERT INTO counters (k, v) VALUES ('b', 1) ON DUPLICATE KEY UPDATE v = v + 1</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
 | 12 <code>REPLACE INTO counters (k, v) VALUES ('a', 8)</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
 | 15 <code>REPLACE INTO counters (id, k, v) VALUES (2, 'b', 1)</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
 | 18 <code>INSERT IGNORE INTO counters (k, v) VALUES ('b', 3), ('w', 3)</code> | id | <code>13</code> | <code>13</code> | <code>14</code> |
@@ -748,7 +726,7 @@ Reasons: [upsert-affected-rows](#upsert-affected-rows), [insert-id](#insert-id).
 
 Shared: a request that fails after an INSERT, and the next one.
 
-Reasons: [insert-id](#insert-id).
+Reasons: [unused-ids](#unused-ids).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
@@ -756,17 +734,6 @@ Reasons: [insert-id](#insert-id).
 | 6 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"2"]]</code> |
 | 8 <code>INSERT INTO counters (k) VALUES ('d')</code> | id | <code>5</code> | <code>5</code> | <code>3</code> |
 | 9 <code>SELECT id, k FROM counters ORDER BY id</code> | rows | <code>&#91;&#91;"1","a"],&#91;"3","c"],&#91;"5","d"]]</code> | <code>&#91;&#91;"1","a"],&#91;"3","c"],&#91;"5","d"]]</code> | <code>&#91;&#91;"1","a"],&#91;"2","c"],&#91;"3","d"]]</code> |
-
-### shared: a write to a temporary table
-
-Shared: Moodle and the reports of FacturaScripts plugins fill temporary tables.
-
-Reasons: [upsert-affected-rows](#upsert-affected-rows), [affected-rows](#affected-rows).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 2 <code>INSERT INTO scratch (k, v) VALUES ('a', 3) ON DUPLICATE KEY UPDATE v = VALUES(v)</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
-| 4 <code>UPDATE scratch SET v = 3 WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
 
 ### shared: the database is the same after it is opened again
 
@@ -1234,10 +1201,97 @@ Reasons: [refused-row-id](#refused-row-id).
 | 5 <code>INSERT INTO codes (code) VALUES ('c')</code> | id | <code>5</code> | <code>5</code> | <code>4</code> |
 | 6 <code>SELECT id, code FROM codes ORDER BY id</code> | rows | <code>&#91;&#91;"1","a"],&#91;"3","b"],&#91;"5","c"]]</code> | <code>&#91;&#91;"1","a"],&#91;"3","b"],&#91;"5","c"]]</code> | <code>&#91;&#91;"1","a"],&#91;"2","b"],&#91;"4","c"]]</code> |
 
+### writes: an UPDATE that may not give the same value twice counts the rows that it matches
+
+The same manual page: each of these leaves its rows as they were, and the servers count none.
+
+Reasons: [affected-rows](#affected-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>UPDATE c SET v = (SELECT 1) WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 3 <code>UPDATE c SET v = 1 WHERE k IN ('a', 'b', 'c') ORDER BY id LIMIT 2</code> | affected | <code>0</code> | <code>0</code> | <code>2</code> |
+| 4 <code>UPDATE c SET v = 2 WHERE k = 'c' LIMIT 1</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 5 <code>UPDATE c SET v = IF(v = 1, 1, v)</code> | affected | <code>0</code> | <code>0</code> | <code>3</code> |
+| 6 <code>UPDATE c SET v = CASE WHEN k = 'a' THEN 1 ELSE v END</code> | affected | <code>0</code> | <code>0</code> | <code>3</code> |
+| 7 <code>UPDATE c SET v = v + 0, amount = v WHERE k = 'c'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 8 <code>UPDATE IGNORE c SET v = 1 WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 9 <code>UPDATE c AS x SET x.v = 1 WHERE x.k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 10 <code>UPDATE c SET v = 2, v = 1 WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 11 <code>UPDATE c SET b = 'bin' WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 12 <code>UPDATE c SET ch = 'a ' WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 14 <code>UPDATE c SET v = @one WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+
+### writes: an upsert that may not give the same value twice counts 2 for a row that it leaves
+
+The same page of the manual: the servers count none and give no id.
+
+Reasons: [upsert-affected-rows](#upsert-affected-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = (SELECT 11)</code> | affected | <code>0</code> | <code>0</code> | <code>2</code> |
+| 2 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = (SELECT 11)</code> | id | <code>0</code> | <code>0</code> | <code>1</code> |
+| 3 <code>SELECT ROW&#95;COUNT() AS n</code> | rows | <code>&#91;&#91;"0"]]</code> | <code>&#91;&#91;"0"]]</code> | <code>&#91;&#91;"2"]]</code> |
+| 4 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = IF(v &gt; 0, v, 0)</code> | affected | <code>0</code> | <code>0</code> | <code>2</code> |
+| 4 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = IF(v &gt; 0, v, 0)</code> | id | <code>0</code> | <code>0</code> | <code>1</code> |
+| 5 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = 12, v = 11</code> | affected | <code>0</code> | <code>0</code> | <code>2</code> |
+| 5 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = 12, v = 11</code> | id | <code>0</code> | <code>0</code> | <code>1</code> |
+
+### writes: REPLACE counts the rows that it deletes too
+
+MySQL manual, REPLACE Statement: "the affected-rows count is the sum of the rows deleted and inserted".
+
+Reasons: [replace-affected-rows](#replace-affected-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 3 <code>REPLACE INTO r (id, k, v) VALUES (1, 'a', 2)</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
+| 4 <code>SELECT ROW&#95;COUNT() AS n</code> | rows | <code>&#91;&#91;"2"]]</code> | <code>&#91;&#91;"2"]]</code> | <code>&#91;&#91;"1"]]</code> |
+| 5 <code>REPLACE INTO r (id, k, v) VALUES (1, 'a', 2)</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
+| 6 <code>REPLACE INTO r (id, k, v) VALUES (2, 'c', 3)</code> | affected | <code>3</code> | <code>3</code> | <code>1</code> |
+| 7 <code>REPLACE INTO r (id, k, v) VALUES (1, 'a', 4), (9, 'z', 1)</code> | affected | <code>3</code> | <code>3</code> | <code>2</code> |
+| 8 <code>SELECT ROW&#95;COUNT() AS n</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"2"]]</code> |
+
+### writes: the id of an upsert that gives its id a value built from another assignment
+
+The same rule: the servers give the id that the row is left with.
+
+Reasons: [upsert-insert-id](#upsert-insert-id).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>INSERT INTO u (k, n) VALUES ('y', 3) ON DUPLICATE KEY UPDATE n = n + 2, id = id + n</code> | id | <code>6</code> | <code>6</code> | <code>0</code> |
+
+### writes: the ids that are taken and not used are not the same ones
+
+MySQL manual, AUTO_INCREMENT Handling in InnoDB, "lost" auto-increment values of "mixed-mode inserts": the number of the next id is another one, but it is the id of the right row.
+
+Reasons: [unused-ids](#unused-ids).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 3 <code>INSERT INTO m (k) VALUES ('l')</code> | id | <code>304</code> | <code>304</code> | <code>303</code> |
+| 7 <code>INSERT INTO n (k) VALUES ('h'), ('i') ON DUPLICATE KEY UPDATE v = 1</code> | id | <code>2</code> | <code>2</code> | <code>3</code> |
+| 11 <code>INSERT IGNORE INTO o (k) VALUES ('h'), ('i')</code> | id | <code>2</code> | <code>2</code> | <code>3</code> |
+
+### writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers
+
+MySQL manual, LAST_INSERT_ID(): after a statement that fails its value is undefined; here it is left as it was.
+
+Reasons: [insert-id](#insert-id).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 4 <code>SELECT LAST&#95;INSERT&#95;ID()</code> | rows | <code>&#91;&#91;"102"]]</code> | <code>&#91;&#91;"102"]]</code> | <code>&#91;&#91;"101"]]</code> |
+| 7 <code>SELECT LAST&#95;INSERT&#95;ID()</code> | rows | <code>&#91;&#91;"202"]]</code> | <code>&#91;&#91;"202"]]</code> | <code>&#91;&#91;"101"]]</code> |
+| 10 <code>INSERT IGNORE INTO o (id, k) VALUES (NULL, 's'), (5, 't'), (NULL, 'h')</code> | id | <code>11</code> | <code>11</code> | <code>5</code> |
+| 11 <code>SELECT id, k FROM o WHERE id = LAST&#95;INSERT&#95;ID()</code> | rows | <code>&#91;&#91;"11","s"]]</code> | <code>&#91;&#91;"11","s"]]</code> | <code>&#91;&#91;"5","t"]]</code> |
+
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 395 statements, it then answers 128 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 411 statements, it then answers 129 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1272,15 +1326,13 @@ the collation that it has in MySQL. Of the 395 statements, it then answers 128 l
 | omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB | 5 | 0 | 5 |
 | omeka: a property that is exactly a text, or is not [scan] | 6 | 6 | 0 |
 | omeka: a property that is exactly a text, or is not [indexed] | 6 | 6 | 0 |
-| omeka: the full-text search and its order | 2 | 0 | 2 |
 | shared: texts are equal under the collation of their column [scan] | 15 | 15 | 0 |
 | shared: texts are equal under the collation of their column [indexed] | 15 | 15 | 0 |
-| shared: a unique key refuses what its collation takes for the same text | 6 | 3 | 5 |
+| shared: a unique key refuses what its collation takes for the same text | 6 | 4 | 4 |
 | shared: two literals are equal under the collation of the connection | 3 | 1 | 2 |
-| shared: what a write tells its caller | 9 | 0 | 9 |
-| shared: an upsert tells whether it inserted, changed or left the row | 11 | 0 | 11 |
+| shared: what a write tells its caller | 3 | 0 | 3 |
+| shared: an upsert tells whether it inserted, changed or left the row | 7 | 0 | 7 |
 | shared: an id that a transaction took is not given again | 4 | 0 | 4 |
-| shared: a write to a temporary table | 2 | 0 | 2 |
 | shared: the database is the same after it is opened again | 6 | 1 | 5 |
 | shared: the names and the types of the columns of a result | 4 | 0 | 4 |
 | spatial: the polygon around a point has 32 corners in MySQL | 5 | 0 | 5 |
@@ -1307,6 +1359,12 @@ the collation that it has in MySQL. Of the 395 statements, it then answers 128 l
 | unicode: a text column next to one of another collation | 8 | 3 | 6 |
 | unicode: which letter comes first | 6 | 1 | 5 |
 | unicode: a row that a unique key refuses takes an id | 3 | 0 | 3 |
+| writes: an UPDATE that may not give the same value twice counts the rows that it matches | 12 | 0 | 12 |
+| writes: an upsert that may not give the same value twice counts 2 for a row that it leaves | 4 | 0 | 4 |
+| writes: REPLACE counts the rows that it deletes too | 6 | 0 | 6 |
+| writes: the id of an upsert that gives its id a value built from another assignment | 1 | 0 | 1 |
+| writes: the ids that are taken and not used are not the same ones | 3 | 0 | 3 |
+| writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers | 4 | 0 | 4 |
 
 The statements that the option answers in another way, and still not like the servers:
 
@@ -1318,8 +1376,6 @@ The statements that the option answers in another way, and still not like the se
 | facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 9 <code>SELECT idvariante, referencia FROM variantes ORDER BY idvariante ASC;</code> | rows | <code>&#91;&#91;"1","CAMISETA-ÑU"],&#91;"4","CAFÉ-01"],&#91;"6","CAFE-02"]]</code> | <code>&#91;&#91;"1","CAMISETA-ÑU"],&#91;"4","CAFÉ-01"],&#91;"6","CAFE-02"]]</code> | <code>&#91;&#91;"1","CAMISETA-ÑU"],&#91;"2","camiseta-ñu"],&#91;"3","Camiseta-Nu"],&#91;"4","CAFÉ-01"],&#91;"5","cafe-01"],&#91;"6","CAFE-02"]]</code> | <code>&#91;&#91;"1","CAMISETA-ÑU"],&#91;"2","CAFÉ-01"],&#91;"3","CAFE-02"]]</code> |
 | shared: a unique key refuses what its collation takes for the same text | 5 <code>INSERT INTO tags (name, code) VALUES ('Josefa', 'A')</code> | id | <code>5</code> | <code>5</code> | As the servers | <code>2</code> |
 | shared: a unique key refuses what its collation takes for the same text | 7 <code>INSERT IGNORE INTO tags (name, code) VALUES ('JOSE', 'e'), ('Pepe', 'f…</code> | id | <code>7</code> | <code>7</code> | As the servers | <code>4</code> |
-| shared: a unique key refuses what its collation takes for the same text | 8 <code>INSERT INTO tags (name, code) VALUES ('jose', 'g') ON DUPLICATE KEY UP…</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> | <code>1</code> |
-| shared: a unique key refuses what its collation takes for the same text | 8 <code>INSERT INTO tags (name, code) VALUES ('jose', 'g') ON DUPLICATE KEY UP…</code> | id | <code>1</code> | <code>1</code> | <code>2</code> | As the servers |
 | shared: a unique key refuses what its collation takes for the same text | 9 <code>REPLACE INTO tags (name, code) VALUES ('JOSEFA', 'i')</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> | <code>1</code> |
 | shared: a unique key refuses what its collation takes for the same text | 9 <code>REPLACE INTO tags (name, code) VALUES ('JOSEFA', 'i')</code> | id | <code>10</code> | <code>10</code> | <code>9</code> | <code>6</code> |
 | shared: a unique key refuses what its collation takes for the same text | 11 <code>SELECT id, name, code FROM tags ORDER BY id</code> | rows | <code>&#91;&#91;"1","José","h"],&#91;"7","Pepe","f"],&#91;"10","JOSEFA","i"]]</code> | <code>&#91;&#91;"1","José","h"],&#91;"7","Pepe","f"],&#91;"10","JOSEFA","i"]]</code> | <code>&#91;&#91;"1","José","a"],&#91;"2","jose","h"],&#91;"3","JOSÉ","c"],&#91;"4","José ","d"],&#91;"7","Pepe","f"],&#91;"9","JOSEFA","i"]]</code> | <code>&#91;&#91;"1","José","h"],&#91;"4","Pepe","f"],&#91;"6","JOSEFA","i"]]</code> |

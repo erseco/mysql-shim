@@ -30,6 +30,10 @@ final class Engine
 
     private readonly \Closure $translatorFactory;
     private readonly bool $passthrough;
+    /** Whether a write counts the rows that it finds, and not only the ones that it changes: CLIENT_FOUND_ROWS. */
+    private readonly bool $foundRows;
+    /** What ROW_COUNT() gives: the rows that the last statement changed. SQLite reads it, so it holds nothing else. */
+    private readonly \ArrayObject $counted;
     private readonly ?string $sqlMode;
     private readonly CannedAnswers $canned;
     private ?\WP_MySQL_On_SQLite $translator = null;
@@ -53,13 +57,16 @@ final class Engine
 
     /**
      * @param callable(\PDO): \WP_MySQL_On_SQLite $translatorFactory Builds the translator on the given connection.
-     * @param array{passthrough?: bool, sql_mode?: string|null, variables?: array<string, string|int>} $options
+     * @param array{passthrough?: bool, found_rows?: bool, sql_mode?: string|null, variables?: array<string, string|int>} $options
      */
     public function __construct(private readonly \PDO $pdo, callable $translatorFactory, array $options = [])
     {
         $this->translatorFactory = $translatorFactory(...);
         // An application may read its options from an INI file, where everything is a text.
         $this->passthrough = (bool) ($options['passthrough'] ?? true);
+        $this->foundRows = (bool) ($options['found_rows'] ?? false);
+        $this->counted = $counted = new \ArrayObject(['rows' => 0]);
+        Functions::define($pdo, 'row_count', static fn (): int => $counted['rows'], 0, false);
         $this->sqlMode = $options['sql_mode'] ?? null;
         $this->canned = new CannedAnswers($options['variables'] ?? []);
         $this->schema = new Schema($pdo, fn (string $table): array => $this->translator()->query(
@@ -80,11 +87,13 @@ final class Engine
      * Open a SQLite database file and prepare it for MySQL statements.
      *
      * @param array{translator?: string, database?: string, mysql_version?: int, pragmas?: list<string>, mysql_collations?: bool,
-     *              passthrough?: bool, sql_mode?: string|null, variables?: array<string, string|int>} $options
+     *              passthrough?: bool, found_rows?: bool, sql_mode?: string|null, variables?: array<string, string|int>} $options
      *        "translator" is the path of the translator's load.php; by default, translator/load.php next to src/.
      *        "mysql_version" is the version to emulate, as an integer (80400 is 8.4.0).
      *        "mysql_collations" gives the text columns of the tables that this connection creates the collation that
      *        they have in MySQL, and not NOCASE: see Collations::mysql() and migrateCollations().
+     *        "found_rows" makes a write count the rows that it finds, as CLIENT_FOUND_ROWS and PDO::MYSQL_ATTR_FOUND_ROWS
+     *        do, and not only the ones that it changes.
      */
     public static function open(string $path, array $options = []): self
     {
@@ -148,11 +157,17 @@ final class Engine
      */
     public function query(string $sql): Result
     {
+        // What ROW_COUNT() gives after rows, and after an error.
+        $counted = -1;
         try {
-            return $this->answer($sql);
+            $result = $this->answer($sql);
+            $counted = $result->hasRows ? -1 : $result->affectedRows;
+
+            return $result;
         } catch (\PDOException $e) {
             throw QueryException::from($e);
         } finally {
+            $this->counted['rows'] = $counted;
             $this->endSearches();
             // Whatever the statement answered, when it is the one that found out.
             if (Collations::$hasFailed) {
@@ -214,6 +229,7 @@ final class Engine
         } catch (\PDOException $error) {
             throw QueryException::from($error);
         } finally {
+            $this->counted['rows'] = -1;
             $this->endSearches();
             if (Collations::$hasFailed) {
                 $this->refuseAfterABrokenCollation();
@@ -613,7 +629,7 @@ final class Engine
             return null;
         }
         $names = [];
-        $sqlite = PassthroughPolicy::concatenated((string) $scan->sqlite, $names);
+        $sqlite = PassthroughPolicy::concatenated($this->changing($kind, (string) $scan->sqlite, $scan, true), $names);
         if ($sqlite === null) {
             return null;
         }
@@ -727,7 +743,7 @@ final class Engine
             if (self::changesTransaction($translator, $skeleton)) {
                 return Result::done();
             }
-            $statement = $translator->query($verb === 'INSERT' ? $this->ids->track($sql, $skeleton) : $sql);
+            $statement = $translator->query($verb === 'INSERT' ? $this->ids->track($sql, $scan, $this->isRead($sql)) : $this->changing($verb, $sql, $scan, false));
         } catch (\PDOException $e) {
             throw QueryException::from($e, $verb);
         } finally {
@@ -756,7 +772,28 @@ final class Engine
 
         $rows = $statement->rowCount();
 
-        return Result::done($rows, $verb === 'INSERT' || $verb === 'REPLACE' ? $this->ids->after($skeleton, $rows) : $this->ids->given());
+        return Result::done($this->ids->counted($rows, $this->foundRows), $verb === 'INSERT' || $verb === 'REPLACE' ? $this->ids->after($skeleton, $rows) : $this->ids->given());
+    }
+
+    /**
+     * An UPDATE that leaves alone the rows that already have what it gives them, so that they do not count: see ChangedRows.
+     *
+     * @param string $verb      The first word of the statement, in upper case.
+     * @param bool   $forSqlite Whether SQLite runs it as it is.
+     */
+    private function changing(string $verb, string $sql, ScannedSql $scan, bool $forSqlite): string
+    {
+        if ($verb !== PassthroughPolicy::UPDATE || $this->foundRows || !$this->isRead($sql)) {
+            return $sql;
+        }
+
+        return ChangedRows::update($scan, $this->schema, $forSqlite) ?? $sql;
+    }
+
+    /** Whether the scanner read the statement as MySQL does. With ANSI_QUOTES, "a" is a name that it took for a text. */
+    private function isRead(string $sql): bool
+    {
+        return $this->lexical || !str_contains($sql, '"');
     }
 
     /** Starts or ends a transaction, for which the translator does not need to read the statement. */

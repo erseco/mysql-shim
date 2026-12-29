@@ -41,6 +41,7 @@ through that adapter and through the one for Doctrine DBAL 2, and asks both for 
     'origin' => 'The application, its version, and the code that sends these statements',
     'gaps' => ['column-limits'],          // The reasons of gaps.php, when the engine differs.
     'mode' => 'NO_ENGINE_SUBSTITUTION',   // The sql_mode. By default, the strict one of harness.php.
+    'found_rows' => true,                 // Connects with PDO::MYSQL_ATTR_FOUND_ROWS, and the engine with "found_rows".
     'variants' => ['scan' => ['{key}' => ''], 'indexed' => ['{key}' => ', KEY name_ix (name)']],
     'steps' => [
         'CREATE TABLE t (id INT PRIMARY KEY, name VARCHAR(10){key})',

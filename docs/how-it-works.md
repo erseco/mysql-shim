@@ -14,6 +14,7 @@ The mysqli adapter records errors on the connection and returns `false`.
 | `pragmas` | SQLite PRAGMAs to apply at connection setup |
 | `mysql_collations` | Set to `true` to give the text columns of new tables [the collation they have in MySQL](#the-collations-of-mysql). A text is read as an INI file writes it: `"1"`, `"on"`, `"yes"` and `"true"` set it, and `"0"`, `"off"`, `"no"`, `"false"` and `""` do not |
 | `passthrough` | Set to `false` to disable direct execution when checking translation |
+| `found_rows` | Set to `true` to count the rows that a write matches, as `CLIENT_FOUND_ROWS` and `PDO::MYSQL_ATTR_FOUND_ROWS` do. By default it counts the rows that change, like MySQL |
 | `translator` | Loader path, normally the bundled `translator/load.php` |
 
 ## Execution
@@ -37,8 +38,11 @@ The mysqli adapter records errors on the connection and returns `false`.
    handling during table rebuilds, `RENAME TABLE`, `CREATE TABLE … LIKE` and
    `CREATE TABLE … SELECT`. `ColumnLimits` writes the `CHECK` constraints with
    which SQLite refuses a text that is longer than its column, refuses a `DEFAULT`
-   that is, and looks at the rows when an `ALTER TABLE` makes a column smaller. `InsertIds` tracks the session's
-   `LAST_INSERT_ID()` separately from the adapter's statement insert ID.
+   that is, and looks at the rows when an `ALTER TABLE` makes a column smaller.
+   `InsertIds` tracks the session's `LAST_INSERT_ID()` separately from the
+   adapter's statement insert ID. `ChangedRows` gives an `UPDATE` a condition that
+   skips the rows that already hold its values, so that the affected rows are the
+   rows that changed, in the same single statement.
 5. The ordinary result holds column metadata and buffered rows. For an eligible
    read, `cursor()` keeps the original statement open and fetches one row at a time.
    An error after execution starts must propagate without replaying the cursor.

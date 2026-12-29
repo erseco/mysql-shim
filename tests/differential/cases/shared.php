@@ -46,7 +46,7 @@ return [
     ],
     'a unique key refuses what its collation takes for the same text' => [
         'origin' => 'Shared: mdl_user.username, the titles of Omeka S vocabularies and the references of FacturaScripts are all unique texts',
-        'gaps' => ['unicode-equality', 'trailing-spaces', 'upsert-affected-rows', 'refused-row-id'],
+        'gaps' => ['unicode-equality', 'trailing-spaces', 'replace-affected-rows', 'refused-row-id'],
         'steps' => [
             'CREATE TABLE tags (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(40) NOT NULL, code VARCHAR(40) COLLATE utf8mb4_bin NOT NULL, UNIQUE KEY name_uix (name), UNIQUE KEY code_uix (code))'
                 . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
@@ -75,7 +75,7 @@ return [
     ],
     'what a write tells its caller' => [
         'origin' => 'Shared: mysqli::$affected_rows and $insert_id, PDOStatement::rowCount() and LAST_INSERT_ID() after each kind of write',
-        'gaps' => ['affected-rows', 'insert-id', 'row-count'],
+        'gaps' => ['unused-ids'],
         'steps' => [
             $counters,
             "INSERT INTO counters (k, v) VALUES ('a', 1)",
@@ -104,7 +104,7 @@ return [
     ],
     'an upsert tells whether it inserted, changed or left the row' => [
         'origin' => 'Shared: INSERT … ON DUPLICATE KEY UPDATE, REPLACE and INSERT IGNORE, as the caches and the settings of the three applications write',
-        'gaps' => ['upsert-affected-rows', 'insert-id'],
+        'gaps' => ['replace-affected-rows', 'unused-ids'],
         'steps' => [
             $counters,
             "INSERT INTO counters (k, v) VALUES ('a', 1), ('b', 1)",
@@ -132,7 +132,7 @@ return [
     ],
     'an id that a transaction took is not given again' => [
         'origin' => 'Shared: a request that fails after an INSERT, and the next one',
-        'gaps' => ['insert-id'],
+        'gaps' => ['unused-ids'],
         'steps' => [
             $counters,
             "INSERT INTO counters (k) VALUES ('a')",
@@ -148,7 +148,6 @@ return [
     ],
     'a write to a temporary table' => [
         'origin' => 'Shared: Moodle and the reports of FacturaScripts plugins fill temporary tables',
-        'gaps' => ['upsert-affected-rows', 'affected-rows'],
         'steps' => [
             'CREATE TEMPORARY TABLE scratch (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(10) UNIQUE, v INT)',
             "INSERT INTO scratch (k, v) VALUES ('a', 1), ('b', 2)",

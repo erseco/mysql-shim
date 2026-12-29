@@ -29,7 +29,8 @@ if ((int) $admin->query("SELECT GET_LOCK('" . DATABASE . "', 600)")->fetchColumn
     fwrite(STDERR, "Another recorder holds the server.\n");
     exit(1);
 }
-$connect = static fn (): \PDO => new \PDO($dsn . ';dbname=' . DATABASE . ';charset=utf8mb4', $user, $password, $options);
+// 1005 is PDO::MYSQL_ATTR_FOUND_ROWS, which PHP 8.5 calls Pdo\Mysql::ATTR_FOUND_ROWS.
+$connect = static fn (bool $foundRows): \PDO => new \PDO($dsn . ';dbname=' . DATABASE . ';charset=utf8mb4', $user, $password, $options + [1005 => $foundRows]);
 
 $answers = [];
 foreach (scenarios() as $name => $scenario) {
