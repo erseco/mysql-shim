@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
     paths: ['site/**', 'src/**', 'translator/**', 'autoload.php', 'docs/performance.svg', '.github/workflows/pages.yml']
+  pull_request:
+    paths: ['site/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,6 +31,7 @@ jobs:
         with:
           path: site/dist
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:
