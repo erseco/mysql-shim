@@ -68,4 +68,7 @@ removed. Each of the eight was tried on trunk without our patch: only #681 chang
 | `PassthroughPolicy`: speed | [#652](https://github.com/WordPress/sqlite-database-integration/issues/652), open |
 
 [This chart](ast-cache.svg) compares the direct path with a cache of syntax trees
-in the translator, a prototype that could make most of the direct path unnecessary.
+in the translator. It is from 26 December 2026, when the library was `mysql-shim` and
+the cache was a prototype that could make most of the direct path unnecessary. The
+translator here has a cache of that kind now, from `translator-speed.diff`. The chart
+was not measured again.
