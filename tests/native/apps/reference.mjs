@@ -1,5 +1,5 @@
 // Compare the application's own SQLite path with the same test operations.
-// The historic Omeka Playground needs the newer fixture files (see README).
+// The historic Omeka Playground needs the newer fixture files (see VARIANTS.md).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";

@@ -38,6 +38,7 @@ explains where results can still be buffered and what recovery tests covered.
 ## Earlier comparison with WordPress alone
 
 The earlier sessions used the original name `mysql-shim` and a different harness.
+The table is from 27 December 2026 (commit `5378018`), and its samples are not in the repository.
 Each session started on an empty database. Each request opened its own connection.
 The wall clock included PHP class loading through the last result. The application
 captures include installation and setup. They cannot be combined with the query

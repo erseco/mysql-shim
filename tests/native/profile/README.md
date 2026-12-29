@@ -19,7 +19,7 @@ done
 php "$n/statements.php" > "$work/statements.json"
 ```
 
-The two requests create, write, roll back, reconnect, inspect metadata and catch a duplicate key. The check compares every answer and the reopened tables. CI has no latency gate. `instrument.php` checks the patch sites and refuses to overwrite a directory. Always use a new target for each revision.
+The two requests create, write, roll back, reconnect, inspect metadata and catch a duplicate key. The check compares every answer and the reopened tables. CI has no latency gate. `instrument.php` checks the patch sites and refuses to overwrite a directory. Always use a new target for each revision. It needs a library from v0.3.0 on: on an earlier one it stops because there is no class `MysqlSqliteBridge\Engine`.
 
 ## Run a public workload
 
@@ -31,7 +31,7 @@ for runtime in cli 8.3; do
 done
 ```
 
-The generator supports 100, 1,000, 10,000 and 100,000 rows. It creates a new file, loads batches of 100, creates an index, alters the schema and then repeats the same request with changing keys. Each request consumes the results, performs writes and rolls back. The per-operation summary in microseconds separates setup and discards the first round. It reports the median, nearest-rank p95 and population standard deviation. The whole-session totals include setup and warm-up. Warm requests keep the file and start a fresh PHP request. Use `statements.php` for 30 warm rounds of 3,000 parameter bindings within one process.
+The generator supports 100, 1,000, 10,000 and 100,000 rows. It creates a new file with a table and an index, loads batches of 100, alters the schema and then repeats the same request with changing keys. Each request consumes the results, performs writes and rolls back. The per-operation summary in microseconds separates setup and discards the first round. It reports the median, nearest-rank p95 and population standard deviation. The whole-session totals include setup and warm-up. Warm requests keep the file and start a fresh PHP request. Use `statements.php` for 30 warm rounds of 3,000 parameter bindings within one process.
 
 Pass `sqlite` for a raw PDO SQLite reference on compatible SQL. Its ordering, metadata and insert ID semantics can differ. Do not rank non-equivalent runs. For the unpatched reference, pass `wordpress` and its `wp-includes/database` directory from sqlite-database-integration 3.2.1. An error in a generated operation fails the run. Application traces instead retain expected failures by SQLSTATE and number.
 
