@@ -84,8 +84,8 @@ final class Geometry
         if ($srid === null) {
             return null;
         }
-        // MySQL rounds a number and reads the start of a text, and it looks at the number before the geometry.
-        $srid = is_float($srid) ? round($srid) : (int) $srid;
+        // MySQL rounds a number, and of a text it reads the whole number at its start. It looks at the number before the geometry.
+        $srid = is_string($srid) ? (float) preg_replace('~^\s*([+-]?\d*).*~s', '$1', $srid) : round((float) $srid);
         if ($srid < 0 || $srid > 0xFFFFFFFF) {
             throw new \PDOException("SRID value is out of range in 'st_srid'");
         }

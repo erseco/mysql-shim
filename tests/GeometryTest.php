@@ -424,6 +424,7 @@ final class GeometryTest extends TestCase
                 "ST_AsText(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 'abc'))" => 'POINT(1 2)',
                 "ST_AsText(ST_Buffer(ST_GeomFromText('POINT(1 2)'), ''))" => 'POINT(1 2)',
                 "ST_NumPoints(ST_ExteriorRing(ST_Buffer(ST_GeomFromText('POINT(1 2)'), '1e2')))" => 33, // MariaDB: 127
+                "LEFT(ST_AsText(ST_Buffer(ST_GeomFromText('POINT(0 0)'), 3000000000)), 60)" => 'POLYGON((3000000000 0,2942355841.2096934 585270966.0483731,2', // MariaDB: 'POLYGON((0 -3000000000,-147203022.98225406 -2996386368.61551'
             ]],
             'no radius gives the geometry back' => [[
                 "ST_AsText(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 0))" => 'POINT(1 2)',
@@ -533,6 +534,11 @@ final class GeometryTest extends TestCase
                 "ST_SRID(ST_SRID(ST_GeomFromText('POINT(1 2)'), '3857.9'))" => 3857, // MariaDB: error 1582 42000
                 "ST_SRID(ST_SRID(ST_GeomFromText('POINT(1 2)'), '4326abc'))" => 4326, // MariaDB: error 1582 42000
                 "ST_SRID(ST_SRID(ST_GeomFromText('POINT(1 2)'), 'abc'))" => 0, // MariaDB: error 1582 42000
+                "ST_SRID(ST_SRID(ST_GeomFromText('POINT(1 2)'), ' 4326'))" => 4326, // MariaDB: error 1582 42000
+                "ST_SRID(ST_SRID(ST_GeomFromText('POINT(1 2)'), '+4326'))" => 4326, // MariaDB: error 1582 42000
+                "ST_SRID(ST_SRID(ST_GeomFromText('POINT(1 2)'), '4326.9'))" => 4326, // MariaDB: error 1582 42000
+                "ST_SRID(ST_SRID(ST_GeomFromText('POINT(1 2)'), '-0.9'))" => 0, // MariaDB: error 1582 42000
+                "ST_SRID(ST_SRID(ST_GeomFromText('POINT(1 2)'), 4.326e3))" => 4326, // MariaDB: error 1582 42000
             ]],
             'no reference system for nothing' => [[
                 'ST_SRID(NULL, 4326)' => null, // MariaDB: error 1582 42000
@@ -540,6 +546,7 @@ final class GeometryTest extends TestCase
                 'ST_SRID(NULL, NULL)' => null, // MariaDB: error 1582 42000
                 'ST_SRID(NULL, 0)' => null, // MariaDB: error 1582 42000
                 'ST_SRID(NULL, 4294967295)' => null, // MariaDB: error 1582 42000
+                'ST_SRID(NULL, 2147483648)' => null, // MariaDB: error 1582 42000
                 "ST_SRID(x'00', NULL)" => null, // MariaDB: error 1582 42000
             ]],
             'the points of a line' => [[
@@ -763,6 +770,12 @@ final class GeometryTest extends TestCase
             'a reference system under zero when it is rounded' => ["SELECT ST_SRID(ST_GeomFromText('POINT(1 2)'), -0.5)", 1690, '22003'], // MariaDB: 1582
             'a reference system that does not fit' => ["SELECT ST_SRID(ST_GeomFromText('POINT(1 2)'), 4294967296)", 1690, '22003'], // MariaDB: 1582
             'a reference system that does not fit when it is rounded' => ["SELECT ST_SRID(ST_GeomFromText('POINT(1 2)'), 4294967295.5)", 1690, '22003'], // MariaDB: 1582
+            'a reference system under zero as a text' => ["SELECT ST_SRID(ST_GeomFromText('POINT(1 2)'), '-1')", 1690, '22003'], // MariaDB: 1582
+            'a reference system that does not fit as a text' => ["SELECT ST_SRID(ST_GeomFromText('POINT(1 2)'), '4294967296')", 1690, '22003'], // MariaDB: 1582
+            'a reference system far too large as a text' => ["SELECT ST_SRID(ST_GeomFromText('POINT(1 2)'), '99999999999999999999')", 1690, '22003'], // MariaDB: 1582
+            'a reference system far too large' => ["SELECT ST_SRID(ST_GeomFromText('POINT(1 2)'), 99999999999999999999)", 1690, '22003'], // MariaDB: 1582
+            'a reference system with an exponent that does not fit' => ["SELECT ST_SRID(ST_GeomFromText('POINT(1 2)'), 1e30)", 1690, '22003'], // MariaDB: 1582
+            'a reference system that does not fit as a text for nothing' => ["SELECT ST_SRID(NULL, '4294967296')", 1690, '22003'], // MariaDB: 1582
             'a reference system under zero for nothing' => ['SELECT ST_SRID(NULL, -1)', 1690, '22003'], // MariaDB: 1582
             'a reference system that does not fit for nothing' => ['SELECT ST_SRID(NULL, 4294967296)', 1690, '22003'], // MariaDB: 1582
             'a reference system under zero for what is no geometry' => ["SELECT ST_SRID(x'00', -1)", 1690, '22003'], // MariaDB: 1582
