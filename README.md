@@ -2,31 +2,22 @@
 
 [![CI](https://github.com/erseco/mysql-shim/actions/workflows/ci.yml/badge.svg)](https://github.com/erseco/mysql-shim/actions/workflows/ci.yml)
 [![Coverage](https://codecov.io/gh/erseco/mysql-shim/graph/badge.svg)](https://codecov.io/gh/erseco/mysql-shim)
-[![Mutation score: 90% or more](https://img.shields.io/badge/mutation%20score-%E2%89%A5%2090%25-brightgreen)](infection.json5)
-[![PHPStan level 5](https://img.shields.io/badge/PHPStan-level%205-brightgreen)](phpstan.neon.dist)
 [![PHP 8.1 or later](https://img.shields.io/badge/PHP-%E2%89%A5%208.1-777bb4)](composer.json)
-[![Dependabot](https://img.shields.io/badge/Dependabot-enabled-025e8c?logo=dependabot)](.github/dependabot.yml)
 [![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)](LICENSE)
 
-**Run PHP applications written for MySQL on a SQLite file, fast.** No server, no `mysqli`
-or `pdo_mysql` extension, and no changes in their SQL.
+**Run MySQL-based PHP applications on SQLite without a MySQL server.**
+The portable adapters work without the native MySQL extensions.
 
 ![Time to run all the SQL of a session of Moodle, FacturaScripts and Omeka S in PHP-WASM: Moodle, 24.7 s with mysql-shim and 151.4 s with the translator alone; FacturaScripts, 11.5 s and 49.8 s; Omeka S, 16.5 s and 52.0 s](docs/performance.svg)
 
-- **Fast.** What SQLite reads like MySQL goes straight to it, without translating it: in
-  PHP-WASM, a `SELECT` by primary key takes 37 µs instead of 856. [All the
-  numbers](#performance), also where it is slower.
-- **The answers of MySQL.** Every pull request compares more than 1,300 statements, in two ways of
-  running them, with what MariaDB 11.8 and MySQL 8.4 answer. The SQL of whole sessions of Moodle,
-  Omeka S and FacturaScripts leaves the same data as on a real server, apart from the ids in one
-  table of statistics.
-- **Everything else works too.** DDL, `information_schema` and the syntax that only MySQL has go
-  through the [WordPress MySQL-on-SQLite translator](https://github.com/WordPress/sqlite-database-integration),
-  on the same connection, with fixes and faster parsing.
+Compatible statements go directly to PDO SQLite. The bridge handles MySQL-specific
+syntax and metadata with the [WordPress translator](https://github.com/WordPress/sqlite-database-integration)
+on the same connection. The [performance comparison](#performance) above covers a
+historical SQL replay. End-to-end results depend on the application.
 
-It was made for PHP-WASM playgrounds, where PHP runs in the browser. It is meant for one user
-and one connection. It is not a MySQL server: see the
-[known differences](#known-differences-from-mysql).
+Use the bridge for single-user environments such as browser Playgrounds. The
+test suite includes differential fixtures from MariaDB 11.8 and MySQL 8.4.
+Review the [known differences](#known-differences-from-mysql) before adopting it.
 
 It is a transitional library: generic fixes go to the translator first, and
 leave this repository when they are released there. See
@@ -101,7 +92,7 @@ of MySQL, and any other when SQLite asks for it.
 
 ## Performance
 
-The [controlled browser comparison](tests/native/apps/CONTROLLED.md) found no clear
+The [controlled browser comparison](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/native/apps/CONTROLLED.md) found no clear
 workflow advantage for mysqlnd. The [portable cursor](docs/experiments/portable-cursors.md)
 reduced the extra PHP peak for 20,000 ordered 1 KiB rows from 30.5 MB to 7.2 kB
 on the direct CLI path. See [the architecture decision](docs/adr/0003-keep-the-portable-engine.md).
@@ -160,10 +151,10 @@ PHP 8.4 CLI with SQLite 3.55, without opcache. Both on an Apple M4. The answers 
 tables that were asked for are remembered until a table changes: that is why
 `information_schema.columns` is so fast here.
 
-To repeat it, [`bench.php`](tests/workload/bench.php) times each kind of statement, and
-[`sessions.php`](tests/workload/sessions.php) what
-[`instrument.php`](tests/workload/instrument.php) recorded. The recorded sessions are not in this
-repository: they have the data of the applications. [`bench.mjs`](tests/workload/bench.mjs) runs both in PHP-WASM.
+To repeat it, [`bench.php`](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/bench.php) times each kind of statement, and
+[`sessions.php`](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/sessions.php) what
+[`instrument.php`](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/instrument.php) recorded. The recorded sessions are not in this
+repository: they have the data of the applications. [`bench.mjs`](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/bench.mjs) runs both in PHP-WASM.
 
 </details>
 

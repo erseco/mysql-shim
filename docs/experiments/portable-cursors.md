@@ -45,7 +45,7 @@ VERIFY=1 PASSES=2 node tests/stream/matrix.mjs cli .cache/cursor 513 128
 VERIFY=1 PASSES=2 node tests/stream/matrix.mjs 8.3 .cache/cursor 513 128
 ```
 
-Verification mode checks row counts, order, exact typed SHA-256 digests, direct and translated statement counts and the selected module. It omits performance results. The CLI and Node runs with [#44](https://github.com/erseco/mysql-shim/commit/78478f9f29af769af458deb4254a974ed02e0e92) included eight modes and produced one matching digest for all 32 exports. The [controlled measurements](../../tests/native/apps/CONTROLLED.md#streaming-and-exports) include a ninth mode delegating to the portable cursor.
+Verification mode checks row counts, order, exact typed SHA-256 digests, direct and translated statement counts and the selected module. It omits performance results. The CLI and Node runs with [#44](https://github.com/erseco/mysql-shim/commit/78478f9f29af769af458deb4254a974ed02e0e92) included eight modes and produced one matching digest for all 32 exports. The [controlled measurements](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/native/apps/CONTROLLED.md#streaming-and-exports) include a ninth mode delegating to the portable cursor.
 
 ### File-backed read under a PHP memory limit
 
