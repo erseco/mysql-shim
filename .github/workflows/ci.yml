@@ -187,6 +187,13 @@ jobs:
       - run: sh bin/build-dist.sh "$RUNNER_TEMP/mysql-sqlite-bridge"
       - run: cmp THIRD-PARTY-NOTICES.txt "$RUNNER_TEMP/mysql-sqlite-bridge/README.txt"
       - run: php tests/smoke.php "$RUNNER_TEMP/mysql-sqlite-bridge"
+      - name: The npm package has the same PHP files
+        run: |
+          npm pack --silent --pack-destination "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP"/erseco-mysql-sqlite-bridge-*.tgz -C "$RUNNER_TEMP"
+          for part in autoload.php mysqli.php src translator; do
+            diff -r "$RUNNER_TEMP/package/$part" "$RUNNER_TEMP/mysql-sqlite-bridge/$part"
+          done
 
   consumer:
     name: Installed with Composer (PHP ${{ matrix.php }})

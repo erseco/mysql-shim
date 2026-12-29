@@ -1,0 +1,32 @@
+name: Publish
+
+# Packagist reads the tags by itself. This gives npm the same PHP files, for the projects that
+# run PHP in WebAssembly and are built with npm. npm trusts this file (trusted publisher, with
+# the environment npm), so there is no token to keep.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      # The tag is the only place that has the version.
+      - run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version
+      - run: npm publish
