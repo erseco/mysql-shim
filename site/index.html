@@ -12,40 +12,72 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <style>
-*{box-sizing:border-box}body{margin:auto;padding:0 5% 4rem;max-width:1180px;background:#070c25;color:#eff4ff;font:17px/1.55 system-ui}
-nav,header,.bar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
-nav{padding:22px 0;border-bottom:1px solid #293557}a,em{color:#68f3cf;font-style:normal}a{text-underline-offset:4px}
-header{margin:50px 0}header div{flex:1 1 320px}h1{font-size:clamp(38px,5vw,68px);letter-spacing:-.05em;line-height:1.04;margin:0}
-p,small{color:#bfcae8}section{border:1px solid #35436b;border-radius:18px;background:#101933;padding:clamp(13px,3vw,30px)}
-textarea,pre,code{font:15px/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-textarea,pre{background:#060c21;color:#def8ff;border:1px solid #35436b;border-radius:10px;padding:16px;width:100%;margin:16px 0;resize:vertical}
-button,select{font:inherit;border:1px solid #556388;border-radius:8px;padding:8px 14px;background:#172345;color:white;cursor:pointer}
-button{color:#04142a;background:#68f3cf;font-weight:700}button:disabled{opacity:.6}
-#result{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:8px;border-bottom:1px solid #35436b}
-h2{margin:2em 0 .4em}img{width:100%;background:white;border-radius:12px}summary{cursor:pointer;margin-top:12px}
+* { box-sizing:border-box }
+body { margin:auto; padding:0 4% 4rem; max-width:1150px; background:#faf9f5; color:#222a2a; font:16px/1.5 system-ui,sans-serif }
+a { color:#165754; text-underline-offset:3px }
+nav,.bar { display:flex; align-items:center; gap:1rem; flex-wrap:wrap }
+nav { border-bottom:2px solid; padding:1rem 0 }
+nav strong { margin-right:auto; font: bold 18px Georgia,serif }
+h1,h2 { font:normal 30px Georgia,serif; margin:1.6em 0 .4em }
+h1 { font-size:clamp(34px,5vw,56px); letter-spacing:-.04em; margin-top:.6em }
+p { max-width:76ch; margin:.6em 0 1.3em }
+section { margin-top:1.8rem; border-block:1px solid; padding:1rem 0 }
+button,select { font:inherit; border:1px solid #83847b; padding:.45rem .8rem; background:white; color:inherit; cursor:pointer; border-radius:3px }
+button { background:#963717; color:white; border-color:#963717; font-weight:600 }
+button:hover { background:#752708 }
+button:disabled { opacity:.65 }
+#hint,small,summary { font-size:14px; color:#485450 }
+#hint { margin:.6rem 0 1rem }
+.pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; margin-bottom:.8rem }
+.pair label,.pair strong { display:block; font:bold 15px/2 ui-monospace,monospace }
+#outcome { color:#165754 }
+textarea,pre { margin:0; width:100%; padding:14px; font:15px/1.55 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere; color:inherit; background:#eeeee7 }
+textarea { display:block; resize:vertical; border:1px solid #83847b; background:white }
+.pair pre,textarea { height:9rem; overflow:auto }
+#status { font-variant-numeric:tabular-nums; font-size:14px }
+#result { overflow:auto; max-height:22rem }
+table { margin-top:1rem; border-collapse:collapse; text-align:left; width:100%; font:14px/1.5 ui-monospace,monospace }
+td,th { padding:6px 12px; border-bottom:1px solid #d6d7ce }
+th { background:#e4e9e3 }
+summary { cursor:pointer; margin:1rem 0 .4rem }
+img { width:100% }
+@media(max-width:720px) {
+  .pair { grid-template-columns:1fr; gap:.5rem }
+  nav strong { width:100% }
+  .bar { gap:.5rem }
+  textarea, .pair pre { height:7.5rem }
+}
 </style>
-<nav><strong>MySQL SQLite Bridge</strong><a href="https://github.com/erseco/mysql-sqlite-bridge">GitHub ↗</a></nav>
-<header><div><h1>MySQL queries.<br><em>One SQLite file.</em></h1></div>
-<div><p>Run PHP applications without a MySQL server. The bridge sends compatible SQL straight to SQLite and translates queries when needed.</p>
-<a href="#install">Install</a> · <a href="https://github.com/erseco/mysql-sqlite-bridge#known-differences-from-mysql">Compatibility limits</a></div></header>
-<section>
-<div class="bar"><label for="sql"><strong>Try a MySQL query</strong></label>
-<select id="sample" aria-label="Example query"><option>Book lookup</option><option>CONCAT</option><option>Table structure</option></select></div>
-<textarea id="sql" spellcheck="false" rows="3">SELECT id, title FROM book WHERE id = 1</textarea>
-<div class="bar"><small>Fresh book(id, title) table each run · PHP 8.4 in your browser</small><button id="run">Run query ▶</button></div>
-<p role="status" id="status">First run downloads PHP-WASM. SQL stays on this device.</p>
-<div id="result"></div><details open><summary>SQL prepared by PDO</summary><pre id="trace">Run a query to inspect the statements.</pre></details>
+<nav><strong>MySQL SQLite Bridge</strong><a href="#install">Install</a>
+<a href="https://github.com/erseco/mysql-sqlite-bridge#known-differences-from-mysql">Compatibility</a>
+<a href="https://github.com/erseco/mysql-sqlite-bridge">GitHub</a></nav>
+<main>
+<h1>MySQL on SQLite</h1>
+<p>This PHP library lets applications written for MySQL use SQLite. Edit a query below to see what reaches SQLite and which rows come back.</p>
+<section aria-label="SQL playground">
+<div class="bar"><label for="sample">Example</label><select id="sample"></select>
+<small>Each run starts with three rows in <code>book(id, title)</code>.</small></div>
+<p id="hint"></p>
+<div class="pair">
+<div><label for="sql">MySQL</label><textarea id="sql" spellcheck="false" aria-describedby="hint"></textarea></div>
+<div><strong id="outcome">SQLite</strong><pre id="trace"></pre></div>
+</div>
+<div class="bar"><button id="run">Run query</button><small>Ctrl / ⌘ + Enter</small><span role="status" id="status"></span></div>
+<div id="result"></div>
+<details id="details" hidden><summary id="summary"></summary><small id="route"></small><pre id="all"></pre></details>
 </section>
+<small>The first run downloads PHP 8.4 via WebAssembly. Queries stay in your browser.</small>
 <h2>Try a full application</h2>
-<p><a href="https://ateeducacion.github.io/moodle-playground/?db=mysql">Moodle ↗</a> · <a href="https://ateeducacion.github.io/omeka-s-playground/">Omeka S ↗</a> · <a href="https://erseco.github.io/facturascripts-playground/">FacturaScripts ↗</a></p>
+<p><a href="https://ateeducacion.github.io/moodle-playground/?db=mysql">Moodle</a> · <a href="https://ateeducacion.github.io/omeka-s-playground/">Omeka S</a> · <a href="https://erseco.github.io/facturascripts-playground/">FacturaScripts</a></p>
 <h2 id="install">Install</h2>
 <a href="https://packagist.org/packages/erseco/mysql-sqlite-bridge">Composer</a> · PHP 8.1+
 <pre>composer require erseco/mysql-sqlite-bridge</pre>
 <a href="https://www.npmjs.com/package/@erseco/mysql-sqlite-bridge">npm</a> · Same PHP files for PHP-WASM builds
 <pre>npm install @erseco/mysql-sqlite-bridge</pre>
 <h2>SQL replay in PHP-WASM</h2>
-<p>Replaying recorded queries took 3–6× less time with the bridge than with the WordPress translator alone. These timings exclude page rendering and application logic.</p>
+<p>The chart compares the bridge with the WordPress SQLite translator alone on the same recorded queries. These timings exclude page rendering and application logic.</p>
 <img src="performance.svg" alt="Seconds with bridge vs translator alone. Moodle 24.7 vs 151.4, FacturaScripts 11.5 vs 49.8, Omeka S 16.5 vs 52.0.">
 <p><a href="https://github.com/erseco/mysql-sqlite-bridge/blob/main/docs/performance.md">Methodology and reproduction steps</a> · <a href="https://github.com/erseco/mysql-sqlite-bridge/blob/main/LICENSE">License</a> · <a href="THIRD-PARTY-NOTICES.txt">Credits</a></p>
+</main>
 <script type="module" src="app.js"></script>
 </html>
