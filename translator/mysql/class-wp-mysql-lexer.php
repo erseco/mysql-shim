@@ -1,4 +1,5 @@
 <?php
+// Changed by the authors of MySQL SQLite Bridge on 2026-12-29. See README.txt.
 
 /**
  * MySQL lexer.
@@ -1792,8 +1793,7 @@ class WP_MySQL_Lexer {
 		self::CAST_SYMBOL         => true,
 		self::COUNT_SYMBOL        => true,
 		self::CURDATE_SYMBOL      => true,
-		self::CURRENT_DATE_SYMBOL => true,
-		self::CURRENT_TIME_SYMBOL => true,
+		// mysql-sqlite-bridge: current-date-keyword.
 		self::CURTIME_SYMBOL      => true,
 		self::DATE_ADD_SYMBOL     => true,
 		self::DATE_SUB_SYMBOL     => true,

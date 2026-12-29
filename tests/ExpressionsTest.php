@@ -837,6 +837,14 @@ final class ExpressionsTest extends TestCase
             "SELECT 1 FROM c WHERE DATE(made) = '2024-1-5' AND made = DATE(stamp) AND NOW() > '2024-1-5' AND LAST_DAY(day) < 20240105 AND CAST(stamp AS DATETIME) = '2024-1-5'",
             "SELECT 1 FROM c WHERE DATE(made) = '2024-01-05' AND made = CONCAT(DATE(stamp), ' 00:00:00') AND NOW() > '2024-01-05 00:00:00' AND LAST_DAY(day) < '2024-01-05' AND stamp = '2024-01-05 00:00:00'",
         ];
+        yield 'the time now, in the words that need no parentheses' => [
+            'SELECT 1 FROM c WHERE made = CURRENT_DATE AND day < UTC_TIMESTAMP AND made >= utc_date AND day = LOCALTIME AND CURRENT_DATE > 20240105 AND made = `CURRENT_DATE`',
+            "SELECT 1 FROM c WHERE made = CONCAT(CURRENT_DATE, ' 00:00:00') AND CONCAT(day, ' 00:00:00') < UTC_TIMESTAMP AND made >= CONCAT(utc_date, ' 00:00:00') AND CONCAT(day, ' 00:00:00') = LOCALTIME AND CURRENT_DATE > '2024-01-05' AND made = `CURRENT_DATE`",
+        ];
+        yield 'the time now, in its other words' => [
+            'SELECT 1 FROM c WHERE day < CURRENT_TIMESTAMP AND day < LOCALTIMESTAMP AND made = UTC_DATE() AND day < SYSDATE() AND day < UTC_TIMESTAMP() AND CURRENT_TIME > 100000 AND UTC_TIME > 100000 AND CURTIME() > 100000',
+            "SELECT 1 FROM c WHERE CONCAT(day, ' 00:00:00') < CURRENT_TIMESTAMP AND CONCAT(day, ' 00:00:00') < LOCALTIMESTAMP AND made = CONCAT(UTC_DATE(), ' 00:00:00') AND CONCAT(day, ' 00:00:00') < SYSDATE() AND CONCAT(day, ' 00:00:00') < UTC_TIMESTAMP() AND (REPLACE(CURRENT_TIME, ':', '') + 0) > 100000 AND (REPLACE(UTC_TIME, ':', '') + 0) > 100000 AND (REPLACE(CURTIME(), ':', '') + 0) > 100000",
+        ];
         yield 'dates that move' => [
             "SELECT 1 FROM c WHERE day + INTERVAL 1 DAY = '2024-1-5' AND day - INTERVAL 1 HOUR = '2024-1-5' AND DATE_ADD(made, INTERVAL num DAY) > '2024-1-5' AND SUBDATE('2024-01-09', INTERVAL 1 MINUTE) > made AND DATE_ADD('2024-01-09', INTERVAL 1 DAY) > made",
             "SELECT 1 FROM c WHERE day + INTERVAL 1 DAY = '2024-01-05' AND day - INTERVAL 1 HOUR = '2024-01-05 00:00:00' AND DATE_ADD(made, INTERVAL num DAY) > '2024-01-05 00:00:00' AND SUBDATE('2024-01-09', INTERVAL 1 MINUTE) > made AND CONCAT(DATE_ADD('2024-01-09', INTERVAL 1 DAY), ' 00:00:00') > made",
@@ -999,7 +1007,7 @@ final class ExpressionsTest extends TestCase
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
         $engine->query('CREATE TABLE t (id INT, `the day` DATE, made DATETIME, at TIME, n INT, s TEXT)');
         $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
-        $dates = ['`the day`', 't.made', 'at', 't . made', '`t` . `the day`', '(made)', 'DATE(made)', 'NOW()'];
+        $dates = ['`the day`', 't.made', 'at', 't . made', '`t` . `the day`', '(made)', 'DATE(made)', 'NOW()', 'CURRENT_DATE', 'utc_timestamp', 'CURRENT_TIME', 'LOCALTIME'];
         $others = ['n', 't.n', '`n`', '(n)', 's', 'id', '0', '5', '-5', '1.5', '20240105', "'5'", "'2024-1-5'", 'NULL', 'TRUE', 'n + 1', ...$dates];
         $wrong = [];
         foreach ($dates as $date) {

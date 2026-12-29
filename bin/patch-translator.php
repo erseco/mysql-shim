@@ -111,6 +111,13 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t\t\$this->translate( \$nodes[0] ),\n"
             . "\t\t\t\t\tarray( array( in_array( \$child->id, array( WP_MySQL_Lexer::DATE_SUB_SYMBOL, WP_MySQL_Lexer::SUBDATE_SYMBOL ), true ), \$nodes[1], \$nodes[2] ) )\n",
     ],
+    // CURRENT_DATE and CURRENT_TIME are reserved words, which MySQL reads without parentheses too. Upstream takes them
+    // for a name unless a parenthesis follows, which is right for CURDATE and CURTIME only. See Calls for what they give.
+    'current-date-keyword' => [
+        'file' => 'mysql/class-wp-mysql-lexer.php',
+        'from' => "\t\tself::CURDATE_SYMBOL      => true,\n\t\tself::CURRENT_DATE_SYMBOL => true,\n\t\tself::CURRENT_TIME_SYMBOL => true,\n",
+        'to' => "\t\tself::CURDATE_SYMBOL      => true,\n\t\t// mysql-sqlite-bridge: current-date-keyword.\n",
+    ],
     // TRIM(LEADING 'x' FROM y), which upstream passes on to SQLite as it is.
     'trim-function' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',

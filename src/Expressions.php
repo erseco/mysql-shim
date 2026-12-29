@@ -110,7 +110,11 @@ final class Expressions
     private const DATE_FUNCTIONS = [
         'DATE' => 'date', 'LAST_DAY' => 'date', 'CURDATE' => 'date', 'CURRENT_DATE' => 'date', 'NOW' => 'datetime',
         'CURRENT_TIMESTAMP' => 'datetime', 'LOCALTIME' => 'datetime', 'LOCALTIMESTAMP' => 'datetime', 'TIME' => 'time',
+        'UTC_DATE' => 'date', 'CURRENT_TIME' => 'time', 'CURTIME' => 'time', 'UTC_TIME' => 'time', 'UTC_TIMESTAMP' => 'datetime', 'SYSDATE' => 'datetime',
     ];
+
+    /** The ones that MySQL reads without parentheses too. It reserves these words: a column of that name has its quotes. */
+    private const NOW = ['CURRENT_DATE', 'CURRENT_TIME', 'CURRENT_TIMESTAMP', 'LOCALTIME', 'LOCALTIMESTAMP', 'UTC_DATE', 'UTC_TIME', 'UTC_TIMESTAMP'];
 
     /** The collation of a binary column. The parser of the translator needs the quotes: BINARY is a word of MySQL. */
     private const BYTES = ' COLLATE `BINARY`';
@@ -1367,6 +1371,9 @@ final class Expressions
             $literal = $this->tokens[$this->at++];
 
             return $this->castToDate($word === 'TIMESTAMP' ? 'datetime' : strtolower($word), self::value($literal, self::LITERAL) + ['literal' => self::index($literal)], null);
+        }
+        if (in_array($word, self::NOW, true)) {
+            return self::value($token, self::TEXT) + ['date' => self::DATE_FUNCTIONS[$word], 'collated' => true];
         }
 
         $column = $this->column($token);

@@ -2125,6 +2125,35 @@ final class EngineTest extends TestCase
         }
     }
 
+    /** MySQL reads these words with and without parentheses. SQLite has three of them, and only without. */
+    public function testTheTimeNowUnderEachOfItsNames(): void
+    {
+        $words = ['CURRENT_DATE', 'current_date()', 'UTC_DATE', 'UTC_DATE()', 'CURRENT_TIME', 'CURRENT_TIME()', 'CURTIME()', 'UTC_TIME', 'UTC_TIME()', 'UTC_TIMESTAMP', 'UTC_TIMESTAMP()', 'SYSDATE()'];
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine(['passthrough' => $passthrough]);
+            // A column may be called like one of them, and then it has its quotes.
+            $engine->query('CREATE TABLE t (id INT PRIMARY KEY, made DATE, at TIME, stamp DATETIME, `CURRENT_DATE` INT, `utc_date` INT)');
+            $before = gmdate('Y-m-d H:i:s');
+            $engine->query('INSERT INTO t (id, made, at, stamp, `CURRENT_DATE`, `utc_date`) VALUES (1, CURRENT_DATE, CURRENT_TIME, UTC_TIMESTAMP, 7, 8)');
+            $engine->query('INSERT INTO t (id, made, at, stamp) SELECT 2, UTC_DATE, UTC_TIME, SYSDATE()');
+            $engine->query("INSERT INTO t (id, made, at, stamp) VALUES (3, '2000-01-01', '00:00:00', '2000-01-01 00:00:00'), (4, '2000-01-01', '00:00:00', NULL)");
+            $engine->query('UPDATE t SET `CURRENT_DATE` = 9, made = current_date, at = CURTIME(), stamp = UTC_TIMESTAMP() WHERE id < 4 AND made < CURRENT_DATE /* UTC_DATE */');
+            $stored = $engine->query("SELECT id, made, at, stamp, `CURRENT_DATE`, `utc_date`, 'UTC_DATE' FROM t WHERE made = CURRENT_DATE AND made = UTC_DATE ORDER BY id")->rows;
+            $now = $engine->query('SELECT ' . implode(', ', $words) . ' FROM t WHERE id = 4 AND made <> UTC_DATE');
+            $after = gmdate('Y-m-d H:i:s');
+
+            $path = $passthrough ? 'direct' : 'translated';
+            self::assertSame([[1, 7, 8, 'UTC_DATE'], [2, null, null, 'UTC_DATE'], [3, 9, null, 'UTC_DATE']], array_map(static fn (array $row): array => [$row[0], ...array_slice($row, 4)], $stored), $path);
+            self::assertSame($words, $now->columns, $path);
+            [$day, $time, $stamp] = [$now->rows[0][0], $now->rows[0][4], $now->rows[0][9]];
+            self::assertSame([$day, $day, $day, $day, $time, $time, $time, $time, $time, $stamp, $stamp, $stamp], $now->rows[0], $path);
+            foreach ([...$stored, [0, $day, $time, $stamp]] as [$id, $made, $at, $written]) {
+                self::assertTrue($before <= $written && $written <= $after, "$path $id: $written");
+                self::assertTrue($before <= "$made $at" && "$made $at" <= $after, "$path $id: $made $at");
+            }
+        }
+    }
+
     public function testCodeInACommentIsLeftToTheTranslator(): void
     {
         $engine = self::withUsers();
