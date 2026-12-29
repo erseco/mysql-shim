@@ -11,22 +11,30 @@ composer install
 composer test             # PHPUnit
 composer lint             # check coding standards
 composer analyse          # PHPStan
-composer mutation         # Infection requires pcov or Xdebug
+composer mutation         # Infection requires pcov or Xdebug; all the code, see below
 composer mutation -- --git-diff-lines --git-diff-base=origin/main   # only the lines that change
 ```
 
-`composer install` needs PHP 8.4, which the tools for linting and mutation ask for. With PHP 8.1 to 8.3, leave
-them out as CI does, and do not commit what that changes:
+`composer install` needs PHP 8.4.1 or later: the lock file has three Symfony packages for the linter that ask
+for it. With PHP 8.1 to 8.3, leave the tools out as CI does, and do not commit what that changes:
 
 ```sh
 composer remove --dev --no-update friendsofphp/php-cs-fixer phpstan/phpstan infection/infection
 composer update
 ```
 
+After that, run only `composer test`. `composer analyse` still starts, because another package brings PHPStan,
+and with PHP 8.3 it reports nine errors that are not there: it does not know the class `Pdo\Sqlite`.
+
+`composer mutation` without arguments changes all the code, with every core and with no memory limit for
+Infection itself. CI splits it in parts, since all of it takes almost three hours in one job, and sets
+`memory_limit=512M`, because some mutants never stop asking for memory. For a change, the command with
+`--git-diff-lines` is enough.
+
 Pull requests run mutation tests on changed lines in `src/`. Main runs the full matrix.
 Use `gh workflow run ci.yml --ref <branch>` for a full pre-merge run. A pull request has to kill 90% of the
-mutants of the lines that it changes, and Codecov asks that 90% of those lines are covered. CI runs the command above after
-`git config diff.renames false`, because Infection leaves out a file with a new name, and with
+mutants of the lines that it changes, and Codecov asks that 90% of those lines are covered. CI runs the command above, with
+`HEAD^1` as the base, after `git config diff.renames false`, because Infection leaves out a file with a new name, and with
 `--ignore-msi-with-no-mutations`, for a change without PHP in `src/`.
 
 A change in `src/` or `translator/` also runs `native-apps.yml`, which starts FacturaScripts in Chromium with the
@@ -59,7 +67,8 @@ The equivalence corpus lives in `tests/EngineTest.php`.
 
 PHP's Unicode case map affects persisted SQLite indexes using `mysql_fold`.
 Run `php8.3 tests/collation-index.php php8.3` as a control, then
-`php8.4 tests/collation-index.php php8.3` on a disposable fixture. PHP 8.4
+`php8.4 tests/collation-index.php php8.3` on a disposable fixture. Those are the names of the two
+binaries in Debian and Ubuntu: elsewhere, give their paths. PHP 8.4
 considers U+1C89 and U+1C8A equal. An older unique index can miss a row or
 return a different order from a scan. Keep the case map consistent across
 readers and writers and check for collisions without using the index before
@@ -67,7 +76,7 @@ planning any rebuild.
 
 `tests/reference/` holds what a real server answers to the statements of
 `cases.php` and to the lists of `scripts.php`, each of which runs on a database
-of its own. After adding one, record the answers again:
+of its own. After adding one, record the answers again, with a PHP that has `pdo_mysql`:
 
 ```sh
 docker run --rm -d --name shim-reference -e MARIADB_ROOT_PASSWORD=x -e MARIADB_DATABASE=shim \

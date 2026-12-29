@@ -46,8 +46,9 @@ composer require erseco/mysql-sqlite-bridge
 ```
 
 It needs 64-bit PHP 8.1 or later with `pdo_sqlite`, `mbstring` and `ctype`, and SQLite 3.44 or later.
-It opens with an older one, from 3.37, but `GROUP_CONCAT(… ORDER BY …)`, `CONCAT_WS()` and `OCTET_LENGTH()`
-are errors before 3.44, and with 3.37 so are `JSON_EXTRACT()`, `->` and a `HAVING` without `GROUP BY`.
+It opens with an older one, from 3.37, but `GROUP_CONCAT(… ORDER BY …)` and `CONCAT_WS()` are errors before
+3.44, `OCTET_LENGTH()` before 3.43, `RIGHT JOIN` and a `HAVING` without `GROUP BY` before 3.39, and
+`JSON_EXTRACT()` and `->` with 3.37.
 From 3.46, `DATE_ADD()` also gives the last day of a month as MySQL does.
 
 Without Composer, each [release](https://github.com/erseco/mysql-sqlite-bridge/releases) has a ZIP with
@@ -81,12 +82,16 @@ $result = $mysqli->query('SELECT title FROM book WHERE id = 1');
 echo $result->fetch_assoc()['title']; // The Odyssey
 ```
 
+The second argument is what `server_info` gives. `SELECT VERSION()` gives the version of the `mysql_version`
+option of the engine, which is 8.0.38 unless it is given.
+
 It has the part of `mysqli` that Moodle and FacturaScripts use. As with reporting off, a statement that
 fails returns `false`, and the reason is in `error`, `errno` and `sqlstate`. A function that declares the
 type `mysqli` does not accept it, nor one that declares `mysqli_result` its results.
 
 When the application itself writes `new mysqli(…)`, load `mysqli.php` before it, in a PHP without the
-`mysqli` extension. It defines the global class, and the host is then the path of the SQLite file:
+`mysqli` extension, such as the official Docker images: with the extension, the file throws a `LogicException`.
+It defines the global class, and the host is then the path of the SQLite file:
 
 ```ini
 ; php.ini
@@ -127,7 +132,8 @@ npm install @erseco/mysql-sqlite-bridge
 ```
 
 Put them in the file system of PHP and load `autoload.php`, or `mysqli.php` for the global class. It needs
-no WebAssembly module of its own.
+no WebAssembly module of its own. `mysqli.php` is for the build for browsers: the one for Node has the `mysqli`
+extension.
 
 ## Who uses it
 
