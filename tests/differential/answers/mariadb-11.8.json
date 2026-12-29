@@ -694,6 +694,8 @@
             {"columns":["too_small"],"types":["string"],"rows":[["POLYGON"]],"tx":false},
             {"columns":["too_small"],"types":["string"],"rows":[["POLYGON"]],"tx":false},
             {"columns":["large_enough"],"types":["string"],"rows":[["POLYGON"]],"tx":false},
+            {"columns":["the_last_without_an_area"],"types":["string"],"rows":[["POLYGON"]],"tx":false},
+            {"columns":["the_first_with_an_area"],"types":["string"],"rows":[["POLYGON"]],"tx":false},
             {"columns":["lost_in_the_rounding"],"types":["string"],"rows":[["MULTILINESTRING"]],"tx":false},
             {"columns":["huge"],"types":["string"],"rows":[["POLYGON"]],"tx":false},
             {"columns":["huger"],"types":["string"],"rows":[["POINT"]],"tx":false},

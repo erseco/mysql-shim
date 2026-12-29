@@ -439,6 +439,7 @@ final class GeometryTest extends TestCase
             ]],
             'the smallest and the largest radius that give a polygon' => [[
                 "ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 8.435e-9))" => 'POLYGON',
+                "ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(0 0)'), '8.434168216620583e-9'))" => 'POLYGON',
                 "ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 1e300))" => 'POLYGON',
                 "ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 1e308))" => 'POLYGON', // MariaDB: 'POINT'
                 "ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(100 200)'), 0.000001))" => 'POLYGON',
@@ -749,6 +750,8 @@ final class GeometryTest extends TestCase
             'a buffer with a radius just under nothing' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(1 2)'), -1.1e-11)", 1210, 'HY000'], // MariaDB: GEOMETRYCOLLECTION EMPTY
             'a buffer too small to have an area' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(1 2)'), 8.434e-9)", 3035, 'HY000'], // MariaDB: POLYGON((1 1.999999991566,0.999999999586
             'a buffer just over the radius that counts as none' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(1 2)'), 1.1e-11)", 3035, 'HY000'], // MariaDB: POLYGON((1 1.999999999989,0.999999999999
+            'a buffer whose area is just what counts as none' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(0 0)'), '8.434168216620582e-9')", 3035, 'HY000'], // MariaDB: POLYGON((0 -0.000000008434168216620582,-
+            'a buffer whose area is just what counts as none, around a place' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(-16.25 28.5)'), '8.43417041757426e-9')", 3035, 'HY000'], // MariaDB: POLYGON((-16.25 28.49999999156583,-16.25
             'a buffer with corners that are no numbers' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(1e308 2)'), 1e308)", 3035, 'HY000'], // MariaDB: POINT(0 2)
             'a buffer with corners that are no numbers, upwards' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(2 1e308)'), 1e308)", 3035, 'HY000'], // MariaDB: POINT(-1e308 1e308)
             'a buffer with corners that are no numbers, to the left' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(-1e308 2)'), 1e308)", 3035, 'HY000'], // MariaDB: POINT(0 2)

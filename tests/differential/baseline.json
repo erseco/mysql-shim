@@ -251,11 +251,12 @@
         "5": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
         "6": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
         "8": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
-        "10": {"rows":{"both":{"is":[["POLYGON"]],"unlike":["mariadb-11.8"]}}},
-        "11": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
-        "12": {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
-        "13": {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
-        "16": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}}
+        "10": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "12": {"rows":{"both":{"is":[["POLYGON"]],"unlike":["mariadb-11.8"]}}},
+        "13": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "14": {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "15": {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "18": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}}
     },
     "spatial: two numbers that differ in their last bit are the same for MySQL": {
         "20": {"rows":{"both":{"is":[["1","1","1"],["2","0","0"],["3","1","1"],["4","0","0"],["5","1","1"],["6","0","0"],["7","1","1"],["8","0","0"],["9","1","1"],["10","0","0"],["11","1","1"],["12","0","0"],["13","1","1"],["14","0","0"],["15","1","1"],["16","0","0"],["17","1","1"],["18","0","0"],["19","1","1"]],"unlike":["mariadb-11.8"]}}}

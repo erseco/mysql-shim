@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 789 statements in 50 scenarios, the engine answers 241 in another way than at least one of the two, in 39 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 791 statements in 50 scenarios, the engine answers 242 in another way than at least one of the two, in 39 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -61,12 +61,13 @@ The engine can be like one of them at most. Each has its own file in `answers/`.
 | spatial: the radius of a buffer | 4 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), -1e-11)) AS …</code> | rows | <code>&#91;&#91;"POINT(1 2)"]]</code> | <code>&#91;&#91;"GEOMETRYCOLLECTION EMPTY"]]</code> |
 | spatial: the radius of a buffer | 5 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 1.1e-1…</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POLYGON"]]</code> |
 | spatial: the radius of a buffer | 6 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 8.434e…</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POLYGON"]]</code> |
-| spatial: the radius of a buffer | 8 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(100000000000 1…</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"MULTILINESTRING"]]</code> |
-| spatial: the radius of a buffer | 10 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 1e308)…</code> | rows | <code>&#91;&#91;"POLYGON"]]</code> | <code>&#91;&#91;"POINT"]]</code> |
-| spatial: the radius of a buffer | 11 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1e308 2)'), 1e…</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POINT"]]</code> |
-| spatial: the radius of a buffer | 12 <code>SELECT ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), -1) AS negative</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> |
-| spatial: the radius of a buffer | 13 <code>SELECT ST&#95;Buffer(ST&#95;GeomFromText(?), ?) AS negative</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> |
-| spatial: the radius of a buffer | 16 <code>SELECT ST&#95;Buffer(x'00', 1) AS no&#95;geometry</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> |
+| spatial: the radius of a buffer | 8 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText(?), ?)) AS the&#95;last&#95;w…</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POLYGON"]]</code> |
+| spatial: the radius of a buffer | 10 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(100000000000 1…</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"MULTILINESTRING"]]</code> |
+| spatial: the radius of a buffer | 12 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 1e308)…</code> | rows | <code>&#91;&#91;"POLYGON"]]</code> | <code>&#91;&#91;"POINT"]]</code> |
+| spatial: the radius of a buffer | 13 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1e308 2)'), 1e…</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POINT"]]</code> |
+| spatial: the radius of a buffer | 14 <code>SELECT ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), -1) AS negative</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> |
+| spatial: the radius of a buffer | 15 <code>SELECT ST&#95;Buffer(ST&#95;GeomFromText(?), ?) AS negative</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> |
+| spatial: the radius of a buffer | 18 <code>SELECT ST&#95;Buffer(x'00', 1) AS no&#95;geometry</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> |
 | spatial: two numbers that differ in their last bit are the same for MySQL | 20 <code>SELECT id, ST&#95;Intersects(a, b) AS a&#95;b, ST&#95;Intersects(b, a) AS b&#95;a FROM…</code> | rows | <code>&#91;&#91;"1","1","1"],&#91;"2","0","0"],&#91;"3","1","1"],&#91;"4","0","0"],&#91;"5","1","1"],&#91;"6","0","0"],&#91;"7","1","1"],&#91;"8","0","0"],&#91;"9","1","1"],&#91;"10","0","0"],&#91;"11","1…</code> | <code>&#91;&#91;"1","0","0"],&#91;"2","0","0"],&#91;"3","0","0"],&#91;"4","0","0"],&#91;"5","0","0"],&#91;"6","0","0"],&#91;"7","0","0"],&#91;"8","0","0"],&#91;"9","0","0"],&#91;"10","0","0"],&#91;"11","1…</code> |
 | spatial: features and a place in two reference systems | 3 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?)…</code> | answer | error 3033 (HY000) | <code>&#91;]</code> |
 | spatial: features and a place in two reference systems | 4 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;GeomFromText(?), g) = 1 O…</code> | answer | error 3033 (HY000) | <code>&#91;&#91;"1"]]</code> |
@@ -613,12 +614,13 @@ Reasons: [servers-disagree](#servers-disagree).
 | 4 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), -1e-11)) AS as&#95;good&#95;as&#95;zero</code> | rows | <code>&#91;&#91;"POINT(1 2)"]]</code> | <code>&#91;&#91;"GEOMETRYCOLLECTION EMPTY"]]</code> | <code>&#91;&#91;"POINT(1 2)"]]</code> (as MySQL 8.4) |
 | 5 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 1.1e-11)) AS too&#95;small</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POLYGON"]]</code> | error 3035 (HY000) (as MySQL 8.4) |
 | 6 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 8.434e-9)) AS too&#95;small</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POLYGON"]]</code> | error 3035 (HY000) (as MySQL 8.4) |
-| 8 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(100000000000 100000000000)'), 0.00001)) AS lost&#95;in&#95;the…</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"MULTILINESTRING"]]</code> | error 3035 (HY000) (as MySQL 8.4) |
-| 10 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 1e308)) AS huger</code> | rows | <code>&#91;&#91;"POLYGON"]]</code> | <code>&#91;&#91;"POINT"]]</code> | <code>&#91;&#91;"POLYGON"]]</code> (as MySQL 8.4) |
-| 11 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1e308 2)'), 1e308)) AS too&#95;far</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POINT"]]</code> | error 3035 (HY000) (as MySQL 8.4) |
-| 12 <code>SELECT ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), -1) AS negative</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> | error 1210 (HY000) (as MySQL 8.4) |
-| 13 <code>SELECT ST&#95;Buffer(ST&#95;GeomFromText(?), ?) AS negative ← &#91;"POINT(1 2)","-0.5"]</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> | error 1210 (HY000) (as MySQL 8.4) |
-| 16 <code>SELECT ST&#95;Buffer(x'00', 1) AS no&#95;geometry</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> | error 3037 (22023) (as MySQL 8.4) |
+| 8 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText(?), ?)) AS the&#95;last&#95;without&#95;an&#95;area ← &#91;"POINT(0 0)","8.434168…</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POLYGON"]]</code> | error 3035 (HY000) (as MySQL 8.4) |
+| 10 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(100000000000 100000000000)'), 0.00001)) AS lost&#95;in&#95;the…</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"MULTILINESTRING"]]</code> | error 3035 (HY000) (as MySQL 8.4) |
+| 12 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 1e308)) AS huger</code> | rows | <code>&#91;&#91;"POLYGON"]]</code> | <code>&#91;&#91;"POINT"]]</code> | <code>&#91;&#91;"POLYGON"]]</code> (as MySQL 8.4) |
+| 13 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1e308 2)'), 1e308)) AS too&#95;far</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POINT"]]</code> | error 3035 (HY000) (as MySQL 8.4) |
+| 14 <code>SELECT ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), -1) AS negative</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> | error 1210 (HY000) (as MySQL 8.4) |
+| 15 <code>SELECT ST&#95;Buffer(ST&#95;GeomFromText(?), ?) AS negative ← &#91;"POINT(1 2)","-0.5"]</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> | error 1210 (HY000) (as MySQL 8.4) |
+| 18 <code>SELECT ST&#95;Buffer(x'00', 1) AS no&#95;geometry</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> | error 3037 (22023) (as MySQL 8.4) |
 
 ### spatial: two numbers that differ in their last bit are the same for MySQL
 

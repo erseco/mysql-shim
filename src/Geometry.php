@@ -124,7 +124,9 @@ final class Geometry
         $ring[] = $ring[0];
         // Boost keeps a ring whose area is larger than nothing, which starts at a radius of 8.435e-9, and MySQL has
         // nothing to give without it. An area that is not a number, as so far away that the sums overflow, is not larger.
-        if (!(self::area($ring) > PHP_FLOAT_EPSILON)) {
+        // Written without a negation: the optimizer of PHP 8.5 takes "not larger" for "smaller or equal", which a NAN is not.
+        $area = self::area($ring);
+        if (is_nan($area) || $area <= PHP_FLOAT_EPSILON) {
             throw new \PDOException('Unknown GIS error occurred in function st_buffer.');
         }
 

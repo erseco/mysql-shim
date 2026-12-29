@@ -147,6 +147,9 @@ return [
             "SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 1.1e-11)) AS too_small",
             "SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 8.434e-9)) AS too_small",
             "SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 8.435e-9)) AS large_enough",
+            // Two numbers next to each other: the area of the first polygon is the largest that Boost takes for none.
+            ['SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText(?), ?)) AS the_last_without_an_area', ['POINT(0 0)', '8.434168216620582e-9']],
+            ['SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText(?), ?)) AS the_first_with_an_area', ['POINT(0 0)', '8.434168216620583e-9']],
             "SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(100000000000 100000000000)'), 0.00001)) AS lost_in_the_rounding",
             "SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 1e300)) AS huge",
             "SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 1e308)) AS huger",

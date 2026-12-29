@@ -695,6 +695,8 @@
             {"error":3035,"state":"HY000","message":"Unknown GIS error occurred in function st_buffer.","tx":false},
             {"columns":["large_enough"],"types":["string"],"rows":[["POLYGON"]],"tx":false},
             {"error":3035,"state":"HY000","message":"Unknown GIS error occurred in function st_buffer.","tx":false},
+            {"columns":["the_first_with_an_area"],"types":["string"],"rows":[["POLYGON"]],"tx":false},
+            {"error":3035,"state":"HY000","message":"Unknown GIS error occurred in function st_buffer.","tx":false},
             {"columns":["huge"],"types":["string"],"rows":[["POLYGON"]],"tx":false},
             {"columns":["huger"],"types":["string"],"rows":[["POLYGON"]],"tx":false},
             {"error":3035,"state":"HY000","message":"Unknown GIS error occurred in function st_buffer.","tx":false},
