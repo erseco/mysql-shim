@@ -1,16 +1,23 @@
 # Known differences from MySQL
 
-- One connection: named locks are always granted; nothing ever blocks. When several processes open one file,
+- One connection: named locks are always granted; nothing ever blocks. Only a lock function that is alone in
+  its `SELECT` is answered: `SELECT GET_LOCK('a', 0), 2` gives the text `1=1`, and `IS_FREE_LOCK('a') + 0` is
+  error 1305. When several processes open one file,
   there is one writer at a time: another write waits for it, for the 60 seconds of PDO's timeout unless
   `busy_timeout` is among the `pragmas`, and then fails with error 1205. MySQL only makes a write wait for the
   rows that another one holds.
-- `LIKE` and `ORDER BY` ignore the case and the accents, as in MySQL. `=`, `IN`,
+- `LIKE` and `ORDER BY` ignore the case and the accents, as in MySQL. A letter that is not another one with an
+  accent, such as `ł`, `ø`, `đ` or `æ`, is a letter of its own that sorts after the `z`, as with
+  `utf8mb4_general_ci`. With `utf8mb4_unicode_ci` MySQL sorts it next to `l`, `o`, `d` or `a`, and with
+  `utf8mb4_unicode_520_ci` or `utf8mb4_0900_ai_ci` it also finds `Łódź` with `LIKE 'lodz'`. `=`, `IN`,
   `GROUP BY`, `DISTINCT` and unique keys only ignore the case of ASCII letters:
   `name = 'Jose'` does not find `José`. So does an `ORDER BY` in a `UNION`, by a
   name that a subquery gives, or by a position after a `*`. Columns with bytes or a `_bin` collation, and what is
   computed from them, are case-sensitive. When such a column is compared with an
   ordinary one with `=` or `IN`, and nothing is computed, the one on the left
-  decides. Rows, as in `(a, b) = (1, 'x')`, are compared byte by byte. A `UNION`
+  decides. Rows of constants or of what is computed, as in `(1, 'x') = (1, 'X')` or
+  `(id, LOWER(name)) = (2, 'JOSE')`, are compared byte by byte. A text is not equal to bytes that come from a
+  subquery or from the other query of a `UNION`: `name IN (SELECT raw …)` finds nothing. A `UNION`
   whose first query has `DISTINCT`, `GROUP BY`, `HAVING` or `LIMIT` compares the
   texts like that query, although another one has a `_bin` column. Older versions
   of SQLite, such as 3.46, ignore the `DISTINCT` of the other queries.
@@ -28,15 +35,16 @@
   type: `day IN (SELECT n FROM t)` does not find the number 20240105.
 - A `TIME` is compared with a `DATE` or a `DATETIME` as text. For MySQL it is a time
   of today.
+- A `TIME` column only takes `HH:MM:SS` up to `23:59:59`. A number, as `140709`, or a text of digits is stored
+  as `12:00:00` without an error, and `'24:00:00'` as `00:00:00`. `'1:2:3'`, `'25:00:00'` and a negative time are
+  error 1292. It is compared with a text as text: `t > '9:00'` finds nothing.
 - `DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second,
   not even as `DATETIME(3)`. It is dropped and not rounded.
 - A date is compared as text with a text that is not a constant, such as a
   `VARCHAR` column, or whose year has two digits, as in `'240101'`. MySQL reads a
   date in that text.
-- `=` between a date and a number of less than six digits is never true, and MySQL
-  reads `0` as `0000-00-00` and `101` as `2000-01-01`. The other comparisons do.
-- A number that is computed, as in `made > 20240100 + 5`, or that is in a column,
-  is compared with a `DATETIME` as a number, and MySQL reads a date in some of them.
+- A number that is computed, as in `made > 20240100 + 5` or `day = 100 + 1`, or that is in a column,
+  is compared with a `DATE` or a `DATETIME` as a number, and MySQL reads a date in some of them.
 - `day BETWEEN 20240101 AND 99999999` gives the later days. MySQL gives none, as
   for any limit that is not a date, or a time for a `TIME`.
 - A comparison never fails: MySQL in strict mode refuses an `UPDATE` or a `DELETE`
@@ -51,11 +59,13 @@
   are stored with the digits of their column but shown without the final zeros
   (`2.5`, not `2.50000`), and a division shows all its digits. What does not fit an
   integer or decimal column, or is not in an `ENUM`, is stored and not refused.
+  A number above 9223372036854775807 is refused with error 1366, except 18446744073709551615, which is stored
+  as 9223372036854775807. `~0` is -1.
 - JSON is written without white space, and `->` compares its result as JSON text.
 - `UNION` may keep the last of two texts that are equal except for the case.
 - A string is a number for a comparison only when all of it is one. MySQL also
   reads `'12abc'` as 12 and `'abc'` as 0.
-- Two columns of different types that are not dates, and a text column with `=` or `IN` and a
+- Two columns of different types that are not dates, and a text column with `=`, `<>` or `IN` and a
   number (`code = 5` does not find `'05'`), are compared by SQLite's rules, so
   that indexes can be used.
 - `GROUP BY … WITH ROLLUP` is refused. So is a function that is in neither
@@ -71,7 +81,7 @@
   statement that MySQL ends with a warning, such as an `INSERT IGNORE` that skips a row, there is nothing to
   read. `SHOW COUNT(*) WARNINGS` is an error.
 - A file is one database: `select_db()` of the mysqli classes gives `true` and changes nothing, also for a name
-  that does not exist, and `USE` with another name is error 1105, and not 1049.
+  that does not exist, and `USE` with another name, except `information_schema`, is error 1105, and not 1049.
 - The mysqli classes have no `prepare()`, `begin_transaction()`, `commit()`, `rollback()` nor `real_query()`: a
   call to one of them is an `Error` of PHP. A transaction is written with `START TRANSACTION` and `COMMIT`.
   There are no `mysqli_*()` functions. Only the global class of `mysqli.php` is a `mysqli` for a type declaration:
@@ -95,7 +105,9 @@
   its text: `ORDER BY kind` sorts by the text, and MySQL by the position (use `kind + 0`), `WHERE kind`,
   `SUM(kind)` and other functions read a number in the text, and so do `kind IN (SELECT n …)`, `USING` and
   a `CHECK`.
-- `0x41 = 'A'` is false, and so is a binary column compared with a number. `x'41' = 'A'` is true.
+- `0x41 = 'A'` is false, and so is a binary column compared with a number. `x'41' = 'A'` is true. A literal
+  such as `0x10` or `0b101` is bytes everywhere and never a number: `0x10 + 0` is 0, `flags & 0x04` finds no row,
+  `SET flags = flags | 0x08` changes nothing, and an integer column refuses `0x10` with error 1366.
 - Trailing spaces count: `'a ' = 'a'` is false. It is true in MySQL with the older
   collations, such as `utf8mb4_unicode_ci`.
 - `LEFT()`, `RIGHT()`, `REPEAT()` and `LPAD()` cut a length with decimals instead
@@ -104,13 +116,22 @@
   in a text: `CONCAT(d, 'x')` gives `3.0x`, and not `3x`. `CONCAT(ROUND(d), 'x')` gives `3x`.
 - `GROUP_CONCAT(DISTINCT … ORDER BY …)` sorts text that looks like a number as a
   number.
-- What `DATE_ADD()` gives from a text, as in `DATE_ADD('2024-01-05', INTERVAL 1 DAY)`, is equal to a date
-  without zeros, as `'2024-1-6'`. For MySQL it is a text, and the two are different. It and
+- A text that is written like a date without zeros, as `'2024-1-6'`, becomes `'2024-01-06'`, except next to a
+  text column or as the value that one gets: `SELECT '2024-1-6'` gives `2024-01-06`, `'2024-01-06' = '2024-1-6'`
+  is true, and `CONCAT('2024-1-8')` stores `2024-01-08` in a `VARCHAR`. So what `DATE_ADD()` gives from a text,
+  as in `DATE_ADD('2024-01-05', INTERVAL 1 DAY)`, is equal to `'2024-1-6'` too. For MySQL they are two texts. It and
   `ADDDATE()` take `'2024-02-30'` for the first of March and not for `NULL`, do not read a date in
   the number `20240105`, and drop the fraction of a second. `ADDDATE()` rounds 2.5 days to 3, also
-  when it is a `DOUBLE`, which MySQL rounds to 2.
+  when it is a `DOUBLE`, which MySQL rounds to 2. `INTERVAL 2.5 DAY` is cut to 2, and MySQL rounds it to 3.
 - The date `0000-00-00` is refused where MySQL refuses it, in a strict mode with `NO_ZERO_DATE`, which is the
-  default. As the `DEFAULT` of a column it is accepted there too, and MySQL gives error 1067.
+  default. As the `DEFAULT` of a column it is accepted there too, and MySQL gives error 1067. `INSERT IGNORE` refuses it
+  as well, where MySQL stores it with a warning, and in a `TIMESTAMP` the error is 1105 and not 1292.
+- `INSERT IGNORE` skips a row that has a `NULL` for a `NOT NULL` column. MySQL stores it with the default of
+  the type.
+- Not checked: `ONLY_FULL_GROUP_BY`, although `@@sql_mode` has it (`SELECT k, id FROM t GROUP BY k` gives a
+  row), a `READ ONLY` transaction, which writes, and the content of a `JSON` column. A system variable that
+  does not exist is `NULL` and not error 1193, and `SHOW INDEX` or `SHOW CREATE TABLE` of a table that does not
+  exist have no rows, where MySQL gives error 1146.
 - The index that a foreign key needs in the child table can be dropped. SQLite does not use it.
 - `INSERT()`, the function, and `XOR` are errors. So is an `UPDATE` that reads a column
   after giving it a random value: `SET a = UUID(), b = a`.
