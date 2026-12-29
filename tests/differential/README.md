@@ -78,6 +78,15 @@ The recorder needs `pdo_mysql`, which the library does not. It creates and drops
 Read the change in `baseline.json` before committing it: a line that appears is a statement that the engine
 now answers in another way than a server.
 
+## Trying statements
+
+`probe.php` runs statements that are in no scenario yet on both servers and on the engine, and prints the ones
+that are not answered alike with each answer. It is the way to look at a larger set than the one that is kept:
+
+```sh
+php tests/differential/probe.php < statements.sql
+```
+
 ## Without a server
 
 The test needs no server: it reads `answers/`. Neither does `php tests/differential/baseline.php`, which

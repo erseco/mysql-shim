@@ -24,6 +24,11 @@ if (!isset(SERVERS[$server])) {
 
 $options = [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::ATTR_STRINGIFY_FETCHES => true, \PDO::ATTR_EMULATE_PREPARES => true];
 $admin = new \PDO($dsn . ';charset=utf8mb4', $user, $password, $options);
+// One recorder at a time on a server: two would drop the database of each other.
+if ((int) $admin->query("SELECT GET_LOCK('" . DATABASE . "', 600)")->fetchColumn() !== 1) {
+    fwrite(STDERR, "Another recorder holds the server.\n");
+    exit(1);
+}
 $connect = static fn (): \PDO => new \PDO($dsn . ';dbname=' . DATABASE . ';charset=utf8mb4', $user, $password, $options);
 
 $answers = [];
