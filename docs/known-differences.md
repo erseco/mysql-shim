@@ -56,6 +56,20 @@
 - `GROUP BY … WITH ROLLUP` is refused. So is a function that is in neither
   SQLite, the translator nor `Calls`.
 - `SET foreign_key_checks` inside a transaction takes effect when it ends.
+- With `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode`, and so with `ANSI`, a statement goes to the translator
+  as it is written, and much of this list does not describe it: `LIKE` and `ORDER BY` tell the accents apart, a
+  date is not equal to a number, nor an `ENUM` to its position, a division of two integer columns has no decimals, an
+  `UPDATE` reads the old value of a column that it has just assigned, and `DIV` or
+  `GROUP_CONCAT(… SEPARATOR …)` are syntax errors. With `ANSI_QUOTES` alone, `||` joins two texts, and in MySQL
+  it is `OR`.
+- `SHOW WARNINGS`, `SHOW ERRORS` and `SHOW STATUS` have no rows, and `@@warning_count` is `NULL`: after a
+  statement that MySQL ends with a warning, such as an `INSERT IGNORE` that skips a row, there is nothing to
+  read. `SHOW COUNT(*) WARNINGS` is an error.
+- A file is one database: `select_db()` of the mysqli classes gives `true` and changes nothing, also for a name
+  that does not exist, and `USE` with another name is error 1105, and not 1049.
+- The mysqli classes have no `prepare()`, `begin_transaction()`, `commit()`, `rollback()` nor `real_query()`: a
+  call to one of them is an `Error` of PHP. A transaction is written with `START TRANSACTION` and `COMMIT`.
+  There are no `mysqli_*()` functions.
 - `autocommit(false)` of the global `mysqli` class does nothing: what is not between `START TRANSACTION` and
   `COMMIT` is committed. `SET autocommit = 0` does work.
 - After an `INSERT` where only some of the rows have an id of their own, `LAST_INSERT_ID()` may not be the first
@@ -83,10 +97,13 @@
   in a text: `CONCAT(d, 'x')` gives `3.0x`, and not `3x`. `CONCAT(ROUND(d), 'x')` gives `3x`.
 - `GROUP_CONCAT(DISTINCT … ORDER BY …)` sorts text that looks like a number as a
   number.
-- The date that `DATE_ADD()` gives is not equal to one without zeros, as `'2024-1-6'`. It and
+- What `DATE_ADD()` gives from a text, as in `DATE_ADD('2024-01-05', INTERVAL 1 DAY)`, is equal to a date
+  without zeros, as `'2024-1-6'`. For MySQL it is a text, and the two are different. It and
   `ADDDATE()` take `'2024-02-30'` for the first of March and not for `NULL`, do not read a date in
   the number `20240105`, and drop the fraction of a second. `ADDDATE()` rounds 2.5 days to 3, also
   when it is a `DOUBLE`, which MySQL rounds to 2.
+- The date `0000-00-00` is refused where MySQL refuses it, in a strict mode with `NO_ZERO_DATE`, which is the
+  default. As the `DEFAULT` of a column it is accepted there too, and MySQL gives error 1067.
 - The index that a foreign key needs in the child table can be dropped. SQLite does not use it.
 - `INSERT()`, the function, and `XOR` are errors. So is an `UPDATE` that reads a column
   after giving it a random value: `SET a = UUID(), b = a`.
@@ -95,12 +112,13 @@
   which of the two foreign keys counts first may not be the same.
 - `ADD COLUMN … AFTER` and `FIRST` put the column at the end, which shows in
   `SELECT *` and in an `INSERT` without a list of columns. Dropping a column, an
-  index or a foreign key that does not exist is not an error.
+  index or a foreign key that does not exist with `ALTER TABLE` is not an error. `DROP INDEX … ON` is, as in
+  MySQL.
 - These fail with an error: an `UPDATE` that writes to two tables, `INSERT
   IGNORE` with a row that breaks a foreign key, `RENAME COLUMN` or
   `RENAME TO` among other changes, `= ANY (…)`, `> ALL (…)`, `DEFAULT` in a list of values, `INSERT INTO t () VALUES ()`,
   `@variable := value` inside a query, `EXTRACT()` of two parts
-  (`YEAR_MONTH`), generated columns, the date `0000-00-00`,
+  (`YEAR_MONTH`), generated columns,
   and the spatial functions, except the ones that store a geometry and read it back:
   `ST_GeomFromText()`, `ST_PointFromText()`, `ST_AsBinary()`, `ST_AsText()`,
   `ST_GeometryType()`, `ST_SRID()`, `ST_X()` and `ST_Y()`. The column keeps the
