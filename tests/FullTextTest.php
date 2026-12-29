@@ -208,6 +208,19 @@ final class FullTextTest extends TestCase
             ['B', '-app* orange', [4 => 0.7897452712059021, 5 => 0.39487263560295105]],
             ['B', '~app* apple', [1 => 0.40914636850357056, 2 => 0.40914636850357056, 3 => 1.022865891456604, 6 => 0.20457318425178528, 7 => 0.40914636850357056, 8 => 0.20457318425178528]],
             ['B', '<apple >app*', [1 => 0.70613694190979, 2 => 0.70613694190979, 3 => 1.7653424739837646, 6 => 1.353068470954895, 7 => 0.70613694190979, 8 => 0.353068470954895]],
+            ['B', 'APP*', [1 => 0.29699060320854187, 2 => 0.29699060320854187, 3 => 0.7424765229225159, 6 => 0.14849530160427094, 7 => 0.29699060320854187, 8 => 0.14849530160427094]],
+            ['B', 'Caf*', [14 => 1.5140045881271362]],
+            ['B', 'CAFÉ*', [14 => 1.5140045881271362]],
+            ['B', 'Jos*', [14 => 1.5140045881271362]],
+            ['B', 'ПРИВ*', [16 => 1.5140045881271362]],
+            ['B', 'ORANG*', [2 => 0.5649396777153015, 4 => 0.5649396777153015, 5 => 0.28246983885765076, 8 => 0.8474095463752747]],
+            ['B', '+APP* -Ban*', [2 => 0.29699060320854187, 3 => 0.7424765229225159, 6 => 0.14849530160427094, 7 => 0.29699060320854187, 8 => 0.14849530160427094]],
+            ['B', 'TH*', [13 => 1.1350051164627075, 14 => 0.5675025582313538]],
+            ['B', 'Thé*', [13 => 1.1350051164627075, 14 => 0.5675025582313538]],
+            ['B', 'Well*', [17 => 1.5140045881271362]],
+            ['B', '日本*', [17 => 1.5140045881271362]],
+            ['B', '+(Kiw* ORANGE) -APPL*', [4 => 1.6535648107528687, 5 => 0.39487263560295105, 9 => 1.727639079093933]],
+            ['N', 'APP*', []],
             ['B', 'app app*', [1 => 0.29699060320854187, 2 => 0.29699060320854187, 3 => 0.7424765229225159, 6 => 0.14849530160427094, 7 => 0.29699060320854187, 8 => 0.14849530160427094]],
             ['B', 'app* app', [1 => 0.29699060320854187, 2 => 0.29699060320854187, 3 => 0.7424765229225159, 6 => 0.14849530160427094, 7 => 0.29699060320854187, 8 => 0.14849530160427094]],
             ['B', 'kiw*', [4 => 0.8638195395469666, 9 => 1.727639079093933]],
@@ -626,8 +639,15 @@ final class FullTextTest extends TestCase
         self::assertSame(['a', 'b', 'o', 'neil', 'ap'], array_column($parsed['nodes'], 'word'));
         self::assertSame(['apple', 'pie'], array_column($parsed['nodes'][$parsed['root'][4]]['words'], 0));
         // The same word is one pattern, and only the start of a word tells so.
-        self::assertSame([false, false, true, false, false, false], array_column($parsed['patterns'], 1));
+        self::assertSame([false, false, true, false, false, false], array_column($parsed['patterns'], 2));
         self::assertSame('~(*FAIL)~', $parsed['patterns'][0][0]);
+        // For a row of ASCII, the same pattern without the flag that makes PHP check that the row is UTF-8.
+        self::assertSame('~(?<![\p{L}\p{M}\p{N}_])neil(?![\p{L}\p{M}\p{N}_])~u', $parsed['patterns'][1][0]);
+        self::assertSame(['~(*FAIL)~', '~(?<![\p{L}\p{M}\p{N}_])neil(?![\p{L}\p{M}\p{N}_])~'], array_slice(array_column($parsed['patterns'], 1), 0, 2));
+        // A row that does not have this text does not have the pattern: the word, or the first word of a phrase.
+        self::assertSame(['a', 'neil', 'ap', 'apple', 'pie', 'apple'], array_column($parsed['patterns'], 3));
+        self::assertSame(['Neil', 'Ap'], array_column(FullText::parse('Neil Ap*', 'BOOLEAN EXACT')['patterns'], 3));
+        self::assertSame(['neil', 'ap'], array_column(FullText::parse('Neil Ap*', 'BOOLEAN')['patterns'], 3));
         self::assertSame($parsed['patterns'][5][0], $parsed['patterns'][$parsed['nodes'][$parsed['root'][4]]['pattern']][0]);
         self::assertCount(1, FullText::parse('apple APPLE Äpple "apple"', 'NATURAL')['patterns']);
         self::assertCount(3, FullText::parse('apple APPLE Äpple', 'NATURAL EXACT')['patterns']);

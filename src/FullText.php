@@ -52,7 +52,7 @@ final class FullText
     /** FTS_MAX_NESTED_EXP of InnoDB, which counts every group of a search and not how deep they are. */
     private const GROUPS = 32;
 
-    /** @var array<string, array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, bool}>, marks: bool, exact: bool}> The last searches, parsed: a statement has few of them. */
+    /** @var array<string, array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool}> The last searches, parsed: a statement has few of them. */
     private static array $parsed = [];
 
     /** @var \WeakMap<\PDO, array<string, array<string, mixed>>>|null What each MATCH found, by its statement and its number in it, until another statement begins. */
@@ -133,7 +133,7 @@ final class FullText
     /**
      * Reads the rows once and ranks them all.
      *
-     * @param array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, bool}>, marks: bool, exact: bool} $parsed
+     * @param array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool} $parsed
      *
      * @return array<string, mixed>
      */
@@ -216,12 +216,14 @@ final class FullText
      * What each pattern of a search finds in a row: how many times, and for the start of a word, how many times the first
      * of the words with it in alphabetical order, and how many of them there are.
      *
-     * @param array{patterns: list<array{string, bool}>, marks: bool, exact: bool} $parsed
+     * @param array{patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool} $parsed
      *
      * @return array<int, int|array{int, int}>
      */
     private static function patterns(array $parsed, string $text): array
     {
+        // Most texts have only ASCII. Their patterns need not know UTF-8, and then PHP does not check that the text is.
+        $isAscii = preg_match('~[\x80-\xff]~', $text) !== 1;
         if ($parsed['marks'] || $parsed['exact']) {
             // The pattern needs UTF-8, which a text cut in the middle of a letter is not.
             $text = mb_scrub($text, 'UTF-8');
@@ -229,7 +231,8 @@ final class FullText
         if ($parsed['marks']) {
             $text = (string) preg_replace(self::STOP_WORD, self::STOP_MARK . '$0', $text);
         }
-        $text = self::fold($text, $parsed['exact']);
+        // Without accents, the case is all that the index ignores.
+        $text = $isAscii && !$parsed['exact'] ? strtolower($text) : self::fold($text, $parsed['exact']);
         if ($parsed['marks'] && !$parsed['exact']) {
             // InnoDB keeps "the" and "thé" of a row as one word, spelled like the first: all of them are stop words, or none.
             $first = [];
@@ -240,8 +243,12 @@ final class FullText
             }, $text);
         }
         $found = [];
-        foreach ($parsed['patterns'] as $n => [$pattern, $isStart]) {
-            $times = (int) preg_match_all($pattern, $text, $match);
+        foreach ($parsed['patterns'] as $n => [$pattern, $plain, $isStart, $needle]) {
+            if (!str_contains($text, $needle)) {
+                // Looking for the word as it is costs less than the pattern, and few rows have it.
+                continue;
+            }
+            $times = (int) preg_match_all($isAscii ? $plain : $pattern, $text, $match);
             if ($isStart) {
                 // InnoDB counts one of the words that start like this: the first that its index gives.
                 $words = array_filter(array_count_values($match[0]), static fn (int|string $word): bool => self::hasLength((string) $word), ARRAY_FILTER_USE_KEY);
@@ -261,7 +268,7 @@ final class FullText
      *
      * @param string $mode BOOLEAN or NATURAL, and then EXACT for an index that tells "a" from "A".
      *
-     * @return array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, bool}>, marks: bool, exact: bool}
+     * @return array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool}
      */
     public static function parse(string $query, string $mode): array
     {
@@ -293,7 +300,8 @@ final class FullText
         }
         unset($parsed['distance']);
         $parsed['marks'] = str_contains(implode(array_keys($parsed['patterns'])), self::NOT_STOP);
-        $parsed['patterns'] = array_map(static fn (string $pattern, bool $isStart): array => [$pattern, $isStart], array_keys($parsed['patterns']), $parsed['patterns']);
+        // Each pattern, the same one for a text of ASCII, whether it is the start of a word, and a text that a row with it has.
+        $parsed['patterns'] = array_map(static fn (string $pattern, array $is): array => [$pattern, substr($pattern, 0, (int) strrpos($pattern, '~') + 1), ...$is], array_keys($parsed['patterns']), $parsed['patterns']);
         // A statement has few of them, and a long process may see many.
         self::$parsed = [$key => $parsed] + array_slice(self::$parsed, 0, 9, true);
 
@@ -389,10 +397,11 @@ final class FullText
      * The number of a pattern, which the same word gets again.
      *
      * @param array<string, mixed> $parsed
+     * @param string               $needle A text that every row with the pattern has.
      */
-    private static function pattern(array &$parsed, string $pattern, bool $isStart = false): int
+    private static function pattern(array &$parsed, string $pattern, string $needle, bool $isStart = false): int
     {
-        $parsed['patterns'][$pattern] ??= $isStart;
+        $parsed['patterns'][$pattern] ??= [$isStart, $needle];
 
         return (int) array_search($pattern, array_keys($parsed['patterns']), true);
     }
@@ -417,8 +426,8 @@ final class FullText
             $folded = self::fold($word, $parsed['exact']);
             // The "*" is for the last word.
             $pattern = $isStart && $n === count($words) - 1
-                ? self::pattern($parsed, '~(?<!' . self::WORD . ')' . (self::isLikeStopWord($folded, true) ? self::NOT_STOP : '') . $folded . self::WORD . '*+~u', true)
-                : self::pattern($parsed, self::whole($word, $parsed['exact']));
+                ? self::pattern($parsed, '~(?<!' . self::WORD . ')' . (self::isLikeStopWord($folded, true) ? self::NOT_STOP : '') . $folded . self::WORD . '*+~u', $folded, true)
+                : self::pattern($parsed, self::whole($word, $parsed['exact']), $folded);
             $items[] = self::node($parsed, ['kind' => 'term', 'word' => $folded, 'pattern' => $pattern]);
         }
 
@@ -440,7 +449,7 @@ final class FullText
         }
         $counted = [];
         foreach (array_filter($words, self::isIndexed(...)) as $word) {
-            $counted[] = [self::fold($word, $parsed['exact']), self::pattern($parsed, self::whole($word, $parsed['exact']))];
+            $counted[] = [self::fold($word, $parsed['exact']), self::pattern($parsed, self::whole($word, $parsed['exact']), self::fold($word, $parsed['exact']))];
         }
         $isStopWord = static fn (string $word): bool => in_array(strtolower($word), self::STOP_WORDS, true);
         $parts = array_map(static fn (string $word): string => (!$isStopWord($word) && self::isLikeStopWord(self::fold($word, $parsed['exact']), false) ? self::NOT_STOP : '')
@@ -452,7 +461,7 @@ final class FullText
         return self::node($parsed, [
             'kind' => 'text',
             'words' => $counted,
-            'pattern' => count($words) > 1 ? self::pattern($parsed, $isNever ? '~(*FAIL)~' : '~(?<!' . self::WORD . ')' . implode(self::GAP, $parts) . '(?!' . self::WORD . ')~u') : null,
+            'pattern' => count($words) > 1 ? self::pattern($parsed, $isNever ? '~(*FAIL)~' : '~(?<!' . self::WORD . ')' . implode(self::GAP, $parts) . '(?!' . self::WORD . ')~u', self::fold($words[0], $parsed['exact'])) : null,
         ]);
     }
 
