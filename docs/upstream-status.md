@@ -27,7 +27,10 @@ same answers as on 3.2.1. On 3.2.1 itself, steps 1 and 2 are wrong.
 
 - **Upstream**: an open pull request has the fix. The patch goes with the release that has it.
 - **Keep**: a fix for everybody that nobody has proposed yet.
-- **Adapter**: it calls a class of this library, or is about what only this library has. It stays.
+- **Adapter**: it is about what only this library has. It stays.
+
+A patch of the first two classes may call `Calls` too: `update-with-outer-join`, `delete-tables`,
+`having-without-group-by` and the two of the value counts do. Upstream, the fix carries that code.
 
 | Patch | Effect without it | Class | Upstream |
 |---|---|---|---|

@@ -27,7 +27,7 @@ go in or none.
    selected variables, named locks and empty metadata lists.
 2. `Rewriter` adapts syntax including `GROUP_CONCAT`, binary `LIKE`, `REGEXP`,
    `MATCH … AGAINST` and MySQL limits. `Accents` makes `LIKE` and `ORDER BY` ignore
-   accents where the collation does. `Expressions` uses column types to handle
+   accents, except in a column with a `_bin` collation. `Expressions` uses column types to handle
    numeric coercion, dates, bitwise precedence, ENUM and SET positions, rounding
    and assignment order. A complete literal before a comma or closing parenthesis
    can skip operator parsing while retaining the same value conversion.
@@ -53,7 +53,9 @@ as the application wrote it. The answers that
 step 2 corrects are those of the translator alone: `LIKE` tells accents apart, a
 division of two integer columns has no decimals, and `DIV` is a syntax error.
 
-For file databases the library collects SQLite statistics when a connection
-closes after the file reaches 1 MB and again when it doubles. It avoids waiting
-for another writer. See [known differences](known-differences.md) before relying
+The library collects SQLite statistics when PHP destroys the engine, after the
+file reaches 1 MB and again when it doubles. That is at the end of the request,
+or when PHP collects cycles: the engine refers to itself, so setting its variable
+to `null` does not release the file, and neither does `close()` of the mysqli
+adapter. It avoids waiting for another writer. See [known differences](known-differences.md) before relying
 on server-specific behavior.
