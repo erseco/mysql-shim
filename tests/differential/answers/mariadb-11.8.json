@@ -1,6 +1,43 @@
 {
     "server": "11.8.10-MariaDB-ubu2404",
     "scenarios": {
+        "audit: seed rows that take the day from a bare CURRENT_DATE": [
+            {"affected":0,"id":0,"tx":false},
+            {"affected":1,"id":0,"tx":false},
+            {"affected":2,"id":0,"tx":false},
+            {"affected":3,"id":0,"tx":false},
+            {"affected":1,"id":0,"tx":false},
+            {"affected":1,"id":0,"tx":false},
+            {"columns":["id","name","today","day","hour","stamp","later","CURRENT_DATE","utc_date"],"types":["int","string","int","int","int","int","int","int","string"],"rows":[["1","general","1","10","8","19","1","7","UTC_DATE"],["2","reduced","1","10","8","19","1",null,null],["3","old","0","10","8","19","1",null,null],["4","calls","1","10","8","19","1",null,null],["5","more calls","1","10","8","19","1",null,null],["6","local","1","10","8","19","1",null,null],["13","old","1","10","8","19","1",null,null],["20","no table","1","10",null,null,null,null,null]],"tx":false},
+            {"affected":1,"id":0,"tx":false},
+            {"affected":1,"id":0,"tx":false},
+            {"columns":["id","CURRENT_DATE","today","hour","stamp"],"types":["int","int","int","int","int"],"rows":[["1","7","1","8","19"],["3","9","1","8","19"]],"tx":false},
+            {"columns":["total"],"types":["int"],"rows":[["7"]],"tx":false},
+            {"columns":["total"],"types":["int"],"rows":[["7"]],"tx":false},
+            {"columns":["a","b","c","d","e","f","g","h","i","j"],"types":["int","int","int","int","int","int","int","int","int","int"],"rows":[["1","1","1","8","8","8","19","19","19","1"]],"tx":false},
+            {"columns":["CURRENT_DATE","current_time","UTC_DATE","UTC_TIME()","UTC_TIMESTAMP","CURRENT_DATE()"],"types":["string","string","string","string","string","string"],"rows":[],"tx":false},
+            {"columns":["word","utc_date"],"types":["string","string"],"rows":[["CURRENT_DATE","UTC_DATE"]],"tx":false},
+            {"columns":["days","year","day"],"types":["int","int","int"],"rows":[["0","1","1"]],"tx":false},
+            {"affected":2,"id":0,"tx":false},
+            {"columns":["total"],"types":["int"],"rows":[["6"]],"tx":false}
+        ],
+        "audit: a column whose default is the day": [
+            {"affected":0,"id":0,"tx":false},
+            {"affected":1,"id":0,"tx":false},
+            {"affected":1,"id":0,"tx":false},
+            {"columns":["id","today","hour","stamp","utc","days"],"types":["int","int","int","int","int","int"],"rows":[["1","1","8","19","1","1"],["2","0","8","19","1","1"]],"tx":false}
+        ],
+        "audit: what the audit found and is as it was": [
+            {"affected":0,"id":0,"tx":false},
+            {"affected":1,"id":0,"tx":false},
+            {"error":1091,"state":"42000","message":"Can't DROP COLUMN `nosuch`; check that it exists","tx":false},
+            {"columns":["id","name"],"types":["int","string"],"rows":[["1","general"]],"tx":false},
+            {"columns":["who"],"types":["string"],"rows":[["root@%"]],"tx":false},
+            {"columns":["who"],"types":["string"],"rows":[["root@%"]],"tx":false},
+            {"columns":["a","b","c","d","e","f","g","h"],"types":["int","int","int","int","int","int","int","int"],"rows":[["23","23","12","12","12","23","23","23"]],"tx":false},
+            {"columns":["a","b"],"types":["int","int"],"rows":[["8","8"]],"tx":false},
+            {"affected":0,"id":0,"tx":false}
+        ],
         "facturascripts: the reference of a product is unique whatever its case and its accents [unique]": [
             {"affected":0,"id":0,"tx":false},
             {"affected":1,"id":1,"tx":false},

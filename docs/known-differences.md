@@ -63,7 +63,8 @@
 - A `TIME` is compared with a `DATE` or a `DATETIME` as text. For MySQL it is a time
   of today.
 - `DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second,
-  not even as `DATETIME(3)`. It is dropped and not rounded.
+  not even as `DATETIME(3)`. It is dropped and not rounded. `NOW(3)`, `CURTIME(3)` and
+  the other functions that tell the time now give none.
 - A date is compared as text with a text that is not a constant, such as a
   `VARCHAR` column, or whose year has two digits, as in `'240101'`. MySQL reads a
   date in that text.
@@ -163,7 +164,8 @@
   number (`code = 5` does not find `'05'`), are compared by SQLite's rules, so
   that indexes can be used.
 - `GROUP BY … WITH ROLLUP` is refused. So is a function that is in neither
-  SQLite, the translator nor `Calls`.
+  SQLite, the translator nor `Calls`. `CURRENT_USER` and `USER()` are two of them:
+  the engine has no users.
 - `SET foreign_key_checks` inside a transaction takes effect when it ends.
 - `autocommit(false)` of the global `mysqli` class does nothing: what is not between `START TRANSACTION` and
   `COMMIT` is committed. `SET autocommit = 0` does work.

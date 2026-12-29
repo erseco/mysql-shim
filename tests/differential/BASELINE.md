@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2181 statements in 110 scenarios, the engine answers 424 in another way than at least one of the two, in 73 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2212 statements in 113 scenarios, the engine answers 430 in another way than at least one of the two, in 74 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -34,8 +34,11 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="upsert-insert-id"></a>`ON DUPLICATE KEY UPDATE` gives no id for the row when it gives the `AUTO_INCREMENT` column a value that is built from another assignment | 1 | Under "`ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0" |
 | <a id="unused-ids"></a>The ids that are taken and not used are not the same ones, so the next id may be another number: the servers lose some after rows that bring their own id and keep the ones of a `ROLLBACK`, and the engine loses the one of a row that is ignored or updated | 4 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
-| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 21 | No |
+| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 22 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
+| <a id="drop-missing"></a>`ALTER TABLE … DROP COLUMN` of a column that the table does not have is not an error | 1 | Under "`ADD COLUMN … AFTER` and `FIRST` put the column at the end" |
+| <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
+| <a id="time-precision"></a>The time now has no fraction of a second, also when one is asked for, as in `NOW(3)` | 1 | Under "`DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second" |
 
 ## Where MySQL and MariaDB do not agree
 
@@ -43,6 +46,8 @@ The engine can be like one of them at most. Each has its own file in `answers/`.
 
 | Scenario | Statement | Part | MySQL 8.4 | MariaDB 11.8 |
 | --- | --- | --- | --- | --- |
+| audit: what the audit found and is as it was | 7 <code>SELECT LENGTH(LOCALTIME) AS a, LENGTH(LOCALTIME()) AS b</code> | rows | <code>&#91;&#91;"19","19"]]</code> | <code>&#91;&#91;"8","8"]]</code> |
+| audit: what the audit found and is as it was | 8 <code>CREATE TABLE plain (id INT PRIMARY KEY, made DATE DEFAULT CURRENT&#95;DATE…</code> | answer | error 1064 (42000) | 0 affected, id 0 |
 | facturascripts: the totals of an invoice | 10 <code>SELECT ROUND(pvptotal &#42; iva / 100, 2) AS cuota, ROUND(cantidad &#42; pvpun…</code> | rows | <code>&#91;&#91;"11.33","53.973"],&#91;"0.12","1.23457"],&#91;"-0.6","-15"],&#91;"0.02","0.1"],&#91;"0.04","0.2"]]</code> | <code>&#91;&#91;"11.33","53.97300"],&#91;"0.12","1.23457"],&#91;"-0.60","-15.00000"],&#91;"0.02","0.10000"],&#91;"0.04","0.20000"]]</code> |
 | facturascripts: amounts in DECIMAL columns keep their scale | 7 <code>SELECT CONCAT(importe, ' EUR') AS texto, CAST(importe AS CHAR) AS cade…</code> | rows | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.00 …</code> | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0.00"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.…</code> |
 | fulltext: a boolean search and its operators | 57 <code>SELECT id, ROUND(MATCH (title, body) AGAINST (? IN BOOLEAN MODE), 4) A…</code> | rows | <code>&#91;&#91;"1","1.295"],&#91;"3","0.9998"],&#91;"2","0.3999"],&#91;"7","0.3999"],&#91;"8","0.2"]]</code> | <code>&#91;&#91;"1","1.2950"],&#91;"3","0.9998"],&#91;"2","0.3999"],&#91;"7","0.3999"],&#91;"8","0.2000"]]</code> |
@@ -204,6 +209,21 @@ The engine can be like one of them at most. Each has its own file in `answers/`.
 | writes: what a DECIMAL still shows in another way | 14 <code>SELECT ROUND(price, 4), TRUNCATE(price, 4), ROUND(1.2, 3) FROM amounts…</code> | rows | <code>&#91;&#91;"53.97","53.97","1.2"],&#91;"-15.00","-15.00","1.2"],&#91;"0.10","0.10","1.2"]]</code> | <code>&#91;&#91;"53.9700","53.9700","1.200"],&#91;"-15.0000","-15.0000","1.200"],&#91;"0.1000","0.1000","1.200"]]</code> |
 
 ## By scenario
+
+### audit: what the audit found and is as it was
+
+The same audit: the drop of a column that is not there, the user of the connection, and the time now with a precision.
+
+Reasons: [drop-missing](#drop-missing), [current-user](#current-user), [time-precision](#time-precision), [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>ALTER TABLE taxes DROP COLUMN nosuch</code> | answer | error 1091 (42000) | error 1091 (42000) | 0 affected, id 0 |
+| 4 <code>SELECT CURRENT&#95;USER AS who</code> | answer | <code>&#91;&#91;"root@%"]]</code> | <code>&#91;&#91;"root@%"]]</code> | error 1054 (42S22) |
+| 5 <code>SELECT CURRENT&#95;USER() AS who</code> | answer | <code>&#91;&#91;"root@%"]]</code> | <code>&#91;&#91;"root@%"]]</code> | error 1305 (42000) |
+| 6 <code>SELECT LENGTH(NOW(3)) AS a, LENGTH(CURRENT&#95;TIMESTAMP(3)) AS b, LENGTH(CURTIME(3)) AS c, LENGTH(CURRENT&#95;TIME(3)…</code> | rows | <code>&#91;&#91;"23","23","12","12","12","23","23","23"]]</code> | <code>&#91;&#91;"23","23","12","12","12","23","23","23"]]</code> | <code>&#91;&#91;"19","19","8","8","8","19","19","19"]]</code> |
+| 7 <code>SELECT LENGTH(LOCALTIME) AS a, LENGTH(LOCALTIME()) AS b</code> | rows | <code>&#91;&#91;"19","19"]]</code> | <code>&#91;&#91;"8","8"]]</code> | <code>&#91;&#91;"19","19"]]</code> (as MySQL 8.4) |
+| 8 <code>CREATE TABLE plain (id INT PRIMARY KEY, made DATE DEFAULT CURRENT&#95;DATE)</code> | answer | error 1064 (42000) | 0 affected, id 0 | error 1064 (42000) (as MySQL 8.4) |
 
 ### facturascripts: the reference of a product is unique whatever its case and its accents [unique]
 
@@ -1324,10 +1344,11 @@ Reasons: [affected-rows](#affected-rows), [alter-affected-rows](#alter-affected-
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 424 statements, it then answers 129 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 430 statements, it then answers 129 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
+| audit: what the audit found and is as it was | 6 | 0 | 6 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 10 | 9 | 4 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [scan] | 6 | 6 | 0 |
 | facturascripts: a reference that is longer than its column | 5 | 0 | 5 |

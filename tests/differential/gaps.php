@@ -126,4 +126,16 @@ return [
         'title' => '`SHOW WARNINGS` never has rows',
         'documented' => null,
     ],
+    'drop-missing' => [
+        'title' => '`ALTER TABLE … DROP COLUMN` of a column that the table does not have is not an error',
+        'documented' => '`ADD COLUMN … AFTER` and `FIRST` put the column at the end',
+    ],
+    'current-user' => [
+        'title' => '`CURRENT_USER` is an error, with and without parentheses: the engine has no users',
+        'documented' => '`GROUP BY … WITH ROLLUP` is refused',
+    ],
+    'time-precision' => [
+        'title' => 'The time now has no fraction of a second, also when one is asked for, as in `NOW(3)`',
+        'documented' => '`DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second',
+    ],
 ];

@@ -1,4 +1,12 @@
 {
+    "audit: what the audit found and is as it was": {
+        "2": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "4": {"answer":{"both":{"is":{"error":1054,"state":"42S22","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "5": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "6": {"rows":{"both":{"is":[["19","19","8","8","8","19","19","19"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"rows":{"both":{"is":[["19","19"]],"unlike":["mariadb-11.8"]}}},
+        "8": {"answer":{"both":{"is":{"error":1064,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}}
+    },
     "facturascripts: the reference of a product is unique whatever its case and its accents [unique]": {
         "5": {"id":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "7": {"id":{"both":{"is":3,"unlike":["mysql-8.4","mariadb-11.8"]}}},
