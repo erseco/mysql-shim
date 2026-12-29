@@ -35,6 +35,29 @@ These peaks measure PHP allocations after fixture setup. They exclude SQLite
 workspace, browser memory and final export storage. The [cursor evaluation](experiments/portable-cursors.md)
 explains where results can still be buffered and what recovery tests covered.
 
+## Full-text search
+
+SQLite has no index for `MATCH … AGAINST` here. Each search of a statement reads the columns of the index
+from every row of the table, once, and keeps the relevance of each row until the statement ends. The time
+grows with the table, and so does the memory: about half a kilobyte of PHP memory for each row that is found.
+
+`tests/fulltext/bench.php` makes a table of documents of 66 words and times five statements on it. The numbers
+are the median of seven passes in milliseconds, five in PHP-WASM, on an Apple M4 with PHP 8.4.29 and with
+PHP-WASM 8.4 on Node 26, for the library before the search and the relevance of InnoDB and after them.
+
+| Statement | 1,000 documents | 10,000 | 50,000 | 50,000 in PHP-WASM |
+|---|---:|---:|---:|---:|
+| Boolean search with groups, sorted by relevance | 8.7 → 5.6 | 85.7 → 53.8 | 445.7 → 276.8 | 1,361.4 → 823.3 |
+| Natural language, sorted by relevance | 4.9 → 4.7 | 48.4 → 44.4 | 249.6 → 230.6 | 725.4 → 662.0 |
+| `word*`, sorted by relevance | 1.9 → 2.4 | 17.2 → 21.9 | 88.2 → 114.7 | 197.9 → 246.5 |
+| Phrase, sorted by relevance | 2.3 → 3.8 | 15.5 → 23.5 | 78.3 → 129.9 | 172.7 → 302.9 |
+| `COUNT(*)` of a boolean search | 2.1 → 2.7 | 21.9 → 27.0 | 113.1 → 145.1 | 292.5 → 374.0 |
+
+Two statements are faster, by 8% and 38% at 50,000 documents, and three are slower, by 28% to 66%. The two copies do not do the same work: the
+older one ignored the groups and had no relevance, so only the count returns the same rows in both. A phrase
+now also looks for each of its words, which the relevance needs. The peak of PHP memory was 7.4 MB at every
+size before, and is 7.5, 11.5 and 32.6 MB now.
+
 ## Earlier comparison with WordPress alone
 
 The earlier sessions used the original name `mysql-shim` and a different harness.
