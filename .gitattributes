@@ -2,7 +2,6 @@
 # What Composer does not install. bin/ is not here: some applications build their copy from the archive of a commit.
 /.github export-ignore
 /tests export-ignore
-/.stamp export-ignore
 /.gitattributes export-ignore
 /.gitignore export-ignore
 /.php-cs-fixer.dist.php export-ignore

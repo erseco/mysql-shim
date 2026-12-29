@@ -121,6 +121,7 @@ Put the files of the package, or of the ZIP of a release, in the file system of 
 | [Omeka S Playground](https://github.com/ateeducacion/omeka-s-playground) | The Doctrine driver, in the browser |
 | [FacturaScripts Playground](https://github.com/erseco/facturascripts-playground) | The global `mysqli` class, in the browser |
 | [Alpine Omeka S](https://github.com/erseco/alpine-omeka-s) | The Doctrine driver, for a container without a database service |
+| [Alpine FacturaScripts](https://github.com/erseco/alpine-facturascripts) | The global `mysqli` class, for a container without a database service |
 
 ## How it works
 
