@@ -55,7 +55,7 @@ final class FullText
     /** @var array<string, array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, bool}>, marks: bool, exact: bool}> The last searches, parsed: a statement has few of them. */
     private static array $parsed = [];
 
-    /** @var \WeakMap<\PDO, array<int, array<string, mixed>>>|null What each MATCH of the statement that is running found. */
+    /** @var \WeakMap<\PDO, array<string, array<string, mixed>>>|null What each MATCH found, by its statement and its number in it, until another statement begins. */
     private static ?\WeakMap $found = null;
 
     /** @var array<int, int> The rows that the search has so far, and what the operators add to their relevance: -1, 0 or 1. */
@@ -99,8 +99,9 @@ final class FullText
     }
 
     /**
-     * The relevance of a row for a search. The rewriter gives the mode, the number of the MATCH in its statement, and the
-     * SELECT that reads the columns of every row of the table: the relevance of one depends on all of them.
+     * The relevance of a row for a search. The rewriter gives the mode, the number of the MATCH and what tells its
+     * statement from any other one, and the SELECT that reads the columns of every row of the table: the relevance of
+     * one depends on all of them.
      */
     public static function match(\PDO $pdo, mixed $query, mixed $mode, mixed $site, mixed $corpus, mixed ...$columns): float
     {
