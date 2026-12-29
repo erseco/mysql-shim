@@ -8,7 +8,7 @@ const examples = [
   ['Grouping', 'SELECT LENGTH(title) AS letters, COUNT(*) AS books\nFROM book GROUP BY LENGTH(title) ORDER BY letters', 'MySQL LENGTH counts bytes. Look for the BLOB cast that preserves this in SQLite.'],
   ['Missing values', "SELECT title, IFNULL(NULLIF(id, 1), 'missing') AS shelf\nFROM book ORDER BY id", 'NULLIF turns the first ID into NULL. IFNULL supplies a fallback.'],
   ['Self join', 'SELECT a.title, b.title AS next_title FROM book a\nLEFT JOIN book b ON b.id = a.id + 1 ORDER BY a.id', 'The last book has no successor. A left join keeps it in the results.'],
-  ['Table structure', 'SHOW COLUMNS FROM book', 'Inspect MySQL column metadata reconstructed from the SQLite schema.'],
+  ['Table structure', 'SHOW COLUMNS FROM book', 'Inspect the MySQL column metadata, which the translator keeps in its own tables.'],
   ['Update a row', "UPDATE book SET title = 'Odyssey' WHERE id = 1", 'Check the affected row count. The next run starts with the original titles.']
 ];
 for (const [name] of examples) sample.add(new Option(name));
