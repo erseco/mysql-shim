@@ -6,7 +6,9 @@ and reports SQL errors through `QueryException` with `errno` and `sqlState`.
 The mysqli adapter records errors on the connection and returns `false`.
 The global `mysqli` class of `mysqli.php` takes the path of the file as the host. It
 opens the engine with the database name of the application, or `app` without one, and
-with version 8.4.0.
+with version 8.4.0. Its `multi_query()` runs an `INSERT … VALUES` of more than 32 KB in several
+batches, inside a transaction or a savepoint: for the caller it is one statement, and all of its rows
+go in or none.
 
 | Option | Meaning |
 |---|---|
