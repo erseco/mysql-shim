@@ -120,6 +120,21 @@ final class Schema
         };
     }
 
+    /**
+     * The digits after the point of a DECIMAL column, as a result names it and its table. Null for any other column.
+     * It asks about a table only when some table has a DECIMAL with that name.
+     */
+    public function decimals(string $table, string $column): ?int
+    {
+        $column = strtolower($column);
+        if ($table === '' || !$this->has('decimal', [$column])) {
+            return null;
+        }
+        $definition = $this->described($table)[$column] ?? ['type' => ''];
+
+        return $definition['type'] === 'decimal' ? $definition['scale'] : null;
+    }
+
     /** @return array<string, array{type: string, scale: int|null, extra: string}> */
     private function described(string $table): array
     {
@@ -155,8 +170,9 @@ final class Schema
      * It is all the tables, and not the ones of the statement: a view, or a table that others made, is often a copy of one.
      * refresh() comes first, once for each statement.
      *
-     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'list' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE; an ENUM or a SET.
-     * @param list<string>                            $names In lower case.
+     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'decimal'|'list' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE;
+     *                                                                                  a DECIMAL; an ENUM or a SET.
+     * @param list<string>                                                      $names In lower case.
      */
     public function has(string $kind, array $names): bool
     {
@@ -180,13 +196,16 @@ final class Schema
      */
     private function named(): array
     {
-        $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'list' => []];
+        $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'decimal' => [], 'list' => []];
         foreach ([self::SAVED, ...($this->isTemporary(substr(self::SAVED_TEMPORARY, 5) . 'columns') ? [self::SAVED_TEMPORARY] : [])] as $from) {
             foreach ($this->pdo->query("SELECT column_name, data_type, collation_name FROM {$from}columns")->fetchAll(\PDO::FETCH_NUM) as [$name, $type, $collation]) {
                 $name = strtolower($name);
                 $found[self::KINDS[$type] ?? 'text'][$name] = true;
                 if ($type === 'double' || $type === 'float') {
                     $found['double'][$name] = true;
+                }
+                if ($type === 'decimal') {
+                    $found['decimal'][$name] = true;
                 }
                 if ($type === 'enum' || $type === 'set') {
                     $found['list'][$name] = true;

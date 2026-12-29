@@ -37,4 +37,40 @@ final class Numbers
 
         return ($number === '0' ? '' : $sign) . $number;
     }
+
+    /**
+     * A number as a DECIMAL with that many digits after the point shows it: 0.1 with two of them is 0.10.
+     *
+     * @param bool $isRounded Whether more digits than those are rounded away, half away from zero like MySQL.
+     *
+     * @return string|null Null when it would not be exact: the number has more digits than it may lose, or more than
+     *                     the fifteen that a REAL of SQLite holds, so the last ones would be made up.
+     */
+    public static function decimal(int|float $number, int $scale, bool $isRounded = true): ?string
+    {
+        if (preg_match('~^(-?)(\d+)\.?(\d*)$~D', is_int($number) ? (string) $number : self::text($number, false), $match) !== 1) {
+            return null;
+        }
+        [, $sign, $whole, $decimals] = $match;
+        if (strlen($decimals) > $scale) {
+            if (!$isRounded) {
+                return null;
+            }
+            $digits = $whole . substr($decimals, 0, $scale);
+            if ($decimals[$scale] >= '5') {
+                // One more in the last place. Not as an integer, which has 32 bits in PHP-WASM.
+                for ($i = strlen($digits) - 1; $i >= 0 && $digits[$i] === '9'; --$i) {
+                    $digits[$i] = '0';
+                }
+                $digits = $i < 0 ? '1' . $digits : substr_replace($digits, (string) ((int) $digits[$i] + 1), $i, 1);
+            }
+            [$whole, $decimals] = [substr($digits, 0, strlen($digits) - $scale), substr($digits, strlen($digits) - $scale)];
+        }
+        if (strlen(ltrim($whole, '0')) + $scale > 15) {
+            return null;
+        }
+        $digits = rtrim($whole . '.' . str_pad($decimals, $scale, '0'), '.');
+
+        return (trim($digits, '0.') === '' ? '' : $sign) . $digits;
+    }
 }

@@ -159,7 +159,7 @@ return [
     ],
     'the database is the same after it is opened again' => [
         'origin' => 'Shared: a Playground keeps the SQLite file of a site in the browser, and reads it again at the next visit',
-        'gaps' => ['unicode-equality', 'decimal-display', 'result-types', 'insert-id', 'refused-row-id'],
+        'gaps' => ['unicode-equality', 'refused-row-id'],
         'steps' => [
             'CREATE TABLE kept (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(10) COLLATE utf8mb4_unicode_ci NOT NULL, code VARCHAR(10) COLLATE utf8mb4_bin, amount DECIMAL(10,2) NOT NULL DEFAULT 0,'
                 . ' raw VARBINARY(8), shape GEOMETRY, UNIQUE KEY name_uix (name)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
@@ -196,7 +196,7 @@ return [
     ],
     'the names and the types of the columns of a result' => [
         'origin' => 'Shared: the keys of the rows that mysqli and PDO give, which the applications read by name',
-        'gaps' => ['result-types', 'decimal-display'],
+        'gaps' => ['result-types'],
         'steps' => [
             'CREATE TABLE notes (id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(40), score DOUBLE, price DECIMAL(8,2), seen TINYINT(1), made DATETIME) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
             "INSERT INTO notes (title, score, price, seen, made) VALUES ('a', 1.5, 2.50, 1, '2024-01-05 10:00:00'), ('b', 2, 3, 0, '2024-02-29 23:59:59')",

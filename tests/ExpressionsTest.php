@@ -264,7 +264,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'a rounded quotient compared' => [
             'SELECT 1 FROM a WHERE ROUND(n / 3) > 2',
-            'SELECT 1 FROM a WHERE ROUND(ROUND(ROUND(n * 1.0 / 3, 4), 0), 4) > 2',
+            'SELECT 1 FROM a WHERE ROUND(ROUND(n * 1.0 / 3, 4), 0) > 2',
         ];
         yield 'a rounded quotient and more, compared' => [
             'SELECT 1 FROM a WHERE round(n / 3) + 1 > 2',
@@ -1058,6 +1058,64 @@ final class ExpressionsTest extends TestCase
         foreach (["UPDATE t SET n = 5, s = 'x', d = 7, b = NULL WHERE id = 1", "SELECT id FROM t WHERE n > 5 AND s LIKE 'a%'", 'SELECT COUNT(*) AS k FROM (SELECT s FROM t GROUP BY s) x;', 'SELECT id FROM t WHERE d BETWEEN 1 AND 5 AND n < id',
             "SELECT b, h FROM t WHERE s LIKE 'a%' AND t.s NOT LIKE s",  'SELECT id FROM t WHERE id = 100115'] as $sql) {
             self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan($sql), $schema), $sql);
+        }
+    }
+
+    /** A read needs the pass for the scale of what it selects: a DECIMAL column by its name, or a number with decimals. */
+    public function testTheQuickTestKnowsWhatIsSelectedFromADecimal(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (id INT, n INT, d DECIMAL(8, 2), s VARCHAR(9))');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
+        foreach (['SELECT d FROM t', 'SELECT id, t.d AS x FROM t WHERE id = 1', 'SELECT `D` FROM t', 'select id from t where n in (select d from t)', 'SELECT n, (SELECT MAX(d) FROM t q WHERE q.id = t.id) FROM t',
+            'SELECT 1.5', 'SELECT id, .5 AS half FROM t', 'SELECT IFNULL(n, 0.0) FROM t', 'SELECT id FROM t WHERE n IN (SELECT 2.5)'] as $sql) {
+            self::assertTrue(Rewriter::hasExpressions(SqlScanner::scan($sql), $schema), $sql);
+        }
+        // A star comes with the names of its columns, and what a row is looked for with is not read.
+        foreach (['SELECT * FROM t WHERE d = 5', 'SELECT id, n FROM t WHERE d = 5 AND n = 1.5', 'SELECT COUNT(n), (n) FROM t WHERE d = 5', 'SELECT id FROM t WHERE n = 1.5', 'SELECT t.id FROM t WHERE id = 15',
+            'SELECT id AS v1 FROM t WHERE n = 2', 'SELECT s FROM t LIMIT 5', 'UPDATE t SET n = 1 WHERE id = 2'] as $sql) {
+            self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan($sql), $schema), $sql);
+        }
+        // Without the tables, only the numbers tell.
+        self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan('SELECT d FROM t')));
+        self::assertTrue(Rewriter::hasExpressions(SqlScanner::scan('SELECT 1.5 FROM t')));
+    }
+
+    /** The digits after the point that MySQL gives to each column of a result: -1 and -2 are a DOUBLE, and null is not a number or not known. */
+    public function testTheScaleOfEachColumnThatAStatementGives(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (id INT, n INT, d DECIMAL(8, 2), r DECIMAL(15, 6), f DOUBLE, s VARCHAR(9))');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
+        foreach ([
+            'SELECT d, r, n, f, s, d * r, n / 2, 1.5, NULL, d + f FROM t' => [[2, 6, 0, -1, null, 8, 4, 1, null, -1], [null, null, null, null, null, null, null, 1, null, null]],
+            // The columns of a star, when its table is known.
+            'SELECT t.*, d + 1 FROM t' => [[0, 0, 2, 6, -1, null, 2], ['*', null]],
+            'SELECT 0.5, x.*, t.d FROM t JOIN t x ON x.id = t.id' => [[1, 0, 0, 2, 6, -1, null, 2], [1, '*', null]],
+            'SELECT 1.5, t.*, 2.25 FROM missing t' => [[1, '*', 2], [1, '*', 2]],
+            // The longest one of a UNION, and a DOUBLE if any query gives one.
+            'SELECT d FROM t UNION SELECT r FROM t' => [[6], [null]],
+            'SELECT d FROM t UNION SELECT f FROM t' => [[-1], [null]],
+            'SELECT d FROM t UNION SELECT s FROM t' => [[null], [null]],
+            'SELECT d, 1 FROM t UNION ALL SELECT n, 2.5 FROM t UNION ALL SELECT r, 3 FROM t' => [[6, 1], [null, 1]],
+            // A star that is not known hides which columns of a UNION go together.
+            'SELECT 1.5, t.* FROM missing t UNION SELECT 2.25, 1 FROM u' => [[], []],
+            'SELECT (SELECT MAX(d) FROM t) AS m, (SELECT r FROM t LIMIT 1) FROM t' => [[2, 6], [null, null]],
+            // MySQL rounds to the digits that it is asked for, and does not add any.
+            'SELECT ROUND(d), ROUND(d, 1), ROUND(d, 5), ROUND(d, -1), ROUND(r, 2), TRUNCATE(r, 3), TRUNCATE(d, 4), ROUND(f, 2), ROUND(d, n), ROUND(n, 2), ROUND(d, 2), ROUND(r,  4 ) FROM t'
+                => [[0, 1, 2, 0, 2, 3, 2, -2, 2, 0, 2, 4], array_fill(0, 12, null)],
+            'SELECT MIN(d), MAX(r), SUM(d), AVG(d), COUNT(d), ABS(d), COALESCE(d, r), IF(n > 1, d, r) FROM t' => [[2, 6, 2, 6, 0, 2, 6, 6], [null, null, null, null, 0, null, null, null]],
+            'SELECT (1.50), -(2.5), (0.125) + 1, 3 FROM t;' => [[2, 1, 3, 0], [2, 1, 3, 0]],
+            // FORMAT() gives a text, and it is as it was.
+            'SELECT FORMAT(d, 1), FORMAT(r, 0) FROM t' => [[2, 6], [null, null]],
+            // Nothing for a statement that the pass does not read.
+            'SELECT id FROM t WHERE n = 2' => [[], []],
+        ] as $sql => $expected) {
+            foreach ([$schema, null] as $i => $tables) {
+                [$doubles, $isPlain, $scales] = [[], false, ['not set']];
+                Rewriter::rewrite($sql, SqlScanner::scan($sql), $tables, false, $doubles, $isPlain, $scales);
+                self::assertSame($expected[$i], $scales, $sql);
+            }
         }
     }
 

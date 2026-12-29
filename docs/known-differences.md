@@ -123,10 +123,28 @@
   constraint that the same statement adds.
 - `rowid`, `oid` and `_rowid_` can be read in any table, because they are SQLite's names for
   its key. Assigning one is error 1054, as in MySQL.
-- Numbers follow SQLite: 64-bit signed integers, no unsigned types. Decimals
-  are stored with the digits of their column but shown without the final zeros
-  (`2.5`, not `2.50000`), and a division shows all its digits. What is written and
-  does not fit an integer or decimal column, or is not in an `ENUM`, is stored and not refused.
+- Numbers follow SQLite: 64-bit signed integers, no unsigned types. What does not fit an
+  integer or decimal column, or is not in an `ENUM`, is stored and not refused.
+- A `DECIMAL` is read with the digits of its scale, as a string, which is what MySQL gives:
+  `1.50`, `0.10` and `-15.00` from a `DECIMAL(10,2)`. **This is a change:** it was a number
+  in PHP, `1.5`, and code that tests it with `is_float()` or compares it with `===` to a number
+  has to change. So is what MySQL works out as a `DECIMAL` from columns and from numbers that
+  are written with decimals: `SUM(price)` gives `140.30`, `price * 2` gives `107.94`, `price / 3`
+  gives `17.990000` and `10 / 4` gives `2.5000`; and the same after `AVG()`, `MIN()`, `MAX()`,
+  `ROUND()`, `TRUNCATE()`, `ABS()`, `COALESCE()`, `IFNULL()`, `NULLIF()`, `GREATEST()`, `LEAST()` and
+  `CAST(… AS DECIMAL(p,s))`, through a subquery, a `UNION`, a star and another name. Half is
+  rounded away from zero. What is not the same:
+  it is stored as a `REAL` of SQLite, which has 15 digits, so a value with more, such as
+  `12345678901234567890.1234567891` in a `DECIMAL(30,10)`, is read as that number,
+  `12345678901234567000`, and so is a result whose whole digits and scale are more than 15;
+  inside a statement it becomes a text without the zeros, so `CONCAT(price, ' EUR')` gives
+  `-15.0 EUR`, and the same goes for `CAST(price AS CHAR)`, `GROUP_CONCAT(price)` and
+  `LENGTH(price)`; without digits after the point it is a number in PHP and not a string, as a
+  `DECIMAL(10,0)`, `ROUND(price)` and the `SUM()` of integers; `IF()` and `CASE` whose values
+  have different scales show the longest one in every row, as MariaDB does, so
+  `IF(price > 0, price, 0)` gives `0.00` where MySQL gives `0`; `ROUND(price, 4)` of a
+  `DECIMAL(10,2)` gives `53.97`, as MySQL does, and MariaDB gives `53.9700`; and with
+  `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode` no scale is shown, and it is the number `1.5`.
 - JSON is written without white space, and `->` compares its result as JSON text.
 - `UNION` may keep the last of two texts that are equal except for the case.
 - A string is a number for a comparison only when all of it is one. MySQL also

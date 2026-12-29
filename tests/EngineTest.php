@@ -2450,6 +2450,160 @@ final class EngineTest extends TestCase
     }
 
     /** @return iterable<string, array{array<string, mixed>}> */
+    private const AMOUNTS = 'CREATE TABLE amounts (id INT AUTO_INCREMENT PRIMARY KEY, price DECIMAL(10,2), rate DECIMAL(15,6), qty DECIMAL(10,3), units INT, ratio DOUBLE, code VARCHAR(9))';
+    private const PRICED = "INSERT INTO amounts (price, rate, qty, units, ratio, code) VALUES (1.5, 1, 1, 3, 1.5, 'a'), (1, 1234.567891, 2.5, 4, 2, 'b'), (-15, 7.5, 0, 5, 2.25, 'a'), (0.10, 0.1, 0.125, 6, 0.1, 'b'),"
+        . " (53.97, 1, NULL, 7, NULL, 'c'), (NULL, NULL, NULL, NULL, NULL, 'c')";
+
+    private static function amounts(array $options): Engine
+    {
+        $engine = self::engine($options);
+        $engine->query(self::AMOUNTS);
+        $engine->query(self::PRICED);
+
+        return $engine;
+    }
+
+    /** @param array<string, list<list<mixed>>> $answers The rows of each statement, which a cursor gives too. */
+    private static function assertAnswers(Engine $engine, array $answers): void
+    {
+        foreach ($answers as $sql => $rows) {
+            self::assertSame($rows, $engine->query($sql)->rows, $sql);
+            // A cursor is for a SELECT.
+            self::assertSame($rows, str_starts_with($sql, 'WITH') ? $rows : iterator_to_array($engine->cursor($sql)), $sql);
+        }
+    }
+
+    /** Every text is what MySQL 8.4 and MariaDB 11.8 give: tests/differential/cases/writes.php has these statements. */
+    #[DataProvider('pathProvider')]
+    public function testADecimalColumnIsReadWithTheDigitsOfItsScale(array $options): void
+    {
+        $engine = self::amounts($options);
+        self::assertAnswers($engine, [
+            'SELECT price, rate, qty FROM amounts ORDER BY id' => [['1.50', '1.000000', '1.000'], ['1.00', '1234.567891', '2.500'], ['-15.00', '7.500000', '0.000'], ['0.10', '0.100000', '0.125'],
+                ['53.97', '1.000000', null], [null, null, null]],
+            'SELECT * FROM amounts WHERE id IN (2, 5, 6) ORDER BY id' => [[2, '1.00', '1234.567891', '2.500', 4, 2.0, 'b'], [5, '53.97', '1.000000', null, 7, null, 'c'], [6, null, null, null, null, null, 'c']],
+            'SELECT a.price AS p, a.rate r, a.qty AS price FROM amounts a WHERE id < 3 ORDER BY id' => [['1.50', '1.000000', '1.000'], ['1.00', '1234.567891', '2.500']],
+            'SELECT a.*, price AS again FROM amounts a WHERE id = 3' => [[3, '-15.00', '7.500000', '0.000', 5, 2.25, 'a', '-15.00']],
+            'SELECT b.code, a.* FROM amounts a JOIN amounts b ON b.id = a.id WHERE a.id = 4' => [['b', 4, '0.10', '0.100000', '0.125', 6, 0.1, 'b']],
+            'SELECT DISTINCT price FROM amounts ORDER BY price' => [[null], ['-15.00'], ['0.10'], ['1.00'], ['1.50'], ['53.97']],
+            'SELECT price, COUNT(*) FROM amounts GROUP BY price ORDER BY price DESC LIMIT 2' => [['53.97', 1], ['1.50', 1]],
+            "SELECT price FROM amounts WHERE price = 1.5 OR price = '0.1' OR price > 50 ORDER BY id" => [['1.50'], ['0.10'], ['53.97']],
+            'SELECT id, price FROM amounts WHERE price BETWEEN 0.1 AND 1.5 ORDER BY price DESC, id' => [[1, '1.50'], [2, '1.00'], [4, '0.10']],
+            // A DOUBLE and an integer are the numbers that they were.
+            'SELECT ratio, units FROM amounts WHERE id < 3 ORDER BY id' => [[1.5, 3], [2.0, 4]],
+        ]);
+
+        // More digits than the column has are rounded when they are written, and a text is a number there.
+        $engine->query("INSERT INTO amounts (price, rate) VALUES (1.005, 1.0000005), (2.675, 2.9999995), ('3.10', '4.50')");
+        $engine->query('UPDATE amounts SET price = price * 1.21 WHERE id = 1');
+        $engine->query('CREATE TEMPORARY TABLE drafts (id INT, price DECIMAL(8,3))');
+        $engine->query('INSERT INTO drafts VALUES (1, 1.5), (2, 2)');
+        self::assertAnswers($engine, [
+            'SELECT price, rate FROM amounts WHERE id > 6 ORDER BY id' => [['1.01', '1.000001'], ['2.68', '3.000000'], ['3.10', '4.500000']],
+            'SELECT price FROM amounts WHERE id = 1' => [['1.82']],
+            'SELECT price FROM drafts ORDER BY id' => [['1.500'], ['2.000']],
+            'SELECT * FROM drafts ORDER BY id' => [[1, '1.500'], [2, '2.000']],
+        ]);
+
+        // The scale is the one that the column has now.
+        $engine->query('ALTER TABLE amounts MODIFY price DECIMAL(12,4)');
+        self::assertAnswers($engine, [
+            'SELECT price FROM amounts WHERE id < 3 ORDER BY id' => [['1.8200'], ['1.0000']],
+            'SELECT * FROM amounts WHERE id = 2' => [[2, '1.0000', '1234.567891', '2.500', 4, 2.0, 'b']],
+        ]);
+    }
+
+    /** The scale of a sum, a product and a quotient, as "Precision Math" of the MySQL manual tells it. */
+    #[DataProvider('pathProvider')]
+    public function testWhatIsComputedFromADecimalHasTheScaleThatMysqlGivesIt(array $options): void
+    {
+        self::assertAnswers(self::amounts($options), [
+            'SELECT SUM(price), AVG(price), MIN(price), MAX(rate), SUM(price * qty), SUM(units * 0.5) FROM amounts' => [['41.57', '8.314000', '-15.00', '1234.567891', '4.01250', '12.5']],
+            'SELECT code, SUM(price) AS total, MAX(qty) FROM amounts GROUP BY code HAVING total > -20 ORDER BY total DESC' => [['c', '53.97', null], ['b', '1.10', '2.500'], ['a', '-13.50', '1.000']],
+            'SELECT price * 2, price / 3, price + rate, price - qty, price * rate, -price, price % 2, price + 1, price * units, units / 4, units * 1.10 FROM amounts WHERE id IN (2, 3, 4, 6) ORDER BY id' => [
+                ['2.00', '0.333333', '1235.567891', '-1.500', '1234.56789100', '-1.00', '1.00', '2.00', '4.00', '1.0000', '4.40'],
+                ['-30.00', '-5.000000', '-7.500000', '-15.000', '-112.50000000', '15.00', '-1.00', '-14.00', '-75.00', '1.2500', '5.50'],
+                ['0.20', '0.033333', '0.200000', '-0.025', '0.01000000', '-0.10', '0.10', '1.10', '0.60', '1.5000', '6.60'],
+                [null, null, null, null, null, null, null, null, null, null, null],
+            ],
+            // With a DOUBLE it is a DOUBLE.
+            'SELECT price * ratio, price + ratio FROM amounts WHERE id < 3 ORDER BY id' => [[2.25, 3.0], [2.0, 3.0]],
+            'SELECT ROUND(price * rate, 2), ROUND(price / 3, 2), ROUND(price, 1), ROUND(rate, 2), TRUNCATE(rate, 3), TRUNCATE(price, 1), ROUND(units / 4, 1) FROM amounts WHERE id IN (2, 3, 5) ORDER BY id' => [
+                ['1234.57', '0.33', '1.0', '1234.57', '1234.567', '1.0', '1.0'],
+                ['-112.50', '-5.00', '-15.0', '7.50', '7.500', '-15.0', '1.3'],
+                ['53.97', '17.99', '54.0', '1.00', '1.000', '53.9', '1.8'],
+            ],
+            'SELECT ABS(price), COALESCE(qty, 0), COALESCE(qty, price), IFNULL(qty, 0), NULLIF(price, 1), GREATEST(price, 0), LEAST(price, rate) FROM amounts WHERE id IN (2, 3, 5) ORDER BY id' => [
+                ['1.00', '2.500', '2.500', '2.500', null, '1.00', '1.000000'],
+                ['15.00', '0.000', '0.000', '0.000', '-15.00', '0.00', '-15.000000'],
+                ['53.97', '0.000', '53.970', '0.000', '53.97', '53.97', '1.000000'],
+            ],
+            "SELECT CAST(price AS DECIMAL(10,4)), CAST(units AS DECIMAL(10,2)), CAST('1.5' AS DECIMAL(10,3)), CAST(1.999 AS DECIMAL(10,2)), CAST(ratio AS DECIMAL(5,1)) FROM amounts WHERE id = 3" => [['-15.0000', '5.00', '1.500', '2.00', '2.3']],
+            'SELECT SUM(price) - SUM(COALESCE(qty, 0)) AS balance, SUM(price - COALESCE(qty, 0)) AS net, SUM(price) * 1.21, ROUND(SUM(price) * 0.21, 2), SUM(price) / 3 FROM amounts' => [['37.945', '37.945', '50.2997', '8.73', '13.856667']],
+            'SELECT (SELECT SUM(price) FROM amounts) AS total, (SELECT rate FROM amounts WHERE id = 2) AS one, t.s, t.m FROM (SELECT SUM(price) AS s, MAX(rate) AS m FROM amounts) t' => [['41.57', '1234.567891', '41.57', '1234.567891']],
+            'SELECT * FROM (SELECT code, SUM(price) AS total, price * 2 AS twice FROM amounts GROUP BY code, price) t ORDER BY code, twice' => [['a', '-15.00', '-30.00'], ['a', '1.50', '3.00'], ['b', '0.10', '0.20'], ['b', '1.00', '2.00'],
+                ['c', null, null], ['c', '53.97', '107.94']],
+            // The name of another DECIMAL column does not give its scale.
+            'SELECT t.* FROM (SELECT qty AS price, price * 2 AS twice FROM amounts WHERE id < 3) t ORDER BY twice' => [['2.500', '2.00'], ['1.000', '3.00']],
+            'WITH w AS (SELECT price AS p, qty FROM amounts WHERE id < 4) SELECT p, qty * 2 FROM w ORDER BY p' => [['-15.00', '0.000'], ['1.00', '5.000'], ['1.50', '2.000']],
+            'WITH w AS (SELECT price AS p, qty FROM amounts WHERE id < 4) SELECT * FROM w ORDER BY p' => [['-15.00', '0.000'], ['1.00', '2.500'], ['1.50', '1.000']],
+            // A UNION has the longest scale of its queries.
+            'SELECT price FROM amounts WHERE id = 1 UNION ALL SELECT qty FROM amounts WHERE id = 2' => [['1.500'], ['2.500']],
+            'SELECT price FROM amounts WHERE id = 1 UNION ALL SELECT units FROM amounts WHERE id = 2' => [['1.50'], ['4.00']],
+            'SELECT id, price, qty FROM amounts WHERE id = 1 UNION ALL SELECT id, qty, price FROM amounts WHERE id = 2' => [[1, '1.500', '1.000'], [2, '2.500', '1.000']],
+            'SELECT * FROM amounts WHERE id = 1 UNION ALL SELECT id, qty, price, rate, units, ratio, code FROM amounts WHERE id = 2' => [[1, '1.500', '1.000000', '1.000000', 3, 1.5, 'a'], [2, '2.500', '1.000000', '1234.567891', 4, 2.0, 'b']],
+            'SELECT 1.50, -0.50, 0.1 + 0.2, 10 / 4, 3 * 1.10, 2.5 * 2, 7 / 2 * 2, 1.5 + 1, 5.5 % 2, -(0.50), (0.50) / 3' => [['1.50', '-0.50', '0.3', '2.5000', '3.30', '5.0', '7.0000', '2.5', '1.5', '-0.50', '0.166667']],
+            'SELECT 1.50' => [['1.50']],
+            'SELECT price, .5 AS half FROM amounts WHERE id = 1' => [['1.50', '0.5']],
+            // Half goes away from zero, and a zero has no sign.
+            'SELECT ROUND(1.005, 2), ROUND(2.675, 2), ROUND(-1.25, 1), TRUNCATE(1.999, 2), ROUND(-0.001, 2), 0 * -1.5, CAST(-0.001 AS DECIMAL(5,2))' => [['1.01', '2.68', '-1.3', '1.99', '0.00', '0.0', '0.00']],
+            // The ";" that ends a statement is not a piece of its last value.
+            'SELECT 3 * 1.10;' => [['3.30']],
+            'SELECT 3 * 1.10, 0.1e0 + 0.2e0 ;' => [['3.30', 0.30000000000000004]],
+        ]);
+    }
+
+    /** What docs/known-differences.md tells about a DECIMAL: each answer here is not the one of MySQL. */
+    #[DataProvider('pathProvider')]
+    public function testWhereADecimalIsNotShownAsMysqlShowsIt(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE amounts (id INT AUTO_INCREMENT PRIMARY KEY, price DECIMAL(10,2), rate DECIMAL(15,6), units INT, whole DECIMAL(10,0), big DECIMAL(30,10))');
+        $engine->query('INSERT INTO amounts (price, rate, units, whole, big) VALUES (53.97, 1, 3, 7, 1.5), (-15, 7.5, 5, -9, 12345678901234567890.1234567891), (0.10, 0.1, 6, 0, 123456.5)');
+        self::assertAnswers($engine, [
+            // MySQL: "-15.00 EUR", "-15.00", 6, "-30.00x", "-15.0x".
+            "SELECT CONCAT(price, ' EUR'), CAST(price AS CHAR), LENGTH(price), CONCAT(price * 2, 'x'), CONCAT(ROUND(price, 1), 'x') FROM amounts WHERE id = 2" => [['-15.0 EUR', '-15.0', 5, '-30.0x', '-15x']],
+            // MySQL: "53.97,-15.00,0.10".
+            'SELECT GROUP_CONCAT(price ORDER BY id) FROM amounts' => [['53.97,-15.0,0.1']],
+            // MySQL gives a text for each one.
+            'SELECT whole, ROUND(price), ROUND(price, -1), SUM(units), SUM(whole), TRUNCATE(price, 0) FROM amounts WHERE id = 1 GROUP BY id' => [[7.0, 54, 50, 3, 7.0, 53]],
+            // MySQL: "12345678901234567890.1234567891" and "123456.5000000000", which are more than 15 digits.
+            'SELECT big FROM amounts ORDER BY id' => [['1.5000000000'], [1.2345678901234567e19], [123456.5]],
+            // MySQL: "53.97000000000000000".
+            'SELECT price * rate * rate * 1.000 FROM amounts WHERE id = 1' => [[53.97]],
+            // MySQL: "0", "7.500000" and "0" in the second row, "53.97" three times in the first one. MariaDB gives these.
+            'SELECT IF(price > 0, price, 0), IF(price > 0, price, rate), CASE WHEN price > 0 THEN price ELSE 0 END FROM amounts WHERE id < 3 ORDER BY id' => [['53.97', '53.970000', '53.97'], ['0.00', '7.500000', '0.00']],
+        ]);
+        // These are the ones of MySQL, and MariaDB gives "53.9700", "53.9700" and "1.200".
+        self::assertAnswers($engine, ['SELECT ROUND(price, 4), TRUNCATE(price, 4), ROUND(1.2, 3), ROUND(price, 2), ROUND(rate, 4) FROM amounts WHERE id = 1' => [['53.97', '53.97', '1.2', '53.97', '1.0000']]]);
+
+        // A value that was written behind the engine with more digits: a star does not cut them, and a value that is selected is rounded.
+        $engine->pdo()->exec('UPDATE amounts SET price = 1.239 WHERE id = 3');
+        self::assertAnswers($engine, [
+            'SELECT * FROM amounts WHERE id = 3' => [[3, 1.239, '0.100000', 6, 0.0, 123456.5]],
+            'SELECT price, id FROM amounts WHERE id = 3' => [['1.24', 3]],
+        ]);
+
+        // The tables are not read when a name may be in double quotes.
+        $engine->query("SET SESSION sql_mode = 'ANSI_QUOTES'");
+        self::assertAnswers($engine, [
+            'SELECT price, price * 2 FROM amounts WHERE id = 1' => [[53.97, 107.94]],
+            'SELECT * FROM amounts WHERE id = 1' => [[1, 53.97, 1.0, 3, 7.0, 1.5]],
+        ]);
+        $engine->query("SET SESSION sql_mode = ''");
+        self::assertAnswers($engine, ['SELECT price, price * 2 FROM amounts WHERE id = 1' => [['53.97', '107.94']]]);
+    }
+
     public static function pathProvider(): iterable
     {
         yield 'direct' => [[]];
@@ -2508,7 +2662,7 @@ final class EngineTest extends TestCase
         ] as [$sql, $rows]) {
             self::assertSame($rows, $engine->query($sql)->affectedRows, $sql);
         }
-        self::assertSame([[1, 'A ', 3, 'X', 1.51], [2, "it's", 3, 'X', null], [3, 'c', 1, 'X', 2.0]], $engine->query('SELECT id, k, v, note, amount FROM c ORDER BY id')->rows);
+        self::assertSame([[1, 'A ', 3, 'X', '1.51'], [2, "it's", 3, 'X', null], [3, 'c', 1, 'X', '2.00']], $engine->query('SELECT id, k, v, note, amount FROM c ORDER BY id')->rows);
     }
 
     /**

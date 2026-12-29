@@ -302,13 +302,13 @@ final class Engine
 
     private function run(string $sql, ScannedSql $scan, bool $stream = false): Result|Cursor
     {
-        [$original, $originalScan, $doubles, $isPlain, $kind] = [$sql, $scan, [], false, ''];
+        [$original, $originalScan, $doubles, $isPlain, $kind, $scales] = [$sql, $scan, [], false, '', []];
         if ($this->lexical) {
             // An application sends a few statements again and again, with other values.
             $shape = $this->schema->refresh() ? Rewriter::shape($scan) : null;
             $kind = $this->schema->plain[$shape ?? ''] ?? null;
             if ($kind === null) {
-                $sql = $this->rewrite($original, $scan, false, $doubles, $isPlain);
+                $sql = $this->rewrite($original, $scan, false, $doubles, $isPlain, $scales);
                 if ($sql !== $original) {
                     $scan = SqlScanner::scan($sql);
                 }
@@ -325,7 +325,7 @@ final class Engine
 
         if ($kind !== '' && !$this->informationSchema && $this->mayRunDirectly($kind, $scan)) {
             try {
-                $result = $this->runDirectly($kind, $sql, $scan, $doubles, $stream);
+                $result = $this->runDirectly($kind, $sql, $scan, $doubles, $stream, $scales);
                 if ($result !== null) {
                     ++$this->stats['direct'];
 
@@ -352,12 +352,12 @@ final class Engine
             }
             Collations::learnNames($this->pdo, $scan, $this->collations);
 
-            return $this->translate($sql, $scan, $doubles, true);
+            return $this->translate($sql, $scan, $doubles, true, $scales);
         }
 
         ColumnLimits::$forgiven = stripos($scan->skeleton, 'IGNORE') !== false && $this->ignores($scan->skeleton) ? ColumnLimits::EVERYTHING : null;
         try {
-            return $this->translate($sql, $scan, $doubles, false);
+            return $this->translate($sql, $scan, $doubles, false, $scales);
         } catch (QueryException $e) {
             if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
                 // The first time does not count.
@@ -394,9 +394,9 @@ final class Engine
      *
      * @param list<bool> $doubles See Rewriter::rewrite().
      */
-    private function rewrite(string $sql, ScannedSql $scan, bool $roundIntegers, array &$doubles = [], bool &$isPlain = false): string
+    private function rewrite(string $sql, ScannedSql $scan, bool $roundIntegers, array &$doubles = [], bool &$isPlain = false, array &$scales = []): string
     {
-        $rewritten = Rewriter::rewrite($sql, $scan, $this->schema, $roundIntegers, $doubles, $isPlain);
+        $rewritten = Rewriter::rewrite($sql, $scan, $this->schema, $roundIntegers, $doubles, $isPlain, $scales);
         if ($this->schema->searches !== []) {
             FullText::read($this->pdo, $this->schema->searches);
         }
@@ -617,11 +617,12 @@ final class Engine
     }
 
     /**
-     * @param list<bool> $doubles See Result::read().
+     * @param list<bool>            $doubles See Result::read().
+     * @param list<int|string|null> $scales  See Result::read().
      *
      * @return Result|Cursor|null Null when the translator has to answer.
      */
-    private function runDirectly(string $kind, string $sql, ScannedSql $scan, array $doubles, bool $stream): Result|Cursor|null
+    private function runDirectly(string $kind, string $sql, ScannedSql $scan, array $doubles, bool $stream, array $scales = []): Result|Cursor|null
     {
         // Checking the names below can send a statement back to the translator after SQLite
         // has already evaluated its first row. Decide before execution for a one-shot cursor.
@@ -640,7 +641,7 @@ final class Engine
             try {
                 $statement->execute();
 
-                return Result::read($statement, $doubles, $names, true, $this->refuseAfterABrokenCollation(...));
+                return Result::read($statement, $doubles, $names, true, $scales, $this->decimals(), $this->refuseAfterABrokenCollation(...));
             } catch (\PDOException $error) {
                 throw QueryException::from($error);
             }
@@ -651,7 +652,7 @@ final class Engine
                 return null;
             }
 
-            return Result::read($statement, $doubles, $names);
+            return Result::read($statement, $doubles, $names, false, $scales, $this->decimals());
         }
         $rows = $statement->rowCount();
 
@@ -709,8 +710,11 @@ final class Engine
         }
     }
 
-    /** @param list<bool> $doubles See Result::read(). */
-    private function translate(string $sql, ScannedSql $scan, array $doubles, bool $stream): Result|Cursor
+    /**
+     * @param list<bool>            $doubles See Result::read().
+     * @param list<int|string|null> $scales  See Result::read().
+     */
+    private function translate(string $sql, ScannedSql $scan, array $doubles, bool $stream, array $scales = []): Result|Cursor
     {
         $translator = $this->translator();
         $skeleton = $scan->skeleton;
@@ -767,7 +771,7 @@ final class Engine
         }
 
         if ($statement->columnCount() > 0) {
-            return Result::read($statement, $doubles, [], $stream, $this->refuseAfterABrokenCollation(...));
+            return Result::read($statement, $doubles, [], $stream, $scales, $this->decimals(), $this->refuseAfterABrokenCollation(...));
         }
 
         $rows = $statement->rowCount();
@@ -788,6 +792,12 @@ final class Engine
         }
 
         return ChangedRows::update($scan, $this->schema, $forSqlite) ?? $sql;
+    }
+
+    /** What tells the scale of a DECIMAL column of a result. Not without the scanner, when the tables are not looked at again. */
+    private function decimals(): ?Schema
+    {
+        return $this->lexical ? $this->schema : null;
     }
 
     /** Whether the scanner read the statement as MySQL does. With ANSI_QUOTES, "a" is a name that it took for a text. */

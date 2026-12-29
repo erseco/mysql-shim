@@ -93,7 +93,7 @@ return [
     ],
     'amounts in DECIMAL columns keep their scale' => [
         'origin' => 'FacturaScripts 2026.85 plugins that declare numeric(12,2) amounts, and any application that stores money in DECIMAL',
-        'gaps' => ['decimal-display', 'result-types', 'column-limits', 'servers-disagree'],
+        'gaps' => ['decimal-display', 'result-types', 'column-limits'],
         'steps' => [
             'CREATE TABLE pagos (`id` integer NOT NULL AUTO_INCREMENT, `importe` numeric(12,2) NOT NULL DEFAULT 0, `tasaconv` numeric(15,6) NOT NULL DEFAULT 1, `gastos` numeric(12,2),'
                 . ' PRIMARY KEY (id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;',

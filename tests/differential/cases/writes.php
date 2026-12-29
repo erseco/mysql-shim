@@ -3,7 +3,8 @@
 declare(strict_types=1);
 
 /**
- * What a write reports: the rows that it changed, ROW_COUNT() and the id that it generated.
+ * What a write reports: the rows that it changed, ROW_COUNT() and the id that it generated. And what is read back from
+ * the amounts that were written: a DECIMAL with the digits of its scale.
  */
 $counters = 'CREATE TABLE c (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(20) NOT NULL UNIQUE, v INT NOT NULL DEFAULT 0, note VARCHAR(20), amount DECIMAL(10,2), made DATETIME, f DOUBLE,'
     . ' b BLOB, ch CHAR(3))';
@@ -15,6 +16,9 @@ $imported = static fn (string $price): string => "INSERT INTO bridge_case_up (`n
     . ' ON DUPLICATE KEY UPDATE name = VALUES(name), price = VALUES(price), ref = VALUES(ref)';
 $mixed = static fn (string $table): string => "CREATE TABLE $table (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(10) UNIQUE, v INT)";
 $last = static fn (string $table): string => "SELECT id, k FROM $table WHERE id = LAST_INSERT_ID()";
+$amounts = 'CREATE TABLE amounts (id INT AUTO_INCREMENT PRIMARY KEY, price DECIMAL(10,2), rate DECIMAL(15,6), qty DECIMAL(10,3), units INT, ratio DOUBLE, code VARCHAR(9))';
+$priced = "INSERT INTO amounts (price, rate, qty, units, ratio, code) VALUES (1.5, 1, 1, 3, 1.5, 'a'), (1, 1234.567891, 2.5, 4, 2, 'b'), (-15, 7.5, 0, 5, 2.25, 'a'), (0.10, 0.1, 0.125, 6, 0.1, 'b'),"
+    . " (53.97, 1, NULL, 7, NULL, 'c'), (NULL, NULL, NULL, NULL, NULL, 'c')";
 
 return [
     'an UPDATE counts the rows that it changes' => [
@@ -334,6 +338,88 @@ return [
             "INSERT INTO o (id, k) VALUES (10, 'h')",
             "INSERT IGNORE INTO o (id, k) VALUES (NULL, 's'), (5, 't'), (NULL, 'h')",
             $last('o'),
+        ],
+    ],
+    'a DECIMAL column is read with the digits of its scale' => [
+        'origin' => 'FacturaScripts 2026.85, the DECIMAL(10,2) amounts of a document, which came back as 1.5 and 1 and are 1.50 and 1.00; and any application that keeps money in a DECIMAL',
+        'gaps' => ['alter-affected-rows'],
+        'steps' => [
+            $amounts,
+            $priced,
+            'SELECT price, rate, qty FROM amounts ORDER BY id',
+            'SELECT * FROM amounts ORDER BY id',
+            'SELECT a.price AS p, a.rate r, a.qty AS price FROM amounts a ORDER BY id',
+            'SELECT a.*, price AS again FROM amounts a ORDER BY id',
+            'SELECT b.code, a.* FROM amounts a JOIN amounts b ON b.id = a.id WHERE a.id < 3 ORDER BY a.id',
+            'SELECT DISTINCT price FROM amounts ORDER BY price',
+            'SELECT price, COUNT(*) FROM amounts GROUP BY price ORDER BY price',
+            "SELECT price FROM amounts WHERE price = 1.5 OR price = '0.1' OR price > 50 ORDER BY id",
+            'SELECT id, price FROM amounts WHERE price BETWEEN 0.1 AND 1.5 ORDER BY price DESC, id',
+            // A DOUBLE is as it was.
+            'SELECT ratio, units FROM amounts ORDER BY id',
+            // More digits than the column has are rounded when they are written.
+            "INSERT INTO amounts (price, rate) VALUES (1.005, 1.0000005), (2.675, 2.9999995), ('3.10', '4.50')",
+            'SELECT price, rate FROM amounts WHERE id > 6 ORDER BY id',
+            'UPDATE amounts SET price = price * 1.21 WHERE id = 1',
+            'SELECT price FROM amounts WHERE id = 1',
+            'CREATE TEMPORARY TABLE drafts (id INT, price DECIMAL(8,3))',
+            'INSERT INTO drafts VALUES (1, 1.5), (2, 2)',
+            'SELECT price FROM drafts ORDER BY id',
+            'SELECT * FROM drafts ORDER BY id',
+            'ALTER TABLE amounts MODIFY price DECIMAL(12,4)',
+            'SELECT price FROM amounts WHERE id < 3 ORDER BY id',
+            '-- reconnect',
+            'SELECT price, rate FROM amounts WHERE id < 3 ORDER BY id',
+            'SELECT * FROM amounts WHERE id = 2',
+        ],
+    ],
+    'what is computed from a DECIMAL has the scale that MySQL gives it' => [
+        'origin' => 'FacturaScripts 2026.85, the totals of a document and of a list: SUM(), a tax rate that multiplies and ROUND(); MySQL manual, "Precision Math": the scale of a sum, a product and a quotient',
+        'steps' => [
+            $amounts,
+            $priced,
+            'SELECT SUM(price), AVG(price), MIN(price), MAX(rate), SUM(price * qty), SUM(ratio) FROM amounts',
+            'SELECT code, SUM(price) AS total, MAX(qty) FROM amounts GROUP BY code HAVING total > -20 ORDER BY total DESC',
+            'SELECT price * 2, price / 3, price + rate, price - qty, price * rate, -price, price % 2, price + 1, price * units, units / 4, units * 1.10 FROM amounts ORDER BY id',
+            'SELECT price * ratio, price + ratio FROM amounts WHERE id < 3 ORDER BY id',
+            'SELECT ROUND(price * rate, 2), ROUND(price / 3, 2), ROUND(price, 1), ROUND(rate, 2), TRUNCATE(rate, 3), TRUNCATE(price, 1), ROUND(units / 4, 1) FROM amounts ORDER BY id',
+            'SELECT ABS(price), COALESCE(qty, 0), COALESCE(qty, price), IFNULL(qty, 0), NULLIF(price, 1), GREATEST(price, 0), LEAST(price, rate) FROM amounts ORDER BY id',
+            "SELECT CAST(price AS DECIMAL(10,4)), CAST(units AS DECIMAL(10,2)), CAST('1.5' AS DECIMAL(10,3)), CAST(1.999 AS DECIMAL(10,2)), CAST(ratio AS DECIMAL(5,1)) FROM amounts WHERE id < 4 ORDER BY id",
+            'SELECT SUM(price) - SUM(COALESCE(qty, 0)) AS balance, SUM(price - COALESCE(qty, 0)) AS net, SUM(price) * 1.21, ROUND(SUM(price) * 0.21, 2), SUM(price) / 3 FROM amounts',
+            'SELECT (SELECT SUM(price) FROM amounts) AS total, (SELECT rate FROM amounts WHERE id = 2) AS one, t.s, t.m FROM (SELECT SUM(price) AS s, MAX(rate) AS m FROM amounts) t',
+            'SELECT * FROM (SELECT code, SUM(price) AS total, price * 2 AS twice FROM amounts GROUP BY code, price) t ORDER BY code, twice',
+            'SELECT t.* FROM (SELECT qty AS price, price * 2 AS twice FROM amounts WHERE id < 3) t ORDER BY twice',
+            'WITH w AS (SELECT price AS p, qty FROM amounts WHERE id < 4) SELECT p, qty * 2 FROM w ORDER BY p',
+            'WITH w AS (SELECT price AS p, qty FROM amounts WHERE id < 4) SELECT * FROM w ORDER BY p',
+            'SELECT price FROM amounts WHERE id = 1 UNION ALL SELECT qty FROM amounts WHERE id = 2',
+            'SELECT price FROM amounts WHERE id = 1 UNION ALL SELECT units FROM amounts WHERE id = 2',
+            'SELECT id, price, qty FROM amounts WHERE id = 1 UNION ALL SELECT id, qty, price FROM amounts WHERE id = 2',
+            'SELECT 1.50, -0.50, 0.1 + 0.2, 10 / 4, 3 * 1.10, 2.5 * 2, 7 / 2 * 2, 1.5 + 1, 5.5 % 2, -(0.50), (0.50) / 3',
+            // Half goes away from zero, and a zero has no sign.
+            'SELECT ROUND(1.005, 2), ROUND(2.675, 2), ROUND(-1.25, 1), TRUNCATE(1.999, 2), ROUND(-0.001, 2), 0 * -1.5, CAST(-0.001 AS DECIMAL(5,2))',
+        ],
+    ],
+    'what a DECIMAL still shows in another way' => [
+        'origin' => 'MySQL manual, "Precision Math" and "Cast Functions": a DECIMAL has up to 65 digits and becomes a text with all of them; SQLite keeps it as a REAL, with 15',
+        'gaps' => ['decimal-display', 'result-types', 'servers-disagree'],
+        'steps' => [
+            'CREATE TABLE amounts (id INT AUTO_INCREMENT PRIMARY KEY, price DECIMAL(10,2), rate DECIMAL(15,6), units INT, whole DECIMAL(10,0), big DECIMAL(30,10))',
+            'INSERT INTO amounts (price, rate, units, whole, big) VALUES (53.97, 1, 3, 7, 1.5), (-15, 7.5, 5, -9, 12345678901234567890.1234567891), (0.10, 0.1, 6, 0, 123456.5)',
+            // As a text in the statement, it has the digits that SQLite gives to a number.
+            "SELECT CONCAT(price, ' EUR'), CAST(price AS CHAR), LENGTH(price), CONCAT(price * 2, 'x'), CONCAT(ROUND(price, 1), 'x') FROM amounts ORDER BY id",
+            'SELECT GROUP_CONCAT(price ORDER BY id) FROM amounts',
+            // Without digits after the point it is a number in PHP, and with them a text.
+            'SELECT whole, ROUND(price), ROUND(price, -1), SUM(units), SUM(whole), TRUNCATE(price, 0) FROM amounts GROUP BY id ORDER BY id',
+            // More than 15 digits are not in the file.
+            'SELECT big FROM amounts ORDER BY id',
+            'SELECT price * rate * rate * 1.000 FROM amounts ORDER BY id',
+            // MySQL shows each row as the value that IF() or CASE took, and MariaDB all of them with the longest scale: so does the engine.
+            'SELECT IF(price > 0, price, 0), IF(price > 0, price, rate), CASE WHEN price > 0 THEN price ELSE 0 END FROM amounts ORDER BY id',
+            // MySQL does not add digits when it rounds, and MariaDB does.
+            'SELECT ROUND(price, 4), TRUNCATE(price, 4), ROUND(1.2, 3) FROM amounts ORDER BY id',
+            // The tables are not read when the names may be written with double quotes.
+            "SET SESSION sql_mode = 'ANSI_QUOTES'",
+            'SELECT price, price * 2 FROM amounts ORDER BY id',
         ],
     ],
 ];

@@ -265,6 +265,22 @@ final class DriverTest extends TestCase
     }
 
     /** @param array<int|string, mixed> $options */
+    /** A DECIMAL comes as the text that pdo_mysql gives, which is what the "decimal" type of Doctrine expects. */
+    public function testADecimalIsReadWithTheDigitsOfItsScale(): void
+    {
+        foreach ([[], ['passthrough' => false]] as $options) {
+            $dbal = self::dbal($options);
+            $dbal->executeStatement('CREATE TABLE price (id INT AUTO_INCREMENT NOT NULL, amount NUMERIC(10, 2) DEFAULT NULL, rate NUMERIC(15, 6) NOT NULL, PRIMARY KEY(id))');
+            $dbal->insert('price', ['amount' => '1.5', 'rate' => 1]);
+            $dbal->insert('price', ['amount' => 1, 'rate' => '1234.567891']);
+
+            self::assertSame([['id' => 1, 'amount' => '1.50', 'rate' => '1.000000'], ['id' => 2, 'amount' => '1.00', 'rate' => '1234.567891']], $dbal->fetchAllAssociative('SELECT * FROM price ORDER BY id'));
+            self::assertSame('2.50', $dbal->fetchOne('SELECT SUM(amount) FROM price'));
+            self::assertSame(['1.50000000', '1234.56789100'], $dbal->fetchFirstColumn('SELECT p.amount * p.rate AS converted FROM price p WHERE p.amount >= ? ORDER BY p.id', ['1.00']));
+            self::assertSame('1.50', $dbal->convertToPHPValue($dbal->fetchOne('SELECT amount FROM price WHERE id = 1'), 'decimal'));
+        }
+    }
+
     private static function dbal(array $options = []): DbalConnection
     {
         $dbal = DriverManager::getConnection([

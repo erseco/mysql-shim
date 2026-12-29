@@ -68,12 +68,14 @@ return [
         'documented' => '`MATCH … AGAINST` searches and ranks as InnoDB does',
     ],
     'decimal-display' => [
-        'title' => 'A `DECIMAL` shows without the zeros of its scale, and what is computed from it with all its digits',
-        'documented' => 'Numbers follow SQLite',
+        'title' => 'A `DECIMAL` has no zeros of its scale when it becomes a text inside the statement, as in `CONCAT()`, `CAST(… AS CHAR)` and `GROUP_CONCAT()`;'
+            . ' with more than 15 digits it is the number that SQLite keeps; `IF()` and `CASE` show every row with their longest scale, as MariaDB does;'
+            . ' and with `ANSI_QUOTES` it is a number without its scale',
+        'documented' => 'A `DECIMAL` is read with the digits of its scale',
     ],
     'result-types' => [
-        'title' => 'A `DECIMAL`, and what the servers compute as one, such as `SUM()` and a division, is a number in PHP and not a text',
-        'documented' => null,
+        'title' => 'A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text',
+        'documented' => 'A `DECIMAL` is read with the digits of its scale',
     ],
     'affected-rows' => [
         'title' => 'An `UPDATE` counts the rows it matched, also the ones it left as they were, when a new value may not be the same if it is worked out twice,'

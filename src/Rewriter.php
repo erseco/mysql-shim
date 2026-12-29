@@ -49,6 +49,12 @@ final class Rewriter
     /** How many rows a query has: nothing uses its columns. */
     private const COUNTED = '~^\s*SELECT\s+COUNT\s*\(\s*\*\s*\)(?:\s+(?:AS\s+)?[\w`]+)?\s+FROM\s*(\((?:[^()]++|(?1))*+\))\s*(?:AS\s+)?[\w`]+\s*;?\s*$~iD';
 
+    /** A number with decimals. */
+    private const FRACTION = '~(?<![\w.])\d*\.\d~';
+
+    /** What a SELECT gives, up to its FROM: the subqueries that it has in parentheses are a part of it. */
+    private const SELECTED = '~\bSELECT\b((?:(?!\bFROM\b)[^()]|(\((?:[^()]++|(?2))*+\)))*+)~i';
+
     /** A number that a column may be compared with: it only matters if the column has text or dates. */
     private const WITH_NUMBER = '~(' . self::NAME . ')\s*(?:[<>]=?|(?:NOT\s+)?BETWEEN(?:\s+\S+\s+AND)?)[\s<>=]*[-\d.]~i';
 
@@ -102,10 +108,11 @@ final class Rewriter
      * @param bool        $roundIntegers See Expressions::rewrite().
      * @param list<bool>  $doubles       See Expressions::rewrite().
      * @param bool        $isPlain       Gets whether nothing was found to change, so that it is the same for all the statements with this shape().
+     * @param list<int|string|null> $scales See Expressions::rewrite().
      */
-    public static function rewrite(string $sql, ScannedSql $scan, ?Schema $schema = null, bool $roundIntegers = false, array &$doubles = [], bool &$isPlain = false): string
+    public static function rewrite(string $sql, ScannedSql $scan, ?Schema $schema = null, bool $roundIntegers = false, array &$doubles = [], bool &$isPlain = false, array &$scales = []): string
     {
-        $doubles = [];
+        $doubles = $scales = [];
         $skeleton = $scan->skeleton;
         $constructs = preg_match(self::TRIGGER, $skeleton) === 1;
         $expressions = self::hasExpressions($scan, $schema) || ($roundIntegers && !str_contains($skeleton, '/*!'));
@@ -133,7 +140,7 @@ final class Rewriter
             $rewritten = Accents::ignore($rewritten, $literals, $schema, $names);
         }
         if ($expressions || $names !== []) {
-            $rewritten = Expressions::rewrite($rewritten, $literals, $schema, $roundIntegers, $names, $doubles);
+            $rewritten = Expressions::rewrite($rewritten, $literals, $schema, $roundIntegers, $names, $doubles, $scales);
         }
         if ($rewritten === $numbered) {
             return $sql;
@@ -197,6 +204,13 @@ final class Rewriter
         }
         $names = $schema === null ? [] : self::names($skeleton);
         if ($schema !== null && $schema->has('list', $names) && self::usesPositions($skeleton, $schema)) {
+            return true;
+        }
+        // What is read from a DECIMAL shows the digits of its scale, also with another name or after a calculation, and a
+        // number that is written with decimals shows them. Only what is selected: a star comes with the names of its
+        // columns, and Result::read() asks about them.
+        $selected = preg_match_all(self::SELECTED, $skeleton, $lists) > 0 ? implode(' ', $lists[1]) : '';
+        if (preg_match(self::FRACTION, $selected) === 1 || ($schema !== null && $schema->has('decimal', self::names($selected)))) {
             return true;
         }
         $hasDate = $schema !== null && $schema->has('date', $names);
