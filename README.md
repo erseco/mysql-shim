@@ -2,13 +2,17 @@
 
 [![CI](https://github.com/erseco/mysql-sqlite-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/erseco/mysql-sqlite-bridge/actions/workflows/ci.yml)
 [![Packagist](https://img.shields.io/packagist/v/erseco/mysql-sqlite-bridge)](https://packagist.org/packages/erseco/mysql-sqlite-bridge)
+[![npm](https://img.shields.io/npm/v/@erseco/mysql-sqlite-bridge)](https://www.npmjs.com/package/@erseco/mysql-sqlite-bridge)
 [![PHP 8.1 or later](https://img.shields.io/badge/PHP-%E2%89%A5%208.1-777bb4)](composer.json)
 [![Coverage](https://codecov.io/gh/erseco/mysql-sqlite-bridge/graph/badge.svg)](https://codecov.io/gh/erseco/mysql-sqlite-bridge)
 [![Mutation score: 90% or more](https://img.shields.io/badge/mutation%20score-%E2%89%A5%2090%25-brightgreen)](infection.json5)
 [![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)](LICENSE)
 
-**Run PHP applications written for MySQL on a SQLite file, fast.** No server, no `mysqli`
-or `pdo_mysql` extension, and no changes in their SQL.
+**Run MySQL-based PHP applications on SQLite, even in the browser.** The bridge sends compatible SQL
+directly to SQLite and translates queries when needed. Use it with PHP, a mysqli-compatible adapter
+or Doctrine DBAL 2.
+
+[**Try the SQL playground**](https://erseco.github.io/mysql-sqlite-bridge/) · [Install](#installation) · [Benchmarks](docs/performance.md) · [Compatibility limits](#known-differences-from-mysql)
 
 ![Time to run all the SQL of a session of Moodle, FacturaScripts and Omeka S in PHP-WASM: Moodle, 24.7 s with MySQL SQLite Bridge and 151.4 s with the WordPress translator alone; FacturaScripts, 11.5 s and 49.8 s; Omeka S, 16.5 s and 52.0 s](docs/performance.svg)
 
@@ -110,7 +114,7 @@ Doctrine](docs/experiments/portable-cursors.md).
 
 ### In PHP-WASM
 
-The same PHP files are on npm, for projects that are built with it:
+For PHP-WASM builds, the [npm package](https://www.npmjs.com/package/@erseco/mysql-sqlite-bridge) ships the same PHP files as Composer. Supply your own PHP runtime:
 
 ```sh
 npm install @erseco/mysql-sqlite-bridge
