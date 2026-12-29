@@ -39,7 +39,8 @@ explains where results can still be buffered and what recovery tests covered.
 
 SQLite has no index for `MATCH … AGAINST` here. Each search of a statement reads the columns of the index
 from every row of the table, once, and keeps the relevance of each row until the statement ends. The time
-grows with the table, and so does the memory: about half a kilobyte of PHP memory for each row that is found.
+grows with the table, and so does the memory: at its peak, about half a kilobyte of PHP memory for each row
+of the table.
 
 `tests/fulltext/bench.php` makes a table of documents of 66 words and times five statements on it. The numbers
 are the median of seven passes in milliseconds, five in PHP-WASM, on an Apple M4 with PHP 8.4.29 and with
