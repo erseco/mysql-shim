@@ -646,6 +646,20 @@ final class FullTextTest extends TestCase
         self::assertFalse(FullText::parse('then', 'NATURAL')['marks']);
     }
 
+    public function testTheRowsWithTheSameWordsShareOneSetOfThem(): void
+    {
+        $parsed = FullText::parse('apple banana', 'BOOLEAN');
+        $class = new \ReflectionClass(FullText::class);
+        $run = $class->newInstanceWithoutConstructor();
+        // What the patterns find: a thousand rows have the first word, and one in two of them the second one.
+        $class->getConstructor()->invoke($run, $parsed['nodes'], [array_fill(0, 1000, 1), array_fill_keys(range(0, 999, 2), 1)]);
+        $ignored = false;
+        $class->getMethod('visit')->invokeArgs($run, ['', $parsed['root'], &$ignored]);
+        // The empty set, the first word, and both: an array of words for each row took most of the memory of a search.
+        self::assertSame([[0, ''], [0, 'apple'], [1, 'banana']], $class->getProperty('sets')->getValue($run));
+        self::assertSame([2 => 500, 1 => 500], array_count_values($class->getProperty('words')->getValue($run)));
+    }
+
     public function testTheTableIsReadOnceForEachSearchOfAStatement(): void
     {
         $counting = static fn (): \PDO => new class ('sqlite::memory:') extends \PDO {

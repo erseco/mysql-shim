@@ -60,18 +60,22 @@ final class FullText
 
     /** @var array<int, int> The rows that the search has so far, and what the operators add to their relevance: -1, 0 or 1. */
     private array $rank = [];
-    /** @var array<int, array<string, true>> The words that count for each of them. */
+    /** @var array<int, int> The words that count for each of them: the number of a set, which the rows with the same words share. */
     private array $words = [];
     /** @var array<int, int>|null The same two for the rows that pass a term with "+", while it runs. */
     private ?array $passRank = null;
-    /** @var array<int, array<string, true>> */
+    /** @var array<int, int> */
     private array $passWords = [];
+    /** @var list<array{int, string}> Each set of words is another one and a word more. The first one is empty. */
+    private array $sets = [[0, '']];
+    /** @var array<string, array<int, int>> The set that a word and a set make. */
+    private array $next = [];
     /** Whether a term with "+" has run: the next one only keeps rows. */
     private bool $multi = false;
     /** @var array<string, int> The rows with each word. A word that is looked for twice counts twice, as in InnoDB. */
     private array $count = [];
-    /** @var array<string, array<int, int>> The times each word is in each row. */
-    private array $times = [];
+    /** @var array<string, array<int, true>> The patterns that looked for each word, the first one first: they have the times it is in each row. */
+    private array $from = [];
     /** @var array<string, true> The words in the order they first counted for a row: the sum follows it. */
     private array $order = [];
     /** @var array<int, string> Operators that a pass has changed, and the one before a list, by node. */
@@ -184,11 +188,22 @@ final class FullText
     private function relevance(int $row, array $order, array $weights): float
     {
         $rank = (float) $this->rank[$row];
-        foreach (array_intersect_key($order, $this->words[$row]) as $word => $_) {
-            $rank = self::single($rank + self::single(($this->times[$word][$row] ?? 0) * $weights[$word] * $weights[$word]));
+        foreach (array_intersect_key($order, $this->wordsOf($this->words[$row])) as $word => $_) {
+            $rank = self::single($rank + self::single($this->times($word, $row) * $weights[$word] * $weights[$word]));
         }
 
         return $rank;
+    }
+
+    /** The times a word is in a row, as the first pattern that found it there counted them. */
+    private function times(int|string $word, int $row): int
+    {
+        $times = null;
+        foreach ($this->from[$word] as $pattern => $_) {
+            $times ??= $this->rows[$pattern][$row] ?? null;
+        }
+
+        return is_array($times) ? $times[0] : (int) $times;
     }
 
     /** A number as a C float holds it. */
@@ -550,10 +565,10 @@ final class FullText
             // InnoDB does not read the word when it knows that nothing can come of it, and then it does not count either.
             $this->passRank = $oper === '+' ? [] : null;
             $this->count[$node['word']] ??= 0;
+            $this->from[$node['word']][$node['pattern']] = true;
             foreach ($this->rows[$node['pattern']] ?? [] as $row => $times) {
-                [$times, $words] = is_array($times) ? $times : [$times, 1];
+                $words = is_array($times) ? $times[1] : 1;
                 $this->count[$node['word']] += $words;
-                $this->times[$node['word']][$row] ??= $times;
                 // Once for each word of the index that starts like this.
                 while ($words-- > 0) {
                     $this->row($oper, $row, 0);
@@ -574,7 +589,7 @@ final class FullText
     {
         foreach ($node['words'] as [$word, $pattern]) {
             $this->count[$word] = ($this->count[$word] ?? 0) + count($this->rows[$pattern] ?? []);
-            $this->times[$word] = ($this->times[$word] ?? []) + ($this->rows[$pattern] ?? []);
+            $this->from[$word][$pattern] = true;
             if (!isset($this->rows[$pattern])) {
                 // No row has this word: InnoDB does not look for the ones after it.
                 return;
@@ -606,7 +621,7 @@ final class FullText
         $this->passRank = $oper === '+' ? [] : null;
         foreach ($found as $row => $rank) {
             $this->row($oper, $row, $rank);
-            foreach (array_intersect_key($this->order, $foundWords[$row]) as $word => $_) {
+            foreach (array_intersect_key($this->order, $this->wordsOf($foundWords[$row])) as $word => $_) {
                 // PHP makes a number of the key "2024".
                 $this->word($row, (string) $word);
             }
@@ -622,7 +637,7 @@ final class FullText
                 return;
             }
             $this->passRank[$row] = max(-1, min(1, $rank + ($this->rank[$row] ?? 0)));
-            $this->passWords[$row] = $this->words[$row] ?? [];
+            $this->passWords[$row] = $this->words[$row] ?? 0;
         } elseif ($oper === '-') {
             unset($this->rank[$row], $this->words[$row]);
         } elseif ($oper === '~') {
@@ -631,7 +646,7 @@ final class FullText
             }
         } else {
             $this->rank[$row] ??= $rank;
-            $this->words[$row] ??= [];
+            $this->words[$row] ??= 0;
             if ($oper !== '') {
                 $this->rank[$row] = max(-1, min(1, $this->rank[$row] + ($oper === '>' ? 1 : -1)));
             }
@@ -642,10 +657,29 @@ final class FullText
     private function word(int $row, string $word): void
     {
         if (isset($this->passRank[$row])) {
-            $this->passWords[$row][$word] = $this->order[$word] = true;
+            $this->passWords[$row] = $this->with($this->passWords[$row], $word);
         } elseif (isset($this->rank[$row])) {
-            $this->words[$row][$word] = $this->order[$word] = true;
+            $this->words[$row] = $this->with($this->words[$row], $word);
         }
+    }
+
+    /** The set with a word more. The rows with the same words share it: an array of words for each row took most of the memory of a search. */
+    private function with(int $set, string $word): int
+    {
+        $this->order[$word] = true;
+
+        return $this->next[$word][$set] ??= array_push($this->sets, [$set, $word]) - 1;
+    }
+
+    /** @return array<string, true> */
+    private function wordsOf(int $set): array
+    {
+        $words = [];
+        for (; $set > 0; $set = $this->sets[$set][0]) {
+            $words[$this->sets[$set][1]] = true;
+        }
+
+        return $words;
     }
 
     /** The rows that passed a term with "+" are the ones the search has now. */
