@@ -13,4 +13,4 @@ return (new PhpCsFixer\Config())
         'ordered_imports' => true,
         'single_quote' => true,
     ])
-    ->setFinder(PhpCsFixer\Finder::create()->in([__DIR__ . '/bin', __DIR__ . '/src', __DIR__ . '/tests'])->append([__DIR__ . '/autoload.php', __FILE__]));
+    ->setFinder(PhpCsFixer\Finder::create()->in([__DIR__ . '/bin', __DIR__ . '/src', __DIR__ . '/tests'])->append([__DIR__ . '/autoload.php', __DIR__ . '/mysqli.php', __FILE__]));

@@ -4,6 +4,7 @@ parameters:
         - src
         - bin
         - autoload.php
+        - mysqli.php
     scanDirectories:
         - translator
     phpVersion:
@@ -13,3 +14,7 @@ parameters:
     treatPhpDocTypesAsCertain: false
     # Expressions moves through its tokens, so the same call gives different answers.
     rememberPossiblyImpureFunctionValues: false
+    ignoreErrors:
+        # The parameters are the ones of the extension, and a SQLite file has no user.
+        - identifier: constructor.unusedParameter
+          path: src/Mysqli/Mysqli.php

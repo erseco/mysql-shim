@@ -56,6 +56,10 @@
 - `GROUP BY … WITH ROLLUP` is refused. So is a function that is in neither
   SQLite, the translator nor `Calls`.
 - `SET foreign_key_checks` inside a transaction takes effect when it ends.
+- `autocommit(false)` of the global `mysqli` class does nothing: what is not between `START TRANSACTION` and
+  `COMMIT` is committed. `SET autocommit = 0` does work.
+- After an `INSERT` where only some of the rows have an id of their own, `LAST_INSERT_ID()` may not be the first
+  one that was generated.
 - Affected rows count what the statement matched: an `UPDATE` that changes
   nothing gives 1 and not 0, and `REPLACE` or `ON DUPLICATE KEY UPDATE` give 1
   and not 2.

@@ -39,14 +39,14 @@ export async function prepareBundle(dir, filename, enable) {
     const prefix = marker[0].name.slice(0, -"SOURCE.json".length);
     const installed = entries.filter(e => e.data && e.name.startsWith(prefix));
     const checksum = () => hash(installed
-      .filter(e => e.name.endsWith(".php") && e.name !== prefix + "mysqli.php")
+      .filter(e => e.name.endsWith(".php"))
       .map(e => ["./" + e.name.slice(prefix.length), hash(e.data)])
       .sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
       .map(([path, digest]) => digest + "  " + path + "\n").join(""));
     const original = JSON.parse(Buffer.from(marker[0].data).toString());
     assert.equal(checksum(), original.sha256, "The original library checksum differs");
     // Test another clean build-dist.sh output against the same application
-    // snapshots. Preserve the host's mysqli.php and refuse a partial overlay.
+    // snapshots, and refuse a partial overlay.
     if (distribution) {
       const files = new Map();
       for (const item of readdirSync(distribution, { recursive: true, withFileTypes: true })) {
@@ -54,11 +54,11 @@ export async function prepareBundle(dir, filename, enable) {
         if (!item.isFile()) continue;
         const path = join(item.parentPath, item.name);
         const relative = resolve(path).slice(resolve(distribution).length + 1);
-        assert.match(relative, /^(?:LICENSE|README\.txt|autoload\.php|(?:src|translator)\/.+)$/u);
+        assert.match(relative, /^(?:LICENSE|README\.txt|(?:autoload|mysqli)\.php|(?:src|translator)\/.+)$/u);
         files.set(prefix + relative, readFileSync(path));
       }
       for (const entry of installed) {
-        if (entry === marker[0] || entry.name === prefix + "mysqli.php") continue;
+        if (entry === marker[0]) continue;
         assert.ok(files.has(entry.name), "Missing installed file " + entry.name);
         entry.data = files.get(entry.name);
         files.delete(entry.name);

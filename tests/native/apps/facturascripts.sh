@@ -22,6 +22,9 @@ host=$work/playground
 git init --quiet -b feature/app-probe "$host"
 git -C "$host" fetch --quiet --no-tags --depth 1 "$source_dir" "$revision"
 git -C "$host" checkout --quiet --detach "$revision"
+# This revision has the global mysqli class that is now part of the library.
+cp "$root/mysqli.php" "$host/php/mysqli.php"
+perl -pi -e 's/ && \$path !== .\.\/mysqli\.php.//' "$host/tests/e2e/fixtures/MysqlShimProbe/probe.php"
 (
   cd "$host"
   npm ci --ignore-scripts --no-audit --no-fund

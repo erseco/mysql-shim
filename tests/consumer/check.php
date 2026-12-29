@@ -107,6 +107,10 @@ foreach (['SELECT * FROM missing' => 1146, "INSERT INTO parent (name) VALUES ('a
 
 $mysqli = new MysqlSqliteBridge\Mysqli\Connection($engine, '8.4.0');
 $same(['name' => 'ANA'], $mysqli->query('SELECT name FROM parent WHERE id = 2')->fetch_assoc(), 'the mysqli adapter');
+if (!extension_loaded('mysqli')) {
+    require $project . '/vendor/erseco/mysql-sqlite-bridge/mysqli.php';
+    $same(['name' => 'ANA'], (new mysqli($file))->query('SELECT name FROM parent WHERE id = 2')->fetch_assoc(), 'the global mysqli class');
+}
 
 $same($doctrine, class_exists(Doctrine\DBAL\DriverManager::class), 'whether Doctrine is installed');
 if ($doctrine) {
