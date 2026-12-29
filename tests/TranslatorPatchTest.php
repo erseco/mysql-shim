@@ -53,6 +53,7 @@ final class TranslatorPatchTest extends TestCase
         self::assertStringContainsString("'check_constraints'", $builder);
         self::assertStringContainsString('// mysql-shim: table-collation.', $builder);
         self::assertStringContainsString('// mysql-shim: column-default-collation.', $builder);
+        self::assertStringContainsString('-- mysql-shim: column-key.', $builder);
         self::assertStringContainsString(TRANSLATOR_PATCHES['drop-table-constraints']['from'], $builder);
         // Many patches change this file, and it says once that it is not the one of upstream.
         self::assertStringStartsWith(TRANSLATOR_NOTICE, $patched);

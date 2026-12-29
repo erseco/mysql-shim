@@ -52,6 +52,7 @@ final class Functions
         self::define($pdo, 'mysql_compare', [self::class, 'compare'], 2);
         self::define($pdo, 'mysql_compare', [self::class, 'compare'], 3);
         // A text to search and to sort without its accents: see Accents.
+        self::define($pdo, 'mysql_position', [self::class, 'position'], 2);
         self::define($pdo, 'mysql_fold', [Accents::class, 'fold'], 1);
         // LIKE pattern ESCAPE 'x', for a pattern that is not a literal: see the rewriter.
         self::define($pdo, 'like_escape', [self::class, 'likeEscape'], 2);
@@ -90,6 +91,70 @@ final class Functions
         }
     }
 
+    /**
+     * The number that a value of an ENUM or a SET is for MySQL: its place in the list, from 1, or a bit for each value.
+     *
+     * Here a number that is written to such a column is stored as it is. It is that number again.
+     *
+     * @param string $list See Schema::list().
+     */
+    public static function position(mixed $value, string $list): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        [$numbers, $lower, $folded] = self::numbers($list);
+        $position = 0;
+        foreach (array_unique($list[0] === 'e' ? [(string) $value] : explode(',', (string) $value)) as $part) {
+            $part = rtrim($part, ' ');
+            $number = $numbers[$part] ?? $lower[self::lower($part)] ?? $folded[Accents::fold($part)] ?? null;
+            if ($number === null) {
+                return is_numeric($value) ? (string) (int) $value : '0';
+            }
+            $position |= $number;
+        }
+
+        return (string) $position;
+    }
+
+    /** Whether a number in such a column may be a value of the list or the place of another one, as the 1 of ENUM('0','1'). */
+    public static function isAmbiguous(string $list): bool
+    {
+        [$numbers] = self::numbers($list);
+        $last = $list[0] === 'e' ? count($numbers) : (count($numbers) < 63 ? (1 << count($numbers)) - 1 : PHP_INT_MAX);
+        foreach ($numbers as $value => $number) {
+            // A number that is written has no zeros before it.
+            if (is_numeric($value) && $value >= 1 && $value <= $last && $value != $number && preg_match('~^0\d~', (string) $value) !== 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @return array{array<int|string, int>, array<int|string, int>, array<int|string, int>} The number of each value, the same without minding the case, and without the accents either. */
+    private static function numbers(string $list): array
+    {
+        /** @var array<string, array{array<int|string, int>, array<int|string, int>, array<int|string, int>}> $known */
+        static $known = [];
+
+        if (!isset($known[$list])) {
+            preg_match_all("~'((?:[^']++|'')*+)'~", $list, $written);
+            $numbers = $lower = $folded = [];
+            foreach (str_replace("''", "'", $written[1]) as $i => $value) {
+                // MySQL takes the spaces at the end away.
+                $value = rtrim($value, ' ');
+                $numbers[$value] = $list[0] === 'e' ? $i + 1 : 1 << $i;
+                // Of two that only differ in that, the first one counts.
+                $lower += [(string) self::lower($value) => $numbers[$value]];
+                $folded += [Accents::fold($value) => $numbers[$value]];
+            }
+            $known[$list] = [$numbers, $lower, $folded];
+        }
+
+        return $known[$list];
+    }
+
     private static function aggregate(\PDO $pdo, string $name, callable $step, callable $finalize): void
     {
         if ($pdo instanceof \Pdo\Sqlite) {
@@ -114,12 +179,12 @@ final class Functions
 
     public static function lower(mixed $value): ?string
     {
-        return $value === null ? null : mb_strtolower((string) $value, 'UTF-8');
+        return $value === null ? null : mb_convert_case((string) $value, MB_CASE_LOWER_SIMPLE, 'UTF-8');
     }
 
     public static function upper(mixed $value): ?string
     {
-        return $value === null ? null : mb_strtoupper((string) $value, 'UTF-8');
+        return $value === null ? null : mb_convert_case((string) $value, MB_CASE_UPPER_SIMPLE, 'UTF-8');
     }
 
     /**

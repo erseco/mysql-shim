@@ -13,17 +13,19 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 REF=${1:-HEAD}
 [ $# -eq 0 ] || shift
-[ $# -gt 0 ] || set -- plain no-dev no-scripts no-dev-no-scripts source optimized authoritative lock doctrine
+[ $# -gt 0 ] || set -- plain no-dev no-scripts no-dev-no-scripts dist source optimized authoritative lock doctrine
 PHP=${PHP:-php}
 COMPOSER_BIN=${COMPOSER_BIN:-$(command -v composer)}
 # COMPOSER names another composer.json.
 unset COMPOSER COMPOSER_VENDOR_DIR COMPOSER_BIN_DIR COMPOSER_AUTH COMPOSER_ROOT_VERSION
 # In a container the checkout may belong to another user.
-export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*' COMPOSER_ALLOW_SUPERUSER=1
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$ROOT" COMPOSER_ALLOW_SUPERUSER=1
 
 WORK=$(CDPATH= cd -- "$(mktemp -d "${TMPDIR:-/tmp}/consumer.XXXXXX")" && pwd -P)
 if [ -z "${KEEP:-}" ]; then
   trap 'chmod -R u+w "$WORK"; rm -rf "$WORK"' EXIT
+else
+  echo "External projects in $WORK"
 fi
 
 SHA=$(git -C "$ROOT" rev-parse "$REF^{commit}")
@@ -38,9 +40,13 @@ NAME=$("$PHP" -r '
     file_put_contents("$work/repository/packages.json", json_encode(["packages" => [$package["name"] => ["99.0.0" => $package]]], JSON_THROW_ON_ERROR));
     echo $package["name"];
 ' "$WORK" "$SHA" "$ROOT")
+if [ "$REF" = HEAD ] && [ "$NAME" != "erseco/mysql-sqlite-bridge" ]; then
+  echo "Expected the bridge package in the candidate archive, found $NAME." >&2
+  exit 1
+fi
 
 composer() {
-  COMPOSER_HOME="$PROJECT.home" COMPOSER_CACHE_DIR="$PROJECT.cache" "$PHP" "$COMPOSER_BIN" --no-interaction --no-progress --working-dir="$PROJECT" "$@" >> "$PROJECT.log" 2>&1 \
+  COMPOSER_HOME="$PROJECT.home" COMPOSER_CACHE_DIR="$PROJECT.cache" "$PHP" "$COMPOSER_BIN" --no-interaction --working-dir="$PROJECT" "$@" >> "$PROJECT.log" 2>&1 \
     || { cat "$PROJECT.log"; echo "FAIL $MODE: composer $*"; exit 1; }
 }
 files() { (cd "$PROJECT/vendor" && find . -type f -exec cksum {} + | sort); }
@@ -55,25 +61,39 @@ for MODE in "$@"; do
 
   KIND=dist
   case $MODE in
-    plain) composer require "$NAME" ;;
-    no-dev) composer require --update-no-dev "$NAME" ;;
-    no-scripts) composer require --no-scripts "$NAME" ;;
+    plain) composer require "$NAME"; composer install ;;
+    no-dev) composer require --no-install "$NAME"; composer install --no-dev ;;
+    no-scripts) composer require --no-install "$NAME"; composer install --no-scripts ;;
     no-dev-no-scripts) composer require --no-install "$NAME"; composer install --no-dev --no-scripts ;;
-    source) composer require --prefer-source "$NAME"; KIND=source ;;
-    optimized) composer require --optimize-autoloader "$NAME" ;;
-    authoritative) composer require --no-install "$NAME"; composer install --no-dev --classmap-authoritative ;;
+    dist) composer require --no-install "$NAME"; composer install --prefer-dist ;;
+    source) composer require --no-install "$NAME"; composer install --prefer-source; KIND=source ;;
+    optimized) composer require "$NAME"; composer dump-autoload --optimize ;;
+    authoritative) composer require "$NAME"; composer dump-autoload --classmap-authoritative ;;
     lock) composer require "$NAME"; rm -rf "$PROJECT/vendor" "$PROJECT.cache"; composer install --no-plugins ;;
     doctrine) composer require "$NAME" 'doctrine/dbal:^2.13.9' ;;
     *) echo "There is no mode $MODE." >&2; exit 2 ;;
   esac
-  grep -q "\"installation-source\": \"$KIND\"" "$PROJECT/vendor/composer/installed.json" || { echo "FAIL $MODE: not from $KIND"; exit 1; }
+  "$PHP" -r '
+    [, $project, $name, $kind, $sha] = $argv;
+    $installed = json_decode(file_get_contents("$project/vendor/composer/installed.json"), true, 512, JSON_THROW_ON_ERROR);
+    $package = array_column($installed["packages"], null, "name")[$name];
+    if ($package["installation-source"] !== $kind || $package[$kind]["reference"] !== $sha) {
+        throw new RuntimeException("Expected $name from $kind at $sha");
+    }
+  ' "$PROJECT" "$NAME" "$KIND" "$SHA"
+  if [ "$KIND" = dist ]; then
+    test ! -e "$PROJECT/vendor/$NAME/tests"
+    test ! -e "$PROJECT/vendor/$NAME/.github"
+  fi
+  test -s "$PROJECT/vendor/$NAME/translator/LICENSE"
+  test -s "$PROJECT/vendor/$NAME/THIRD-PARTY-NOTICES.txt"
 
   files > "$PROJECT.before"
   chmod -R a-w "$PROJECT"
   # From another directory, in two processes, and without a way to the network.
   for RUN in 1 2; do
     printf '%s, process %s: ' "$MODE" "$RUN"
-    (cd "$PROJECT.away" && "$PHP" -d allow_url_fopen=0 -d disable_functions=curl_exec,curl_multi_exec,fsockopen,pfsockopen,stream_socket_client \
+    (cd "$PROJECT.away" && "$PHP" -d memory_limit=32M -d allow_url_fopen=0 -d disable_functions=curl_exec,curl_multi_exec,fsockopen,pfsockopen,stream_socket_client \
       "$WORK/check.php" "$PROJECT" "$PROJECT.away/app.sqlite" "$MODE") || { echo "FAIL $MODE"; exit 1; }
   done
   files | cmp - "$PROJECT.before" || { echo "FAIL $MODE: vendor changed"; exit 1; }

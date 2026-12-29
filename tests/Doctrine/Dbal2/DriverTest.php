@@ -21,6 +21,185 @@ use PHPUnit\Framework\TestCase;
 
 final class DriverTest extends TestCase
 {
+    public function testRequestedUnbufferedQueryReleasesItsStatement(): void
+    {
+        $connection = (new Driver())->connect(['path' => ':memory:', 'dbname' => 'omeka'], null, null, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $connection->exec('CREATE TABLE stream_test (id INT PRIMARY KEY, label VARCHAR(50))');
+        $connection->exec("INSERT INTO stream_test VALUES (1, 'café'), (2, 'Zoe')");
+        self::assertTrue($connection->setAttribute(1000, false));
+        self::assertTrue($connection->setAttribute(1000, 0));
+        self::assertFalse($connection->buffered());
+        self::assertSame(1, $connection->exec("INSERT INTO stream_test VALUES (3, 'Ada')"));
+        $prepared = $connection->prepare('select id, label FROM stream_test ORDER BY id');
+        self::assertTrue($prepared->execute());
+        self::assertSame(0, $prepared->rowCount());
+        self::assertSame([1, 'café'], $prepared->fetch(FetchMode::NUMERIC));
+        self::assertSame([2, 'Zoe'], $prepared->fetch(FetchMode::NUMERIC));
+        self::assertSame([3, 'Ada'], $prepared->fetch(FetchMode::NUMERIC));
+        self::assertFalse($prepared->fetch(FetchMode::NUMERIC));
+        $prepared->closeCursor();
+        self::assertSame(1, $connection->exec('UPDATE stream_test SET id = 4 WHERE id IN (SELECT id FROM stream_test WHERE id = 3)'));
+        self::assertSame(1, $connection->query('UPDATE stream_test SET id = 3 WHERE id IN (SELECT id FROM stream_test WHERE id = 4)')->rowCount());
+        $statement = $connection->query('SELECT id, label FROM stream_test ORDER BY id');
+        $cursor = (new \ReflectionProperty($statement, 'cursor'))->getValue($statement);
+        self::assertSame([1, 'café'], $statement->fetch(FetchMode::NUMERIC));
+        self::assertSame(0, $statement->rowCount());
+        self::assertTrue($statement->closeCursor());
+        self::assertFalse($cursor->fetch());
+        self::assertFalse($statement->fetch());
+        self::assertSame(['café', 'Zoe', 'Ada'], $connection->query('SELECT label FROM stream_test ORDER BY id')->fetchAll(FetchMode::COLUMN));
+        $remaining = $connection->query('SELECT id, label FROM stream_test ORDER BY id');
+        self::assertSame([1, 'café'], $remaining->fetchNumeric());
+        self::assertSame([['id' => 2, 'label' => 'Zoe'], ['id' => 3, 'label' => 'Ada']], $remaining->fetchAllAssociative());
+        self::assertSame([], $remaining->fetchAllNumeric());
+        $columns = $connection->query('SELECT id, label FROM stream_test ORDER BY id');
+        self::assertSame('café', $columns->fetchColumn(1));
+        self::assertSame('Zoe', $columns->fetchColumn(1));
+        self::assertSame('Ada', $columns->fetchColumn(1));
+        self::assertFalse($columns->fetchColumn(1));
+        self::assertTrue($connection->setAttribute(1000, true));
+        self::assertSame([[1, 'café'], [2, 'Zoe'], [3, 'Ada']], $connection->query('SELECT id, label FROM stream_test ORDER BY id')->fetchAll(FetchMode::NUMERIC));
+    }
+
+    public function testInterruptedUnbufferedIterationReleasesTheTable(): void
+    {
+        $connection = (new Driver())->connect(['path' => ':memory:', 'dbname' => 'omeka'], null, null, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $connection->exec('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $connection->exec('INSERT INTO stream_test VALUES (1), (2)');
+        $connection->setAttribute(1000, false);
+        $statement = $connection->prepare('SELECT id FROM stream_test WHERE id > ? ORDER BY id');
+        $statement->execute([0]);
+        $statement->setFetchMode(FetchMode::ASSOCIATIVE);
+        $first = null;
+        foreach ($statement as $row) {
+            $first = $row;
+            break;
+        }
+        self::assertSame(['id' => 1], $first);
+        // Keep the statement alive. An active SQLite reader would block this DDL.
+        $connection->engine()->pdo()->exec('DROP TABLE stream_test');
+        self::assertFalse($statement->fetch());
+        self::assertFalse($connection->getAttribute(1000));
+        $connection->setAttribute(1000, true);
+        self::assertTrue($connection->getAttribute(1000));
+    }
+
+    public function testUnbufferedFetchErrorsUseDoctrineExceptionsAndConnectionState(): void
+    {
+        $connection = (new Driver())->connect(['path' => ':memory:', 'dbname' => 'omeka'], null, null, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $connection->exec('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $connection->exec('INSERT INTO stream_test VALUES (1), (2)');
+        try {
+            $connection->query('SELECT missing FROM stream_test');
+            self::fail('The missing column must fail');
+        } catch (Exception) {
+            self::assertNotNull($connection->errorCode());
+        }
+        $connection->setAttribute(1000, false);
+        self::assertSame([1], $connection->query('SELECT id FROM stream_test')->fetchNumeric());
+        self::assertNull($connection->errorCode());
+
+        $statement = $connection->query('SELECT abs(CASE WHEN id = 2 THEN -9223372036854775808 ELSE id END) FROM stream_test');
+        self::assertSame([1], $statement->fetchNumeric());
+        try {
+            $statement->fetchNumeric();
+            self::fail('A failed row must throw a Doctrine driver exception');
+        } catch (Exception $error) {
+            self::assertSame('HY000', $error->getSQLState());
+            self::assertSame('HY000', $connection->errorCode());
+        }
+        self::assertSame([2], $connection->query('SELECT COUNT(*) FROM stream_test')->fetchNumeric());
+        self::assertNull($connection->errorCode());
+    }
+
+    public function testUnbufferedStatementRejectsSeekingAndReleasesOnFailedBinding(): void
+    {
+        $connection = (new Driver())->connect(['path' => ':memory:', 'dbname' => 'omeka'], null, null, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $connection->exec('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $connection->exec('INSERT INTO stream_test VALUES (1), (2)');
+        $connection->setAttribute(1000, false);
+        $statement = $connection->prepare('SELECT id FROM stream_test WHERE id > ? ORDER BY id');
+        $statement->execute([0]);
+        foreach ([[\PDO::FETCH_ORI_PRIOR, 0], [\PDO::FETCH_ORI_NEXT, 1]] as [$direction, $offset]) {
+            try {
+                $statement->fetch(FetchMode::NUMERIC, $direction, $offset);
+                self::fail('An unbuffered result cannot seek');
+            } catch (\InvalidArgumentException $error) {
+                self::assertStringContainsString('forward', $error->getMessage());
+            }
+        }
+        self::assertSame([1], $statement->fetchNumeric());
+        try {
+            $statement->execute([]);
+            self::fail('The statement requires a bound parameter');
+        } catch (Exception $error) {
+            self::assertSame('HY093', $error->getSQLState());
+        }
+        self::assertFalse($statement->fetch());
+        $connection->engine()->pdo()->exec('DROP TABLE stream_test');
+    }
+
+    public function testAnUnbufferedReadHasNoInsertIdAndTheSessionKeepsIts(): void
+    {
+        $connection = self::driverConnection();
+        $connection->setAttribute(1000, false);
+        $connection->exec("INSERT INTO item (title) VALUES ('first')");
+        self::assertSame('1', $connection->lastInsertId());
+        $read = $connection->query('SELECT title FROM item');
+        self::assertSame('0', $connection->lastInsertId());
+        self::assertSame('first', $read->fetchColumn());
+        $read->closeCursor();
+        self::assertSame(1, $connection->query('SELECT LAST_INSERT_ID()')->fetchColumn());
+
+        $batch = $connection->query("INSERT INTO item (title) VALUES ('second'); SELECT 1");
+        self::assertSame('2', $connection->lastInsertId());
+        $connection->query('SELECT title FROM item')->closeCursor();
+        self::assertSame('0', $connection->lastInsertId(), 'The batch that is still open no longer counts.');
+        $batch->closeCursor();
+        self::assertSame(2, $connection->query('SELECT LAST_INSERT_ID()')->fetchColumn());
+
+        $connection->exec("INSERT INTO item (title) VALUES ('third')");
+        try {
+            $connection->query('SELECT missing FROM item');
+            self::fail('The missing column must fail');
+        } catch (Exception $error) {
+            self::assertSame('42S22', $error->getSQLState());
+        }
+        self::assertSame('3', $connection->lastInsertId(), 'A read that does not open changes nothing.');
+    }
+
+    public function testAnUnbufferedConnectionAlsoReadsWhatTheEngineAnswersItself(): void
+    {
+        $connection = self::driverConnection();
+        $connection->setAttribute(1000, false);
+        $connection->exec("INSERT INTO item (title) VALUES ('a')");
+        $id = $connection->prepare('SELECT LAST_INSERT_ID() AS id');
+        $columns = $connection->prepare("SELECT column_name FROM information_schema.columns WHERE table_name = 'item' ORDER BY ordinal_position LIMIT 2");
+        foreach ([1, 2] as $time) {
+            self::assertTrue($id->execute());
+            self::assertSame([['id' => 1]], $id->fetchAll(FetchMode::ASSOCIATIVE), "Time $time");
+            self::assertTrue($columns->execute());
+            self::assertSame('id', $columns->fetchColumn());
+            self::assertSame([['title']], $columns->fetchAllNumeric());
+            self::assertFalse($columns->fetch());
+        }
+        self::assertSame(['a'], $connection->query('SELECT title FROM item')->fetchAll(FetchMode::COLUMN));
+    }
+
+    public function testReexecutingAnUnbufferedStatementClosesItsPreviousCursor(): void
+    {
+        $connection = (new Driver())->connect(['path' => ':memory:', 'dbname' => 'omeka'], null, null, ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $connection->exec('CREATE TABLE stream_test (id INT PRIMARY KEY)');
+        $connection->exec('INSERT INTO stream_test VALUES (1), (2)');
+        $connection->setAttribute(1000, false);
+        $statement = $connection->prepare('SELECT id FROM stream_test');
+        self::assertTrue($statement->execute());
+        $first = (new \ReflectionProperty($statement, 'cursor'))->getValue($statement);
+        self::assertTrue($statement->execute());
+        self::assertFalse($first->fetch());
+        self::assertSame([1], $statement->fetchNumeric());
+    }
+
     public function testTheOptionsMayComeFromAnIniFile(): void
     {
         $options = parse_ini_string("passthrough = 0\nmysql_version = 80036") + ['translator' => MYSQL_SHIM_TRANSLATOR];
@@ -166,7 +345,8 @@ final class DriverTest extends TestCase
         );
 
         self::assertSame(1, $dbal->update('item', ['body' => 'changed'], ['id' => 2]));
-        self::assertSame('2', $dbal->lastInsertId(), 'An update does not reset the last insert id.');
+        self::assertSame('0', $dbal->lastInsertId());
+        self::assertSame(2, $dbal->fetchOne('SELECT LAST_INSERT_ID()'));
         self::assertSame(2, $dbal->executeStatement('UPDATE item SET score = score'));
         self::assertSame(1, $dbal->delete('item', ['id' => 1]));
         self::assertSame(1, $dbal->exec("DELETE FROM item WHERE title = 'Second'"));
@@ -194,6 +374,27 @@ final class DriverTest extends TestCase
         self::assertSame("x'6162'", $connection->quote('ab', ParameterType::LARGE_OBJECT));
     }
 
+    public function testLastInsertIdDescribesTheStatementWhileSqlRemembersTheSession(): void
+    {
+        $dbal = self::dbal();
+        $select = $dbal->prepare('SELECT title FROM item WHERE id = ?');
+        $dbal->insert('item', ['title' => 'read']);
+        self::assertSame('1', $dbal->lastInsertId());
+        self::assertSame('read', $select->executeQuery([1])->fetchOne());
+        self::assertSame('0', $dbal->lastInsertId());
+        self::assertSame(1, $dbal->fetchOne('SELECT LAST_INSERT_ID()'));
+
+        $dbal->insert('item', ['title' => 'edit']);
+        self::assertSame(1, $dbal->update('item', ['title' => 'changed'], ['id' => 2]));
+        self::assertSame('0', $dbal->lastInsertId());
+        self::assertSame(2, $dbal->fetchOne('SELECT LAST_INSERT_ID()'));
+
+        $dbal->insert('item', ['title' => 'remove']);
+        self::assertSame(1, $dbal->delete('item', ['id' => 3]));
+        self::assertSame('0', $dbal->lastInsertId());
+        self::assertSame(3, $dbal->fetchOne('SELECT LAST_INSERT_ID()'));
+    }
+
     public function testTransactions(): void
     {
         $dbal = self::dbal();
@@ -204,6 +405,7 @@ final class DriverTest extends TestCase
         self::assertTrue($connection->inTransaction());
         $dbal->insert('item', ['title' => 'gone']);
         $dbal->rollBack();
+        self::assertSame('0', $dbal->lastInsertId());
         self::assertFalse($connection->inTransaction());
         self::assertSame(0, $dbal->fetchOne('SELECT COUNT(*) FROM item'));
 
@@ -211,6 +413,7 @@ final class DriverTest extends TestCase
         $dbal->insert('item', ['title' => 'kept']);
         self::assertTrue($connection->inTransaction());
         $dbal->commit();
+        self::assertSame('0', $dbal->lastInsertId());
         self::assertFalse($connection->inTransaction());
         self::assertSame(1, $dbal->fetchOne('SELECT COUNT(*) FROM item'));
 
@@ -246,6 +449,41 @@ final class DriverTest extends TestCase
         self::assertSame([[1]], $dbal->fetchAllNumeric('SELECT 1; SELECT 2, 3'));
         self::assertSame(3, $dbal->executeStatement('INSERT INTO other VALUES (?), (?), (?); DELETE FROM item', [2, 3, 4]));
         self::assertSame(0, $dbal->fetchOne('SELECT COUNT(*) FROM item'));
+    }
+
+    public function testTheFirstInsertIdIsVisibleUntilTheBatchIsClosed(): void
+    {
+        $connection = self::driverConnection();
+        $result = $connection->query("INSERT INTO item (title) VALUES ('first'); SELECT 1");
+        self::assertSame('1', $connection->lastInsertId());
+        $result->closeCursor();
+        self::assertSame('0', $connection->lastInsertId());
+
+        $result = $connection->query("SELECT 1; INSERT INTO item (title) VALUES ('second')");
+        self::assertSame(1, $result->fetchColumn());
+        self::assertSame('0', $connection->lastInsertId());
+        unset($result);
+        self::assertSame('2', $connection->lastInsertId());
+
+        $result = $connection->query("INSERT INTO item (title) VALUES ('a'); INSERT INTO item (title) VALUES ('b')");
+        self::assertSame('3', $connection->lastInsertId());
+        $result->free();
+        self::assertSame('4', $connection->lastInsertId());
+
+        $connection->exec("INSERT INTO item (title) VALUES ('c'); SELECT 1");
+        self::assertSame('0', $connection->lastInsertId());
+        self::assertSame(5, $connection->query('SELECT LAST_INSERT_ID()')->fetchColumn());
+
+        $result = $connection->query("SHOW COLUMNS FROM item; INSERT INTO item (title) VALUES ('after metadata')");
+        self::assertSame('0', $connection->lastInsertId());
+        $result->closeCursor();
+        self::assertSame('6', $connection->lastInsertId());
+
+        $result = $connection->query("SELECT 1; INSERT INTO item (title) VALUES ('batch')");
+        $connection->exec("INSERT INTO item (title) VALUES ('single')");
+        self::assertSame('8', $connection->lastInsertId());
+        $result->free();
+        self::assertSame('8', $connection->lastInsertId());
     }
 
     public function testAnErrorInALaterStatement(): void
@@ -514,6 +752,8 @@ final class DriverTest extends TestCase
         self::assertSame(2, $statement->rowCount());
         self::assertSame(0, $statement->columnCount());
         self::assertSame('1', $connection->lastInsertId());
+        self::assertSame('8.0.38', $connection->getServerVersion());
+        self::assertNotNull($connection->getAttribute(\PDO::ATTR_SERVER_VERSION));
         self::assertSame('1', $connection->lastInsertId('ignored'));
         self::assertNull($statement->errorCode());
         self::assertSame(['00000', null, null], $statement->errorInfo());
@@ -522,6 +762,7 @@ final class DriverTest extends TestCase
             $statement->execute(['a', 'c']);
             self::fail('The unique index must be enforced.');
         } catch (Exception $e) {
+            self::assertSame('1', $connection->lastInsertId());
             self::assertSame('23000', $statement->errorCode());
             self::assertSame(1062, $statement->errorInfo()[1]);
         }

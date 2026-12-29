@@ -1,161 +1,115 @@
-# The rename, and the first version on Packagist
+# Owner checklist for the rename and first Composer release
 
-What has to be done, in this order. Nothing of it was done on 27 December 2026: the repository is
-`erseco/mysql-shim`, there is no package on Packagist, and no version works through Composer yet.
-[Why this name](adr/0004-name-and-namespace.md).
+The project name will be **MySQL SQLite Bridge**. [ADR 0005](adr/0005-name-and-namespace.md)
+records the decision to keep `MysqlShim\`. On 2026-12-29 GitHub returned 404 for
+`erseco/mysql-sqlite-bridge` and Packagist returned 404 for the package, stable
+metadata and development metadata. These checks do not reserve either name.
 
-## 1. Before the rename
+## 1. Review the two changes separately
 
-- [ ] Merge the open pull requests that have to be in 0.3.0, and this one. No link here uses the future
-  address, so nothing breaks if days pass before the next step.
-- [ ] CI is green on `main`, also "Mutation testing" of the four parts, which only runs there.
-- [ ] **Change the three playgrounds first.** GitHub names the top folder of an archive after the repository,
-  also when the old address asks for it. Their `scripts/fetch-mysql-shim.sh` expects `mysql-shim-<commit>`, so
-  from the moment of the rename it fails on every machine with a clean cache, CI included.
+- [ ] Review [#30](https://github.com/erseco/mysql-shim/pull/30) and the [distribution terms](adr/0004-distribute-the-patched-translator.md).
+  Confirm the license metadata and corresponding source obligations before distribution.
+  Merge #30 first and wait for main CI, including full mutation testing.
+- [ ] Retarget [#32](https://github.com/erseco/mysql-shim/pull/32) to main after #30 lands.
+  Confirm the effective diff contains only identity, documentation, archive naming and
+  test updates. Verify both installation paths and the unchanged PHP namespace.
+  Merge #32 separately and wait for main CI. Do not tag an intermediate identity.
+- [ ] Repeat the GitHub and Packagist checks just before renaming. Check the owner
+  account and the Packagist vendor rights separately.
 
-  | Repository, commit | Lines of `scripts/fetch-mysql-shim.sh` |
-  |---|---|
-  | moodle-playground `8fa51d2` | 56, 58 |
-  | omeka-s-playground `796d258` | 79, 80, 82, 86 |
-  | facturascripts-playground `a7a60c6` | 47, 49 |
+## 2. Remove archive-name assumptions before the rename
 
-  The change is the same in the three, and works before and after the rename:
+The following revisions all pin `902aa59a26a3710e4543a1f526c065096b1c4811`
+(v0.2.4). The links point to the exact scripts inspected. None installs this
+library from Composer. Each script calls `bin/build-dist.sh` from an archive.
 
-  ```sh
-  mkdir "$WORK/source"
-  tar -xzf "$WORK/source.tar.gz" -C "$WORK/source" --strip-components=1
-  ```
+| Consumer | Must change before renaming | Update immediately after renaming |
+|---|---|---|
+| [Moodle](https://github.com/ateeducacion/moodle-playground/blob/821a277c2491e4ba1ddb7c1e4d12aa4c9ee4a08b/scripts/fetch-mysql-shim.sh#L28-L66) | Remove the fixed extraction root at lines 56–58. Test both roots in `tests/scripts/build-scripts.test.js`. | Change the URL at line 40, its comment and the archive mock near line 589 in the test. `SOURCE.json` contains only the revision and digest. |
+| [Omeka S](https://github.com/ateeducacion/omeka-s-playground/blob/6cd8e5b263952072c930520b6181450148a1a8f7/scripts/fetch-mysql-shim.sh#L33-L128) | Remove `PREFIX` at lines 79–86. Check `bin/build-dist.sh` inside the extracted directory. Exercise both cached archive names in `tests/fetch-mysql-shim.test.mjs`. | Update `MYSQL_SHIM_REPOSITORY` on line 34, comments, generated `SOURCE.json` and expectations in the fetch test and `tests/e2e/mysql-shim.spec.mjs`. |
+| [FacturaScripts](https://github.com/erseco/facturascripts-playground/blob/2ab0c61180d51e532b74ca93e9bacac77fc42534/scripts/fetch-mysql-shim.sh#L21-L57) | Stop moving a directory named `mysql-shim-$REF` from the tarball at lines 47–49. | Change the URL on line 45, its comment, the repository field on line 57 and the expected value in `tests/mysql-shim.test.mjs` and `tests/e2e/mysql-shim.spec.mjs`. |
 
-  and then use `$WORK/source`. It was tried with an archive of each name, and with the tests that each
-  repository has for its script. Do not change the address yet: it would be a 404.
-- [ ] Look for open pull requests there that still have the old lines. There were none on 27 December 2026.
-- [ ] The name is still free. Each line has to say 404:
+Use an empty directory in each script's existing temporary workspace.
+Keep full-SHA validation, checks for required files, cleanup and concurrent
+cache handling. For example, with the path to the downloaded file in `archive`,
 
-  ```sh
-  for url in https://github.com/erseco/mysql-sqlite-bridge \
-    https://repo.packagist.org/p2/erseco/mysql-sqlite-bridge.json \
-    https://repo.packagist.org/p2/erseco/mysql-sqlite-bridge~dev.json
-  do curl -s -o /dev/null -w '%{http_code} %{url}\n' "$url"; done
-  ```
+```sh
+mkdir "$WORK/source"
+tar -xzf "$archive" -C "$WORK/source" --strip-components=1
+test -f "$WORK/source/bin/build-dist.sh"
+test -f "$WORK/source/autoload.php"
+```
 
-  The vendor `erseco` on Packagist has three packages, and their only maintainer is `erseco`.
+Use that directory directly or move it to the existing cache path. Keep the
+download URL pointing at the current repository until the rename.
 
-## 2. The rename
+**Local control.** With [#30's tree](https://github.com/erseco/mysql-shim/commit/695ce357e6df547d0cb5719875de319852e8f969),
+create two archives using `git archive --format=tar.gz --prefix="$name-$sha/" "$sha"`
+for `mysql-shim` and `mysql-sqlite-bridge`. In disposable copies of each fetch
+script, set `MYSQL_SHIM_REF` to that SHA and supply the archive through a local
+download fixture with an empty cache. All three original scripts failed on the
+future root. All three adapted copies passed with both roots, using either URL,
+the same PHP checksum and `php tests/smoke.php <target>`. These fixtures did not
+exercise a real redirect or change a consumer repository.
 
-- [ ] `gh repo rename mysql-sqlite-bridge -R erseco/mysql-shim`
-- [ ] Never create another repository called `mysql-shim`: GitHub would stop redirecting.
-- [ ] `git remote set-url origin https://github.com/erseco/mysql-sqlite-bridge.git` in each checkout.
-- [ ] Change the description and the topics of the repository: they say `PHP-WASM playgrounds`.
-- [ ] The old addresses still work. Each line has to say 200:
+## 3. Rename and update live consumers
 
-  ```sh
-  old=https://github.com/erseco/mysql-shim
-  for url in $old $old/archive/aa5330a16b323a0a8f87baa8ccfd9d6badbeae01.tar.gz \
-    $old/releases/download/v0.2.0/mysql-shim-0.2.0.zip \
-    $old/blob/v0.2.0/README.md $old/actions/workflows/ci.yml/badge.svg \
-    https://raw.githubusercontent.com/erseco/mysql-shim/main/README.md
-  do curl -sL -o /dev/null -w '%{http_code} %{url}\n' "$url"; done
-  git ls-remote $old.git HEAD
-  ```
+- [ ] The owner renames the GitHub repository to `erseco/mysql-sqlite-bridge`.
+  Keep the old name unused. Update each clone's `origin`, the project description
+  and topics, Composer `homepage` and `support`, README badge and installation
+  commands. Replace the preview clone instructions with a working development
+  install from the new main. Update `bin/build-translator.sh` and regenerate
+  `translator/README.txt`. Run CI on these final metadata changes.
+- [ ] Update the URLs and generated metadata listed above. Rebuild with empty
+  caches and check each bundle, snapshots, `SOURCE.json`, CI and browser probes.
+  Preserve local folder names, `MYSQL_SHIM_*` overrides and cache keys keyed
+  by immutable commits. Clear stale tarball caches when testing.
+- [ ] [Alpine Omeka S](https://github.com/erseco/alpine-omeka-s/blob/9987865fdbf1dfc71b8c4d1531c8e0a36b15279f/Dockerfile#L47-L54)
+  downloads the release asset, outside the tarball path above. Update the repository
+  URL immediately. Keep `mysql-shim-0.2.4.zip`, its `mysql-shim-0.2.4/` directory
+  and SHA-256 `0273a5e45ec23faefc86dee961b804c591712828e2588042a434e8720957b72f`
+  for that verified release. When upgrading, change the version, checksum, asset
+  and extracted directory together. Keep `/opt/mysql-shim`, the configured
+  DBAL class and the client identifier used by `run_tests.sh`.
 
-  That was seen with other renamed repositories, and could not be tried with this one.
-- [ ] Codecov finds a project by its name. See that the badge and the next upload work. Not tested.
-- [ ] Run the job of each playground that builds its bundle, without a cache.
+## 4. Verify redirects before relying on them
 
-## 3. After the rename
+[GitHub documents web and Git redirects](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository).
+Project Pages and calls to hosted actions have separate behavior. No direct
+`uses:`, raw content URL, API endpoint, Git clone or Composer requirement for
+this library was found in the four consumers' active download paths.
 
-Nothing breaks if this waits: the redirect covers it.
+- [ ] Test both repository URLs with `git ls-remote`. Compare HEAD and the v0.2.4
+  pin. Check old and new web, clone, raw README, archive, release asset, API and
+  Actions badge URLs. Verify final destinations and file contents as well as HTTP
+  status. Recheck Codecov and third-party integrations separately. A redirected
+  tarball can have a different top-level directory.
+- [ ] After verification only, ordinary links may temporarily rely on redirects.
+  Refresh Moodle's AGENTS, known issues and troubleshooting, Omeka's README,
+  development notes and internal guidance, FacturaScripts development notes,
+  and the Alpine README. Public code search also found documentation links in
+  [the owner profile](https://github.com/erseco/erseco/blob/master/README.md)
+  and [Omeka S skills](https://github.com/omeka-s-contrib/omeka-s-skills)
+  (`image-notes.md` and `support-notes.md`). These are documentation consumers.
+- [ ] Preserve historical ADRs, changelogs, performance evidence, old release
+  filenames and immutable revision references. Keep the `known-differences-from-mysql`
+  README anchor used by external documentation.
 
-**In this repository**, change `erseco/mysql-shim` in the addresses, not in the texts that [have to
-stay](adr/0004-name-and-namespace.md):
+## 5. Release and verify Packagist
 
-| File | What |
-|---|---|
-| `composer.json` | `homepage`, `support` |
-| `README.md` | Two badges, the note about the old name, and the commands of "Installing" |
-| `bin/build-translator.sh` | The address in the notice. Then run it, and commit `translator/README.txt` |
-| `docs/rename-and-packagist.md` | Delete it when all is done |
-
-**In the others**, by line, at the commits above, alpine-omeka-s `194d6bb` and erseco/erseco `753149c`:
-
-| Repository | Files |
-|---|---|
-| moodle-playground | `scripts/fetch-mysql-shim.sh`:7, **40**, and with it `tests/scripts/build-scripts.test.js`:589; `AGENTS.md`:81; `docs/KNOWN-ISSUES.md`:342; `docs/TROUBLESHOOTING.md`:534; `docs/architecture/adr/ADR-0056-…`:165, 270 |
-| omeka-s-playground | `scripts/fetch-mysql-shim.sh`:8, **34**, and with it `tests/fetch-mysql-shim.test.mjs`:141, 319 and `tests/e2e/mysql-shim.spec.mjs`:40; `README.md`:86, 95, 176; `docs/development.md`:204, 233; `docs/architecture/adr/ADR-0037-…`:171, 267 and `ADR-0038-…`:30, 73; `.agents/skills/omeka-s-internals/SKILL.md`:62 |
-| facturascripts-playground | `scripts/fetch-mysql-shim.sh`:4, **45**, **57**, and with them `tests/mysql-shim.test.mjs`:94 and `tests/e2e/mysql-shim.spec.mjs`:222; `docs/development.md`:245, 265 |
-| alpine-omeka-s | `README.md`:312. `Dockerfile`:47 to 52 with the next version: the ZIP and its folder will be `mysql-sqlite-bridge-0.3.0` |
-| erseco/erseco | `README.md`:12 |
-
-The commits that they pin (`MYSQL_SHIM_PINNED_REF`) do not change with the rename. Leave what tells the past, such as
-`docs/performance.md` of omeka-s-playground and `CHANGELOG-TECHNICAL.md` of facturascripts-playground.
-
-omeka-s-contrib/omeka-s-skills has a link to this repository, in `skills/omeka-s-docker/references/image-notes.md`. The redirect
-covers it. GitHub's code search finds no other user.
-
-## 4. Version 0.3.0
-
-The first version for Packagist is **0.3.0**. The ones before it do not work through
-Composer. It stays below 1.0 because the way to distribute it is new, and an official package may take the place
-of the translator.
-
-A stable version cannot be corrected on Packagist: if its tag moves, Packagist refuses it. So, on the exact commit
-of the tag:
-
-- [ ] CI is green, with every job run and not skipped.
-- [ ] `sh tests/consumer/run.sh` passes.
-- [ ] The archive has what an application needs, and nothing else:
-  `git archive HEAD | tar -t | grep -vE '^(src|translator|bin|docs)/'` gives `CONTRIBUTING.md`, `LICENSE`, `README.md`,
-  `autoload.php` and `composer.json`.
-- [ ] `composer validate --strict` and `composer audit --abandoned=ignore` pass. There is no `version` in
-  `composer.json`: the tag says it.
-- [ ] Tag it `v0.3.0`, and make the release with the ZIP and the `SHA256SUMS` of
-  `sh bin/build-release.sh 0.3.0 <directory>`.
-
-A draft of the notes. Add what the other pull requests change:
-
-> **`composer require` works.** The package has the translator inside, with its fixes. Before, it installed without
-> an error and could not run.
->
-> **The new name is `mysql-sqlite-bridge`.** The PHP namespace is still `MysqlShim\`, and no code has to change. The
-> ZIP and its folder have the new name.
->
-> **It says what it needs**: `ctype`, `mbstring` and PHP with integers of 64 bits. It needed them before.
->
-> **Another copy of the translator is refused**, for example the one of the WordPress plugin. Before, it was used
-> without the fixes.
->
-> `bin/build-dist.sh` needs neither the network nor PHP. It does not use `MYSQL_SHIM_CACHE_DIR` any more, does not end
-> with 3, and the `README.txt` of the copy is in `translator/`.
-
-## 5. Packagist
-
-- [ ] Log in as `erseco`, and give the address of the repository in
-  [Submit](https://packagist.org/packages/submit). The name comes from the `composer.json` of `main`, and **cannot
-  change later**.
-- [ ] **Hide every version before 0.3.0** there at once: 0.1.0, 0.1.1, 0.2.0, 0.2.1 and any later one. Do not delete the tags: alpine-omeka-s downloads the release of one.
-
-  *The trap.* Composer gives the old tags the name of `main`, so all of them are offered as `mysql-sqlite-bridge`. They
-  install, and `Engine::open()` fails. It is worse when a machine lacks something that 0.3.0 asks for, such as
-  `mbstring`: a plain `composer require` then takes the last of them, with one line that says why it is not the latest. This was seen with a
-  local copy of the repository; hiding a version on Packagist was not tried.
-- [ ] The page of the package says that it is updated automatically. If not, connect GitHub in the profile there.
-- [ ] From an empty folder, with an empty cache:
-
-  ```sh
-  export COMPOSER_HOME=$(mktemp -d)
-  composer require erseco/mysql-sqlite-bridge
-  composer show erseco/mysql-sqlite-bridge     # v0.3.0, from api.github.com
-  ```
-
-  and run the first example of the README there.
-- [ ] Take the "not on Packagist yet" out of the README, and leave `composer require erseco/mysql-sqlite-bridge`.
-- [ ] Move the applications to 0.3.0, one by one, each with its own tests.
-
-## How to go back
-
-| When | How |
-|---|---|
-| After the rename, before Packagist | `gh repo rename mysql-shim -R erseco/mysql-sqlite-bridge`. The playgrounds work with both names once they have the change of step 1. Revert the commit that changed the name in `composer.json` |
-| After Packagist | The name stays. A bad version is not corrected: hide it, and publish 0.3.1 |
-| If the package has to go | Mark it as abandoned on Packagist, with what replaces it. The versions can still be installed |
-| An application | Revert the commit that changed its pin. They pin a commit or a checksum, so nothing that happens on Packagist reaches them |
+- [ ] Confirm the release commit includes both changes, the final URLs, approved
+  notices, source materials and green checks. Run `composer validate --strict`,
+  `sh tests/consumer/run.sh` and the standalone build from a clean checkout.
+- [ ] Choose the first suitable semantic version. Only with separate authorization,
+  tag that commit, verify the archive, and publish the release with the new
+  `mysql-sqlite-bridge-<version>.zip`, checksum and required source materials.
+  Check the ZIP and its top-level directory before changing Alpine's pin.
+- [ ] Submit the renamed repository to [Packagist](https://packagist.org/packages/submit)
+  and configure updates. Verify the indexed package name, source, dist URL,
+  release SHA, license, PHP requirements and visible versions. Earlier tags
+  have a different name and lack a working Composer distribution.
+- [ ] In an empty project with a clean Composer home and cache, no custom
+  repositories and no existing lock, run `composer require erseco/mysql-sqlite-bridge`.
+  Check the resolved release, run the README examples, reinstall from the lock
+  with `--no-dev --no-scripts` and verify the database reopens offline. Only
+  then replace preview instructions with the public installation command.

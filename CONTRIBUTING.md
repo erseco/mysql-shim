@@ -1,41 +1,48 @@
 # Contributing
 
-A fix that is good for every user of the
-[WordPress translator](https://github.com/WordPress/sqlite-database-integration) goes there first. Here it is
-a patch until a release has it: see [what is waiting there](docs/upstream-status.md).
-
-What a server does has to be tried on a server, and not remembered.
+Send generic fixes to the [WordPress translator](https://github.com/WordPress/sqlite-database-integration)
+first. Track any temporary local patch in [upstream status](docs/upstream-status.md).
 
 ## Checks
 
 ```sh
+composer validate --strict
 composer install
 composer test             # PHPUnit
-composer lint             # coding standard; composer fix applies it
+composer lint             # check coding standards
 composer analyse          # PHPStan
-composer mutation         # Infection; needs pcov or Xdebug
+composer mutation         # Infection requires pcov or Xdebug
 composer mutation -- --git-diff-lines --git-diff-base=origin/main   # only the lines that change, as in a pull request
 ```
 
-A pull request only has mutants for the lines of `src/` that it changes, and `main` for all the code.
-To test all of it before a merge, for example with a new version of Infection, run the
-workflow by hand: `gh workflow run ci.yml --ref <branch>`.
+Pull requests run mutation tests on changed lines in `src/`. Main runs the full matrix.
+Use `gh workflow run ci.yml --ref <branch>` for a full pre-merge run.
 
 ## The translator
 
-`translator/` is the pinned release of the WordPress translator with our patches. Nobody edits it by
-hand: change `bin/patch-translator.php` and the date in it, or the version in `bin/build-translator.sh`,
-run `bin/build-translator.sh` and commit the result. CI builds it again and compares every byte.
+Regenerate `translator/` from the pinned WordPress release. Edit the patch inputs
+and dated notice, run `sh bin/build-translator.sh` and commit the generated tree.
+CI checks every byte against a fresh build. See [ADR 0004](docs/adr/0004-distribute-the-patched-translator.md).
 
 ## The package
 
-`tests/consumer/run.sh` installs the last commit as an unrelated project does, in nine ways, and uses it.
+`sh tests/consumer/run.sh` checks ten installations of the current commit in unrelated
+projects. It verifies source, dist, optional Doctrine, autoload modes, file reopening
+and streaming under a 32 MiB PHP limit. Run it from a full checkout.
+See the [migration checklist](docs/rename-and-packagist.md) before publishing.
 
 ## What a statement answers
 
-Every change to what a statement does needs a test that runs it on both paths
-(`passthrough` on and off) and expects the same rows: see the equivalence
-corpus in `tests/EngineTest.php`.
+Test each behavior on both paths with `passthrough` on and off.
+The equivalence corpus lives in `tests/EngineTest.php`.
+
+PHP's Unicode case map affects persisted SQLite indexes using `mysql_fold`.
+Run `php8.3 tests/collation-index.php php8.3` as a control, then
+`php8.4 tests/collation-index.php php8.3` on a disposable fixture. PHP 8.4
+considers U+1C89 and U+1C8A equal. An older unique index can miss a row or
+return a different order from a scan. Keep the case map consistent across
+readers and writers and check for collisions without using the index before
+planning any rebuild.
 
 `tests/reference/` holds what a real server answers to the statements of
 `cases.php` and to the lists of `scripts.php`, each of which runs on a database

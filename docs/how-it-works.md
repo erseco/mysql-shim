@@ -1,39 +1,45 @@
-# How a statement is handled
+# Connection options and query handling
 
-1. `SqlScanner` reads it once: string literals, comments, quoted identifiers.
-2. `CannedAnswers` replies to what needs no database: `SET … TRANSACTION`,
-   `GET_LOCK`/`RELEASE_LOCK`/`IS_FREE_LOCK`, `SHOW VARIABLES LIKE`, `@@name`, and
-   the lists that are always empty here (`SHOW TRIGGERS`, `SHOW EVENTS`,
-   `SHOW STATUS`, `SHOW WARNINGS`, …).
-3. `Rewriter` changes what neither SQLite nor the translator accepts:
-   `GROUP_CONCAT(… SEPARATOR …)`, `GROUP_CONCAT(DISTINCT …)`, `POSITION(a IN b)`,
-   `^`, binary `LIKE` and `REGEXP`, custom `ESCAPE`, `MATCH … AGAINST` and the
-   unsigned 64-bit `LIMIT`. `Expressions` then makes SQLite evaluate the rest as
-   MySQL does, with the column types that `Schema` gives it: numbers compared
-   with strings, dates written in other ways, the collation of a text that is
-   computed, `/`, `DIV`, `MOD`, `<=>`, `!`, `||` as OR, the precedence of the bit
-   operators, `CAST`, names in `HAVING`, the parentheses of a `UNION`,
-   `COUNT(DISTINCT a, b)`, and the rounding of what is stored in integer and
-   decimal columns. A column without an alias keeps the name that MySQL gives it.
-4. `PassthroughPolicy` decides whether it may run directly. It is deliberately
-   narrow: a short allow-list of functions, no MySQL-only operator, and writes
-   only in strict mode into tables whose column types need no conversion.
-5. Otherwise, or if SQLite rejects the direct attempt, the translator runs it.
-   It asks `Calls` first for the functions that it lacks or gets wrong.
-6. `SchemaChanges` stands in front of the translator for the statements that
-   change tables. Like MySQL, they commit the open transaction. That also lets it
-   suspend the foreign keys while a table is rebuilt: SQLite deletes the rows of
-   a table that it drops, and with the foreign keys on that reaches the rows of
-   other tables. It refuses to drop or empty a table that another one
-   references, and it runs `RENAME TABLE`, `CREATE TABLE … LIKE` and
-   `CREATE TABLE … SELECT`.
-7. `InsertIds` keeps what `LAST_INSERT_ID()` and the connection answer after an
-   `INSERT`.
+`MysqlShim\Engine::open($path, $options)` opens a PDO SQLite connection. Use a
+writable database file or `:memory:`. The engine returns a `Result` from `query()`
+and reports SQL errors through `QueryException` with `errno` and `sqlState`.
+The mysqli adapter records errors on the connection and returns `false`.
 
-`Functions` registers on the PDO connection what the direct path needs: Unicode
-`LOWER`/`UPPER`, and the helpers the rewriter calls. `Collations` adds the common ones
-of MySQL, and any other when SQLite asks for it.
+| Option | Meaning |
+|---|---|
+| `database` | Database name visible to MySQL statements |
+| `mysql_version` | Emulated integer version, for example `80400` for 8.4.0 |
+| `sql_mode` | Requested SQL modes within the range the library emulates |
+| `variables` | Values for `SHOW VARIABLES` and `@@name` |
+| `pragmas` | SQLite PRAGMAs to apply at connection setup |
+| `passthrough` | Set to `false` to disable direct execution when checking translation |
+| `translator` | Loader path, normally the bundled `translator/load.php` |
 
-When a connection to a file of 1 MB or more ends, and again each time that the file is twice as
-large, SQLite makes statistics, so that it chooses the right index. It does not wait for another
-connection that is writing.
+## Execution
+
+1. `SqlScanner` distinguishes literals, comments and quoted identifiers. The engine
+   rejects unbound parameter markers in text queries. `CannedAnswers` handles
+   selected variables, named locks and empty metadata lists.
+2. `Rewriter` adapts syntax including `GROUP_CONCAT`, binary `LIKE`, `REGEXP`,
+   `MATCH … AGAINST` and MySQL limits. `Expressions` uses column types to handle
+   numeric coercion, dates, bitwise precedence, ENUM and SET positions, rounding
+   and assignment order. A complete literal before a comma or closing parenthesis
+   can skip operator parsing while retaining the same value conversion.
+3. `PassthroughPolicy` recognizes a conservative subset of direct statements.
+   The engine can reuse eligibility decisions for matching shapes until a schema
+   change. Other statements use the patched WordPress translator. Both paths operate
+   on the same connection. `Functions` and `Collations` register the required SQLite
+   callbacks. `Calls` handles selected functions during translation.
+4. `SchemaChanges` handles table changes, including implicit commits, foreign key
+   handling during table rebuilds, `RENAME TABLE`, `CREATE TABLE … LIKE` and
+   `CREATE TABLE … SELECT`. `InsertIds` tracks the session's `LAST_INSERT_ID()`
+   separately from the adapter's statement insert ID.
+5. The ordinary result holds column metadata and buffered rows. For an eligible
+   read, `cursor()` keeps the original statement open and fetches one row at a time.
+   An error after execution starts must propagate without replaying the cursor.
+   See [cursor ownership and adapter behavior](experiments/portable-cursors.md).
+
+For file databases the library collects SQLite statistics when a connection
+closes after the file reaches 1 MB and again when it doubles. It avoids waiting
+for another writer. See [known differences](known-differences.md) before relying
+on server-specific behavior.

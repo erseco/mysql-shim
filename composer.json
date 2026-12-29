@@ -1,6 +1,6 @@
 {
     "name": "erseco/mysql-sqlite-bridge",
-    "description": "Run PHP applications written for MySQL on a SQLite file, without a MySQL server: a connection like mysqli and a Doctrine DBAL 2.13 driver, for native PHP and WebAssembly. Unofficial, built on the WordPress MySQL-on-SQLite translator.",
+    "description": "Run MySQL-based PHP applications on SQLite with PDO SQLite, a mysqli-compatible adapter and an optional Doctrine DBAL 2 driver for PHP and WebAssembly.",
     "type": "library",
     "license": "GPL-2.0-or-later",
     "homepage": "https://github.com/erseco/mysql-shim",

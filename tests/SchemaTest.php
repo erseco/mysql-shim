@@ -57,10 +57,12 @@ final class SchemaTest extends TestCase
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
         $engine->query('CREATE TABLE t (id INT, a VARCHAR(9), b VARCHAR(9) COLLATE utf8mb4_bin NOT NULL, `C c` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin)');
         $engine->query('CREATE TABLE u (id INT, a VARCHAR(9), b VARCHAR(9) COLLATE utf8mb4_general_ci) COLLATE utf8mb4_bin');
+        $engine->query("CREATE TABLE v (id INT, raw VARBINARY(9), note VARCHAR(9) COMMENT 'no BLOB', body BLOB NOT NULL, place POINT)");
         $schema = new Schema($engine->pdo(), static fn () => null);
 
         self::assertSame([false, false, true, true], array_map(static fn (string $column): bool => $schema->isBinary('t', $column), ['id', 'a', 'B', 'c c']));
         self::assertSame([false, true, false], array_map(static fn (string $column): bool => $schema->isBinary('U', $column), ['id', 'a', 'b']));
+        self::assertSame([false, true, false, true, true], array_map(static fn (string $column): bool => $schema->isBinary('v', $column), ['id', 'raw', 'note', 'body', 'place']));
         self::assertFalse($schema->isBinary('nope', 'a'));
 
         // The table that hides it.
@@ -83,6 +85,28 @@ final class SchemaTest extends TestCase
         self::assertSame('date', $schema->type('t', 'day'));
         $schema->forget();
         self::assertSame(['varchar', null], [$schema->type('t', 'day'), $schema->type('t', 'id')]);
+    }
+
+    public function testTheListOfAnEnum(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE plain (id INT)');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
+        self::assertTrue($schema->hasLists(), 'It is not known yet.');
+        self::assertFalse($schema->has('list', ['id']));
+        self::assertFalse($schema->hasLists());
+
+        $engine->query("CREATE TABLE T (id INT, Kind ENUM('it''s','a,b','') NOT NULL, bits SET('x','y'), name VARCHAR(9))");
+        $schema->forget();
+        self::assertSame(["enum('it''s','a,b','')", "set('x','y')", null, null], [$schema->list('T', 'kind'), $schema->list('t', 'BITS'), $schema->list('t', 'name'), $schema->list('t', 'nope')]);
+        self::assertSame([true, true, false], [$schema->has('list', ['kind']), $schema->has('list', ['bits', 'x']), $schema->has('list', ['id', 'name'])]);
+        self::assertTrue($schema->hasLists());
+
+        // The table that hides it.
+        $engine->query("CREATE TEMPORARY TABLE t (kind ENUM('other'))");
+        self::assertSame("set('x','y')", $schema->list('t', 'BITS'));
+        $schema->forget();
+        self::assertSame(["enum('other')", null], [$schema->list('t', 'kind'), $schema->list('t', 'bits')]);
     }
 
     public function testTheNamesOfTheDates(): void

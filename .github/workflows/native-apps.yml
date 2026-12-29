@@ -1,0 +1,81 @@
+name: Playground application probes
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/native-apps.yml
+      - autoload.php
+      - bin/**
+      - composer.*
+      - src/**
+      - tests/native/apps/**
+      - translator/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playground-apps-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  portable:
+    name: Portable PHP on FacturaScripts in Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check out the pinned application host
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: erseco/facturascripts-playground
+          ref: 6c99723e57d2859622ae6ecc010426ee53b34312
+          persist-credentials: false
+          path: build/app-source
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26.15.1"
+          cache: npm
+          cache-dependency-path: build/app-source/package-lock.json
+      - name: Check the application measurement protocol and recorded samples
+        working-directory: tests/native/apps
+        run: |
+          node --check safari.mjs
+          node --check actions.mjs
+          node --input-type=module --check < save-state.inc
+          node --check restore.mjs
+          node --check restore.spec.mjs
+          node --test protocol.test.mjs
+          node summary.mjs results/*.jsonl
+          node controlled.mjs > "$RUNNER_TEMP/paired.jsonl"
+          node report.mjs p1 results/integrated/timing.jsonl > "$RUNNER_TEMP/controlled.json"
+          jq -e 'map(.app) | sort == ["facturascripts", "moodle", "omeka-s"]' "$RUNNER_TEMP/controlled.json"
+          node report.mjs install-p1 results/controlled/installation.jsonl > "$RUNNER_TEMP/installer.json"
+          jq -e 'length == 1 and .[0].mode == "install" and .[0].rounds == 2' "$RUNNER_TEMP/installer.json"
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "8.4"
+          extensions: pdo_sqlite, mbstring
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+      - run: php -r 'token_get_all("<?php " . file_get_contents("tests/native/apps/restore.inc"), TOKEN_PARSE);'
+      - name: Test the ordinary PHP library on the stock browser runtime
+        env:
+          BRIDGE_INSTALL_CHROMIUM: "1"
+        run: sh tests/native/apps/facturascripts.sh build/app-source build/app-test
+      - name: Replay the synthetic invoice workflow through portable mysqli
+        run: |
+          umask 077
+          work="$PWD/build/app-test"
+          export BRIDGE_LINK_PACKAGES=1 BRIDGE_PACKAGE_STAGE="$work/control"
+          node tests/native/apps/capture.mjs facturascripts 2026.85 "$work/playground" "$work/dist" "$(git rev-parse HEAD)" "$work/private"
+          trace="$work/private/session.jsonl"
+          VERIFY=fields node tests/native/profile/replay.mjs cli php-mysqli "$work/dist" "$(cat "$trace.db")" "$trace" > "$work/private/result.json"
+          jq -e '.verify and .backend == "php-mysqli" and (.requests | length > 1)
+            and all(.requests[]; (.errors | length == 0) and (.answers | length) == .statements
+              and all(.answers[]; type == "array" and length == 4))
+            and any(.requests[]; .stats.direct > 0) and any(.requests[]; .stats.translated > 0)
+            and (.requests[-1].stored | length > 0)' "$work/private/result.json"

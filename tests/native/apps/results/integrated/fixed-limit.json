@@ -1,0 +1,104 @@
+{
+  "main": "5206cc70f68469a26dfb3e27e752ac932615236f",
+  "portable": "7819d2bd75667bd28c3463c11937e1faacfdeffd",
+  "native": "78478f9f29af769af458deb4254a974ed02e0e92",
+  "check": "Ordered digest and completion only. This is a PHP memory setting, not a measured peak.",
+  "phpMemoryLimit": "32M",
+  "integerBytes": 8,
+  "runtimes": {
+    "cli": {
+      "php": "8.4.29",
+      "sqlite": "3.55.0"
+    },
+    "node": {
+      "php": "8.3.37",
+      "sqlite": "3.51.0"
+    }
+  },
+  "select": {
+    "rows": 100000,
+    "bytesPerRow": 1024,
+    "sha256": "707bfd02baf156978050a0e124e223a9ff8f8f6948bfa9fe9179e20ee6f3bfb0",
+    "cliPassesOnDisk": 1,
+    "nodePassesInMemory": 2,
+    "perPass": {
+      "pdo": {
+        "direct": 0,
+        "translated": 0,
+        "mysqlndPulls": 0
+      },
+      "cursor": {
+        "direct": 1,
+        "translated": 0,
+        "mysqlndPulls": 0
+      },
+      "translated": {
+        "direct": 0,
+        "translated": 1,
+        "mysqlndPulls": 0
+      },
+      "generator": {
+        "direct": 1,
+        "translated": 0,
+        "mysqlndPulls": 0
+      },
+      "batch": {
+        "direct": 1,
+        "translated": 0,
+        "mysqlndPulls": 0
+      },
+      "mysqlnd": {
+        "direct": 1,
+        "translated": 0,
+        "mysqlndPulls": 100001
+      },
+      "delegate": {
+        "direct": 1,
+        "translated": 0,
+        "mysqlndPulls": 100001
+      }
+    },
+    "bufferedControl": {
+      "phpExit": 137,
+      "hardLimitBytes": 67108864,
+      "at": "src/Result.php:65",
+      "outcome": "FAIL"
+    }
+  },
+  "easyAdmin": {
+    "version": "3.4.55",
+    "portableWriter": [
+      {
+        "rows": 1000,
+        "bytesWritten": 1034128,
+        "largestChunkBytes": 517001,
+        "valuesDigest": "e96bd7c7f58547912905d5e889323d691c31bcc19591f0dc9e62f2f1bdc47bc7"
+      },
+      {
+        "rows": 20000,
+        "bytesWritten": 20710991,
+        "largestChunkBytes": 518000,
+        "valuesDigest": "d2f3f97f01da822cb55811dc6ca4b4ee3975812b37c3d09f308cd9bb1e05d31f"
+      },
+      {
+        "rows": 100000,
+        "bytesWritten": 103598832,
+        "largestChunkBytes": 518001,
+        "valuesDigest": "f64844fc659df3d490f10c75c4cd921bd3b1fa7337f1e0b2f628e1e45f21676a"
+      }
+    ],
+    "twoTableRoundTrip": {
+      "gzipBytes": 944,
+      "tables": {
+        "item": {
+          "rows": 2,
+          "digest": "20bc7b07612dacd005b4061262fe198b483aaed34ca13c0f55518b327b637a77"
+        },
+        "media": {
+          "rows": 2,
+          "digest": "04751414e1128778d09b44534247ff734625791bdf02e77a9757fb62aa688b08"
+        }
+      }
+    }
+  }
+}

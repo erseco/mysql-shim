@@ -1,0 +1,182 @@
+{
+  "fs static-asyncify": {
+    "revision": "6c99723e57d2859622ae6ecc010426ee53b34312",
+    "backend": "mysqlnd-both",
+    "hashes": {
+      "session": "0a7518c501a45778996de414a97a5ed0c1bbf36fed0a65508f0853ee9a703e70",
+      "glue": "c14fe90ba46d9990723d0660f5e8f37691199ff5b6f3881a3534895dd1c1a3a2",
+      "wasm": "0d6f1c52bf39fa1a2494fb9b27bbd94d130d954ea86816b0b9b351064847ca9d"
+    },
+    "status": "PASS",
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ]
+  },
+  "fs main": {
+    "revision": "6c99723e57d2859622ae6ecc010426ee53b34312",
+    "backend": "portable",
+    "hashes": {},
+    "status": "PASS",
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ]
+  },
+  "fs mysqlnd": {
+    "revision": "6c99723e57d2859622ae6ecc010426ee53b34312",
+    "backend": "mysqlnd",
+    "hashes": {
+      "session": "0a7518c501a45778996de414a97a5ed0c1bbf36fed0a65508f0853ee9a703e70",
+      "mysqlnd": "a3e1c61996997430ae9aeae5ad13d84b3a86a08b1924316b2625a9a65330ef25",
+      "mysqli": "39e1d3431bb6faa4f5bb256ce53f3fa257e83574038a41b672453e3ebf62bcad",
+      "mysqlnd_bridge": "1c652e2af6ee0fb8b2cf662a9dc74eeebc462dcd4bb39ca19765a98a7ef229fa"
+    },
+    "status": "PASS",
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ]
+  },
+  "4.5 static-asyncify": {
+    "revision": "8fa51d2513068c03b55ecdf303cd43e134cf37b6",
+    "backend": "mysqlnd-both",
+    "hashes": {
+      "session": "0a7518c501a45778996de414a97a5ed0c1bbf36fed0a65508f0853ee9a703e70",
+      "glue": "c14fe90ba46d9990723d0660f5e8f37691199ff5b6f3881a3534895dd1c1a3a2",
+      "wasm": "0d6f1c52bf39fa1a2494fb9b27bbd94d130d954ea86816b0b9b351064847ca9d"
+    },
+    "status": "PASS",
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ]
+  },
+  "4.5 main": {
+    "revision": "8fa51d2513068c03b55ecdf303cd43e134cf37b6",
+    "backend": "portable",
+    "hashes": {},
+    "status": "PASS",
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ]
+  },
+  "4.5 mysqlnd": {
+    "revision": "8fa51d2513068c03b55ecdf303cd43e134cf37b6",
+    "backend": "mysqlnd",
+    "hashes": {
+      "session": "0a7518c501a45778996de414a97a5ed0c1bbf36fed0a65508f0853ee9a703e70",
+      "mysqlnd": "a3e1c61996997430ae9aeae5ad13d84b3a86a08b1924316b2625a9a65330ef25",
+      "mysqli": "39e1d3431bb6faa4f5bb256ce53f3fa257e83574038a41b672453e3ebf62bcad",
+      "mysqlnd_bridge": "1c652e2af6ee0fb8b2cf662a9dc74eeebc462dcd4bb39ca19765a98a7ef229fa"
+    },
+    "status": "PASS",
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ]
+  },
+  "5.3 static-asyncify": {
+    "revision": "8fa51d2513068c03b55ecdf303cd43e134cf37b6",
+    "backend": "mysqlnd-both",
+    "hashes": {
+      "session": "0a7518c501a45778996de414a97a5ed0c1bbf36fed0a65508f0853ee9a703e70",
+      "glue": "c14fe90ba46d9990723d0660f5e8f37691199ff5b6f3881a3534895dd1c1a3a2",
+      "wasm": "0d6f1c52bf39fa1a2494fb9b27bbd94d130d954ea86816b0b9b351064847ca9d"
+    },
+    "status": "PASS",
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ]
+  },
+  "5.3 main": {
+    "revision": "8fa51d2513068c03b55ecdf303cd43e134cf37b6",
+    "backend": "portable",
+    "hashes": {},
+    "status": "PASS",
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ]
+  },
+  "5.3 mysqlnd": {
+    "revision": "8fa51d2513068c03b55ecdf303cd43e134cf37b6",
+    "backend": "mysqlnd",
+    "hashes": {
+      "session": "0a7518c501a45778996de414a97a5ed0c1bbf36fed0a65508f0853ee9a703e70",
+      "mysqlnd": "a3e1c61996997430ae9aeae5ad13d84b3a86a08b1924316b2625a9a65330ef25",
+      "mysqli": "39e1d3431bb6faa4f5bb256ce53f3fa257e83574038a41b672453e3ebf62bcad",
+      "mysqlnd_bridge": "1c652e2af6ee0fb8b2cf662a9dc74eeebc462dcd4bb39ca19765a98a7ef229fa"
+    },
+    "status": "PASS",
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ]
+  },
+  "om static-asyncify": {
+    "revision": "796d258ca6d53cabcb17c04f55fb413f57df9679",
+    "backend": "mysqlnd-both",
+    "hashes": {
+      "session": "0a7518c501a45778996de414a97a5ed0c1bbf36fed0a65508f0853ee9a703e70",
+      "glue": "c14fe90ba46d9990723d0660f5e8f37691199ff5b6f3881a3534895dd1c1a3a2",
+      "wasm": "0d6f1c52bf39fa1a2494fb9b27bbd94d130d954ea86816b0b9b351064847ca9d"
+    },
+    "status": "PASS",
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ]
+  },
+  "om main": {
+    "revision": "796d258ca6d53cabcb17c04f55fb413f57df9679",
+    "backend": "portable",
+    "hashes": {},
+    "status": "PASS",
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ]
+  },
+  "om mysqlnd": {
+    "revision": "796d258ca6d53cabcb17c04f55fb413f57df9679",
+    "backend": "mysqlnd",
+    "hashes": {
+      "session": "0a7518c501a45778996de414a97a5ed0c1bbf36fed0a65508f0853ee9a703e70",
+      "mysqlnd": "a3e1c61996997430ae9aeae5ad13d84b3a86a08b1924316b2625a9a65330ef25",
+      "pdo_mysql": "1bbc912ec6875d838d122944c73055e3cc9c3a7ba925b3ba0480493546f23d20",
+      "mysqlnd_bridge": "1c652e2af6ee0fb8b2cf662a9dc74eeebc462dcd4bb39ca19765a98a7ef229fa"
+    },
+    "status": "PASS",
+    "browsers": [
+      "chrome",
+      "chromium",
+      "firefox",
+      "webkit"
+    ]
+  }
+}

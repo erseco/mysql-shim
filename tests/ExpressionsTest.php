@@ -26,7 +26,7 @@ final class ExpressionsTest extends TestCase
             ['d', 'decimal', 3, ''], ['r', 'double', null, ''], ['made', 'datetime', null, ''], ['day', 'date', null, ''],
         ],
         'Mixed' => [['Price', 'decimal', 2, ''], ['Note', 'varchar', null, '']],
-        'b' => [['id', 'int', 0, ''], ['a_id', 'int', 0, ''], ['x', 'int', 0, ''], ['name', 'varchar', null, '']],
+        'b' => [['id', 'int', 0, ''], ['a_id', 'int', 0, ''], ['x', 'int', 0, ''], ['name', 'varchar', null, ''], ['raw', 'blob', null, '']],
         'c' => [
             ['t', 'varchar', null, ''], ['bin', 'varchar', null, ''], ['num', 'int', 0, ''],
             ['made', 'datetime', null, ''], ['day', 'date', null, ''], ['stamp', 'timestamp', null, ''],
@@ -36,7 +36,7 @@ final class ExpressionsTest extends TestCase
     private static function schema(): Schema
     {
         $pdo = mysql_shim_test_pdo();
-        $storage = ['int' => 'INTEGER', 'bigint' => 'INTEGER', 'decimal' => 'REAL', 'double' => 'REAL'];
+        $storage = ['int' => 'INTEGER', 'bigint' => 'INTEGER', 'decimal' => 'REAL', 'double' => 'REAL', 'blob' => 'BLOB'];
         foreach (self::TABLES as $table => $columns) {
             $definition = array_map(static fn (array $column): string => '"' . $column[0] . '" ' . ($storage[$column[1]] ?? 'TEXT') . ($column[0] === 'bin' ? ' COLLATE BINARY' : ''), $columns);
             $pdo->exec('CREATE TABLE ' . $table . " (\n" . implode(",\n", $definition) . "\n)");
@@ -796,6 +796,10 @@ final class ExpressionsTest extends TestCase
             "SELECT 1 FROM c WHERE CONCAT(bin, '') LIKE 'a%' AND CONCAT(t, '') LIKE 'a%' AND CONCAT(bin, '') NOT LIKE 'a%' AND bin LIKE BINARY 'a%'",
             "SELECT 1 FROM c WHERE CONCAT(bin, '') LIKE BINARY 'a%' AND CONCAT(t, '') LIKE 'a%' AND CONCAT(bin, '') NOT LIKE BINARY 'a%' AND bin LIKE BINARY 'a%'",
         ];
+        yield 'bytes like' => [
+            "SELECT 1 FROM b WHERE raw LIKE 'a%' AND b.raw NOT LIKE name AND name LIKE raw AND raw REGEXP 'a' AND raw = name",
+            "SELECT 1 FROM b WHERE CAST(raw AS CHAR) LIKE BINARY 'a%' AND CAST(b.raw AS CHAR) NOT LIKE BINARY name AND name LIKE BINARY raw AND raw REGEXP BINARY 'a' AND CAST(raw AS CHAR) COLLATE `BINARY` = name",
+        ];
         yield 'binary column by another name' => [
             "SELECT CONCAT(bin, '') k, CONCAT(t, '') l FROM c HAVING k = 'a' AND l = 'a'",
             "SELECT CONCAT(bin, '') k, CONCAT(t, '') l FROM c HAVING k = 'a' AND l COLLATE NOCASE = 'a'",
@@ -915,6 +919,48 @@ final class ExpressionsTest extends TestCase
     public function testUsesTheTypesOfTheColumns(string $sql, string $expected): void
     {
         self::assertSame($expected, self::rewrite($sql));
+    }
+
+    public function testNoTokensLeaveNothingToRewrite(): void
+    {
+        $literals = [];
+        self::assertSame('', Expressions::rewrite('', $literals));
+    }
+
+    public function testOnlyACompleteLiteralCanSkipTheOperators(): void
+    {
+        // Both paths produce the same SQL. Check the cursor too, without a timing assertion.
+        $read = \Closure::bind(static function (string $sql): array {
+            $literals = [];
+            $pass = new Expressions($sql, $literals, null, false, []);
+
+            return [$pass->listedValue()['text'] ?? null, $pass->at];
+        }, null, Expressions::class);
+        self::assertNotNull($read);
+        foreach (["\x003\x00", '12.30', '2.5e0', 'NuLl'] as $literal) {
+            foreach ([',', ')'] as $end) {
+                self::assertSame([$literal, 1], $read($literal . $end));
+            }
+        }
+        foreach (['', '12.30', 'n,', '?,', '(),', '2+3,', 'NULL IS NULL,', "\x000\x00\x001\x00,"] as $expression) {
+            self::assertSame([null, 0], $read($expression));
+        }
+    }
+
+    public function testStoredLiteralsKeepScaleTypesAndAssignmentOrder(): void
+    {
+        self::assertSame(
+            "INSERT INTO Mixed (Price, Note) VALUES ('-1.26', NULL), (20.00, '20%'), (ROUND(ROUND(19.995 + 1, 3), 2), 'A' 'B')",
+            self::rewrite("INSERT INTO Mixed (Price, Note) VALUES ('-1.255', NULL), (19.995, '20%'), (19.995 + 1, 'A' 'B')"),
+        );
+        self::assertSame(
+            "UPDATE a SET d='3.142', n = 2, x = NULL, r = (2) + ('3.142') WHERE n = 4",
+            self::rewrite("UPDATE a SET d='3.14159', n = 2.5e0, x = NULL, r = n + d WHERE n = 4"),
+        );
+        self::assertSame(
+            "INSERT INTO a (n, made, x, d) VALUES (2,'2026-03-05 00:00:00',x'00FF','-11.000')",
+            self::rewrite("INSERT INTO a (n, made, x, d) VALUES (2.5e0,'2026-03-05',x'00FF','-10.9999')"),
+        );
     }
 
     public function testRoundsExpressionsInIntegerColumnsOnlyWhenAsked(): void

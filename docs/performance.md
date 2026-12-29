@@ -1,70 +1,92 @@
 # Performance
 
-Version 0.2.0 of this library, as fast in these sessions as 0.2.1, and release 3.2.1 of the
-[WordPress translator](https://github.com/WordPress/sqlite-database-integration) alone, on an Apple M4.
+## Controlled Playground measurements
 
-![Time to run the SQL of a whole session in PHP-WASM. Moodle 5.3: 32.1 s, and 170.7 s with the translator alone. FacturaScripts 2026.85: 13.8 s and 65.4 s. Omeka S 4.3: 21.7 s and 56.7 s.](performance.svg)
+The [controlled report](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/native/apps/CONTROLLED.md)
+includes versions, input revisions, raw observations and reproduction commands.
+P1 was the portable engine before #41. P2 added the literal fast path.
+Each workflow comparison used 32 matched Chromium rounds. Each SQL time below
+is a median of ten complete replays, in milliseconds, including adapter and row
+consumption time. SQL replays exclude browser startup and application rendering.
 
-## Whole sessions
+| Playground | CLI P1 → P2 | Node PHP-WASM P1 → P2 | Paired Chromium workflow saving | Median interval |
+|---|---:|---:|---:|---:|
+| Moodle 5.3 | 3,195.0 → 3,289.3 | 6,470.8 → 6,416.6 | −0.42% | −6.92% to +2.64% |
+| Omeka S | 908.3 → 910.5 | 538.3 → 521.2 | +0.03% | −0.61% to +1.67% |
+| FacturaScripts | 1,104.0 → 1,067.6 | 1,644.4 → 1,583.3 | +0.70% | −0.19% to +2.75% |
 
-The SQL that each application sent, from its installation on, was recorded and run again. Each request of
-the application is a request of PHP here too: it loads the classes, opens the file, runs its statements and
-forgets everything.
+The paired metric compares the two implementations within each round.
+All three workflow intervals cross zero. The FacturaScripts installation
+phase alone improved by 126 ms (5.05%, interval +0.71% to +6.49%, 23/32 faster).
+The historical mysqlnd comparisons also showed no consistent workflow benefit.
+See [ADR 0003](adr/0003-keep-the-portable-engine.md).
 
-| Session | Statements, requests | PHP-WASM: this library | Translator alone | Native: this library | Translator alone | It refuses more than this library |
+## Streaming
+
+A 20,000-row ordered read with 1 KiB per row produced matching digests.
+Incremental live Zend peaks in bytes were as follows.
+
+| Environment | Buffered | Direct cursor | Translated cursor |
+|---|---:|---:|---:|
+| PHP CLI | 30,471,552 | 7,224 | 21,984 |
+| Node PHP-WASM | 30,463,344 | 7,096 | 21,688 |
+
+These peaks measure PHP allocations after fixture setup. They exclude SQLite
+workspace, browser memory and final export storage. The [cursor evaluation](experiments/portable-cursors.md)
+explains where results can still be buffered and what recovery tests covered.
+
+## Earlier comparison with WordPress alone
+
+The earlier sessions used the original name `mysql-shim` and a different harness.
+Each session started on an empty database. Each request opened its own connection.
+The wall clock included PHP class loading through the last result. The application
+captures include installation and setup. They cannot be combined with the query
+timers above.
+
+![Earlier SQL replay under Node PHP-WASM. The following table gives the times.](performance.svg)
+
+| Capture | Requests | Statements | Translator, WASM | Bridge, WASM | Ratio | Translator, CLI | Bridge, CLI | Ratio |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| Moodle 5.3 | 122 | 116,386 | 151.4 s | 24.7 s | 6.1× | 63.3 s | 11.6 s | 5.5× |
+| FacturaScripts 2026.85 | 8 | 94,837 | 49.8 s | 11.5 s | 4.3× | 24.4 s | 4.9 s | 5.0× |
+| Omeka S 4.3 | 271 | 34,157 | 52.0 s | 16.5 s | 3.1× | 26.4 s | 10.0 s | 2.6× |
+
+The translator alone refused 10,163 additional statements in FacturaScripts,
+1,853 in Omeka S and 271 in Moodle. It also skipped column-name retrieval. The
+ratios describe these specific replays with different behavior. Text sorting took
+longer with the bridge, which ordered `Álava` before `Burgos` in this example.
+
+<details>
+<summary>Each kind of statement, and how it was measured</summary>
+
+| Statement | Translator, WASM | Bridge, WASM | Ratio | Translator, CLI | Bridge, CLI | Ratio |
 |---|--:|--:|--:|--:|--:|--:|
-| Moodle 5.3 | 116,386 in 122 | 32.1 s | 170.7 s | 14.1 s | 70.3 s | 271 |
-| FacturaScripts 2026.85 | 94,837 in 8 | 13.8 s | 65.4 s | 5.6 s | 30.1 s | 10,163 |
-| Omeka S 4.3 | 34,157 in 271 | 21.7 s | 56.7 s | 11.8 s | 28.3 s | 1,853 |
+| information_schema.columns | 1.3 ms | 23 µs | 57× | 504 µs | 4 µs | 126× |
+| SELECT with a join | 1.1 ms | 45 µs | 24× | 428 µs | 13 µs | 32× |
+| SELECT by primary key | 856 µs | 37 µs | 23× | 322 µs | 8 µs | 39× |
+| INSERT of 500 rows | 91.9 ms | 4.3 ms | 21× | 37.5 ms | 1.2 ms | 30× |
+| UPDATE by primary key | 670 µs | 37 µs | 18× | 256 µs | 12 µs | 20× |
+| INSERT of one row | 614 µs | 55 µs | 11× | 237 µs | 25 µs | 9.5× |
+| SELECT by a text, sorted | 1.5 ms | 147 µs | 10× | 570 µs | 33 µs | 17× |
+| DELETE by primary key | 219 µs | 34 µs | 6.4× | 88 µs | 13 µs | 7.0× |
+| INSERT with a DATETIME | 471 µs | 125 µs | 3.8× | 184 µs | 47 µs | 3.9× |
+| GROUP BY of 5,000 rows | 3.0 ms | 1.8 ms | 1.7× | 942 µs | 457 µs | 2.1× |
+| CREATE TABLE | 1.4 ms | 1.0 ms | 1.3× | 558 µs | 423 µs | 1.3× |
+| SELECT of 10,000 rows | 3.7 ms | 3.3 ms | 1.1× | 1.6 ms | 1.4 ms | 1.1× |
+| ORDER BY of 20,000 numbers | 3.6 ms | 3.3 ms | 1.1× | 870 µs | 680 µs | 1.3× |
+| ALTER TABLE | 1.9 ms | 2.0 ms | 1.0× | 673 µs | 701 µs | 1.0× |
+| ORDER BY of 20,000 texts | 3.8 ms | 9.9 ms | 0.4× | 878 µs | 3.5 ms | 0.3× |
 
-A statement that is refused is quick, so the translator alone looks faster here than it is. PHP-WASM is
-PHP 8.3 in `@php-wasm/node`, with OPcache, the median of two rounds. Native is PHP 8.4 CLI without OPcache,
-the median of three.
+Medians used nine rounds for individual statements and three for whole sessions.
+Runs alternated order on an Apple M4 with the same journal settings, each in a
+fresh process or runtime. PHP-WASM used PHP 8.3, SQLite 3.51 and an OPcache file
+cache in Node. CLI used PHP 8.4 with SQLite 3.55 and no OPcache. Repeated metadata
+lookups used the schema cache. The translator version was 3.2.1.
 
-The sessions are not in the repository, so this table cannot be repeated from here.
-[`tests/workload/instrument.php`](../tests/workload/instrument.php) records others.
+See [statement timings](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/bench.php),
+[session runner](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/sessions.php),
+[instrumentation](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/instrument.php)
+and [Node runner](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/bench.mjs).
+Original application traces remain private.
 
-## Each kind of statement
-
-Simple statements gain the most, because parsing them takes longer than running them. Reading many rows
-takes the same.
-
-| Statement | Translator, WASM | This library, WASM | | Translator, native | This library, native | |
-|---|--:|--:|--:|--:|--:|--:|
-| information_schema.columns | 1.5 ms | 24 µs | 64× | 505 µs | 4 µs | 126× |
-| INSERT of 500 rows | 109.7 ms | 4.5 ms | 24× | 37.4 ms | 1.3 ms | 30× |
-| SELECT by primary key | 981 µs | 57 µs | 17× | 321 µs | 14 µs | 23× |
-| UPDATE by primary key | 765 µs | 63 µs | 12× | 257 µs | 20 µs | 13× |
-| SELECT with a join | 1.3 ms | 109 µs | 12× | 432 µs | 29 µs | 15× |
-| SELECT by a text, sorted | 1.7 ms | 167 µs | 10× | 573 µs | 35 µs | 16× |
-| INSERT of one row | 696 µs | 82 µs | 8.5× | 239 µs | 33 µs | 7.3× |
-| DELETE by primary key | 254 µs | 54 µs | 4.7× | 88 µs | 19 µs | 4.7× |
-| INSERT with a DATETIME | 530 µs | 132 µs | 4.0× | 185 µs | 45 µs | 4.1× |
-| GROUP BY of 5,000 rows | 3.2 ms | 1.8 ms | 1.8× | 947 µs | 463 µs | 2.0× |
-| CREATE TABLE | 1.5 ms | 1.1 ms | 1.4× | 557 µs | 400 µs | 1.4× |
-| SELECT of 10,000 rows | 3.8 ms | 3.2 ms | 1.2× | 1.6 ms | 1.5 ms | 1.1× |
-| ORDER BY of 20,000 numbers | 3.7 ms | 3.5 ms | 1.1× | 862 µs | 699 µs | 1.2× |
-| ALTER TABLE | 2.0 ms | 2.0 ms | 1.0× | 673 µs | 672 µs | 1.0× |
-| ORDER BY of 20,000 texts | 3.8 ms | 10.1 ms | 0.4× | 881 µs | 3.6 ms | 0.2× |
-
-The median of nine rounds, each in a new process or PHP instance, with the order changed between
-rounds and the same SQLite journal for both. The translator is its release 3.2.1. WASM is PHP
-8.3 with SQLite 3.51 in `@php-wasm/node`, not in a browser. Native is PHP 8.4 CLI with SQLite
-3.55, without opcache. Both on an Apple M4. The answers about the last tables that were asked for
-are remembered until a table changes: that is why `information_schema.columns` is so fast here.
-
-To repeat it: [`tests/workload/bench.php`](../tests/workload/bench.php), and
-[`bench.mjs`](../tests/workload/bench.mjs) for PHP-WASM.
-
-## Where it is slower
-
-- **`ORDER BY` a text** and **`LIKE '%x%'`** ignore the accents, as MySQL does, and PHP looks at each text
-  for that. With 20,000 and 5,000 rows they take 2.5 and 4.3 times as long as in the translator alone
-  (PHP-WASM), which puts `Álvaro` after `Zamora` and does not find `canción` with `cancion`.
-- **`DROP TABLE`** takes 0.5 ms instead of 0.2, because it also forgets the names of the constraints.
-- **PDO on SQLite**, without a translation, answers a `SELECT` by primary key in 15 µs in PHP-WASM, and this
-  library in 57.
-
-## Limits
-
-One computer. PHP-WASM ran in Node and not in a browser.
+</details>

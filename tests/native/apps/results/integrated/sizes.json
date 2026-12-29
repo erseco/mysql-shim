@@ -1,0 +1,442 @@
+[
+  {
+    "app": "facturascripts",
+    "release": "2026.85",
+    "label": "main",
+    "core_zstd": 5048210,
+    "totals": {
+      "bytes": 26857148,
+      "gzip9": 12815502,
+      "brotli6": 11230760
+    }
+  },
+  {
+    "app": "facturascripts",
+    "release": "2026.85",
+    "label": "mysqlnd",
+    "core_zstd": 5048210,
+    "totals": {
+      "bytes": 27128974,
+      "gzip9": 12906023,
+      "brotli6": 11312954
+    }
+  },
+  {
+    "app": "facturascripts",
+    "release": "2026.85",
+    "label": "expressions",
+    "core_zstd": 5035424,
+    "totals": {
+      "bytes": 26844362,
+      "gzip9": 12802716,
+      "brotli6": 11217974
+    }
+  },
+  {
+    "app": "facturascripts",
+    "release": "2026.85",
+    "label": "expr-mysqlnd",
+    "core_zstd": 5035424,
+    "totals": {
+      "bytes": 27116188,
+      "gzip9": 12893237,
+      "brotli6": 11300168
+    }
+  },
+  {
+    "app": "facturascripts",
+    "release": "2026.85",
+    "label": "hybrid",
+    "core_zstd": 5035241,
+    "totals": {
+      "bytes": 26858211,
+      "gzip9": 12809212,
+      "brotli6": 11224201
+    }
+  },
+  {
+    "app": "facturascripts",
+    "release": "2026.85",
+    "label": "compact",
+    "core_zstd": 5036012,
+    "totals": {
+      "bytes": 26870853,
+      "gzip9": 12814557,
+      "brotli6": 11229205
+    }
+  },
+  {
+    "app": "facturascripts",
+    "release": "2026.85",
+    "label": "combined",
+    "core_zstd": 5036012,
+    "totals": {
+      "bytes": 27142657,
+      "gzip9": 12905040,
+      "brotli6": 11311357
+    }
+  },
+  {
+    "app": "facturascripts",
+    "release": "2026.85",
+    "label": "portable-guard",
+    "core_zstd": 5049235,
+    "totals": {
+      "bytes": 26858173,
+      "gzip9": 12816527,
+      "brotli6": 11231785
+    }
+  },
+  {
+    "app": "facturascripts",
+    "release": "2026.85",
+    "label": "native-cursor",
+    "core_zstd": 5041001,
+    "totals": {
+      "bytes": 27124285,
+      "gzip9": 12899673,
+      "brotli6": 11306657
+    }
+  },
+  {
+    "app": "facturascripts",
+    "release": "2026.85",
+    "label": "p33",
+    "core_zstd": 5026521,
+    "totals": {
+      "bytes": 26835459,
+      "gzip9": 12793813,
+      "brotli6": 11209071
+    }
+  },
+  {
+    "app": "omeka-s",
+    "release": "4.3.0",
+    "label": "main",
+    "core_zstd": 9985673,
+    "totals": {
+      "bytes": 37431624,
+      "gzip9": 19303414,
+      "brotli6": 17529729
+    }
+  },
+  {
+    "app": "omeka-s",
+    "release": "4.3.0",
+    "label": "mysqlnd",
+    "core_zstd": 9985673,
+    "totals": {
+      "bytes": 37608986,
+      "gzip9": 19371623,
+      "brotli6": 17591801
+    }
+  },
+  {
+    "app": "omeka-s",
+    "release": "4.3.0",
+    "label": "expressions",
+    "core_zstd": 9985151,
+    "totals": {
+      "bytes": 37431102,
+      "gzip9": 19302892,
+      "brotli6": 17529207
+    }
+  },
+  {
+    "app": "omeka-s",
+    "release": "4.3.0",
+    "label": "expr-mysqlnd",
+    "core_zstd": 9985151,
+    "totals": {
+      "bytes": 37608464,
+      "gzip9": 19371101,
+      "brotli6": 17591279
+    }
+  },
+  {
+    "app": "omeka-s",
+    "release": "4.3.0",
+    "label": "hybrid",
+    "core_zstd": 9985654,
+    "totals": {
+      "bytes": 37445637,
+      "gzip9": 19310086,
+      "brotli6": 17536126
+    }
+  },
+  {
+    "app": "omeka-s",
+    "release": "4.3.0",
+    "label": "compact",
+    "core_zstd": 9985627,
+    "totals": {
+      "bytes": 37457481,
+      "gzip9": 19314633,
+      "brotli6": 17540332
+    }
+  },
+  {
+    "app": "omeka-s",
+    "release": "4.3.0",
+    "label": "combined",
+    "core_zstd": 9985627,
+    "totals": {
+      "bytes": 37634821,
+      "gzip9": 19382792,
+      "brotli6": 17602354
+    }
+  },
+  {
+    "app": "omeka-s",
+    "release": "4.3.0",
+    "label": "portable-guard",
+    "core_zstd": 9986832,
+    "totals": {
+      "bytes": 37432783,
+      "gzip9": 19304573,
+      "brotli6": 17530888
+    }
+  },
+  {
+    "app": "omeka-s",
+    "release": "4.3.0",
+    "label": "native-cursor",
+    "core_zstd": 9985699,
+    "totals": {
+      "bytes": 37611532,
+      "gzip9": 19372517,
+      "brotli6": 17592703
+    }
+  },
+  {
+    "app": "omeka-s",
+    "release": "4.3.0",
+    "label": "p33",
+    "core_zstd": 9982581,
+    "totals": {
+      "bytes": 37428532,
+      "gzip9": 19300322,
+      "brotli6": 17526637
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "5.3.2+ (Build: 20261215)",
+    "label": "main",
+    "core_zstd": 57274793,
+    "totals": {
+      "bytes": 84868285,
+      "gzip9": 66628372,
+      "brotli6": 64849556
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "5.3.2+ (Build: 20261215)",
+    "label": "mysqlnd",
+    "core_zstd": 57274793,
+    "totals": {
+      "bytes": 85145796,
+      "gzip9": 66719258,
+      "brotli6": 64931977
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "5.3.2+ (Build: 20261215)",
+    "label": "expressions",
+    "core_zstd": 57277340,
+    "totals": {
+      "bytes": 84870832,
+      "gzip9": 66630919,
+      "brotli6": 64852103
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "5.3.2+ (Build: 20261215)",
+    "label": "expr-mysqlnd",
+    "core_zstd": 57277340,
+    "totals": {
+      "bytes": 85148343,
+      "gzip9": 66721805,
+      "brotli6": 64934524
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "5.3.2+ (Build: 20261215)",
+    "label": "hybrid",
+    "core_zstd": 57277476,
+    "totals": {
+      "bytes": 84885125,
+      "gzip9": 66637743,
+      "brotli6": 64858654
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "5.3.2+ (Build: 20261215)",
+    "label": "compact",
+    "core_zstd": 57272837,
+    "totals": {
+      "bytes": 84892357,
+      "gzip9": 66637678,
+      "brotli6": 64858248
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "5.3.2+ (Build: 20261215)",
+    "label": "combined",
+    "core_zstd": 57272837,
+    "totals": {
+      "bytes": 85169824,
+      "gzip9": 66728521,
+      "brotli6": 64940624
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "5.3.2+ (Build: 20261215)",
+    "label": "portable-guard",
+    "core_zstd": 57275334,
+    "totals": {
+      "bytes": 84868826,
+      "gzip9": 66628913,
+      "brotli6": 64850097
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "5.3.2+ (Build: 20261215)",
+    "label": "native-cursor",
+    "core_zstd": 57274180,
+    "totals": {
+      "bytes": 85149069,
+      "gzip9": 66719552,
+      "brotli6": 64932237
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "5.3.2+ (Build: 20261215)",
+    "label": "p33",
+    "core_zstd": 57269198,
+    "totals": {
+      "bytes": 84862690,
+      "gzip9": 66622777,
+      "brotli6": 64843961
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "4.5.17+ (Build: 20261215)",
+    "label": "main",
+    "core_zstd": 37205461,
+    "totals": {
+      "bytes": 64798953,
+      "gzip9": 46559040,
+      "brotli6": 44780224
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "4.5.17+ (Build: 20261215)",
+    "label": "mysqlnd",
+    "core_zstd": 37205461,
+    "totals": {
+      "bytes": 65076464,
+      "gzip9": 46649926,
+      "brotli6": 44862645
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "4.5.17+ (Build: 20261215)",
+    "label": "expressions",
+    "core_zstd": 37203545,
+    "totals": {
+      "bytes": 64797037,
+      "gzip9": 46557124,
+      "brotli6": 44778308
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "4.5.17+ (Build: 20261215)",
+    "label": "expr-mysqlnd",
+    "core_zstd": 37203545,
+    "totals": {
+      "bytes": 65074548,
+      "gzip9": 46648010,
+      "brotli6": 44860729
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "4.5.17+ (Build: 20261215)",
+    "label": "hybrid",
+    "core_zstd": 37203557,
+    "totals": {
+      "bytes": 64811206,
+      "gzip9": 46563824,
+      "brotli6": 44784735
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "4.5.17+ (Build: 20261215)",
+    "label": "compact",
+    "core_zstd": 37204859,
+    "totals": {
+      "bytes": 64824379,
+      "gzip9": 46569700,
+      "brotli6": 44790270
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "4.5.17+ (Build: 20261215)",
+    "label": "combined",
+    "core_zstd": 37204859,
+    "totals": {
+      "bytes": 65101846,
+      "gzip9": 46660543,
+      "brotli6": 44872646
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "4.5.17+ (Build: 20261215)",
+    "label": "portable-guard",
+    "core_zstd": 37204852,
+    "totals": {
+      "bytes": 64798344,
+      "gzip9": 46558431,
+      "brotli6": 44779615
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "4.5.17+ (Build: 20261215)",
+    "label": "native-cursor",
+    "core_zstd": 37206409,
+    "totals": {
+      "bytes": 65081298,
+      "gzip9": 46651781,
+      "brotli6": 44864466
+    }
+  },
+  {
+    "app": "moodle",
+    "release": "4.5.17+ (Build: 20261215)",
+    "label": "p33",
+    "core_zstd": 37199833,
+    "totals": {
+      "bytes": 64793325,
+      "gzip9": 46553412,
+      "brotli6": 44774596
+    }
+  }
+]

@@ -16,5 +16,11 @@ fi
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 mkdir -p "$1"
+if [ "$(cd "$1" && pwd -P)" = "$(cd "$ROOT" && pwd -P)" ]; then
+  echo "Choose a target other than the library root." >&2
+  exit 2
+fi
 rm -rf "$1/src" "$1/translator"
 cp -R "$ROOT/src" "$ROOT/translator" "$ROOT/autoload.php" "$ROOT/LICENSE" "$1/"
+# The Playgrounds expect the standalone notices at this path.
+cp "$ROOT/THIRD-PARTY-NOTICES.txt" "$1/README.txt"
