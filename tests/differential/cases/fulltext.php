@@ -68,6 +68,8 @@ return [
                 '+(apple -banana)', 'apple (+banana)', '+apple (+banana)', '(apple ~banana)', '(apple) ~(banana)', '>(apple banana) orange', '<(apple banana) orange',
                 '+(>apple <kiwi) banana', 'apple -(banana orange)', '-(banana) apple', '+()', '()', '(()) apple', '+(zzz) apple', '+(apple) +(zzz) +(banana)', '~(apple) apple',
                 '(-apple) apple', '+(>(apple) <(kiwi))', 'apple(banana)', '+(apple +(banana -(cherry)))',
+                // A word of digits is a word like any other.
+                '(2024) apple', '+(123 apple) -(banana)', '+(2024 привет) >(123)',
             ]),
         ],
     ],
