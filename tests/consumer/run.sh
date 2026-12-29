@@ -21,7 +21,9 @@ unset COMPOSER COMPOSER_VENDOR_DIR COMPOSER_BIN_DIR COMPOSER_AUTH COMPOSER_ROOT_
 # In a container the checkout may belong to another user.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$ROOT" COMPOSER_ALLOW_SUPERUSER=1
 
-WORK=$(CDPATH= cd -- "$(mktemp -d "${TMPDIR:-/tmp}/consumer.XXXXXX")" && pwd -P)
+# In two steps: without a directory, `cd ""` stays here, and the trap would delete it.
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/consumer.XXXXXX")
+WORK=$(CDPATH= cd -- "$WORK" && pwd -P)
 if [ -z "${KEEP:-}" ]; then
   trap 'chmod -R u+w "$WORK"; rm -rf "$WORK"' EXIT
 else
