@@ -40,7 +40,7 @@ From      https://github.com/WordPress/sqlite-database-integration, release v$VE
           plugin-sqlite-database-integration.zip (SHA-256
           $SHA256).
 Authors   The WordPress contributors.
-Changes   Made by erseco for https://github.com/erseco/mysql-shim, and listed there in
+Changes   Made by erseco for https://github.com/erseco/mysql-sqlite-bridge, and listed there in
           bin/patch-translator.php and bin/translator-speed.diff. Each changed file says so in its
           first lines. Some changes come from WordPress pull requests by noruzzamans
           (commit d93b8de) and zeeshansardar08 (commit a2e4edb).

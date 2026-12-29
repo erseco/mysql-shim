@@ -42,7 +42,7 @@ const counters = instrumentation.match(/\$samples = '[\s\S]*?unlink\(\$samples\)
 const evidence = [
   moodle ? "$sqlite = (fn() => $this->pdb)->call($DB);" : "$sqlite = $wrapped;",
   moodle ? "$driver = get_class($DB);" : "$driver = get_class($connection->getDriver());",
-  "if ($library !== null || extension_loaded('mysql_sqlite_bridge') || class_exists(MysqlShim\\Engine::class, false)",
+  "if ($library !== null || extension_loaded('mysql_sqlite_bridge') || class_exists(MysqlSqliteBridge\\Engine::class, false)",
   "    || !$sqlite instanceof PDO || $sqlite->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'sqlite'",
   "    || $driver !== '" + driver + "') {",
   "    throw new RuntimeException('Unexpected application SQLite connection');",

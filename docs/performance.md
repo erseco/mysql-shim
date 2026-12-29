@@ -2,7 +2,7 @@
 
 ## Controlled Playground measurements
 
-The [controlled report](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/native/apps/CONTROLLED.md)
+The [controlled report](https://github.com/erseco/mysql-sqlite-bridge/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/native/apps/CONTROLLED.md)
 includes versions, input revisions, raw observations and reproduction commands.
 P1 was the portable engine before #41. P2 added the literal fast path.
 Each workflow comparison used 32 matched Chromium rounds. Each SQL time below
@@ -83,10 +83,10 @@ fresh process or runtime. PHP-WASM used PHP 8.3, SQLite 3.51 and an OPcache file
 cache in Node. CLI used PHP 8.4 with SQLite 3.55 and no OPcache. Repeated metadata
 lookups used the schema cache. The translator version was 3.2.1.
 
-See [statement timings](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/bench.php),
-[session runner](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/sessions.php),
-[instrumentation](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/instrument.php)
-and [Node runner](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/bench.mjs).
+See [statement timings](https://github.com/erseco/mysql-sqlite-bridge/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/bench.php),
+[session runner](https://github.com/erseco/mysql-sqlite-bridge/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/sessions.php),
+[instrumentation](https://github.com/erseco/mysql-sqlite-bridge/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/instrument.php)
+and [Node runner](https://github.com/erseco/mysql-sqlite-bridge/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/workload/bench.mjs).
 Original application traces remain private.
 
 </details>

@@ -16,8 +16,8 @@ $project = (string) realpath($project);
 $already = get_included_files(); // This file, and what PHP-WASM puts before it.
 require $project . '/vendor/autoload.php';
 
-use MysqlShim\Engine;
-use MysqlShim\QueryException;
+use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\QueryException;
 
 $checks = 0;
 $same = static function (mixed $expected, mixed $actual, string $what) use (&$checks): void {
@@ -105,12 +105,12 @@ foreach (['SELECT * FROM missing' => 1146, "INSERT INTO parent (name) VALUES ('a
     }
 }
 
-$mysqli = new MysqlShim\Mysqli\Connection($engine, '8.4.0');
+$mysqli = new MysqlSqliteBridge\Mysqli\Connection($engine, '8.4.0');
 $same(['name' => 'ANA'], $mysqli->query('SELECT name FROM parent WHERE id = 2')->fetch_assoc(), 'the mysqli adapter');
 
 $same($doctrine, class_exists(Doctrine\DBAL\DriverManager::class), 'whether Doctrine is installed');
 if ($doctrine) {
-    $connection = Doctrine\DBAL\DriverManager::getConnection(['driverClass' => MysqlShim\Doctrine\Dbal2\Driver::class, 'path' => $file, 'dbname' => 'app']);
+    $connection = Doctrine\DBAL\DriverManager::getConnection(['driverClass' => MysqlSqliteBridge\Doctrine\Dbal2\Driver::class, 'path' => $file, 'dbname' => 'app']);
     $same('ANA', $connection->fetchOne('SELECT name FROM parent WHERE id = ?', [2]), 'the Doctrine driver');
     $same(true, $connection->getSchemaManager()->tablesExist(['parent', 'child']), 'the schema manager of Doctrine');
     $connection->beginTransaction();

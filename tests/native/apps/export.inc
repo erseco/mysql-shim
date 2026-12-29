@@ -23,9 +23,9 @@ if (($_POST['mapping'] ?? '') === 'export') {
         $facts['finished'] = true;
         // The separate mysqlnd cursor experiment counts pulls. For the
         // one-row fixture require at least the row and end-of-stream.
-        if (class_exists(\MysqlShim\Tests\Mysqlnd\Session::class, false)
-            && property_exists(\MysqlShim\Tests\Mysqlnd\Session::class, 'pulls')) {
-            $facts['finished'] = \MysqlShim\Tests\Mysqlnd\Session::$pulls >= 2;
+        if (class_exists(\MysqlSqliteBridge\Tests\Mysqlnd\Session::class, false)
+            && property_exists(\MysqlSqliteBridge\Tests\Mysqlnd\Session::class, 'pulls')) {
+            $facts['finished'] = \MysqlSqliteBridge\Tests\Mysqlnd\Session::$pulls >= 2;
         }
         /* LARGE_TABLE */
     } catch (Throwable $error) {

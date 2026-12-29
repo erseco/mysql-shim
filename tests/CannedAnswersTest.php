@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Tests;
+namespace MysqlSqliteBridge\Tests;
 
-use MysqlShim\CannedAnswers;
-use MysqlShim\Result;
-use MysqlShim\SqlScanner;
+use MysqlSqliteBridge\CannedAnswers;
+use MysqlSqliteBridge\Result;
+use MysqlSqliteBridge\SqlScanner;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 

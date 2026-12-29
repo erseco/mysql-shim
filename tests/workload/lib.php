@@ -15,7 +15,7 @@ function open_version(string $mode, string $copy, string $file, string $database
 {
     if ($mode === 'lib') {
         require $copy . '/autoload.php';
-        $engine = MysqlShim\Engine::open($file, ['database' => $database, 'mysql_version' => 80400, 'pragmas' => ['journal_mode = WAL', 'synchronous = NORMAL']]);
+        $engine = MysqlSqliteBridge\Engine::open($file, ['database' => $database, 'mysql_version' => 80400, 'pragmas' => ['journal_mode = WAL', 'synchronous = NORMAL']]);
 
         return static fn (string $statement): array => $engine->query($statement)->rows;
     }

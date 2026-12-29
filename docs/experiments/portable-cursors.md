@@ -2,7 +2,7 @@
 
 ## Decision and scope
 
-Keep the existing buffered API as the default. Use one forward-only cursor for a consumer that explicitly requests incremental reads. The portable path adds 245 net lines under `src/` over [main with #51 and #49](https://github.com/erseco/mysql-shim/commit/9e9e8b2eb21dbd1fb4ca0107e0b7ffa6b2bae181). It needs PDO SQLite and the existing translator. It adds no native module, PHP ABI dependency or translator patch.
+Keep the existing buffered API as the default. Use one forward-only cursor for a consumer that explicitly requests incremental reads. The portable path adds 245 net lines under `src/` over [main with #51 and #49](https://github.com/erseco/mysql-sqlite-bridge/commit/9e9e8b2eb21dbd1fb4ca0107e0b7ffa6b2bae181). It needs PDO SQLite and the existing translator. It adds no native module, PHP ABI dependency or translator patch.
 
 ```php
 $cursor = $engine->cursor($sql);
@@ -28,7 +28,7 @@ try {
 
 ## Correctness
 
-The [initial parity check](https://github.com/erseco/mysql-shim/commit/0fe6ebcf39f651e34b1922416eadb532dd401e97) and the regression run after guarding translated cursors used the pinned WordPress 3.2.1 translator. Each route executed the same 1,964 reference statements on a buffered database and a separate disposable database using cursors for SELECT. The comparison includes column names, computed flags, typed rows, writes and errors.
+The [initial parity check](https://github.com/erseco/mysql-sqlite-bridge/commit/0fe6ebcf39f651e34b1922416eadb532dd401e97) and the regression run after guarding translated cursors used the pinned WordPress 3.2.1 translator. Each route executed the same 1,964 reference statements on a buffered database and a separate disposable database using cursors for SELECT. The comparison includes column names, computed flags, typed rows, writes and errors.
 
 | Route | Direct reads | Translated reads | Matching SELECT errors | Explicitly unsupported | Differences among supported queries |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -45,11 +45,11 @@ VERIFY=1 PASSES=2 node tests/stream/matrix.mjs cli .cache/cursor 513 128
 VERIFY=1 PASSES=2 node tests/stream/matrix.mjs 8.3 .cache/cursor 513 128
 ```
 
-Verification mode checks row counts, order, exact typed SHA-256 digests, direct and translated statement counts and the selected module. It omits performance results. The CLI and Node runs with [#44](https://github.com/erseco/mysql-shim/commit/78478f9f29af769af458deb4254a974ed02e0e92) included eight modes and produced one matching digest for all 32 exports. The [controlled measurements](https://github.com/erseco/mysql-shim/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/native/apps/CONTROLLED.md#streaming-and-exports) include a ninth mode delegating to the portable cursor.
+Verification mode checks row counts, order, exact typed SHA-256 digests, direct and translated statement counts and the selected module. It omits performance results. The CLI and Node runs with [#44](https://github.com/erseco/mysql-sqlite-bridge/commit/78478f9f29af769af458deb4254a974ed02e0e92) included eight modes and produced one matching digest for all 32 exports. The [controlled measurements](https://github.com/erseco/mysql-sqlite-bridge/blob/2435cd690948930dbcdf578c4555b49572e46ce5/tests/native/apps/CONTROLLED.md#streaming-and-exports) include a ninth mode delegating to the portable cursor.
 
 ### File-backed read under a PHP memory limit
 
-The [cursor implementation](https://github.com/erseco/mysql-shim/commit/4b99873d077ac43246cf7aedcfeed07687918b3b) read 100,000 rows of 1 KiB each with `memory_limit=32M` on PHP 8.4.29 CLI and SQLite 3.55.0. Direct and translated cursors, PDO SQLite and #44's unbuffered PDO MySQL all produced the same ordered SHA-256 digest, `707bfd02baf156978050a0e124e223a9ff8f8f6948bfa9fe9179e20ee6f3bfb0`. The plugin reported 100,001 pulls including EOF. The test keeps SQLite data in a disposable file and consumes each row without retaining previous rows.
+The [cursor implementation](https://github.com/erseco/mysql-sqlite-bridge/commit/4b99873d077ac43246cf7aedcfeed07687918b3b) read 100,000 rows of 1 KiB each with `memory_limit=32M` on PHP 8.4.29 CLI and SQLite 3.55.0. Direct and translated cursors, PDO SQLite and #44's unbuffered PDO MySQL all produced the same ordered SHA-256 digest, `707bfd02baf156978050a0e124e223a9ff8f8f6948bfa9fe9179e20ee6f3bfb0`. The plugin reported 100,001 pulls including EOF. The test keeps SQLite data in a disposable file and consumes each row without retaining previous rows.
 
 ```sh
 for mode in pdo cursor translated; do
@@ -62,7 +62,7 @@ VERIFY=1 ON_DISK=1 php -d opcache.enable_cli=0 -d memory_limit=32M \
   tests/stream/bench.php .cache/mysqlnd mysqlnd 100000 1024 1 "$n/Session.php"
 ```
 
-In a separate disposable child reading the same fixture, the [buffered baseline](https://github.com/erseco/mysql-shim/blob/5206cc70f68469a26dfb3e27e752ac932615236f/src/Result.php#L65) failed inside `fetchAll()`. With the same 32 MiB configuration PHP reported a hard memory limit of 67,108,864 bytes (64 MiB) and exited with status 137. This negative control is excluded from CI. The successful reads establish completion under the configured PHP limit. They give no exact peak, throughput or bound on native allocations.
+In a separate disposable child reading the same fixture, the [buffered baseline](https://github.com/erseco/mysql-sqlite-bridge/blob/5206cc70f68469a26dfb3e27e752ac932615236f/src/Result.php#L65) failed inside `fetchAll()`. With the same 32 MiB configuration PHP reported a hard memory limit of 67,108,864 bytes (64 MiB) and exited with status 137. This negative control is excluded from CI. The successful reads establish completion under the configured PHP limit. They give no exact peak, throughput or bound on native allocations.
 
 ### The same limit in stock PHP-WASM
 
@@ -70,7 +70,7 @@ The Node runtime (PHP 8.3.37, SQLite 3.51.0) kept the synthetic database
 in SQLite's own memory. With PHP's `memory_limit` verified inside the guest
 at 32 MiB, each of these readers returned the same ordered digest as the
 CLI fixture twice on one connection. Both the original #44 session and
-[the session using the PHP cursor](https://github.com/erseco/mysql-shim/pull/50)
+[the session using the PHP cursor](https://github.com/erseco/mysql-sqlite-bridge/pull/50)
 recorded 100,001 native pulls per pass. The latter uses #46's unpatched
 distribution with the adapted session and the same #44 binary.
 
@@ -100,7 +100,7 @@ PASSES=3 node tests/stream/matrix.mjs 8.3 .cache/cursor 20000 1024 10 > .cache/w
 
 `MODES` can restrict the default list of `buffered,cursor,generator,batch,translated,pdo`. The batch consumes up to 64 rows from the same cursor. The generator is the cursor's iterator. Every arm consumes the same `SELECT *` over a disposable in-memory table in a single pass and hashes each serialized row. The harness asserts increasing integer IDs because the #44 query shape does not allow an ORDER BY. A warm-up loads metadata before the measured export. Both runtimes disable OPcache for the comparison.
 
-To reproduce #44, use a PHP build with mysqlnd, mysqli and pdo_mysql and an isolated checkout of [the updated experiment](https://github.com/erseco/mysql-shim/commit/78478f9f29af769af458deb4254a974ed02e0e92) at `$LAB`. Point `$BASELINE` at the integrated baseline installation. The copy and module targets must be fresh. The stock Node 8.3 runtime in the pinned package already provides the MySQL frontend modules. Pass only the JSPI bridge manifest from the [experimental WASM build](https://github.com/erseco/mysql-shim/tree/a105b334103f286edee524b2c45f7c340082c470/tests/native/mysqlnd-wasm) with #44's plugin.
+To reproduce #44, use a PHP build with mysqlnd, mysqli and pdo_mysql and an isolated checkout of [the updated experiment](https://github.com/erseco/mysql-sqlite-bridge/commit/78478f9f29af769af458deb4254a974ed02e0e92) at `$LAB`. Point `$BASELINE` at the integrated baseline installation. The copy and module targets must be fresh. The stock Node 8.3 runtime in the pinned package already provides the MySQL frontend modules. Pass only the JSPI bridge manifest from the [experimental WASM build](https://github.com/erseco/mysql-sqlite-bridge/tree/a105b334103f286edee524b2c45f7c340082c470/tests/native/mysqlnd-wasm) with #44's plugin.
 
 ```sh
 n="$LAB/tests/native/mysqlnd"

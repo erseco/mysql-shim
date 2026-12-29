@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim;
+namespace MysqlSqliteBridge;
 
 /**
  * Decides whether a MySQL statement means the same thing to SQLite as it is.

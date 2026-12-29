@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 use EasyAdmin\Job\DatabaseBackup;
-use MysqlShim\Doctrine\Dbal2\Connection;
-use MysqlShim\SqlScanner;
+use MysqlSqliteBridge\Doctrine\Dbal2\Connection;
+use MysqlSqliteBridge\SqlScanner;
 use Omeka\Entity\Job;
 use Omeka\Installation\Task\AddDefaultSettingsTask;
 use Omeka\Installation\Task\CreateFirstUserTask;
@@ -19,7 +19,7 @@ $work = realpath($work);
 $root = $work . '/omeka-s';
 $path = $work . (in_array($phase, ['restore', 'reopen'], true) ? '/restored.sqlite' : '/source.sqlite');
 file_put_contents($root . '/config/database.ini', "user=\"\"\npassword=\"\"\ndbname=\"omeka\"\nhost=\"bridge.invalid\"\n"
-    . "driverClass=\"MysqlShim\\Doctrine\\Dbal2\\Driver\"\npath=\"$path\"\ndriverOptions.mysql_version=80400\n");
+    . "driverClass=\"MysqlSqliteBridge\\Doctrine\\Dbal2\\Driver\"\npath=\"$path\"\ndriverOptions.mysql_version=80400\n");
 require $dist . '/autoload.php';
 require $root . '/bootstrap.php';
 

@@ -1,5 +1,5 @@
 <?php
-// Changed by the authors of mysql-shim on 2026-12-28. See README.txt.
+// Changed by the authors of MySQL SQLite Bridge on 2026-12-29. See README.txt.
 
 /**
  * SQLite information schema builder for MySQL.
@@ -851,7 +851,7 @@ class WP_SQLite_Information_Schema_Builder {
 					'table_name'   => $table_name,
 				)
 			);
-			// mysql-shim: drop-table-constraints.
+			// mysql-sqlite-bridge: drop-table-constraints.
 			$this->connection->query(
 				sprintf(
 					'DELETE FROM %s WHERE CONSTRAINT_SCHEMA = ? AND CONSTRAINT_NAME IN ('
@@ -1722,7 +1722,7 @@ class WP_SQLite_Information_Schema_Builder {
 		$comment  = $this->get_column_comment( $node );
 
 		list ( $charset, $collation )        = $this->get_column_charset_and_collation( $node, $data_type );
-		// mysql-shim: column-default-collation.
+		// mysql-sqlite-bridge: column-default-collation.
 		if ( null !== $collation && null === $node->get_first_descendant_node( 'collationName' ) && null === $node->get_first_descendant_node( 'charsetWithOptBinary' ) ) {
 			foreach ( $this->temporary_information_schema_exists ? array( true, false ) : array( false ) as $is_temporary ) {
 				$table_collation = $this->connection->query(
@@ -2182,7 +2182,7 @@ class WP_SQLite_Information_Schema_Builder {
 					SELECT
 						CASE
 							WHEN MAX(s.index_name = 'PRIMARY') THEN 'PRI'
-							-- mysql-shim: column-key.
+							-- mysql-sqlite-bridge: column-key.
 							WHEN MAX(s.non_unique = 0 AND s.seq_in_index = 1 AND NOT EXISTS (
 								SELECT 1 FROM " . $this->connection->quote_identifier( $statistics_table_name ) . " AS o
 								WHERE o.table_schema = s.table_schema AND o.table_name = s.table_name AND o.index_name = s.index_name AND o.seq_in_index = 2
@@ -2251,7 +2251,7 @@ class WP_SQLite_Information_Schema_Builder {
 	 * @return string               The table collation as stored in information schema.
 	 */
 	private function get_table_collation( WP_Parser_Node $node ): string {
-		// mysql-shim: table-collation.
+		// mysql-sqlite-bridge: table-collation.
 		$collate_node = null;
 		foreach ( $node->get_descendant_nodes( 'createTableOption' ) as $option ) {
 			$collate_node = $option->get_first_descendant_node( 'collationName' ) ?? $collate_node;

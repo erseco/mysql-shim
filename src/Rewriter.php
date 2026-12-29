@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim;
+namespace MysqlSqliteBridge;
 
 /**
  * Rewrites the few MySQL constructs that neither SQLite nor the translator

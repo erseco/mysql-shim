@@ -1,154 +1,148 @@
 # MySQL SQLite Bridge
 
-[![CI](https://github.com/erseco/mysql-shim/actions/workflows/ci.yml/badge.svg)](https://github.com/erseco/mysql-shim/actions/workflows/ci.yml)
+[![CI](https://github.com/erseco/mysql-sqlite-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/erseco/mysql-sqlite-bridge/actions/workflows/ci.yml)
+[![Packagist](https://img.shields.io/packagist/v/erseco/mysql-sqlite-bridge)](https://packagist.org/packages/erseco/mysql-sqlite-bridge)
+[![PHP 8.1 or later](https://img.shields.io/badge/PHP-%E2%89%A5%208.1-777bb4)](composer.json)
+[![Coverage](https://codecov.io/gh/erseco/mysql-sqlite-bridge/graph/badge.svg)](https://codecov.io/gh/erseco/mysql-sqlite-bridge)
+[![Mutation score: 90% or more](https://img.shields.io/badge/mutation%20score-%E2%89%A5%2090%25-brightgreen)](infection.json5)
+[![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)](LICENSE)
 
-Run MySQL-based PHP applications on SQLite without a MySQL server.
+**Run PHP applications written for MySQL on a SQLite file, fast.** No server, no `mysqli`
+or `pdo_mysql` extension, and no changes in their SQL.
 
-The bridge is written in PHP. It runs compatible statements directly on PDO SQLite
-and delegates other MySQL syntax to a patched WordPress translator on the same connection.
-Use it for local development, tests, demos and single-user browser environments.
+![Time to run all the SQL of a session of Moodle, FacturaScripts and Omeka S in PHP-WASM: Moodle, 24.7 s with MySQL SQLite Bridge and 151.4 s with the WordPress translator alone; FacturaScripts, 11.5 s and 49.8 s; Omeka S, 16.5 s and 52.0 s](docs/performance.svg)
 
-[Moodle](https://github.com/ateeducacion/moodle-playground),
-[Omeka S](https://github.com/ateeducacion/omeka-s-playground) and
-[FacturaScripts](https://github.com/erseco/facturascripts-playground) use these adapters
-in PHP-WASM. [Alpine Omeka S](https://github.com/erseco/alpine-omeka-s) also uses the
-library in its SQLite configuration.
+- ⚡️ **3 to 6 times faster** than translating every statement. What SQLite reads like MySQL goes
+  straight to it: in PHP-WASM, a `SELECT` by primary key takes 37 µs instead of 856.
+  [All the numbers](docs/performance.md), also where it is slower.
+- 🎯 **The answers of MySQL.** Every pull request compares more than 1,300 statements with what MySQL 8.4
+  and MariaDB 11.8 answer: dates, collations, rounding, `ENUM`, insert ids and errors.
+- 🧩 **Fits in what you have.** A `mysqli`-like connection, a Doctrine DBAL 2 driver, or the engine itself.
+- 📦 **Only PHP.** One Composer package with nothing to compile and no other package. The same files run in the
+  command line, in PHP-FPM and in the browser with WebAssembly.
+- 🌊 **Large results in little memory.** A cursor reads 20,000 rows of 1 KiB with 7 KB more of PHP memory,
+  and not 30 MB.
+
+Use it for development, tests, demos and applications of one user.
+It is [not a MySQL server](#known-differences-from-mysql).
+
+## Try it
+
+These run whole applications in your browser, with nothing to install:
+[**Moodle**](https://ateeducacion.github.io/moodle-playground/?db=mysql) ·
+[**Omeka S**](https://ateeducacion.github.io/omeka-s-playground/) ·
+[**FacturaScripts**](https://erseco.github.io/facturascripts-playground/)
 
 ## Installation
 
-Use 64-bit PHP 8.1+ with PDO, PDO SQLite, mbstring and ctype. Use SQLite 3.37+
-or 3.46+ for month-end `DATE_ADD()` behavior.
-
-**Development preview.** The GitHub repository is still `erseco/mysql-shim`.
-The future Composer package `erseco/mysql-sqlite-bridge` is unpublished.
-In a project with a `composer.json`, use a single-branch clone so Composer reads
-the new identity even while the default branch has the old name.
-
 ```sh
-git clone --single-branch --no-tags --branch docs/prepare-rename \
-  https://github.com/erseco/mysql-shim.git ../bridge-preview
-composer config repositories.bridge vcs "$(cd ../bridge-preview && pwd)"
-composer require erseco/mysql-sqlite-bridge:dev-docs/prepare-rename
+composer require erseco/mysql-sqlite-bridge
 ```
 
-Keep the clone available for reinstalls. After publication the planned command
-is `composer require erseco/mysql-sqlite-bridge`. The PHP namespace stays `MysqlShim\`.
+It needs 64-bit PHP 8.1 or later with `pdo_sqlite`, `mbstring` and `ctype`, and SQLite 3.37 or later.
+From 3.46, `DATE_ADD()` also gives the last day of a month as MySQL does.
 
-## Quick start
+Without Composer, each [release](https://github.com/erseco/mysql-sqlite-bridge/releases) has a ZIP with
+everything. Load its `autoload.php`.
+
+## Usage
 
 ```php
-<?php
-require __DIR__ . '/vendor/autoload.php';
+require 'vendor/autoload.php';
 
-$db = MysqlShim\Engine::open(':memory:');
+$db = MysqlSqliteBridge\Engine::open('library.sqlite'); // or ':memory:'
+
 $db->query('CREATE TABLE book (id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(255) NOT NULL)');
 $db->query("INSERT INTO book (title) VALUES ('The Odyssey')");
-$result = $db->query('SELECT id, title FROM book');
-echo $result->rows[0][1]; // The Odyssey
+
+echo $db->query('SELECT title FROM book WHERE id = 1')->rows[0][0]; // The Odyssey
 ```
 
-For persistence, pass a writable file path instead of `:memory:`. The mysqli and
-streaming examples below use this same `$db`.
+An error is a `QueryException` with the `errno` and the `sqlState` of MySQL.
+[Options of `Engine::open()`](docs/how-it-works.md).
 
-## mysqli integration
+### Like mysqli
 
-Pass the adapter where the application accepts a mysqli-like connection.
-It implements a subset of methods and keeps results buffered. It cannot satisfy
-a type hint requiring the native `mysqli` class.
+Give the application this connection where it expects one of `mysqli`:
 
 ```php
-$connection = new MysqlShim\Mysqli\Connection($db, '8.4.0');
-$result = $connection->query('SELECT title FROM book WHERE id = 1');
-if ($result === false) {
-    throw new RuntimeException($connection->error);
-}
+$mysqli = new MysqlSqliteBridge\Mysqli\Connection($db, '8.4.0');
+
+$result = $mysqli->query('SELECT title FROM book WHERE id = 1');
 echo $result->fetch_assoc()['title']; // The Odyssey
 ```
 
-## Doctrine integration
+It has the part of `mysqli` that Moodle and FacturaScripts use. As with reporting off, a statement that
+fails returns `false`, and the reason is in `error`, `errno` and `sqlstate`.
 
-For a separate DBAL 2 project, install `composer require 'doctrine/dbal:^2.13.9'`.
-DBAL 3 and 4 are unsupported. The engine and mysqli adapter work without Doctrine.
+### With Doctrine DBAL 2
 
 ```php
-<?php
-require __DIR__ . '/vendor/autoload.php';
-
 $connection = Doctrine\DBAL\DriverManager::getConnection([
-    'driverClass' => MysqlShim\Doctrine\Dbal2\Driver::class,
-    'path' => ':memory:',
+    'driverClass' => MysqlSqliteBridge\Doctrine\Dbal2\Driver::class,
+    'path' => 'library.sqlite',
     'dbname' => 'library',
 ]);
-echo $connection->fetchOne('SELECT ? AS title', ['The Odyssey']); // The Odyssey
+
+echo $connection->fetchOne('SELECT title FROM book WHERE id = ?', [1]); // The Odyssey
 ```
 
-## Streaming large results
+It needs `doctrine/dbal` 2.13.9 or later. DBAL 3 and 4 do not work with it.
 
-`Engine::query()` buffers rows. Request a forward-only cursor for an eligible
-single `SELECT`. Consume each row as it arrives and close the cursor on early exit.
+### Large results
 
 ```php
-$cursor = $db->cursor('SELECT id, title FROM book ORDER BY id');
-try {
-    foreach ($cursor as [$id, $title]) {
-        echo "$id $title\n";
-    }
-} finally {
-    $cursor->close();
+foreach ($db->cursor('SELECT id, title FROM book ORDER BY id') as [$id, $title]) {
+    echo "$id $title\n";
 }
 ```
 
-DBAL 2 can opt in through the wrapped connection. Seeking, metadata answers and
-multi-statement requests have [specific limits](docs/experiments/portable-cursors.md).
-SQLite may still materialize a sort or temporary table.
+A cursor reads one row at a time, once, from one `SELECT`. [What it cannot read, and how to use it with
+Doctrine](docs/experiments/portable-cursors.md).
 
-## WebAssembly
+### In PHP-WASM
 
-Run `sh bin/build-dist.sh build/bridge` from a checkout. Mount that directory
-in the PHP-WASM filesystem and require its `autoload.php`. Place the database
-on a persistent mount if it must survive a reload. The same PHP source works
-with the stock runtime and needs no custom native module.
+Put the files of the package, or of the ZIP of a release, in the file system of PHP and load
+`autoload.php`. It needs no module of its own.
+
+## Who uses it
+
+| Project | How |
+|---|---|
+| [Moodle Playground](https://github.com/ateeducacion/moodle-playground) | Moodle's own MySQL driver on `Mysqli\Connection`, in the browser |
+| [Omeka S Playground](https://github.com/ateeducacion/omeka-s-playground) | The Doctrine driver, in the browser |
+| [FacturaScripts Playground](https://github.com/erseco/facturascripts-playground) | A `mysqli` class, in the browser |
+| [Alpine Omeka S](https://github.com/erseco/alpine-omeka-s) | The Doctrine driver, for a container without a database service |
 
 ## How it works
 
-The engine scans the SQL, handles metadata, rewrites expressions where needed
-and selects a safe execution path. Both paths share the SQLite transaction.
-See [connection options and query handling](docs/how-it-works.md) and
-[the architecture decision](docs/adr/0003-keep-the-portable-engine.md).
+The engine reads each statement once. It answers by itself what needs no database, such as `@@version`. It
+rewrites the expressions that SQLite evaluates in another way. A `SELECT`, `INSERT`, `UPDATE` or `DELETE`
+that SQLite then reads like MySQL runs directly. The rest, with all the DDL and `information_schema`, goes
+through the [WordPress MySQL-on-SQLite translator](https://github.com/WordPress/sqlite-database-integration),
+which is inside the package with [our fixes](docs/adr/0004-distribute-the-patched-translator.md). Both
+share the connection and the transaction.
 
-## Performance
-
-- An earlier Node PHP-WASM replay took 24.7 s for Moodle SQL versus 151.4 s
-  with the translator alone. The implementations rejected different statements.
-- In 32 matched Chromium rounds, the literal optimization saved a median
-  126 ms (5.05%) during FacturaScripts installation. None of the three complete
-  workflows showed a conclusive speedup.
-- Streaming 20,000 rows of 1 KiB reduced the incremental live PHP allocation peak
-  from 30,471,552 to 7,224 bytes in the direct CLI case. Process and browser
-  memory also include SQLite, runtime and output storage.
-
-[Measurements, controls and limitations](docs/performance.md)
+[More about each step](docs/how-it-works.md) · [Architecture decisions](docs/adr) ·
+[What is waiting upstream](docs/upstream-status.md)
 
 ## Known differences from MySQL
 
-The library covers selected MySQL behavior. Check [known differences](docs/known-differences.md)
-for decimal types and rounding, collation, locking, metadata and unsupported SQL.
-Use a real MySQL server when exact parity or concurrent writers are required.
+There is one writer at a time, and nothing waits for a lock of a row. `=` and unique keys do not ignore
+the accents, numbers have 64 bits with a sign, `VARCHAR` lengths are not enforced, and there are no views,
+triggers or routines. [The complete list](docs/known-differences.md) also has the SQL that is refused.
 
-## WordPress relationship
+## Coming from mysql-shim
 
-This independent project bundles [WordPress MySQL on SQLite](https://github.com/WordPress/sqlite-database-integration/tree/6f2eb496b557901d0da05dc8403e6a0e7fd3a944/packages/mysql-on-sqlite)
-with [reproducible patches](docs/adr/0004-distribute-the-patched-translator.md).
-Avoid loading a separate copy of the translator in the same process.
+It is the same library: this was its name until version 0.2. Change the namespace `MysqlShim\` to
+`MysqlSqliteBridge\`. The `autoload.php` of the package still loads a class by its old name, for
+configuration files that have it, but `instanceof` and `catch` need the new one. Databases do not change.
 
-## Development and testing
+## Contributing
 
-From a checkout, run `composer install` and `composer test`. See
-[Contributing](CONTRIBUTING.md) for static analysis, mutation testing, installed
-consumers and differential fixtures from MySQL 8.4 and MariaDB 11.8.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the tests, and how to record what a real server answers.
 
-## Licensing
+## License
 
-The project code uses [GPL-2.0-or-later](LICENSE). See the [translator license](translator/LICENSE),
-[Workbench notices](THIRD-PARTY-NOTICES.txt) and [distribution review](docs/adr/0004-distribute-the-patched-translator.md)
-for the bundled components.
+[GPL-2.0-or-later](LICENSE). The package includes the translator of WordPress, with
+[its license](translator/LICENSE) and [the notices of MySQL Workbench](THIRD-PARTY-NOTICES.txt).

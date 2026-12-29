@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim;
+namespace MysqlSqliteBridge;
 
 /**
  * The ids that an INSERT generates, as MySQL reports them: the first one of the statement,

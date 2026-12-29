@@ -29,7 +29,6 @@ CI checks every byte against a fresh build. See [ADR 0004](docs/adr/0004-distrib
 `sh tests/consumer/run.sh` checks ten installations of the current commit in unrelated
 projects. It verifies source, dist, optional Doctrine, autoload modes, file reopening
 and streaming under a 32 MiB PHP limit. Run it from a full checkout.
-See the [migration checklist](docs/rename-and-packagist.md) before publishing.
 
 ## What a statement answers
 

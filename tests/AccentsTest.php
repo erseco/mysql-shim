@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Tests;
+namespace MysqlSqliteBridge\Tests;
 
-use MysqlShim\Accents;
-use MysqlShim\Engine;
+use MysqlSqliteBridge\Accents;
+use MysqlSqliteBridge\Engine;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 

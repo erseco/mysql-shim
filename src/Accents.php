@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim;
+namespace MysqlSqliteBridge;
 
 /**
  * Searches and sorts texts without minding the accents, as MySQL does unless a column has a binary collation:

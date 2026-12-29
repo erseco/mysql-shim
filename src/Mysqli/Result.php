@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Mysqli;
+namespace MysqlSqliteBridge\Mysqli;
 
 /**
  * The part of mysqli_result that applications use. Values are strings or null,

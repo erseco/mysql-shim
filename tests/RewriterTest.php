@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Tests;
+namespace MysqlSqliteBridge\Tests;
 
-use MysqlShim\Rewriter;
-use MysqlShim\SqlScanner;
+use MysqlSqliteBridge\Rewriter;
+use MysqlSqliteBridge\SqlScanner;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 

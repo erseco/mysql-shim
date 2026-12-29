@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Tests;
+namespace MysqlSqliteBridge\Tests;
 
-use MysqlShim\Cursor;
-use MysqlShim\QueryException;
+use MysqlSqliteBridge\Cursor;
+use MysqlSqliteBridge\QueryException;
 use PHPUnit\Framework\TestCase;
 
 final class CursorTest extends TestCase

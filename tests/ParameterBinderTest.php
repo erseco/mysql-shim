@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Tests;
+namespace MysqlSqliteBridge\Tests;
 
-use MysqlShim\ParameterBinder;
-use MysqlShim\QueryException;
+use MysqlSqliteBridge\ParameterBinder;
+use MysqlSqliteBridge\QueryException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim;
+namespace MysqlSqliteBridge;
 
 /**
  * The SQLite expression for the MySQL functions that the translator lacks or gets wrong.

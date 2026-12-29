@@ -2,17 +2,17 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Doctrine\Dbal2;
+namespace MysqlSqliteBridge\Doctrine\Dbal2;
 
 use Doctrine\DBAL\Driver\Connection as DriverConnection;
 use Doctrine\DBAL\Driver\ServerInfoAwareConnection;
 use Doctrine\DBAL\ParameterType;
-use MysqlShim\Cursor;
-use MysqlShim\Engine;
-use MysqlShim\ParameterBinder;
-use MysqlShim\QueryException;
-use MysqlShim\Result;
-use MysqlShim\SqlScanner;
+use MysqlSqliteBridge\Cursor;
+use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\ParameterBinder;
+use MysqlSqliteBridge\QueryException;
+use MysqlSqliteBridge\Result;
+use MysqlSqliteBridge\SqlScanner;
 
 /**
  * Doctrine DBAL 2 driver connection on top of the engine.
@@ -238,7 +238,7 @@ final class Connection implements DriverConnection, ServerInfoAwareConnection
         return match ($attribute) {
             self::MYSQL_BUFFERED_QUERY => $this->buffered,
             \PDO::ATTR_SERVER_VERSION => (string) $this->engine->query('SELECT VERSION()')->rows[0][0],
-            \PDO::ATTR_CLIENT_VERSION => 'mysql-shim on SQLite ' . $this->engine->pdo()->getAttribute(\PDO::ATTR_SERVER_VERSION),
+            \PDO::ATTR_CLIENT_VERSION => 'MySQL SQLite Bridge on SQLite ' . $this->engine->pdo()->getAttribute(\PDO::ATTR_SERVER_VERSION),
             \PDO::ATTR_DRIVER_NAME => 'mysql',
             default => null,
         };

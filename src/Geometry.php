@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim;
+namespace MysqlSqliteBridge;
 
 /**
  * Geometries that are stored and read back, and nothing else. A column keeps the bytes that MySQL keeps, so that a

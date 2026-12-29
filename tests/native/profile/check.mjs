@@ -36,7 +36,7 @@ assert.ok(parts[1].answers[0].length === 4 && parts[1].answers[0].every(hash => 
 assert.equal(parts[1].answers[2], plain[1].answers[2]);
 if (dbalVendor) {
   const dbal = replay('library', copy, { DBAL_VENDOR: dbalVendor });
-  assert.equal(dbal[0].dbalDriver, 'MysqlShim\\Doctrine\\Dbal2\\Connection');
+  assert.equal(dbal[0].dbalDriver, 'MysqlSqliteBridge\\Doctrine\\Dbal2\\Connection');
   assert.deepEqual(dbal[1].stored, plain[1].stored);
 }
 const portable = replay('php-mysqli', copy);

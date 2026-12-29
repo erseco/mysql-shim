@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim;
+namespace MysqlSqliteBridge;
 
 /** Loaded only by an instrumented, disposable copy. Nested time belongs to the innermost category. */
 final class Profile

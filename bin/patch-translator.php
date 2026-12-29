@@ -16,7 +16,7 @@ declare(strict_types=1);
 const TRANSLATOR_VERSION = '3.2.1';
 
 /** Section 2a of the GPL asks for a notice, with the date, in every file that changes. Move the date when a fix does. */
-const TRANSLATOR_NOTICE = "<?php\n// Changed by the authors of mysql-shim on 2026-12-28. See README.txt.\n";
+const TRANSLATOR_NOTICE = "<?php\n// Changed by the authors of MySQL SQLite Bridge on 2026-12-29. See README.txt.\n";
 
 const TRANSLATOR_PATCHES = [
     // Upstream creates every text column case-insensitive ("@TODO: Respect the actual
@@ -25,7 +25,7 @@ const TRANSLATOR_PATCHES = [
     'binary-column-collation' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\tif ( 'TEXT' === \$type ) {\n\t\t\t\t\$query .= ' COLLATE NOCASE';\n\t\t\t}\n",
-        'to' => "\t\t\tif ( 'TEXT' === \$type ) {\n\t\t\t\t// mysql-shim: binary-column-collation.\n"
+        'to' => "\t\t\tif ( 'TEXT' === \$type ) {\n\t\t\t\t// mysql-sqlite-bridge: binary-column-collation.\n"
             . "\t\t\t\t\$query .= '_bin' === substr( (string) ( \$column['COLLATION_NAME'] ?? '' ), -4 ) ? ' COLLATE BINARY' : ' COLLATE NOCASE';\n\t\t\t}\n",
     ],
     // Upstream forgets the foreign keys and the checks of a table it drops ("@TODO: RESTRICT
@@ -42,7 +42,7 @@ const TRANSLATOR_PATCHES = [
             . "\t\t}\n"
             . "\n"
             . "\t\t// @TODO: RESTRICT vs. CASCADE\n",
-        'to' => "\t\t\t// mysql-shim: drop-table-constraints.\n"
+        'to' => "\t\t\t// mysql-sqlite-bridge: drop-table-constraints.\n"
             . "\t\t\t\$this->connection->query(\n"
             . "\t\t\t\tsprintf(\n"
             . "\t\t\t\t\t'DELETE FROM %s WHERE CONSTRAINT_SCHEMA = ? AND CONSTRAINT_NAME IN ('\n"
@@ -77,12 +77,12 @@ const TRANSLATOR_PATCHES = [
             . "\n"
             . "\t\t// @TODO: RESTRICT vs. CASCADE\n",
     ],
-    // Functions that upstream lacks, or that give another result than MySQL: see MysqlShim\Calls.
+    // Functions that upstream lacks, or that give another result than MySQL: see MysqlSqliteBridge\Calls.
     'function-calls' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\tswitch ( \$name ) {\n\t\t\tcase 'RAND':\n",
-        'to' => "\t\t// mysql-shim: function-calls.\n"
-            . "\t\t\$shim_sql = \\MysqlShim\\Calls::sql( \$name, \$args );\n"
+        'to' => "\t\t// mysql-sqlite-bridge: function-calls.\n"
+            . "\t\t\$shim_sql = \\MysqlSqliteBridge\\Calls::sql( \$name, \$args );\n"
             . "\t\tif ( null !== \$shim_sql ) {\n\t\t\treturn \$shim_sql;\n\t\t}\n"
             . "\t\tswitch ( \$name ) {\n\t\t\tcase 'RAND':\n",
     ],
@@ -91,8 +91,8 @@ const TRANSLATOR_PATCHES = [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\tdefault:\n\t\t\t\treturn \$this->translate_sequence( \$node->get_children() );\n\t\t}\n\t}\n\n"
             . "\t/**\n\t * Translate MySQL date arithmetic",
-        'to' => "\t\t\tdefault:\n\t\t\t\t// mysql-shim: keyword-function-calls.\n"
-            . "\t\t\t\treturn \\MysqlShim\\Calls::sql( strtoupper( \$child->get_value() ), array_map( array( \$this, 'translate' ), \$node->get_child_nodes() ) )\n"
+        'to' => "\t\t\tdefault:\n\t\t\t\t// mysql-sqlite-bridge: keyword-function-calls.\n"
+            . "\t\t\t\treturn \\MysqlSqliteBridge\\Calls::sql( strtoupper( \$child->get_value() ), array_map( array( \$this, 'translate' ), \$node->get_child_nodes() ) )\n"
             . "\t\t\t\t\t?? \$this->translate_sequence( \$node->get_children() );\n\t\t}\n\t}\n\n"
             . "\t/**\n\t * Translate MySQL date arithmetic",
     ],
@@ -102,7 +102,7 @@ const TRANSLATOR_PATCHES = [
         'from' => "\t\t\tcase WP_MySQL_Lexer::DATE_SUB_SYMBOL:\n\t\t\t\t\$nodes = \$node->get_child_nodes();\n\t\t\t\treturn \$this->translate_interval_arithmetic(\n"
             . "\t\t\t\t\t\$this->translate( \$nodes[0] ),\n\t\t\t\t\tarray( array( WP_MySQL_Lexer::DATE_SUB_SYMBOL === \$child->id, \$nodes[1], \$nodes[2] ) )\n",
         'to' => "\t\t\tcase WP_MySQL_Lexer::DATE_SUB_SYMBOL:\n"
-            . "\t\t\t// mysql-shim: add-date-function.\n"
+            . "\t\t\t// mysql-sqlite-bridge: add-date-function.\n"
             . "\t\t\tcase WP_MySQL_Lexer::ADDDATE_SYMBOL:\n\t\t\tcase WP_MySQL_Lexer::SUBDATE_SYMBOL:\n"
             . "\t\t\t\t\$nodes = \$node->get_child_nodes();\n\t\t\t\treturn \$this->translate_interval_arithmetic(\n"
             . "\t\t\t\t\t\$this->translate( \$nodes[0] ),\n"
@@ -113,22 +113,22 @@ const TRANSLATOR_PATCHES = [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\tcase 'substringFunction':\n",
         'to' => "\t\t\tcase 'trimFunction':\n"
-            . "\t\t\t\t// mysql-shim: trim-function.\n"
+            . "\t\t\t\t// mysql-sqlite-bridge: trim-function.\n"
             . "\t\t\t\tif ( ! \$node->has_child_token( WP_MySQL_Lexer::FROM_SYMBOL ) ) {\n"
             . "\t\t\t\t\treturn \$this->translate_sequence( \$node->get_children() );\n"
             . "\t\t\t\t}\n"
             . "\t\t\t\t\$arguments = array_map( array( \$this, 'translate' ), \$node->get_child_nodes() );\n"
             . "\t\t\t\t\$text      = array_pop( \$arguments );\n"
             . "\t\t\t\t\$side      = \$node->get_child_tokens()[2]->get_value();\n"
-            . "\t\t\t\treturn \\MysqlShim\\Calls::trim( 'FROM' === strtoupper( \$side ) ? 'BOTH' : \$side, \$arguments[0] ?? null, \$text );\n"
+            . "\t\t\t\treturn \\MysqlSqliteBridge\\Calls::trim( 'FROM' === strtoupper( \$side ) ? 'BOTH' : \$side, \$arguments[0] ?? null, \$text );\n"
             . "\t\t\tcase 'substringFunction':\n",
     ],
-    // SUBSTRING(), with the positions that SQLite reads in another way: see MysqlShim\Calls.
+    // SUBSTRING(), with the positions that SQLite reads in another way: see MysqlSqliteBridge\Calls.
     'substring-function' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\tif ( count( \$nodes ) === 2 ) {\n\t\t\t\t\treturn sprintf(\n\t\t\t\t\t\t'SUBSTR(%s, %s)',\n",
-        'to' => "\t\t\t\t// mysql-shim: substring-function.\n"
-            . "\t\t\t\t\$shim_sql = \\MysqlShim\\Calls::sql( 'SUBSTRING', array_map( array( \$this, 'translate' ), \$nodes ) );\n"
+        'to' => "\t\t\t\t// mysql-sqlite-bridge: substring-function.\n"
+            . "\t\t\t\t\$shim_sql = \\MysqlSqliteBridge\\Calls::sql( 'SUBSTRING', array_map( array( \$this, 'translate' ), \$nodes ) );\n"
             . "\t\t\t\tif ( null !== \$shim_sql ) {\n\t\t\t\t\treturn \$shim_sql;\n\t\t\t\t}\n"
             . "\t\t\t\tif ( count( \$nodes ) === 2 ) {\n\t\t\t\t\treturn sprintf(\n\t\t\t\t\t\t'SUBSTR(%s, %s)',\n",
     ],
@@ -137,7 +137,7 @@ const TRANSLATOR_PATCHES = [
     'table-collation' => [
         'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
         'from' => "\t\t\$collate_node = \$node->get_first_descendant_node( 'collationName' );\n\t\tif ( null === \$collate_node ) {\n",
-        'to' => "\t\t// mysql-shim: table-collation.\n"
+        'to' => "\t\t// mysql-sqlite-bridge: table-collation.\n"
             . "\t\t\$collate_node = null;\n"
             . "\t\tforeach ( \$node->get_descendant_nodes( 'createTableOption' ) as \$option ) {\n"
             . "\t\t\t\$collate_node = \$option->get_first_descendant_node( 'collationName' ) ?? \$collate_node;\n"
@@ -148,7 +148,7 @@ const TRANSLATOR_PATCHES = [
         'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
         'from' => "\t\tlist ( \$charset, \$collation )        = \$this->get_column_charset_and_collation( \$node, \$data_type );\n",
         'to' => "\t\tlist ( \$charset, \$collation )        = \$this->get_column_charset_and_collation( \$node, \$data_type );\n"
-            . "\t\t// mysql-shim: column-default-collation.\n"
+            . "\t\t// mysql-sqlite-bridge: column-default-collation.\n"
             . "\t\tif ( null !== \$collation && null === \$node->get_first_descendant_node( 'collationName' ) && null === \$node->get_first_descendant_node( 'charsetWithOptBinary' ) ) {\n"
             . "\t\t\tforeach ( \$this->temporary_information_schema_exists ? array( true, false ) : array( false ) as \$is_temporary ) {\n"
             . "\t\t\t\t\$table_collation = \$this->connection->query(\n"
@@ -170,7 +170,7 @@ const TRANSLATOR_PATCHES = [
     'column-key' => [
         'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
         'from' => "\t\t\t\t\t\t\tWHEN MAX(s.non_unique = 0 AND s.seq_in_index = 1) THEN 'UNI'\n",
-        'to' => "\t\t\t\t\t\t\t-- mysql-shim: column-key.\n"
+        'to' => "\t\t\t\t\t\t\t-- mysql-sqlite-bridge: column-key.\n"
             . "\t\t\t\t\t\t\tWHEN MAX(s.non_unique = 0 AND s.seq_in_index = 1 AND NOT EXISTS (\n"
             . "\t\t\t\t\t\t\t\tSELECT 1 FROM \" . \$this->connection->quote_identifier( \$statistics_table_name ) . \" AS o\n"
             . "\t\t\t\t\t\t\t\tWHERE o.table_schema = s.table_schema AND o.table_name = s.table_name AND o.index_name = s.index_name AND o.seq_in_index = 2\n"
@@ -183,9 +183,9 @@ const TRANSLATOR_PATCHES = [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\tthrow \$this->new_not_supported_exception( 'UPDATE statement modifying multiple tables' );\n\t\t}\n",
         'to' => "\t\t\tthrow \$this->new_not_supported_exception( 'UPDATE statement modifying multiple tables' );\n\t\t}\n\n"
-            . "\t\t// mysql-shim: update-with-outer-join.\n"
+            . "\t\t// mysql-sqlite-bridge: update-with-outer-join.\n"
             . "\t\t\$shim_tables = \$node->get_first_child_node( 'tableReferenceList' );\n"
-            . "\t\tif ( \\MysqlShim\\Calls::hasOuterJoin( \$shim_tables ) ) {\n"
+            . "\t\tif ( \\MysqlSqliteBridge\\Calls::hasOuterJoin( \$shim_tables ) ) {\n"
             . "\t\t\t\$shim_from  = 'FROM ' . \$this->translate( \$shim_tables );\n"
             . "\t\t\t\$shim_where = \$this->translate( \$node->get_first_child_node( 'whereClause' ) ) ?? 'WHERE 1';\n"
             . "\t\t\t\$shim_rowid = \$this->quote_sqlite_identifier( \$update_target ) . '.rowid';\n"
@@ -220,7 +220,7 @@ const TRANSLATOR_PATCHES = [
     'update-list-value' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t// Compose the UPDATE list item.\n",
-        'to' => "\t\t\t// mysql-shim: update-list-value.\n"
+        'to' => "\t\t\t// mysql-sqlite-bridge: update-list-value.\n"
             . "\t\t\tif ( null !== \$shim_source ) {\n\t\t\t\t\$value = '(SELECT ' . \$value . ' ' . \$shim_source . ')';\n\t\t\t}\n\n"
             . "\t\t\t// Compose the UPDATE list item.\n",
     ],
@@ -228,7 +228,7 @@ const TRANSLATOR_PATCHES = [
     'delete-with-alias' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\t\t\$alias = \$this->unquote_sqlite_identifier( \$this->translate( \$alias_node ) );\n",
-        'to' => "\t\t\t\t\t// mysql-shim: delete-with-alias.\n"
+        'to' => "\t\t\t\t\t// mysql-sqlite-bridge: delete-with-alias.\n"
             . "\t\t\t\t\t\$alias = \$this->unquote_sqlite_identifier( \$this->translate( \$alias_node->get_first_child_node( 'identifier' ) ) );\n",
     ],
     // The other two parts of upstream's pull request #665, commit a2e4edb: an alias in a subquery is not the table to
@@ -236,14 +236,14 @@ const TRANSLATOR_PATCHES = [
     'delete-tables' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\tforeach ( \$table_ref_list->get_descendant_nodes( 'singleTable' ) as \$single_table ) {\n\t\t\t\t\$table_ref  = \$single_table->get_first_child_node( 'tableRef' );\n\t\t\t\t\$alias_node = ",
-        'to' => "\t\t\t// mysql-shim: delete-tables.\n"
-            . "\t\t\tforeach ( \\MysqlShim\\Calls::tables( \$table_ref_list ) as \$single_table ) {\n\t\t\t\t\$table_ref  = \$single_table->get_first_child_node( 'tableRef' );\n\t\t\t\t\$alias_node = ",
+        'to' => "\t\t\t// mysql-sqlite-bridge: delete-tables.\n"
+            . "\t\t\tforeach ( \\MysqlSqliteBridge\\Calls::tables( \$table_ref_list ) as \$single_table ) {\n\t\t\t\t\$table_ref  = \$single_table->get_first_child_node( 'tableRef' );\n\t\t\t\t\$alias_node = ",
     ],
     'delete-with-one-alias' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\$query                       = \$this->translate( \$node );\n\t\t\$this->last_result_statement = \$this->execute_sqlite_query( \$query );\n\t}\n\n"
             . "\t/**\n\t * Translate and execute a MySQL CREATE TABLE",
-        'to' => "\t\t// mysql-shim: delete-with-one-alias.\n"
+        'to' => "\t\t// mysql-sqlite-bridge: delete-with-one-alias.\n"
             . "\t\t\$shim_parts = array();\n"
             . "\t\tforeach ( \$node->get_children() as \$child ) {\n"
             . "\t\t\t\$shim_parts[] = \$child instanceof WP_Parser_Node && 'tableAlias' === \$child->rule_name\n"
@@ -259,19 +259,19 @@ const TRANSLATOR_PATCHES = [
     'update-join-condition' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\$where_clause .= \$where_clause ? ' AND ' : ' WHERE ';\n\t\t\t\$where_clause .= implode( ' AND ', \$join_exprs );\n",
-        'to' => "\t\t\t// mysql-shim: update-join-condition.\n"
+        'to' => "\t\t\t// mysql-sqlite-bridge: update-join-condition.\n"
             . "\t\t\t\$shim_where   = \$where_clause ? array( substr( ltrim( \$where_clause ), strlen( 'WHERE ' ) ) ) : array();\n"
             . "\t\t\t\$where_clause = ' WHERE (' . implode( ') AND (', array_merge( \$shim_where, array_values( \$join_exprs ) ) ) . ')';\n",
     ],
     'show-index-condition' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\$condition = sprintf( 'AND %s', \$value );\n",
-        'to' => "\t\t\t// mysql-shim: show-index-condition.\n\t\t\t\$condition = sprintf( 'AND (%s)', \$value );\n",
+        'to' => "\t\t\t// mysql-sqlite-bridge: show-index-condition.\n\t\t\t\$condition = sprintf( 'AND (%s)', \$value );\n",
     ],
     'show-condition' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\treturn sprintf( 'AND %s', \$value );\n",
-        'to' => "\t\t\t// mysql-shim: show-condition.\n\t\t\treturn sprintf( 'AND (%s)', \$value );\n",
+        'to' => "\t\t\t// mysql-sqlite-bridge: show-condition.\n\t\t\treturn sprintf( 'AND (%s)', \$value );\n",
     ],
     // A geometry is stored in the bytes that MySQL uses: see Geometry. In a text column, SQLite compares them up to the
     // first zero, and any two points are equal.
@@ -287,7 +287,7 @@ const TRANSLATOR_PATCHES = [
             . "\t\t'multipolygon'       => 'TEXT',\n"
             . "\t\t'geomcollection'     => 'TEXT',\n"
             . "\t\t'geometrycollection' => 'TEXT',\n",
-        'to' => "\t\t// mysql-shim: geometry-types.\n"
+        'to' => "\t\t// mysql-sqlite-bridge: geometry-types.\n"
             . "\t\t'geometry'           => 'BLOB',\n"
             . "\t\t'point'              => 'BLOB',\n"
             . "\t\t'linestring'         => 'BLOB',\n"
@@ -302,8 +302,8 @@ const TRANSLATOR_PATCHES = [
     'empty-information-schema-tables' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t// Temporary tables are not listed in the information schema.\n",
-        'to' => "\t\t\t// mysql-shim: empty-information-schema-tables.\n"
-            . "\t\t\t\$shim_sql = \\MysqlShim\\CannedAnswers::emptyTable( \$table_name );\n"
+        'to' => "\t\t\t// mysql-sqlite-bridge: empty-information-schema-tables.\n"
+            . "\t\t\t\$shim_sql = \\MysqlSqliteBridge\\CannedAnswers::emptyTable( \$table_name );\n"
             . "\t\t\tif ( null !== \$shim_sql ) {\n\t\t\t\treturn \$shim_sql;\n\t\t\t}\n\n"
             . "\t\t\t// Temporary tables are not listed in the information schema.\n",
     ],
@@ -314,8 +314,8 @@ const TRANSLATOR_PATCHES = [
     'having-without-group-by' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\t\tif ( ! \$group_by ) {\n\t\t\t\t\t\t\$parts[] = 'GROUP BY 1';\n\t\t\t\t\t}\n\t\t\t\t\t\$parts[] = \$having_clause;\n",
-        'to' => "\t\t\t\t\t// mysql-shim: having-without-group-by.\n"
-            . "\t\t\t\t\tif ( ! \$group_by && ! \\MysqlShim\\Calls::hasAggregate( \$node ) ) {\n"
+        'to' => "\t\t\t\t\t// mysql-sqlite-bridge: having-without-group-by.\n"
+            . "\t\t\t\t\tif ( ! \$group_by && ! \\MysqlSqliteBridge\\Calls::hasAggregate( \$node ) ) {\n"
             . "\t\t\t\t\t\t\$condition = substr( \$having_clause, strlen( 'HAVING ' ) );\n"
             . "\t\t\t\t\t\tif ( \$node->has_child_node( 'whereClause' ) ) {\n"
             . "\t\t\t\t\t\t\t\$condition = '(' . substr( array_pop( \$parts ), strlen( 'WHERE ' ) ) . ') AND (' . \$condition . ')';\n"
@@ -323,7 +323,7 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t\t\t\$parts[] = 'WHERE ' . \$condition;\n"
             . "\t\t\t\t\t\tcontinue;\n"
             . "\t\t\t\t\t}\n"
-            . "\t\t\t\t\tif ( ! \$group_by && ! \\MysqlShim\\Calls::hasAggregate( \$node->get_first_child_node( 'selectItemList' ) ) ) {\n"
+            . "\t\t\t\t\tif ( ! \$group_by && ! \\MysqlSqliteBridge\\Calls::hasAggregate( \$node->get_first_child_node( 'selectItemList' ) ) ) {\n"
             . "\t\t\t\t\t\t\$parts[] = 'GROUP BY NULL';\n"
             . "\t\t\t\t\t}\n"
             . "\t\t\t\t\t\$parts[] = \$having_clause;\n",
@@ -334,18 +334,18 @@ const TRANSLATOR_PATCHES = [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\$modifiers[] = sprintf( \"%s || ' %s'\", \$value_sql, \$unit );\n",
         'to' => "\t\t\t\$modifiers[] = sprintf( \"%s || ' %s'\", \$value_sql, \$unit );\n"
-            . "\t\t\t// mysql-shim: month-arithmetic.\n"
+            . "\t\t\t// mysql-sqlite-bridge: month-arithmetic.\n"
             . "\t\t\tif ( in_array( \$unit, array( 'MONTH', 'YEAR' ), true ) && version_compare( \$this->get_sqlite_version(), '3.46.0', '>=' ) ) {\n"
             . "\t\t\t\t\$modifiers[] = \"'floor'\";\n"
             . "\t\t\t}\n",
     ],
     // Upstream leaves the collation of a column out of SHOW CREATE TABLE. A dump loses it, and so do RENAME TABLE and
-    // CREATE TABLE ... LIKE here, which make a table from that text: see MysqlShim\SchemaChanges.
+    // CREATE TABLE ... LIKE here, which make a table from that text: see MysqlSqliteBridge\SchemaChanges.
     'show-create-collation' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\$sql .= ' ' . \$column['COLUMN_TYPE'];\n",
         'to' => "\t\t\t\$sql .= ' ' . \$column['COLUMN_TYPE'];\n"
-            . "\t\t\t// mysql-shim: show-create-collation.\n"
+            . "\t\t\t// mysql-sqlite-bridge: show-create-collation.\n"
             . "\t\t\tif ( null !== \$column['COLLATION_NAME'] && \$column['COLLATION_NAME'] !== \$table_info['TABLE_COLLATION'] ) {\n"
             . "\t\t\t\t\$sql .= ' CHARACTER SET ' . \$column['CHARACTER_SET_NAME'] . ' COLLATE ' . \$column['COLLATION_NAME'];\n"
             . "\t\t\t}\n",
@@ -356,17 +356,17 @@ const TRANSLATOR_PATCHES = [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\t'SELECT * FROM (' . \$this->translate( \$expr ) . ') LIMIT 1'\n\t\t\t);\n\t\t\t\$stmt->execute();\n",
         'to' => "\t\t\t\t'SELECT * FROM (' . \$this->translate( \$expr ) . ') LIMIT 1'\n\t\t\t);\n\t\t\t\$stmt->execute();\n"
-            . "\t\t\t// mysql-shim: insert-query-value-count.\n"
-            . "\t\t\t\\MysqlShim\\Calls::checkValueCounts( array( \$stmt->columnCount() ), count( \$insert_list ) );\n",
+            . "\t\t\t// mysql-sqlite-bridge: insert-query-value-count.\n"
+            . "\t\t\t\\MysqlSqliteBridge\\Calls::checkValueCounts( array( \$stmt->columnCount() ), count( \$insert_list ) );\n",
     ],
     'insert-value-count' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\t\$select_list[] = 'column' . ( \$position + 1 );\n\t\t\t}\n",
         'to' => "\t\t\t\t\$select_list[] = 'column' . ( \$position + 1 );\n\t\t\t}\n"
-            . "\t\t\t// mysql-shim: insert-value-count.\n"
+            . "\t\t\t// mysql-sqlite-bridge: insert-value-count.\n"
             . "\t\t\tif ( 'insertFromConstructor' === \$node->rule_name ) {\n"
             . "\t\t\t\t\$shim_rows = \$node->get_first_child_node( 'insertValues' )->get_first_child_node( 'valueList' )->get_child_nodes( 'values' );\n"
-            . "\t\t\t\t\\MysqlShim\\Calls::checkValueCounts( array_map( array( \\MysqlShim\\Calls::class, 'countValues' ), \$shim_rows ), count( \$insert_list ) );\n"
+            . "\t\t\t\t\\MysqlSqliteBridge\\Calls::checkValueCounts( array_map( array( \\MysqlSqliteBridge\\Calls::class, 'countValues' ), \$shim_rows ), count( \$insert_list ) );\n"
             . "\t\t\t}\n",
     ],
     // Upstream leaves a new column out when it copies the rows of a table that changes. When it is NOT NULL and
@@ -375,7 +375,7 @@ const TRANSLATOR_PATCHES = [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\$select_list[] = \$value;\n\t\t}\n",
         'to' => "\t\t\t\$select_list[] = \$value;\n\t\t}\n"
-            . "\t\t// mysql-shim: add-column-implicit-default.\n"
+            . "\t\t// mysql-sqlite-bridge: add-column-implicit-default.\n"
             . "\t\t\$shim_known   = array_change_key_case( array_flip( \$column_map ) );\n"
             . "\t\t\$shim_columns = \$this->execute_sqlite_query(\n"
             . "\t\t\tsprintf(\n"
@@ -403,7 +403,7 @@ const TRANSLATOR_PATCHES = [
     'auto-increment-name' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\tcase WP_MySQL_Lexer::AUTO_INCREMENT_SYMBOL:\n\t\t\t\treturn 'AUTOINCREMENT';\n",
-        'to' => "\t\t\t// mysql-shim: auto-increment-name.\n",
+        'to' => "\t\t\t// mysql-sqlite-bridge: auto-increment-name.\n",
     ],
 ];
 

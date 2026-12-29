@@ -1,6 +1,6 @@
 # Connection options and query handling
 
-`MysqlShim\Engine::open($path, $options)` opens a PDO SQLite connection. Use a
+`MysqlSqliteBridge\Engine::open($path, $options)` opens a PDO SQLite connection. Use a
 writable database file or `:memory:`. The engine returns a `Result` from `query()`
 and reports SQL errors through `QueryException` with `errno` and `sqlState`.
 The mysqli adapter records errors on the connection and returns `false`.

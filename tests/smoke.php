@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 require $argv[1] . '/autoload.php';
 
-$connection = new MysqlShim\Mysqli\Connection(MysqlShim\Engine::open(':memory:'), '8.4.0');
+$connection = new MysqlSqliteBridge\Mysqli\Connection(MysqlSqliteBridge\Engine::open(':memory:'), '8.4.0');
 foreach ([
     'CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, d DATE)',
     "INSERT INTO t (d) VALUES ('2024-01-31')",
@@ -22,6 +22,11 @@ foreach ([
 $row = $connection->query('SELECT id, d FROM t')->fetch_assoc();
 if ($row === null || (string) $row['id'] !== '1' || $row['d'] !== '2024-02-01') {
     fwrite(STDERR, 'Unexpected row: ' . json_encode($row) . "\n");
+    exit(1);
+}
+// The names until 0.2, which installed sites still have in their configuration.
+if (!class_exists('MysqlShim\Mysqli\Connection') || !$connection instanceof MysqlShim\Mysqli\Connection || class_exists('MysqlShim\Missing')) {
+    fwrite(STDERR, "The old names of the classes do not work.\n");
     exit(1);
 }
 echo "OK\n";

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim;
+namespace MysqlSqliteBridge;
 
 /**
  * Runs the statements that change tables, where MySQL and SQLite differ in what happens to the rows.

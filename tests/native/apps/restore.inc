@@ -20,7 +20,7 @@ if (isset($_POST['recovery'])) {
                 throw new RuntimeException('Unexpected mysqlnd fixture');
             }
             $engine = $session->engine;
-            $check = static function ($db, MysqlShim\Tests\Mysqlnd\Session $live, string $file): void {
+            $check = static function ($db, MysqlSqliteBridge\Tests\Mysqlnd\Session $live, string $file): void {
                 $mysql = $db->getWrappedConnection();
                 $before = array_sum($live->engine->stats());
                 if (!$mysql instanceof PDO || $mysql->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql'
@@ -32,7 +32,7 @@ if (isset($_POST['recovery'])) {
                 }
             };
             $check($connection, $session, $expected);
-        } elseif (!$wrapped instanceof MysqlShim\Doctrine\Dbal2\Connection || $modules) {
+        } elseif (!$wrapped instanceof MysqlSqliteBridge\Doctrine\Dbal2\Connection || $modules) {
             throw new RuntimeException('Unexpected portable fixture');
         }
         if (!in_array($phase, ['backup', 'verify', 'select-copy'], true)
@@ -122,19 +122,19 @@ if (isset($_POST['recovery'])) {
                 }
             }
             $engine->pdo()->setAttribute(PDO::ATTR_STATEMENT_CLASS, [RecoveryStatement::class]);
-            $before = $native ? MysqlShim\Tests\Mysqlnd\Session::$pulls : 0;
+            $before = $native ? MysqlSqliteBridge\Tests\Mysqlnd\Session::$pulls : 0;
             (new EasyAdmin\Job\DatabaseBackup($job, $services))->perform();
             $step = 'archive';
             $files = glob($backup);
             if ($native) {
-                $result['nativePulls'] = MysqlShim\Tests\Mysqlnd\Session::$pulls - $before;
+                $result['nativePulls'] = MysqlSqliteBridge\Tests\Mysqlnd\Session::$pulls - $before;
             }
             if (count($files) !== 1 || RecoveryStatement::$pulls !== 2 || $wrapped->getAttribute($option) !== true
                 || ($native && $result['nativePulls'] < 2)) {
                 throw new RuntimeException('Unexpected or buffered export');
             }
             $result['pulls'] = RecoveryStatement::$pulls;
-            $statements = MysqlShim\SqlScanner::split(gzdecode(file_get_contents($files[0])));
+            $statements = MysqlSqliteBridge\SqlScanner::split(gzdecode(file_get_contents($files[0])));
             $step = 'inspect';
             $state = $snapshot($connection, $engine->pdo());
             $step = 'target';
@@ -153,7 +153,7 @@ if (isset($_POST['recovery'])) {
                 try {
                     $target = Doctrine\DBAL\DriverManager::getConnection($params);
                     $target->connect();
-                    $saved = MysqlShim\Tests\Mysqlnd\Session::$last->get();
+                    $saved = MysqlSqliteBridge\Tests\Mysqlnd\Session::$last->get();
                 } finally {
                     putenv('MYSQL_SQLITE_BRIDGE_PATH=' . $source);
                 }

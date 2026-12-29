@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim\Tests;
+namespace MysqlSqliteBridge\Tests;
 
-use MysqlShim\Engine;
-use MysqlShim\QueryException;
-use MysqlShim\Result;
+use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\QueryException;
+use MysqlSqliteBridge\Result;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 

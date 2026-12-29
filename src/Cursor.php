@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MysqlShim;
+namespace MysqlSqliteBridge;
 
 /** One SQLite statement, consumed once without retaining earlier rows. */
 final class Cursor implements \IteratorAggregate

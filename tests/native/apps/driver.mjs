@@ -170,7 +170,7 @@ const frontendCheck = omeka ? [
   moodle ? "if (get_class($DB) !== 'mysqli_native_moodle_database') { throw new RuntimeException('Unexpected Moodle driver'); }" : "",
 ];
 const evidence = plugin ? [
-  "$session = MysqlShim\\Tests\\Mysqlnd\\Session::$last?->get();",
+  "$session = MysqlSqliteBridge\\Tests\\Mysqlnd\\Session::$last?->get();",
   "if (!$session) { throw new RuntimeException('No live mysqlnd session'); }",
   "$routes = $session->engine->stats();",
   "$sqlite = $session->engine->pdo()->getAttribute(PDO::ATTR_SERVER_VERSION);",
@@ -187,7 +187,7 @@ const old = text.match(/\$library = null;[\s\S]*?\n\/\/ Called from the existing
 change(fixture, old, [
   "$library = null;", moodle ? "if ($connection instanceof mysqli) {" : "{", identity,
   ...omitted, ...frontendCheck, ...evidence,
-  "$file = (new ReflectionClass(MysqlShim\\Engine::class))->getFileName();",
+  "$file = (new ReflectionClass(MysqlSqliteBridge\\Engine::class))->getFileName();",
   "$directory = dirname($file, 2);",
   "$library = ['file' => $file, 'source' => json_decode(file_get_contents($directory . '/SOURCE.json'), true),",
   "    'sha256' => " + (moodle ? "installed_checksum" : "installedChecksum") + "($directory), 'statements' => array_sum($routes)];",
