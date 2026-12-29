@@ -44,6 +44,6 @@ Changes   Made by erseco for https://github.com/erseco/mysql-shim, and listed th
           bin/patch-translator.php and bin/translator-speed.diff. Each changed file says so in its
           first lines. Some changes come from WordPress pull requests by noruzzamans
           (commit d93b8de) and zeeshansardar08 (commit a2e4edb).
-Licence   WordPress declares GPL-2.0-or-later. See LICENSE and ../THIRD-PARTY-NOTICES.txt
-          for the separate MySQL Workbench notices on the grammar and lexer sources.
+Licence   WordPress declares GPL-2.0-or-later. See LICENSE. The MySQL Workbench notices
+          are in ../THIRD-PARTY-NOTICES.txt (../README.txt in the standalone bundle).
 NOTE

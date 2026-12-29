@@ -1,3 +1,7 @@
+MySQL dialect on SQLite
+
+The library in src/ is licensed under GPL-2.0-or-later. See LICENSE.
+
 Third-party source notices
 
 The translator directory contains WordPress MySQL on SQLite 3.2.1 with local
