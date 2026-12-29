@@ -223,3 +223,19 @@ jobs:
         with:
           persist-credentials: false
       - run: docker run --rm -v "$PWD:/package:ro" composer:2@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e sh /package/tests/consumer/run.sh
+
+  differential-wasm:
+    name: Differential scenarios in PHP-WASM
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '26'
+      - run: npm install --no-save --ignore-scripts --no-package-lock @php-wasm/node@3.1.72 @php-wasm/universal@3.1.72
+      # The oldest and the newest PHP that a Playground runs, each with its own SQLite and PCRE.
+      - run: node tests/differential/wasm.mjs 8.1
+      - run: node tests/differential/wasm.mjs 8.5
