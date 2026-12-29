@@ -30,6 +30,12 @@ CI checks every byte against a fresh build. See [ADR 0004](docs/adr/0004-distrib
 projects. It verifies source, dist, optional Doctrine, autoload modes, file reopening
 and streaming under a 32 MiB PHP limit. Run it from a full checkout.
 
+## A release
+
+Create a GitHub release with a `vX.Y.Z` tag and the files of `sh bin/build-release.sh X.Y.Z <directory>`. Packagist
+reads the tag, and `publish.yml` sends the same PHP files to npm. The Docker images that use the library take
+it the next time that they are built.
+
 ## What a statement answers
 
 Test each behavior on both paths with `passthrough` on and off.

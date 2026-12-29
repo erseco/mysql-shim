@@ -110,8 +110,14 @@ Doctrine](docs/experiments/portable-cursors.md).
 
 ### In PHP-WASM
 
-Put the files of the package, or of the ZIP of a release, in the file system of PHP and load
-`autoload.php`. It needs no module of its own.
+The same PHP files are on npm, for projects that are built with it:
+
+```sh
+npm install @erseco/mysql-sqlite-bridge
+```
+
+Put them in the file system of PHP and load `autoload.php`, or `mysqli.php` for the global class. It needs
+no WebAssembly module of its own.
 
 ## Who uses it
 

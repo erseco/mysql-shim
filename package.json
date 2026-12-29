@@ -1,0 +1,24 @@
+{
+    "name": "@erseco/mysql-sqlite-bridge",
+    "version": "0.0.0",
+    "description": "Run PHP applications written for MySQL on a SQLite file, in PHP-WASM. The PHP files of the Composer package erseco/mysql-sqlite-bridge.",
+    "keywords": ["php", "php-wasm", "webassembly", "mysql", "sqlite", "mysqli", "doctrine"],
+    "homepage": "https://github.com/erseco/mysql-sqlite-bridge",
+    "bugs": "https://github.com/erseco/mysql-sqlite-bridge/issues",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/erseco/mysql-sqlite-bridge.git"
+    },
+    "license": "GPL-2.0-or-later",
+    "author": "Ernesto Serrano (https://github.com/erseco)",
+    "files": [
+        "autoload.php",
+        "mysqli.php",
+        "src",
+        "translator",
+        "THIRD-PARTY-NOTICES.txt"
+    ],
+    "publishConfig": {
+        "access": "public"
+    }
+}
