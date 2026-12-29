@@ -3,7 +3,7 @@
 //     npm install --no-save --ignore-scripts --no-package-lock @php-wasm/node@3.1.72 @php-wasm/universal@3.1.72
 //     node tests/differential/wasm.mjs 8.3
 //
-// It fails when the engine does not differ from the servers there as baseline.json tells.
+// It fails when the engine does not differ from the servers there as baseline.json and collations.json tell.
 import { fileURLToPath } from 'node:url';
 import { createNodeFsMountHandler, loadNodeRuntime } from '@php-wasm/node';
 import { PHP } from '@php-wasm/universal';

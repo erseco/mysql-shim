@@ -12,7 +12,8 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * The option "mysql_collations" of Engine::open() and Engine::migrateCollations(): see
- * docs/adr/0006-give-text-columns-their-collation-on-request.md.
+ * docs/adr/0006-give-text-columns-their-collation-on-request.md. What the servers answer to the same statements is
+ * in tests/differential, where collations.json tells how the engine answers with the option.
  */
 final class MysqlCollationsTest extends TestCase
 {

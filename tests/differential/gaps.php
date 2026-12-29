@@ -79,6 +79,10 @@ return [
         'title' => 'The id after an `INSERT` of several rows of which some are ignored, updated or bring their own, and after a `ROLLBACK` or an `INSERT` of several rows that failed, is not always the one of the servers',
         'documented' => 'After an `INSERT` where only some of the rows have an id of their own',
     ],
+    'refused-row-id' => [
+        'title' => 'A row that a unique key refuses takes no `AUTO_INCREMENT` id, and the next row gets the one that the servers skip',
+        'documented' => 'A row that a unique key refuses',
+    ],
     'row-count' => [
         'title' => '`ROW_COUNT()` is an error',
         'documented' => '`GROUP BY … WITH ROLLUP` is refused',

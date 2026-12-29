@@ -11,6 +11,10 @@ a reader, under the reasons of `gaps.php`. The test fails when the engine differ
 tell, and also when it no longer differs where the baseline tells: a fix removes its lines from the baseline,
 and from then on the recorded answer of the servers is what the test asks for.
 
+`collations.json` is the same list for an engine that is opened with the option `mysql_collations`, which the
+test also runs every scenario with. `BASELINE.md` ends with what the option changes: the statements that it
+answers like the servers, and the ones that it answers in another way that is still not theirs.
+
 ## What is compared
 
 For each statement, what a client sees:
@@ -75,8 +79,8 @@ The recorder needs `pdo_mysql`, which the library does not. It creates and drops
 `mysql@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea` (8.4.13) and
 `mariadb@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8` (11.8.10), both for arm64.
 
-Read the change in `baseline.json` before committing it: a line that appears is a statement that the engine
-now answers in another way than a server.
+Read the change in `baseline.json` and in `collations.json` before committing it: a line that appears is a
+statement that the engine now answers in another way than a server.
 
 ## Trying statements
 

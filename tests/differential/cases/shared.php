@@ -46,7 +46,7 @@ return [
     ],
     'a unique key refuses what its collation takes for the same text' => [
         'origin' => 'Shared: mdl_user.username, the titles of Omeka S vocabularies and the references of FacturaScripts are all unique texts',
-        'gaps' => ['unicode-equality', 'trailing-spaces', 'upsert-affected-rows'],
+        'gaps' => ['unicode-equality', 'trailing-spaces', 'upsert-affected-rows', 'refused-row-id'],
         'steps' => [
             'CREATE TABLE tags (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(40) NOT NULL, code VARCHAR(40) COLLATE utf8mb4_bin NOT NULL, UNIQUE KEY name_uix (name), UNIQUE KEY code_uix (code))'
                 . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
@@ -160,7 +160,7 @@ return [
     ],
     'the database is the same after it is opened again' => [
         'origin' => 'Shared: a Playground keeps the SQLite file of a site in the browser, and reads it again at the next visit',
-        'gaps' => ['unicode-equality', 'decimal-display', 'result-types', 'insert-id'],
+        'gaps' => ['unicode-equality', 'decimal-display', 'result-types', 'insert-id', 'refused-row-id'],
         'steps' => [
             'CREATE TABLE kept (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(10) COLLATE utf8mb4_unicode_ci NOT NULL, code VARCHAR(10) COLLATE utf8mb4_bin, amount DECIMAL(10,2) NOT NULL DEFAULT 0,'
                 . ' raw VARBINARY(8), shape GEOMETRY, UNIQUE KEY name_uix (name)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
