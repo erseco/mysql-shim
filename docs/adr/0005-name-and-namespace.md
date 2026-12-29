@@ -13,14 +13,15 @@ replaces it. Four projects used it, all with the same owner.
 - The name is MySQL SQLite Bridge. The repository and the Composer package are `erseco/mysql-sqlite-bridge`.
 - The namespace is `MysqlSqliteBridge\`, and was `MysqlShim\`. Keeping the old one would have saved a change in
   four projects, and every new user would have to learn two names.
-- `autoload.php` loads a class by its old name too. Alpine Omeka S writes the name of the Doctrine driver in
-  the `database.ini` of each site, which stays in the volume when the image changes. An alias is only made
-  when PHP looks for the class, and `instanceof` and `catch` do not look for it, so code has to use the new
-  name. Composer's autoloader has no alias: nobody could install the package before.
+- `autoload.php` gives each class its old name too. Alpine Omeka S writes the name of the Doctrine driver in
+  the `database.ini` of each site, which stays in the volume when the image changes. Composer's autoloader
+  has no alias: until now the package did not work when another project installed it.
 - What is inside the SQLite files does not have the name, so they do not change.
 
 ## Consequences
 
 - GitHub redirects the old address. The archive of a commit now has `mysql-sqlite-bridge-<commit>/` as its
   only directory, also for old commits, so a script that expects `mysql-shim-<commit>/` fails.
+- Composer takes the name of every tag of a repository from the default branch. A project that had
+  `erseco/mysql-shim` from this repository has to change its requirement.
 - The ZIP files of the releases until 0.2.4 keep their names and their checksums.

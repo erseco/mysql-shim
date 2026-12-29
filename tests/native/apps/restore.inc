@@ -20,7 +20,7 @@ if (isset($_POST['recovery'])) {
                 throw new RuntimeException('Unexpected mysqlnd fixture');
             }
             $engine = $session->engine;
-            $check = static function ($db, MysqlSqliteBridge\Tests\Mysqlnd\Session $live, string $file): void {
+            $check = static function ($db, MysqlShim\Tests\Mysqlnd\Session $live, string $file): void {
                 $mysql = $db->getWrappedConnection();
                 $before = array_sum($live->engine->stats());
                 if (!$mysql instanceof PDO || $mysql->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql'
@@ -122,12 +122,12 @@ if (isset($_POST['recovery'])) {
                 }
             }
             $engine->pdo()->setAttribute(PDO::ATTR_STATEMENT_CLASS, [RecoveryStatement::class]);
-            $before = $native ? MysqlSqliteBridge\Tests\Mysqlnd\Session::$pulls : 0;
+            $before = $native ? MysqlShim\Tests\Mysqlnd\Session::$pulls : 0;
             (new EasyAdmin\Job\DatabaseBackup($job, $services))->perform();
             $step = 'archive';
             $files = glob($backup);
             if ($native) {
-                $result['nativePulls'] = MysqlSqliteBridge\Tests\Mysqlnd\Session::$pulls - $before;
+                $result['nativePulls'] = MysqlShim\Tests\Mysqlnd\Session::$pulls - $before;
             }
             if (count($files) !== 1 || RecoveryStatement::$pulls !== 2 || $wrapped->getAttribute($option) !== true
                 || ($native && $result['nativePulls'] < 2)) {
@@ -153,7 +153,7 @@ if (isset($_POST['recovery'])) {
                 try {
                     $target = Doctrine\DBAL\DriverManager::getConnection($params);
                     $target->connect();
-                    $saved = MysqlSqliteBridge\Tests\Mysqlnd\Session::$last->get();
+                    $saved = MysqlShim\Tests\Mysqlnd\Session::$last->get();
                 } finally {
                     putenv('MYSQL_SQLITE_BRIDGE_PATH=' . $source);
                 }

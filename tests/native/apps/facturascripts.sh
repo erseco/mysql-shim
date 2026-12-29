@@ -22,8 +22,6 @@ host=$work/playground
 git init --quiet -b feature/app-probe "$host"
 git -C "$host" fetch --quiet --no-tags --depth 1 "$source_dir" "$revision"
 git -C "$host" checkout --quiet --detach "$revision"
-# This revision is from before the namespace changed, and `instanceof` loads no alias.
-perl -pi -e 's/MysqlShim(?=\\)/MysqlSqliteBridge/g' "$host/php/mysqli.php" "$host/tests/e2e/fixtures/MysqlShimProbe/probe.php"
 (
   cd "$host"
   npm ci --ignore-scripts --no-audit --no-fund

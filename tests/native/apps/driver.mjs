@@ -170,7 +170,7 @@ const frontendCheck = omeka ? [
   moodle ? "if (get_class($DB) !== 'mysqli_native_moodle_database') { throw new RuntimeException('Unexpected Moodle driver'); }" : "",
 ];
 const evidence = plugin ? [
-  "$session = MysqlSqliteBridge\\Tests\\Mysqlnd\\Session::$last?->get();",
+  "$session = MysqlShim\\Tests\\Mysqlnd\\Session::$last?->get();",
   "if (!$session) { throw new RuntimeException('No live mysqlnd session'); }",
   "$routes = $session->engine->stats();",
   "$sqlite = $session->engine->pdo()->getAttribute(PDO::ATTR_SERVER_VERSION);",

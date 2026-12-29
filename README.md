@@ -142,9 +142,10 @@ triggers or routines. [The complete list](docs/known-differences.md) also has th
 
 ## Coming from mysql-shim
 
-It is the same library: this was its name until version 0.2. Change the namespace `MysqlShim\` to
-`MysqlSqliteBridge\`. The `autoload.php` of the package still loads a class by its old name, for
-configuration files that have it, but `instanceof` and `catch` need the new one. Databases do not change.
+It is the same library: this was its name until version 0.2. Change `erseco/mysql-shim` to
+`erseco/mysql-sqlite-bridge`, and the namespace `MysqlShim\` to `MysqlSqliteBridge\`. With the
+`autoload.php` of the package, instead of Composer's, the old names of the classes still work.
+Databases do not change.
 
 ## Contributing
 
