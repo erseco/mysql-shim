@@ -114,26 +114,12 @@
         "17": {"answer":{"both":{"is":{"columns":["docid"],"types":["string"],"rows":[["d1"],["d2"],["d3"],["d7"],["d8"]],"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "18": {"answer":{"both":{"is":{"columns":["docid"],"types":["string"],"rows":[["d2"],["d3"],["d7"],["d8"]],"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
-    "omeka: Mapping finds the features around a place": {
-        "8": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "9": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "10": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "11": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
-    "omeka: Mapping does not copy the coordinates of a place twice": {
-        "8": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "9": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "10": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "11": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "12": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB": [
-        {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        {"error":{"both":{"is":1305,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"42000","unlike":["mysql-8.4"]}},"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}},
-        {"error":{"both":{"is":1305,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"42000","unlike":["mysql-8.4"]}},"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}},
-        {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        {"rows":{"both":{"is":[["POLYGON","33"]],"unlike":["mariadb-11.8"]}}},
+        {"rows":{"both":{"is":[["0","1","0"]],"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3033,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}}
     ],
     "omeka: a property that is exactly a text, or is not [scan]": {
         "4": {"rows":{"both":{"is":[["1"],["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
@@ -250,5 +236,86 @@
         "3": {"types":{"both":{"is":["int","int","int","float","float","float","string","int","int","string","string","string","null","int","int"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["1","1","1","1","1.5","2.5","x","2","2","a","a","A",null,"1","1"],["1","2","2","2","2","3","x","2","4","b","b","B",null,"0","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "4": {"types":{"both":{"is":["int","string","string","int","string","string","float","int"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["1","2024-01-05 10:00:00","2024-01-05","2024","a1","1","0.5","0"],["1","2024-02-29 23:59:59","2024-02-29","2024","b2","2","1","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "6": {"types":{"both":{"is":["int","string","float","float","int","string","int"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["1","a","1.5","2.5","1","2024-01-05 10:00:00","1"],["2","b","2","3","0","2024-02-29 23:59:59","2"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "spatial: the polygon around a point has 32 corners in MySQL": [
+        {"rows":{"both":{"is":[["POLYGON((1 0,0.9807852804032312 0.19509032201612436,0.9238795325112882 0.3826834323650863,0.8314696123025472 0.5555702330195993,0.7071067811865499 0.7071067811865451,0.5555702330196048 0.8314696123025435,0.38268343236509245 0.9238795325112856,0.1950903220161309 0.9807852804032299,2.4808382392282726e-15 1,-0.19509032201612606 0.9807852804032309,-0.3826834323650879 0.9238795325112875,-0.5555702330196007 0.8314696123025462,-0.7071067811865464 0.7071067811865487,-0.8314696123025445 0.5555702330196034,-0.9238795325112863 0.3826834323650909,-0.9807852804032302 0.19509032201612922,-1 7.657137397853899e-16,-0.9807852804032305 -0.19509032201612772,-0.9238795325112868 -0.38268343236508945,-0.8314696123025453 -0.5555702330196022,-0.7071067811865475 -0.7071067811865476,-0.555570233019602 -0.8314696123025455,-0.3826834323650897 -0.9238795325112867,-0.1950903220161282 -0.9807852804032304,6.123233995736766e-17 -1,0.19509032201612833 -0.9807852804032304,0.38268343236508984 -0.9238795325112867,0.5555702330196023 -0.8314696123025452,0.7071067811865476 -0.7071067811865475,0.8314696123025452 -0.5555702330196022,0.9238795325112867 -0.3826834323650898,0.9807852804032304 -0.19509032201612825,1 0))"]],"unlike":["mariadb-11.8"]}}},
+        {"rows":{"both":{"is":[["01030000000100000021000000788C7B00351230C0236937FA98773C40D1445F3E171330C0AFD76A0C92803C40DEE94946B51530C031C72DD832893C4035BE8258F51930C05CBB817B26913C403FBBA9A4AD1F30C08E87ECBB1E983C40718714E5A52630C098841308D79D3C409C7B6888992E30C0EF584C1A17A23C401E6B2B543A3730C0FCFD3622B5A43C40AAD95E66334030C055B61A6097A53C40364892782C4930C0FCFD3622B5A43C40B8375544CD5130C0EF584C1A17A23C40E32BA9E7C05930C098841308D79D3C4015F81328B96030C08E87ECBB1E983C401FF53A74716630C05CBB817B26913C4076C97386B16A30C031C72DD832893C40836E5E8E4F6D30C0AFD76A0C92803C40DC2642CC316E30C0236937FA98773C40836E5E8E4F6D30C097FA03E89F6E3C4076C97386B16A30C0150B411CFF653C401FF53A74716630C0EA16ED780B5E3C4015F81328B96030C0B84A823813573C40E32BA9E7C05930C0AE4D5BEC5A513C40B8375544CD5130C0577922DA1A4D3C40364892782C4930C04AD437D27C4A3C40AAD95E66334030C0F11B54949A493C401E6B2B543A3730C04AD437D27C4A3C409C7B6888992E30C0577922DA1A4D3C40718714E5A52630C0AE4D5BEC5A513C403FBBA9A4AD1F30C0B84A823813573C4035BE8258F51930C0EA16ED780B5E3C40DEE94946B51530C0150B411CFF653C40D1445F3E171330C097FA03E89F6E3C40788C7B00351230C0236937FA98773C40"]],"unlike":["mariadb-11.8"]}}},
+        {"rows":{"both":{"is":[["POLYGON","33","0","545"]],"unlike":["mariadb-11.8"]}}},
+        {"rows":{"both":{"is":[["1","1","1","1","0","0","0"]],"unlike":["mariadb-11.8"]}}},
+        {"rows":{"both":{"is":[["1","0","1","1","0","0"]],"unlike":["mariadb-11.8"]}}}
+    ],
+    "spatial: the radius of a buffer": {
+        "0": {"rows":{"both":{"is":[["1","33"]],"unlike":["mariadb-11.8"]}}},
+        "3": {"rows":{"both":{"is":[["POINT(1 2)"]],"unlike":["mariadb-11.8"]}}},
+        "4": {"rows":{"both":{"is":[["POINT(1 2)"]],"unlike":["mariadb-11.8"]}}},
+        "5": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "6": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "8": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "10": {"rows":{"both":{"is":[["POLYGON"]],"unlike":["mariadb-11.8"]}}},
+        "11": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "12": {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "13": {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "16": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}}
+    },
+    "spatial: two numbers that differ in their last bit are the same for MySQL": {
+        "20": {"rows":{"both":{"is":[["1","1","1"],["2","0","0"],["3","1","1"],["4","0","0"],["5","1","1"],["6","0","0"],["7","1","1"],["8","0","0"],["9","1","1"],["10","0","0"],["11","1","1"],["12","0","0"],["13","1","1"],["14","0","0"],["15","1","1"],["16","0","0"],["17","1","1"],["18","0","0"],["19","1","1"]],"unlike":["mariadb-11.8"]}}}
+    },
+    "spatial: features and a place in two reference systems": {
+        "3": {"answer":{"both":{"is":{"error":3033,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "4": {"answer":{"both":{"is":{"error":3033,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "5": {"answer":{"both":{"is":{"error":3033,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "8": {"error":{"both":{"is":1235,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"42000","unlike":["mysql-8.4"]}},"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "9": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "10": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "spatial: DataTypeGeometry gives its geographies the reference system 4326": {
+        "5": {"answer":{"both":{"is":{"affected":2,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "6": {"rows":{"both":{"is":[["0","1"],["4326","2"]],"unlike":["mariadb-11.8"]}}},
+        "7": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "8": {"rows":{"both":{"is":[["1","4326","POINT(28.4636 -16.2518)","0101000000F46C567DAE763C40FF21FDF6754030C0"],["2","4326","POLYGON((28.4 -16.4,28.4 -16.2,28.6 -16.2,28.6 -16.4,28.4 -16.4))","010300000001000000050000006666666666663C4066666666666630C06666666666663C4033333333333330C09A99999999993C4033333333333330C09A99999999993C4066666666666630C06666666666663C4066666666666630C0"],["3","0","LINESTRING(-16.32 28.48,-16.3 28.5)","01020000000200000052B81E85EB5130C07B14AE47E17A3C40CDCCCCCCCC4C30C00000000000803C40"]],"unlike":["mariadb-11.8"]}}},
+        "9": {"rows":{"both":{"is":[["28.4636","-16.2518"]],"unlike":["mariadb-11.8"]}}}
+    },
+    "spatial: the reference system, the points of a line and the ring of a polygon": {
+        "3": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        "4": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        "5": {"answer":{"both":{"is":{"columns":["bytes","srid","latitude_first","taken_away"],"types":["string","int","string","int"],"rows":[["E61000000101000000000000000000F03F0000000000000040","3857","POINT(2 1)","0"]],"tx":false},"unlike":["mariadb-11.8"]}}},
+        "6": {"answer":{"both":{"is":{"columns":["as_a_text","rounded"],"types":["int","int"],"rows":[["4326","4326"]],"tx":false},"unlike":["mariadb-11.8"]}}},
+        "7": {"answer":{"both":{"is":{"columns":["of_nothing","to_nothing"],"types":["null","null"],"rows":[[null,null]],"tx":false},"unlike":["mariadb-11.8"]}}},
+        "8": {"error":{"both":{"is":1690,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22003","unlike":["mariadb-11.8"]}}},
+        "9": {"error":{"both":{"is":1690,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22003","unlike":["mariadb-11.8"]}}},
+        "10": {"error":{"both":{"is":1690,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22003","unlike":["mariadb-11.8"]}}},
+        "11": {"error":{"both":{"is":3037,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22023","unlike":["mariadb-11.8"]}}}
+    },
+    "spatial: the numbers of a geometry as a text, and a collection with nothing in it": {
+        "0": {"rows":{"both":{"is":[["POINT(0.000000000000001 1e-16)","POINT(0.00000000000000123456789 1.234567891e-15)","POINT(-1.23456789e-15 -0.0000000000000012345678)","POINT(1.2345678901234567e-8 0.00000012345678901234566)"]],"unlike":["mariadb-11.8"]}}},
+        "2": {"rows":{"both":{"is":[["POINT(0 -0)","POINT(0.1 100)","POINT(5e-324 1.7976931348623157e308)"]],"unlike":["mariadb-11.8"]}}},
+        "4": {"rows":{"both":{"is":[["GEOMCOLLECTION"]],"unlike":["mariadb-11.8"]}}},
+        "5": {"rows":{"both":{"is":[["GEOMETRYCOLLECTION(GEOMETRYCOLLECTION EMPTY,POINT(1 2))"]],"unlike":["mariadb-11.8"]}}},
+        "6": {"rows":{"both":{"is":[["1"]],"unlike":["mariadb-11.8"]}}},
+        "7": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        "8": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        "9": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}}
+    },
+    "spatial: the searches of DataTypeGeometry are refused": {
+        "3": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "5": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "7": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "9": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "10": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "12": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "13": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "14": {"error":{"both":{"is":1305,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"42000","unlike":["mysql-8.4"]}},"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "15": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "spatial: the groups of maps of Mapping, and what else measures, are refused": {
+        "5": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
+        "6": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
+        "7": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
+        "8": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "9": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "10": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "12": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
     }
 }

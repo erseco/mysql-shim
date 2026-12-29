@@ -32,7 +32,7 @@ return [
         'documented' => 'When the mode is not strict and an `UPDATE` cuts a text',
     ],
     'spatial-functions' => [
-        'title' => 'The spatial functions that compare or build geometries, such as `ST_Buffer()` and `ST_Intersects()`, are errors',
+        'title' => 'The spatial functions that measure or build geometries, such as `ST_Distance()`, `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, with a reference system other than 0, both it and `ST_Intersects()`',
         'documented' => 'These fail with an error',
     ],
     'fulltext-boolean' => [

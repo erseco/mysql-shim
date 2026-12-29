@@ -55,7 +55,6 @@ $found = 'SELECT f0_.id AS id_0 FROM fulltext_search f0_ WHERE f0_.resource = ? 
 return [
     'Mapping finds the features around a place' => [
         'origin' => 'Omeka S 4.3.0 with Mapping 2.4.2, Module::install() and MappingFeatureAdapter::buildGeographicLocationQuery(), which gives the radius in degrees',
-        'gaps' => ['spatial-functions'],
         'steps' => [
             ...$features,
             // 2 km, 5 km and 20 km around Notre-Dame, and 5 km around a place with nothing near.
@@ -68,7 +67,6 @@ return [
     ],
     'Mapping does not copy the coordinates of a place twice' => [
         'origin' => 'Omeka S 4.3.0 with Mapping 2.4.2, Module::copyCoordinates(), which looks for a point in 0.00001 degrees',
-        'gaps' => ['spatial-functions'],
         'steps' => [
             ...$features,
             ...array_map(
@@ -80,7 +78,7 @@ return [
     ],
     'the buffer of a point is not the same polygon in MySQL and in MariaDB' => [
         'origin' => 'Omeka S 4.3.0 with Mapping 2.4.2: a feature next to the edge of the radius. MySQL draws the circle with 32 points and MariaDB with more',
-        'gaps' => ['spatial-functions'],
+        'gaps' => ['spatial-functions', 'servers-disagree'],
         'steps' => [
             "SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(0 0)'), 1)) AS kind, ST_NumPoints(ST_ExteriorRing(ST_Buffer(ST_GeomFromText('POINT(0 0)'), 1))) AS points",
             // Between two of the 32 corners, at 0.996 of the radius; on a corner; and outside.

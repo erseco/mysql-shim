@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace MysqlSqliteBridge;
 
 /**
- * Geometries that are stored and read back, and nothing else. A column keeps the bytes that MySQL keeps, so that a
+ * Geometries that are stored and read back, and the two functions that the Mapping module of Omeka S looks for
+ * places with: ST_Buffer() of a point and ST_Intersects(). A column keeps the bytes that MySQL keeps, so that a
  * dump can go from one to the other: the number of the reference system in four bytes, and the geometry in WKB.
  *
- * What compares or measures them (ST_Intersects(), ST_Buffer(), ST_Distance() and the rest) does not exist, and
- * fails like any function that is not known. A wrong answer would be worse.
+ * Both work in the plane, for geometries without a reference system, and with the comparisons of Boost.Geometry
+ * 1.84, which MySQL 8.4 computes with: two numbers are the same one when they are as near as their last bit.
+ * What else compares or measures (ST_Distance(), ST_Contains() and the rest) does not exist, and fails like any
+ * function that is not known. A wrong answer would be worse.
  */
 final class Geometry
 {
@@ -27,6 +30,23 @@ final class Geometry
     private const LATITUDE_FIRST = 4326;
 
     private const NUMBER = '[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?';
+
+    /**
+     * The corners that MySQL 8.4 gives to the circle of radius 1 around a point, to the left from the first one.
+     * Boost takes one step of a 32nd of a turn from the angle each time, so the rounding adds up and no corner
+     * mirrors another one. With these numbers a buffer has the bytes of the one of MySQL, whatever the cosine of
+     * the C library is here.
+     */
+    private const CIRCLE = [
+        [1.0, 0.0], [0.9807852804032312, 0.19509032201612436], [0.9238795325112882, 0.3826834323650863], [0.8314696123025472, 0.5555702330195993],
+        [0.7071067811865499, 0.7071067811865451], [0.5555702330196048, 0.8314696123025435], [0.38268343236509245, 0.9238795325112856], [0.1950903220161309, 0.9807852804032299],
+        [2.4808382392282726e-15, 1.0], [-0.19509032201612606, 0.9807852804032309], [-0.3826834323650879, 0.9238795325112875], [-0.5555702330196007, 0.8314696123025462],
+        [-0.7071067811865464, 0.7071067811865487], [-0.8314696123025445, 0.5555702330196034], [-0.9238795325112863, 0.3826834323650909], [-0.9807852804032302, 0.19509032201612922],
+        [-1.0, 7.657137397853899e-16], [-0.9807852804032305, -0.19509032201612772], [-0.9238795325112868, -0.38268343236508945], [-0.8314696123025453, -0.5555702330196022],
+        [-0.7071067811865475, -0.7071067811865476], [-0.555570233019602, -0.8314696123025455], [-0.3826834323650897, -0.9238795325112867], [-0.1950903220161282, -0.9807852804032304],
+        [6.123233995736766e-17, -1.0], [0.19509032201612833, -0.9807852804032304], [0.38268343236508984, -0.9238795325112867], [0.5555702330196023, -0.8314696123025452],
+        [0.7071067811865476, -0.7071067811865475], [0.8314696123025452, -0.5555702330196022], [0.9238795325112867, -0.3826834323650898], [0.9807852804032304, -0.19509032201612825],
+    ];
 
     public static function register(\PDO $pdo): void
     {
@@ -47,10 +67,396 @@ final class Geometry
             'ST_SRID' => static fn (string $value): string => (string) self::number($value, 0),
             'ST_X' => static fn (string $value): float => self::coordinates($value)[0],
             'ST_Y' => static fn (string $value): float => self::coordinates($value)[1],
+            'ST_NumPoints' => static fn (string $value): ?int => self::raw($value)[0] === 'LINESTRING' ? count(self::raw($value)[1]) : null,
+            'ST_ExteriorRing' => static fn (string $value): ?string => self::raw($value)[0] === 'POLYGON' ? substr($value, 0, 4) . self::binary(['LINESTRING', self::raw($value)[1][0]]) : null,
         ];
         foreach ($read as $name => $function) {
-            Functions::define($pdo, $name, static fn (?string $value): string|float|null => $value === null ? null : $function($value), 1);
+            Functions::define($pdo, $name, static fn (?string $value): string|float|int|null => $value === null ? null : $function($value), 1);
         }
+        Functions::define($pdo, 'ST_SRID', self::moved(...), 2);
+        Functions::define($pdo, 'ST_Buffer', self::buffer(...), 2);
+        Functions::define($pdo, 'ST_Intersects', self::intersects(...), 2);
+    }
+
+    /** The same geometry in another reference system: MySQL changes the number, and no coordinate. */
+    private static function moved(?string $value, mixed $srid): ?string
+    {
+        if ($srid === null) {
+            return null;
+        }
+        // MySQL rounds a number and reads the start of a text, and it looks at the number before the geometry.
+        $srid = is_float($srid) ? round($srid) : (int) $srid;
+        if ($srid < 0 || $srid > 0xFFFFFFFF) {
+            throw new \PDOException("SRID value is out of range in 'st_srid'");
+        }
+        if ($value === null) {
+            return null;
+        }
+        self::raw($value);
+
+        return pack('V', (int) $srid) . substr($value, 4);
+    }
+
+    /**
+     * The polygon that MySQL has for the circle around a point: 32 corners, and not the 126 of MariaDB.
+     *
+     * ponytail: a point of the plane only. The buffer of a line or of a polygon, the strategies of
+     * ST_Buffer_Strategy() and the metres of a geographic reference system are refused.
+     */
+    private static function buffer(?string $value, mixed $radius): ?string
+    {
+        if ($value === null || $radius === null) {
+            return null;
+        }
+        $radius = (float) $radius;
+        if (abs($radius) <= 1e-11) {
+            // MySQL gives back what it got, without a look at it.
+            return $value;
+        }
+        [$kind, $parts] = self::raw($value);
+        if ($kind !== 'POINT' || self::number($value, 0) !== 0) {
+            throw self::unsupported('ST_Buffer() of a ' . $kind . ' in the reference system ' . self::number($value, 0));
+        }
+        if ($radius < 0) {
+            throw new \PDOException('Incorrect arguments to st_buffer');
+        }
+        $ring = array_map(static fn (array $corner): array => [$parts[0][0] + $radius * $corner[0], $parts[0][1] + $radius * $corner[1]], self::CIRCLE);
+        $ring[] = $ring[0];
+        // Boost keeps a ring whose area is larger than nothing, which starts at a radius of 8.435e-9, and MySQL has
+        // nothing to give without it. An area that is not a number, as so far away that the sums overflow, is not larger.
+        if (!(self::area($ring) > PHP_FLOAT_EPSILON)) {
+            throw new \PDOException('Unknown GIS error occurred in function st_buffer.');
+        }
+
+        return substr($value, 0, 4) . self::binary(['POLYGON', [$ring]]);
+    }
+
+    /** Whether two geometries of the plane have a point in common. */
+    private static function intersects(?string $one, ?string $other): ?int
+    {
+        if ($one === null || $other === null) {
+            return null;
+        }
+        $shapes = [self::shapes($one, 0), self::shapes($other, 1)];
+        $srids = [self::number($one, 0), self::number($other, 0)];
+        if ($srids[0] !== $srids[1]) {
+            throw new \PDOException(sprintf('Binary geometry function st_intersects given two geometries of different srids: %d and %d, which should have been identical.', ...$srids));
+        }
+        if ($srids[0] !== 0) {
+            // MySQL measures on the ellipsoid when the reference system is geographic, and which ones are is not known here.
+            throw self::unsupported('ST_Intersects() in the reference system ' . $srids[0]);
+        }
+        if ($shapes[0] === [] || $shapes[1] === []) {
+            // A collection with nothing in it.
+            return null;
+        }
+        foreach ($shapes[0] as $shape) {
+            foreach ($shapes[1] as $otherShape) {
+                if (self::meet($shape, $otherShape)) {
+                    return 1;
+                }
+            }
+        }
+
+        return 0;
+    }
+
+    /**
+     * The points, lines and polygons of a stored value, each as its dimension and its lines of points.
+     *
+     * The last value of each argument is kept: one of the two is the same in every row of a search.
+     *
+     * @return list<array{int, list<list<array{float, float}>>}>
+     */
+    private static function shapes(string $value, int $argument): array
+    {
+        static $last = [];
+        if (($last[$argument][0] ?? null) !== $value) {
+            $last[$argument] = [$value, self::simple(self::raw($value))];
+        }
+
+        return $last[$argument][1];
+    }
+
+    /** @param array{string, array} $geometry */
+    private static function simple(array $geometry): array
+    {
+        [$kind, $parts] = $geometry;
+
+        return match ($kind) {
+            'POINT' => [[0, [$parts]]],
+            'LINESTRING' => [[1, [$parts]]],
+            'POLYGON' => [[2, self::walked($parts)]],
+            'MULTIPOINT' => array_map(static fn (array $point): array => [0, [[$point]]], $parts),
+            'MULTILINESTRING' => array_map(static fn (array $line): array => [1, [$line]], $parts),
+            'MULTIPOLYGON' => array_map(static fn (array $rings): array => [2, self::walked($rings)], $parts),
+            default => array_merge(...array_map(self::simple(...), $parts)),
+        };
+    }
+
+    /**
+     * The rings of a polygon in the direction in which Boost walks them: the outer one to the right, a hole to the left.
+     *
+     * MySQL first turns round a ring that goes the other way, and tells Boost that its rings go to the left, which
+     * Boost then reads from the end.
+     *
+     * @param list<list<array{float, float}>> $rings
+     *
+     * @return list<list<array{float, float}>>
+     */
+    private static function walked(array $rings): array
+    {
+        foreach ($rings as $hole => $ring) {
+            $area = self::area($ring);
+            $rings[$hole] = ($hole === 0 ? $area < 0 : $area > 0) ? $ring : array_reverse($ring);
+        }
+
+        return $rings;
+    }
+
+    /**
+     * The area that Boost finds in a ring that MySQL gives it: more than nothing when the ring goes to the left.
+     *
+     * @param list<array{float, float}> $ring
+     */
+    private static function area(array $ring): float
+    {
+        $area = 0.0;
+        for ($i = count($ring) - 1; $i > 0; --$i) {
+            $area += ($ring[$i][0] + $ring[$i - 1][0]) * ($ring[$i][1] - $ring[$i - 1][1]);
+        }
+
+        return $area / 2;
+    }
+
+    /**
+     * Whether a point, a line or a polygon has a point in common with another one.
+     *
+     * ponytail: every segment of one against every segment of the other. Boost sorts them into sections first.
+     *
+     * @param array{int, list<list<array{float, float}>>} $one
+     * @param array{int, list<list<array{float, float}>>} $other
+     */
+    private static function meet(array $one, array $other): bool
+    {
+        [[$dimension, $lines], [$otherDimension, $otherLines]] = $one[0] <= $other[0] ? [$one, $other] : [$other, $one];
+        if ($otherDimension === 0) {
+            return self::samePoint($lines[0][0], $otherLines[0][0]);
+        }
+        if ($dimension === 0 && $otherDimension === 1) {
+            return self::around($lines[0][0], $otherLines[0]) === 0;
+        }
+        foreach ($lines as $line) {
+            foreach ($otherLines as $otherLine) {
+                for ($i = 1; $i < count($line); ++$i) {
+                    for ($j = 1; $j < count($otherLine); ++$j) {
+                        $how = self::cross($line[$i - 1], $line[$i], $otherLine[$j - 1], $otherLine[$j]);
+                        // Boost leaves a touch where a segment starts to the segment before it, which ends there. Only
+                        // the first segment of a line has none, and between two polygons every touch counts.
+                        $left = (($how & 2) !== 0 && $i > 1) || (($how & 4) !== 0 && ($j > 1 || $otherDimension === 2));
+                        if ($how !== 0 && ($dimension === 2 || !$left)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        // No line crosses another one: one of the two may be inside the other.
+        foreach ([[$lines, $otherLines, $otherDimension], [$otherLines, $lines, $dimension]] as [$inner, $rings, $outer]) {
+            foreach ($outer === 2 ? $inner : [] as $line) {
+                if (self::inside($line[0], $rings) >= 0) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Where a point is for a polygon: 1 inside, 0 on its edge, -1 outside or in a hole.
+     *
+     * @param array{float, float}             $point
+     * @param list<list<array{float, float}>> $rings
+     */
+    private static function inside(array $point, array $rings): int
+    {
+        $where = self::around($point, $rings[0]);
+        foreach (array_slice($rings, 1) as $hole) {
+            $inHole = $where === 1 ? self::around($point, $hole) : -1;
+            if ($inHole !== -1) {
+                return -$inHole;
+            }
+        }
+
+        return $where;
+    }
+
+    /**
+     * Where a point is for a line: 0 on it, and for a ring, 1 inside and -1 outside. The winding of Boost.
+     *
+     * @param array{float, float}       $point
+     * @param list<array{float, float}> $line
+     */
+    private static function around(array $point, array $line): int
+    {
+        $turns = 0;
+        for ($i = 1; $i < count($line); ++$i) {
+            [$from, $to] = [$line[$i - 1], $line[$i]];
+            $atFrom = self::same($from[0], $point[0]);
+            $atTo = self::same($to[0], $point[0]);
+            if ($atFrom && $atTo) {
+                // Straight above or below: the point is on the segment, or the segment does not count.
+                if (min($from[1], $to[1]) <= $point[1] && $point[1] <= max($from[1], $to[1])) {
+                    return 0;
+                }
+                continue;
+            }
+            // 2 when the segment passes over the point from left to right, 1 when it starts or ends over it, and their negatives.
+            $count = match (true) {
+                $atFrom => $to[0] > $point[0] ? 1 : -1,
+                $atTo => $from[0] > $point[0] ? -1 : 1,
+                $from[0] < $point[0] && $to[0] > $point[0] => 2,
+                $to[0] < $point[0] && $from[0] > $point[0] => -2,
+                default => 0,
+            };
+            if ($count === 0) {
+                continue;
+            }
+            if (abs($count) === 2) {
+                $side = self::side($from, $to, $point);
+            } else {
+                $end = $atFrom ? $from : $to;
+                $side = self::same($point[1], $end[1]) ? 0 : ($point[1] < $end[1] ? -$count : $count);
+            }
+            if ($side === 0) {
+                return 0;
+            }
+            $turns += $side * $count > 0 ? $count : 0;
+        }
+
+        return $turns === 0 ? -1 : 1;
+    }
+
+    /**
+     * How two segments meet, like Boost tells it: 0 not at all, 2 in a point in which the first one starts, 4 in a
+     * point in which the second one starts, 6 when both do, and 1 in any other way.
+     *
+     * @param array{float, float} $p1
+     * @param array{float, float} $p2
+     * @param array{float, float} $q1
+     * @param array{float, float} $q2
+     */
+    private static function cross(array $p1, array $p2, array $q1, array $q2): int
+    {
+        $pIsPoint = self::samePoint($p1, $p2);
+        $qIsPoint = self::samePoint($q1, $q2);
+        if ($pIsPoint && $qIsPoint) {
+            return (int) self::samePoint($p1, $q2);
+        }
+        foreach ([0, 1] as $axis) {
+            [$lowP, $highP, $lowQ, $highQ] = [min($p1[$axis], $p2[$axis]), max($p1[$axis], $p2[$axis]), min($q1[$axis], $q2[$axis]), max($q1[$axis], $q2[$axis])];
+            if (($highP < $lowQ && !self::same($highP, $lowQ)) || ($highQ < $lowP && !self::same($highQ, $lowP))) {
+                return 0;
+            }
+        }
+        $sides = [self::side($q1, $q2, $p1), self::side($q1, $q2, $p2), self::side($p1, $p2, $q1), self::side($p1, $p2, $q2)];
+        if ($sides[0] * $sides[1] === 1 || $sides[2] * $sides[3] === 1) {
+            // Both ends of one are on the same side of the other.
+            return 0;
+        }
+        [$dxP, $dyP, $dxQ, $dyQ] = [$p2[0] - $p1[0], $p2[1] - $p1[1], $q2[0] - $q1[0], $q2[1] - $q1[1]];
+        if ($sides !== [0, 0, 0, 0] && abs($dxP * $dyQ - $dyP * $dxQ) > PHP_FLOAT_EPSILON * max(1.0, abs($dxP), abs($dyP), abs($dxQ), abs($dyQ))) {
+            // They cross, or an end of one is on the other.
+            $starts = ($sides[0] === 0 ? 2 : 0) | ($sides[2] === 0 ? 4 : 0);
+
+            return $starts === 0 || ($starts !== 6 && $sides[1] === 0 && $sides[3] === 0) ? 1 : $starts;
+        }
+        // On one line, or as good as parallel: they meet when they overlap along the axis in which they are longer.
+        [$minX, $minY] = [min(abs($dxP), abs($dxQ)), min(abs($dyP), abs($dyQ))];
+        $axis = match (true) {
+            $pIsPoint => abs($dxQ) >= abs($dyQ) ? 0 : 1,
+            $qIsPoint => abs($dxP) >= abs($dyP) ? 0 : 1,
+            $minX === $minY => $minX > 0.0 ? 0 : null,
+            default => $minX > $minY ? 0 : 1,
+        };
+        if ($axis === null) {
+            return 6;
+        }
+        if ($pIsPoint || $qIsPoint) {
+            [$at, $from, $to] = $pIsPoint ? [$p1[$axis], $q1[$axis], $q2[$axis]] : [$q1[$axis], $p1[$axis], $p2[$axis]];
+
+            return (int) ($to >= $from ? $at >= $from && $at <= $to : $at <= $from && $at >= $to);
+        }
+        $ends = [self::along($p1[$axis], $q1[$axis], $q2[$axis]), self::along($p2[$axis], $q1[$axis], $q2[$axis]), self::along($q1[$axis], $p1[$axis], $p2[$axis]), self::along($q2[$axis], $p1[$axis], $p2[$axis])];
+        if (max($ends[0], $ends[1]) < 1 || min($ends[0], $ends[1]) > 3) {
+            return 0;
+        }
+        // A touch is one end of each on an end of the other, and its other end off it. The one whose second end is off starts there.
+        $touches = static fn (int $one, int $other): bool => ($one + $other) % 2 === 1 && $one !== 2 && $other !== 2;
+
+        return $touches($ends[0], $ends[1]) && $touches($ends[2], $ends[3]) ? max(1, ($ends[1] % 2 === 0 ? 2 : 0) | ($ends[3] % 2 === 0 ? 4 : 0)) : 1;
+    }
+
+    /** Where a number is for the way from one number to another: 0 before it, 1 at its start, 2 in it, 3 at its end and 4 after it. */
+    private static function along(float $at, float $from, float $to): int
+    {
+        return match (true) {
+            self::same($at, $from) => 1,
+            self::same($at, $to) => 3,
+            $from < $to => $at < $from ? 0 : ($at > $to ? 4 : 2),
+            default => $at > $from ? 0 : ($at < $to ? 4 : 2),
+        };
+    }
+
+    /**
+     * On which side of the way from a point to another a third point is: 1 on the left, -1 on the right, and 0 on it.
+     *
+     * @param array{float, float} $from
+     * @param array{float, float} $to
+     * @param array{float, float} $point
+     */
+    private static function side(array $from, array $to, array $point): int
+    {
+        if (self::samePoint($from, $to) || self::samePoint($from, $point) || self::samePoint($to, $point)) {
+            return 0;
+        }
+        // Boost starts from the first of the three in order, so that the rounding does not depend on which one comes first.
+        [$from, $to, $point] = match (true) {
+            self::before($point, $from) && self::before($point, $to) => [$point, $from, $to],
+            !self::before($point, $from) && self::before($from, $to) => [$from, $to, $point],
+            default => [$to, $point, $from],
+        };
+        [$dx, $dy, $px, $py] = [$to[0] - $from[0], $to[1] - $from[1], $point[0] - $from[0], $point[1] - $from[1]];
+        $area = $dx * $py - $dy * $px;
+
+        return abs($area) <= PHP_FLOAT_EPSILON * max(1.0, abs($dx), abs($dy), abs($px), abs($py)) ? 0 : $area <=> 0.0;
+    }
+
+    /**
+     * Whether a point comes before another one, from left to right and then from bottom to top.
+     *
+     * @param array{float, float} $one
+     * @param array{float, float} $other
+     */
+    private static function before(array $one, array $other): bool
+    {
+        return self::same($one[0], $other[0]) ? $one[1] < $other[1] && !self::same($one[1], $other[1]) : $one[0] < $other[0];
+    }
+
+    /**
+     * @param array{float, float} $one
+     * @param array{float, float} $other
+     */
+    private static function samePoint(array $one, array $other): bool
+    {
+        return self::same($one[0], $other[0]) && self::same($one[1], $other[1]);
+    }
+
+    /** Whether two numbers are the same one for Boost: no further apart than the last bit of the larger one, or of 1. */
+    private static function same(float $one, float $other): bool
+    {
+        return abs($one - $other) <= PHP_FLOAT_EPSILON * max(1.0, abs($one), abs($other));
     }
 
     /** What is stored for a geometry in WKT. */
@@ -71,6 +477,11 @@ final class Geometry
     /** @return array{string, array} The kind, and its points, or the geometries that it has. */
     private static function read(string $text, int &$at): array
     {
+        if (preg_match('~\G\s*GEOMETRYCOLLECTION(?:\s+EMPTY|\s*\(\s*\))~i', $text, $match, 0, $at) === 1) {
+            $at += strlen($match[0]);
+
+            return ['GEOMETRYCOLLECTION', []];
+        }
         if (preg_match('~\G\s*(' . implode('|', array_keys(self::KINDS)) . ')\s*(?=\()~i', $text, $match, 0, $at) !== 1) {
             throw self::invalid();
         }
@@ -138,16 +549,50 @@ final class Geometry
     private static function write(array $geometry): string
     {
         [$kind, $parts] = $geometry;
-        $point = static fn (array $point): string => Numbers::text($point[0]) . ' ' . Numbers::text($point[1]);
+        $point = static fn (array $point): string => self::coordinate($point[0]) . ' ' . self::coordinate($point[1]);
         $line = static fn (array $line): string => '(' . implode(',', array_map($point, $line)) . ')';
 
-        return $kind . '(' . implode(',', array_map(match ($kind) {
+        return $parts === [] ? $kind . ' EMPTY' : $kind . '(' . implode(',', array_map(match ($kind) {
             'POINT', 'LINESTRING' => $point,
             'MULTIPOINT' => static fn (array $one): string => $line([$one]),
             'POLYGON', 'MULTILINESTRING' => $line,
             'MULTIPOLYGON' => static fn (array $polygon): string => '(' . implode(',', array_map($line, $polygon)) . ')',
             default => self::write(...),
         }, $parts)) . ')';
+    }
+
+    /**
+     * A coordinate like MySQL writes it: the fewest digits that give the number back, and an exponent when the
+     * number is under 1e-15, is a whole number of 1e15 or more, or would take more than 25 characters without one.
+     */
+    private static function coordinate(float $number): string
+    {
+        // Not the "precision" setting of PHP, which applications change.
+        if (preg_match('~^(-?)(\d+)\.(\d+)(?:E([+-]\d+))?$~D', var_export($number, true), $match) !== 1) {
+            return (string) $number;
+        }
+        [, $sign, $whole, $decimals] = $match;
+        $zeros = strspn($whole . $decimals, '0');
+        $digits = rtrim(substr($whole . $decimals, $zeros), '0');
+        if ($digits === '') {
+            return $sign . '0';
+        }
+        // How many of the digits come before the point: none or less when the number is under 1.
+        $point = strlen($whole) + (int) ($match[4] ?? 0) - $zeros;
+        $length = match (true) {
+            $point <= 0 => strlen($digits) - $point + 2,
+            $point < strlen($digits) => strlen($digits) + 1,
+            default => $point,
+        };
+        if ($length > 25 - strlen($sign) || $point < -14 || ($point > 15 && $point >= strlen($digits))) {
+            return $sign . $digits[0] . rtrim('.' . substr($digits, 1), '.') . 'e' . ($point - 1);
+        }
+
+        return $sign . match (true) {
+            $point <= 0 => '0.' . str_repeat('0', -$point) . $digits,
+            $point < strlen($digits) => substr($digits, 0, $point) . '.' . substr($digits, $point),
+            default => str_pad($digits, $point, '0'),
+        };
     }
 
     /** @param array{string, array} $geometry */
@@ -191,13 +636,18 @@ final class Geometry
     /** @return array{string, array} The geometry in a stored value, like read() gives it. */
     private static function stored(string $value): array
     {
-        $at = 4;
-        $geometry = self::parse($value, $at);
-        if ($at !== strlen($value)) {
-            throw self::invalid();
-        }
+        $geometry = self::raw($value);
 
         return self::number($value, 0) === self::LATITUDE_FIRST ? self::swapped($geometry) : $geometry;
+    }
+
+    /** @return array{string, array} The geometry in a stored value, with the coordinates in the order of its bytes. */
+    private static function raw(string $value): array
+    {
+        $at = 4;
+        $geometry = self::parse($value, $at);
+
+        return $at === strlen($value) ? $geometry : throw self::invalid();
     }
 
     /** @return array{string, array} */
@@ -255,5 +705,11 @@ final class Geometry
     private static function invalid(): \PDOException
     {
         return new \PDOException('Invalid GIS data provided to function.');
+    }
+
+    /** For what MySQL computes and this does not. */
+    private static function unsupported(string $what): \PDOException
+    {
+        return new \PDOException("This version of MySQL on SQLite doesn't yet support '$what'");
     }
 }

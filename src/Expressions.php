@@ -1487,7 +1487,7 @@ final class Expressions
             return $value + ['date' => $date, 'collated' => true];
         }
 
-        if (preg_match('~^ST_\w*(?:FROMTEXT|ASBINARY|ASWKB)$~D', $word) === 1) {
+        if (preg_match('~^ST_\w*(?:FROMTEXT|ASBINARY|ASWKB|BUFFER|EXTERIORRING)$~D', $word) === 1 || ($word === 'ST_SRID' && count($arguments['items']) === 2)) {
             // Bytes: see Calls.
             return $value + ['collated' => true, 'binary' => true, 'bytes' => true];
         }

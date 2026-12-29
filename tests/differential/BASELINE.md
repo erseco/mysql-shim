@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 546 statements in 37 scenarios, the engine answers 188 in another way than at least one of the two, in 32 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 789 statements in 50 scenarios, the engine answers 241 in another way than at least one of the two, in 39 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -14,7 +14,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="column-limits"></a>The range of a number is not enforced on a write, nor the bytes of a `TEXT` or a `BLOB`, nor a text after a NUL character, nor a `DEFAULT` that is longer than its column, and an `ALTER TABLE` to fewer decimals does not round the rows | 2 | Under "The range of a number is not enforced when it is written" |
 | <a id="copied-text"></a>MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine | 1 | Under "MySQL, and not MariaDB, answers 1265 and not 1406" |
 | <a id="cut-then-read"></a>When the mode is not strict and an `UPDATE` cuts a text to its column, the assignments after it read the whole text | 1 | Under "When the mode is not strict and an `UPDATE` cuts a text" |
-| <a id="spatial-functions"></a>The spatial functions that compare or build geometries, such as `ST_Buffer()` and `ST_Intersects()`, are errors | 3 | Under "These fail with an error" |
+| <a id="spatial-functions"></a>The spatial functions that measure or build geometries, such as `ST_Distance()`, `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, with a reference system other than 0, both it and `ST_Intersects()` | 4 | Under "These fail with an error" |
 | <a id="fulltext-boolean"></a>A boolean full-text search ignores parentheses, `>`, `<` and `~`, and takes a query with a mistake | 1 | Under "`MATCH … AGAINST` finds the words that InnoDB finds" |
 | <a id="fulltext-relevance"></a>`MATCH … AGAINST` as a value is not the relevance of InnoDB, so rows sorted by it may come in another order | 1 | Under "`MATCH … AGAINST` finds the words that InnoDB finds" |
 | <a id="decimal-display"></a>A `DECIMAL` shows without the zeros of its scale, and what is computed from it with all its digits | 3 | Under "Numbers follow SQLite" |
@@ -25,7 +25,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="insert-id"></a>The id after an `INSERT` of several rows of which some are ignored, updated or bring their own, and after a `ROLLBACK` or an `INSERT` of several rows that failed, is not always the one of the servers | 5 | Under "After an `INSERT` where only some of the rows have an id of their own" |
 | <a id="row-count"></a>`ROW_COUNT()` is an error | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 3 | No |
-| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 2 | No |
+| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 11 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
 
 ## Where MySQL and MariaDB do not agree
@@ -51,6 +51,67 @@ The engine can be like one of them at most. Each has its own file in `answers/`.
 | omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB | 4 <code>SELECT ST&#95;Intersects(ST&#95;GeomFromText('POINT(1 1)'), ST&#95;GeomFromText('P…</code> | answer | error 3033 (HY000) | <code>&#91;&#91;"1"]]</code> |
 | shared: two literals are equal under the collation of the connection | 0 <code>SELECT 'José' = 'jose' AS accent, 'a' = 'A' AS letter&#95;case, 'ß' = 'ss'…</code> | rows | <code>&#91;&#91;"1","1","0","0","1","1"]]</code> | <code>&#91;&#91;"1","1","1","1","0","1"]]</code> |
 | shared: the names and the types of the columns of a result | 4 <code>SELECT COUNT(&#42;) AS total, MIN(made) AS first, DATE(made) AS day, YEAR(…</code> | types | <code>&#91;"int","string","string","string","string","string","string","int"]</code> | <code>&#91;"int","string","string","int","string","string","string","int"]</code> |
+| spatial: the polygon around a point has 32 corners in MySQL | 0 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1)) AS corne…</code> | rows | <code>&#91;&#91;"POLYGON((1 0,0.9807852804032312 0.19509032201612436,0.9238795325112882 0.3826834323650863,0.8314696123025472 0.5555702330195993,0.7071067811865499 …</code> | <code>&#91;&#91;"POLYGON((0 -1,-0.04906767432741802 -0.9987954562051724,-0.0980171403295606 -0.9951847266721968,-0.1467304744553618 -0.989176509964781,-0.1950903220…</code> |
+| spatial: the polygon around a point has 32 corners in MySQL | 1 <code>SELECT HEX(ST&#95;AsBinary(ST&#95;Buffer(ST&#95;GeomFromText('POINT(-16.2507843 28…</code> | rows | <code>&#91;&#91;"01030000000100000021000000788C7B00351230C0236937FA98773C40D1445F3E171330C0AFD76A0C92803C40DEE94946B51530C031C72DD832893C4035BE8258F51930C05CBB817B2…</code> | <code>&#91;&#91;"0103000000010000007F000000AAD95E66334030C0F11B54949A493C40C9F46724754230C0BDA61EC3A8493C4002F8217EB54430C0AE12BF46D3493C40338A1910F34630C06B27FD041…</code> |
+| spatial: the polygon around a point has 32 corners in MySQL | 2 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1)) AS…</code> | rows | <code>&#91;&#91;"POLYGON","33","0","545"]]</code> | <code>&#91;&#91;"POLYGON","127","0","2049"]]</code> |
+| spatial: the polygon around a point has 32 corners in MySQL | 3 <code>SELECT ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1), ST&#95;G…</code> | rows | <code>&#91;&#91;"1","1","1","1","0","0","0"]]</code> | <code>&#91;&#91;"1","0","0","1","1","1","0"]]</code> |
+| spatial: the polygon around a point has 32 corners in MySQL | 4 <code>SELECT ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1), ST&#95;G…</code> | rows | <code>&#91;&#91;"1","0","1","1","0","0"]]</code> | <code>&#91;&#91;"1","1","1","1","1","0"]]</code> |
+| spatial: the radius of a buffer | 0 <code>SELECT ST&#95;Buffer(ST&#95;GeomFromText(?), ?) = ST&#95;Buffer(ST&#95;GeomFromText('P…</code> | rows | <code>&#91;&#91;"1","33"]]</code> | <code>&#91;&#91;"1","127"]]</code> |
+| spatial: the radius of a buffer | 3 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 1e-11)) AS a…</code> | rows | <code>&#91;&#91;"POINT(1 2)"]]</code> | <code>&#91;&#91;"POLYGON((1 1.99999999999,0.9999999999995093 1.999999999990012,0.9999999999990198 1.9999999999900482,0.9999999999985327 1.9999999999901081,0.9999999…</code> |
+| spatial: the radius of a buffer | 4 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), -1e-11)) AS …</code> | rows | <code>&#91;&#91;"POINT(1 2)"]]</code> | <code>&#91;&#91;"GEOMETRYCOLLECTION EMPTY"]]</code> |
+| spatial: the radius of a buffer | 5 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 1.1e-1…</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POLYGON"]]</code> |
+| spatial: the radius of a buffer | 6 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 8.434e…</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POLYGON"]]</code> |
+| spatial: the radius of a buffer | 8 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(100000000000 1…</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"MULTILINESTRING"]]</code> |
+| spatial: the radius of a buffer | 10 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 1e308)…</code> | rows | <code>&#91;&#91;"POLYGON"]]</code> | <code>&#91;&#91;"POINT"]]</code> |
+| spatial: the radius of a buffer | 11 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1e308 2)'), 1e…</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POINT"]]</code> |
+| spatial: the radius of a buffer | 12 <code>SELECT ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), -1) AS negative</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> |
+| spatial: the radius of a buffer | 13 <code>SELECT ST&#95;Buffer(ST&#95;GeomFromText(?), ?) AS negative</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> |
+| spatial: the radius of a buffer | 16 <code>SELECT ST&#95;Buffer(x'00', 1) AS no&#95;geometry</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> |
+| spatial: two numbers that differ in their last bit are the same for MySQL | 20 <code>SELECT id, ST&#95;Intersects(a, b) AS a&#95;b, ST&#95;Intersects(b, a) AS b&#95;a FROM…</code> | rows | <code>&#91;&#91;"1","1","1"],&#91;"2","0","0"],&#91;"3","1","1"],&#91;"4","0","0"],&#91;"5","1","1"],&#91;"6","0","0"],&#91;"7","1","1"],&#91;"8","0","0"],&#91;"9","1","1"],&#91;"10","0","0"],&#91;"11","1…</code> | <code>&#91;&#91;"1","0","0"],&#91;"2","0","0"],&#91;"3","0","0"],&#91;"4","0","0"],&#91;"5","0","0"],&#91;"6","0","0"],&#91;"7","0","0"],&#91;"8","0","0"],&#91;"9","0","0"],&#91;"10","0","0"],&#91;"11","1…</code> |
+| spatial: features and a place in two reference systems | 3 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?)…</code> | answer | error 3033 (HY000) | <code>&#91;]</code> |
+| spatial: features and a place in two reference systems | 4 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;GeomFromText(?), g) = 1 O…</code> | answer | error 3033 (HY000) | <code>&#91;&#91;"1"]]</code> |
+| spatial: features and a place in two reference systems | 5 <code>SELECT ST&#95;Intersects(ST&#95;GeomFromText('GEOMETRYCOLLECTION EMPTY'), ST&#95;G…</code> | answer | error 3033 (HY000) | <code>&#91;&#91;null]]</code> |
+| spatial: features and a place in two reference systems | 8 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, …</code> | answer | error 3033 (HY000) | <code>&#91;&#91;"1"],&#91;"2"]]</code> |
+| spatial: features and a place in two reference systems | 9 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?,…</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> |
+| spatial: DataTypeGeometry gives its geographies the reference system 4326 | 5 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHER…</code> | answer | 2 affected, id 0 | error 1582 (42000) |
+| spatial: DataTypeGeometry gives its geographies the reference system 4326 | 6 <code>SELECT ST&#95;SRID(value), COUNT(&#42;) FROM data&#95;type&#95;geography GROUP BY ST&#95;S…</code> | rows | <code>&#91;&#91;"0","1"],&#91;"4326","2"]]</code> | <code>&#91;&#91;"0","3"]]</code> |
+| spatial: DataTypeGeometry gives its geographies the reference system 4326 | 7 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHER…</code> | answer | 0 affected, id 0 | error 1582 (42000) |
+| spatial: DataTypeGeometry gives its geographies the reference system 4326 | 8 <code>SELECT id, ST&#95;SRID(value) AS srid, ST&#95;AsText(value) AS as&#95;text, HEX(ST…</code> | rows | <code>&#91;&#91;"1","4326","POINT(28.4636 -16.2518)","0101000000F46C567DAE763C40FF21FDF6754030C0"],&#91;"2","4326","POLYGON((28.4 -16.4,28.4 -16.2,28.6 -16.2,28.6 -16.4…</code> | <code>&#91;&#91;"1","0","POINT(-16.2518 28.4636)","0101000000FF21FDF6754030C0F46C567DAE763C40"],&#91;"2","0","POLYGON((-16.4 28.4,-16.2 28.4,-16.2 28.6,-16.4 28.6,-16.4…</code> |
+| spatial: DataTypeGeometry gives its geographies the reference system 4326 | 9 <code>SELECT ST&#95;X(value) AS x, ST&#95;Y(value) AS y FROM data&#95;type&#95;geography WHE…</code> | rows | <code>&#91;&#91;"28.4636","-16.2518"]]</code> | <code>&#91;&#91;"-16.2518","28.4636"]]</code> |
+| spatial: the reference system, the points of a line and the ring of a polygon | 3 <code>SELECT ST&#95;NumPoints(x'00') AS no&#95;geometry</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> |
+| spatial: the reference system, the points of a line and the ring of a polygon | 4 <code>SELECT ST&#95;ExteriorRing(x'00') AS no&#95;geometry</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> |
+| spatial: the reference system, the points of a line and the ring of a polygon | 5 <code>SELECT HEX(ST&#95;SRID(ST&#95;GeomFromText('POINT(1 2)'), 4326)) AS bytes, ST&#95;…</code> | answer | <code>&#91;&#91;"E61000000101000000000000000000F03F0000000000000040","3857","POINT(2 1)","0"]]</code> | error 1582 (42000) |
+| spatial: the reference system, the points of a line and the ring of a polygon | 6 <code>SELECT ST&#95;SRID(ST&#95;SRID(ST&#95;GeomFromText(?), ?)) AS as&#95;a&#95;text, ST&#95;SRID(S…</code> | answer | <code>&#91;&#91;"4326","4326"]]</code> | error 1582 (42000) |
+| spatial: the reference system, the points of a line and the ring of a polygon | 7 <code>SELECT ST&#95;SRID(NULL, 4326) AS of&#95;nothing, ST&#95;SRID(ST&#95;GeomFromText('POI…</code> | answer | <code>&#91;&#91;null,null]]</code> | error 1582 (42000) |
+| spatial: the reference system, the points of a line and the ring of a polygon | 8 <code>SELECT ST&#95;SRID(ST&#95;GeomFromText('POINT(1 2)'), -1) AS under&#95;zero</code> | error | <code>1690</code> | <code>1582</code> |
+| spatial: the reference system, the points of a line and the ring of a polygon | 8 <code>SELECT ST&#95;SRID(ST&#95;GeomFromText('POINT(1 2)'), -1) AS under&#95;zero</code> | state | <code>"22003"</code> | <code>"42000"</code> |
+| spatial: the reference system, the points of a line and the ring of a polygon | 9 <code>SELECT ST&#95;SRID(ST&#95;GeomFromText('POINT(1 2)'), 4294967296) AS too&#95;large</code> | error | <code>1690</code> | <code>1582</code> |
+| spatial: the reference system, the points of a line and the ring of a polygon | 9 <code>SELECT ST&#95;SRID(ST&#95;GeomFromText('POINT(1 2)'), 4294967296) AS too&#95;large</code> | state | <code>"22003"</code> | <code>"42000"</code> |
+| spatial: the reference system, the points of a line and the ring of a polygon | 10 <code>SELECT ST&#95;SRID(NULL, -1) AS under&#95;zero&#95;of&#95;nothing</code> | error | <code>1690</code> | <code>1582</code> |
+| spatial: the reference system, the points of a line and the ring of a polygon | 10 <code>SELECT ST&#95;SRID(NULL, -1) AS under&#95;zero&#95;of&#95;nothing</code> | state | <code>"22003"</code> | <code>"42000"</code> |
+| spatial: the reference system, the points of a line and the ring of a polygon | 11 <code>SELECT ST&#95;SRID(x'00', 4326) AS no&#95;geometry</code> | error | <code>3037</code> | <code>1582</code> |
+| spatial: the reference system, the points of a line and the ring of a polygon | 11 <code>SELECT ST&#95;SRID(x'00', 4326) AS no&#95;geometry</code> | state | <code>"22023"</code> | <code>"42000"</code> |
+| spatial: the numbers of a geometry as a text, and a collection with nothing in it | 0 <code>SELECT ST&#95;AsText(ST&#95;GeomFromText('POINT(1e-15 1e-16)')) AS small, ST&#95;A…</code> | rows | <code>&#91;&#91;"POINT(0.000000000000001 1e-16)","POINT(0.00000000000000123456789 1.234567891e-15)","POINT(-1.23456789e-15 -0.0000000000000012345678)","POINT(1.2345…</code> | <code>&#91;&#91;"POINT(0.000000000000001 1e-16)","POINT(0.00000000000000123456789 0.000000000000001234567891)","POINT(-0.00000000000000123456789 -0.0000000000000012…</code> |
+| spatial: the numbers of a geometry as a text, and a collection with nothing in it | 2 <code>SELECT ST&#95;AsText(ST&#95;GeomFromText('POINT(0 -0)')) AS zero, ST&#95;AsText(ST…</code> | rows | <code>&#91;&#91;"POINT(0 -0)","POINT(0.1 100)","POINT(5e-324 1.7976931348623157e308)"]]</code> | <code>&#91;&#91;"POINT(0 0)","POINT(0.1 100)","POINT(5e-324 1.7976931348623157e308)"]]</code> |
+| spatial: the numbers of a geometry as a text, and a collection with nothing in it | 4 <code>SELECT ST&#95;GeometryType(ST&#95;GeomFromText('GEOMETRYCOLLECTION EMPTY')) AS…</code> | rows | <code>&#91;&#91;"GEOMCOLLECTION"]]</code> | <code>&#91;&#91;"GEOMETRYCOLLECTION"]]</code> |
+| spatial: the numbers of a geometry as a text, and a collection with nothing in it | 5 <code>SELECT ST&#95;AsText(ST&#95;GeomFromText('GEOMETRYCOLLECTION(GEOMETRYCOLLECTIO…</code> | rows | <code>&#91;&#91;"GEOMETRYCOLLECTION(GEOMETRYCOLLECTION EMPTY,POINT(1 2))"]]</code> | <code>&#91;&#91;null]]</code> |
+| spatial: the numbers of a geometry as a text, and a collection with nothing in it | 6 <code>SELECT ST&#95;Intersects(ST&#95;GeomFromText('GEOMETRYCOLLECTION(GEOMETRYCOLLE…</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;null]]</code> |
+| spatial: the numbers of a geometry as a text, and a collection with nothing in it | 7 <code>SELECT ST&#95;GeomFromText('GEOMETRYCOLLECTIONEMPTY') AS no&#95;space</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> |
+| spatial: the numbers of a geometry as a text, and a collection with nothing in it | 8 <code>SELECT ST&#95;GeomFromText('GEOMETRYCOLLECTION EMPTY x') AS something&#95;afte…</code> | answer | error 3037 (22023) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> |
+| spatial: the numbers of a geometry as a text, and a collection with nothing in it | 9 <code>SELECT ST&#95;GeomFromText('POINT EMPTY') AS a&#95;point</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> |
+| spatial: the searches of DataTypeGeometry are refused | 3 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHER…</code> | answer | 1 affected, id 0 | error 1582 (42000) |
+| spatial: the searches of DataTypeGeometry are refused | 5 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHER…</code> | answer | 1 affected, id 0 | error 1582 (42000) |
+| spatial: the searches of DataTypeGeometry are refused | 7 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHER…</code> | answer | 1 affected, id 0 | error 1582 (42000) |
+| spatial: the searches of DataTypeGeometry are refused | 9 <code>SELECT d2&#95;.resource&#95;id AS id&#95;0 FROM data&#95;type&#95;geography d2&#95; WHERE ST&#95;D…</code> | rows | <code>&#91;]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> |
+| spatial: the searches of DataTypeGeometry are refused | 10 <code>SELECT d2&#95;.resource&#95;id AS id&#95;0 FROM data&#95;type&#95;geography d2&#95; WHERE MBRC…</code> | rows | <code>&#91;]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> |
+| spatial: the searches of DataTypeGeometry are refused | 11 <code>SELECT d2&#95;.resource&#95;id AS id&#95;0 FROM data&#95;type&#95;geography d2&#95; WHERE ST&#95;C…</code> | rows | <code>&#91;]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> |
+| spatial: the searches of DataTypeGeometry are refused | 14 <code>SELECT DISTINCT &#96;g&#96;.&#96;resource&#95;id&#96; FROM &#96;data&#95;type&#95;geography&#96; AS &#96;g&#96; WH…</code> | answer | error 3618 (22S00) | <code>&#91;]</code> |
+| spatial: the searches of DataTypeGeometry are refused | 15 <code>SELECT DISTINCT &#96;g&#96;.&#96;resource&#95;id&#96; FROM &#96;data&#95;type&#95;geometry&#96; AS &#96;g&#96; WHE…</code> | rows | <code>&#91;&#91;"5"]]</code> | <code>&#91;]</code> |
+| spatial: the groups of maps of Mapping, and what else measures, are refused | 5 <code>SELECT ST&#95;COLLECT(null)</code> | answer | <code>&#91;&#91;null]]</code> | error 1305 (42000) |
+| spatial: the groups of maps of Mapping, and what else measures, are refused | 6 <code>SELECT COUNT(DISTINCT item&#95;id) AS count, ST&#95;AsGeoJSON(ST&#95;ConvexHull(ST…</code> | answer | <code>&#91;&#91;"4","{\"type\": \"Polygon\", \"coordinates\": &#91;&#91;&#91;-21.9426, 64.1466], &#91;-16.4, 28.4], &#91;-16.2, 28.4], &#91;-3.7, 40.42], &#91;-21.9426, 64.1466]]]}"]]</code> | error 1305 (42000) |
+| spatial: the groups of maps of Mapping, and what else measures, are refused | 7 <code>SELECT COUNT(DISTINCT item&#95;id) AS count, ST&#95;AsGeoJSON(ST&#95;Centroid(ST&#95;C…</code> | answer | <code>&#91;&#91;"4","{\"type\": \"Point\", \"coordinates\": &#91;-14.005401400502054, 44.2674303805222]}"]]</code> | error 1305 (42000) |
+| spatial: the groups of maps of Mapping, and what else measures, are refused | 11 <code>SELECT ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;Buffer(ST&#95;GeomFromText('LINESTR…</code> | rows | <code>&#91;&#91;"36"]]</code> | <code>&#91;&#91;"130"]]</code> |
+| spatial: the groups of maps of Mapping, and what else measures, are refused | 12 <code>SELECT ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;Buffer(ST&#95;GeomFromText('POLYGON…</code> | rows | <code>&#91;&#91;"37"]]</code> | <code>&#91;&#91;"133"]]</code> |
 
 ## By scenario
 
@@ -294,51 +355,19 @@ Reasons: [fulltext-boolean](#fulltext-boolean).
 | 17 <code>SELECT docid FROM mdl&#95;search&#95;simpledb&#95;index WHERE MATCH (title, content, description1, description2) AGAINST (…</code> | answer | error 1064 (42000) | error 1064 (42000) | <code>&#91;&#91;"d1"],&#91;"d2"],&#91;"d3"],&#91;"d7"],&#91;"d8"]]</code> |
 | 18 <code>SELECT docid FROM mdl&#95;search&#95;simpledb&#95;index WHERE MATCH (title, content, description1, description2) AGAINST (…</code> | answer | error 1064 (42000) | error 1064 (42000) | <code>&#91;&#91;"d2"],&#91;"d3"],&#91;"d7"],&#91;"d8"]]</code> |
 
-### omeka: Mapping finds the features around a place
-
-Omeka S 4.3.0 with Mapping 2.4.2, Module::install() and MappingFeatureAdapter::buildGeographicLocationQuery(), which gives the radius in degrees.
-
-Reasons: [spatial-functions](#spatial-functions).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 8 <code>SELECT m0&#95;.id AS id&#95;0, m0&#95;.&#96;label&#96; AS label&#95;1 FROM mapping&#95;feature m0&#95; WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFr…</code> | answer | <code>&#91;&#91;"1","Notre-Dame"],&#91;"2","Louvre"],&#91;"5","Rue de Rivoli"],&#91;"6","Le Marais"]]</code> | <code>&#91;&#91;"1","Notre-Dame"],&#91;"2","Louvre"],&#91;"5","Rue de Rivoli"],&#91;"6","Le Marais"]]</code> | error 1305 (42000) |
-| 9 <code>SELECT m0&#95;.id AS id&#95;0, m0&#95;.&#96;label&#96; AS label&#95;1 FROM mapping&#95;feature m0&#95; WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFr…</code> | answer | <code>&#91;&#91;"1","Notre-Dame"],&#91;"2","Louvre"],&#91;"5","Rue de Rivoli"],&#91;"6","Le Marais"]]</code> | <code>&#91;&#91;"1","Notre-Dame"],&#91;"2","Louvre"],&#91;"5","Rue de Rivoli"],&#91;"6","Le Marais"]]</code> | error 1305 (42000) |
-| 10 <code>SELECT m0&#95;.id AS id&#95;0, m0&#95;.&#96;label&#96; AS label&#95;1 FROM mapping&#95;feature m0&#95; WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFr…</code> | answer | <code>&#91;&#91;"1","Notre-Dame"],&#91;"2","Louvre"],&#91;"5","Rue de Rivoli"],&#91;"6","Le Marais"],&#91;"7","Orly"]]</code> | <code>&#91;&#91;"1","Notre-Dame"],&#91;"2","Louvre"],&#91;"5","Rue de Rivoli"],&#91;"6","Le Marais"],&#91;"7","Orly"]]</code> | error 1305 (42000) |
-| 11 <code>SELECT m0&#95;.id AS id&#95;0, m0&#95;.&#96;label&#96; AS label&#95;1 FROM mapping&#95;feature m0&#95; WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFr…</code> | answer | <code>&#91;]</code> | <code>&#91;]</code> | error 1305 (42000) |
-
-### omeka: Mapping does not copy the coordinates of a place twice
-
-Omeka S 4.3.0 with Mapping 2.4.2, Module::copyCoordinates(), which looks for a point in 0.00001 degrees.
-
-Reasons: [spatial-functions](#spatial-functions).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 8 <code>SELECT m0&#95;.id AS id&#95;0 FROM mapping&#95;feature m0&#95; WHERE m0&#95;.item&#95;id = ? AND ST&#95;GeometryType(m0&#95;.geography) = 'POI…</code> | answer | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | error 1305 (42000) |
-| 9 <code>SELECT m0&#95;.id AS id&#95;0 FROM mapping&#95;feature m0&#95; WHERE m0&#95;.item&#95;id = ? AND ST&#95;GeometryType(m0&#95;.geography) = 'POI…</code> | answer | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | error 1305 (42000) |
-| 10 <code>SELECT m0&#95;.id AS id&#95;0 FROM mapping&#95;feature m0&#95; WHERE m0&#95;.item&#95;id = ? AND ST&#95;GeometryType(m0&#95;.geography) = 'POI…</code> | answer | <code>&#91;]</code> | <code>&#91;]</code> | error 1305 (42000) |
-| 11 <code>SELECT m0&#95;.id AS id&#95;0 FROM mapping&#95;feature m0&#95; WHERE m0&#95;.item&#95;id = ? AND ST&#95;GeometryType(m0&#95;.geography) = 'POI…</code> | answer | <code>&#91;]</code> | <code>&#91;]</code> | error 1305 (42000) |
-| 12 <code>SELECT m0&#95;.id AS id&#95;0 FROM mapping&#95;feature m0&#95; WHERE m0&#95;.item&#95;id = ? AND ST&#95;GeometryType(m0&#95;.geography) = 'POI…</code> | answer | <code>&#91;]</code> | <code>&#91;]</code> | error 1305 (42000) |
-
 ### omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB
 
 Omeka S 4.3.0 with Mapping 2.4.2: a feature next to the edge of the radius. MySQL draws the circle with 32 points and MariaDB with more.
 
-Reasons: [spatial-functions](#spatial-functions).
+Reasons: [spatial-functions](#spatial-functions), [servers-disagree](#servers-disagree).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 0 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1)) AS kind, ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;B…</code> | answer | <code>&#91;&#91;"POLYGON","33"]]</code> | <code>&#91;&#91;"POLYGON","127"]]</code> | error 1305 (42000) |
-| 1 <code>SELECT ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1), ST&#95;GeomFromText('POINT(0.9912 0.0976)')) AS …</code> | answer | <code>&#91;&#91;"0","1","0"]]</code> | <code>&#91;&#91;"1","1","0"]]</code> | error 1305 (42000) |
-| 2 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 0)) AS no&#95;radius, ST&#95;SRID(ST&#95;Buffer(ST&#95;GeomFromText(…</code> | answer | <code>&#91;&#91;"POINT(1 2)","4326"]]</code> | <code>&#91;&#91;"POINT(1 2)","0"]]</code> | error 1305 (42000) |
-| 3 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), -1)) AS negative</code> | error | <code>1210</code> | <code>—</code> | <code>1305</code> (as MariaDB 11.8) |
-| 3 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), -1)) AS negative</code> | state | <code>"HY000"</code> | <code>—</code> | <code>"42000"</code> (as MariaDB 11.8) |
-| 3 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), -1)) AS negative</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"GEOMETRYCOLLECTION EMPTY"]]</code> | error 1305 (42000) (as MySQL 8.4) |
-| 4 <code>SELECT ST&#95;Intersects(ST&#95;GeomFromText('POINT(1 1)'), ST&#95;GeomFromText('POINT(1 1)', 4326)) AS two&#95;reference&#95;syst…</code> | error | <code>3033</code> | <code>—</code> | <code>1305</code> (as MariaDB 11.8) |
-| 4 <code>SELECT ST&#95;Intersects(ST&#95;GeomFromText('POINT(1 1)'), ST&#95;GeomFromText('POINT(1 1)', 4326)) AS two&#95;reference&#95;syst…</code> | state | <code>"HY000"</code> | <code>—</code> | <code>"42000"</code> (as MariaDB 11.8) |
-| 4 <code>SELECT ST&#95;Intersects(ST&#95;GeomFromText('POINT(1 1)'), ST&#95;GeomFromText('POINT(1 1)', 4326)) AS two&#95;reference&#95;syst…</code> | answer | error 3033 (HY000) | <code>&#91;&#91;"1"]]</code> | error 1305 (42000) (as MySQL 8.4) |
-| 5 <code>SELECT ST&#95;Intersects(ST&#95;GeomFromText('POINT(1 1)'), NULL) AS nothing</code> | answer | <code>&#91;&#91;null]]</code> | <code>&#91;&#91;null]]</code> | error 1305 (42000) |
+| 0 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1)) AS kind, ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;B…</code> | rows | <code>&#91;&#91;"POLYGON","33"]]</code> | <code>&#91;&#91;"POLYGON","127"]]</code> | <code>&#91;&#91;"POLYGON","33"]]</code> (as MySQL 8.4) |
+| 1 <code>SELECT ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1), ST&#95;GeomFromText('POINT(0.9912 0.0976)')) AS …</code> | rows | <code>&#91;&#91;"0","1","0"]]</code> | <code>&#91;&#91;"1","1","0"]]</code> | <code>&#91;&#91;"0","1","0"]]</code> (as MySQL 8.4) |
+| 2 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 0)) AS no&#95;radius, ST&#95;SRID(ST&#95;Buffer(ST&#95;GeomFromText(…</code> | answer | <code>&#91;&#91;"POINT(1 2)","4326"]]</code> | <code>&#91;&#91;"POINT(1 2)","0"]]</code> | error 1235 (42000) |
+| 3 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), -1)) AS negative</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"GEOMETRYCOLLECTION EMPTY"]]</code> | error 1210 (HY000) (as MySQL 8.4) |
+| 4 <code>SELECT ST&#95;Intersects(ST&#95;GeomFromText('POINT(1 1)'), ST&#95;GeomFromText('POINT(1 1)', 4326)) AS two&#95;reference&#95;syst…</code> | answer | error 3033 (HY000) | <code>&#91;&#91;"1"]]</code> | error 3033 (HY000) (as MySQL 8.4) |
 
 ### omeka: a property that is exactly a text, or is not [scan]
 
@@ -556,3 +585,155 @@ Reasons: [result-types](#result-types), [decimal-display](#decimal-display).
 | 4 <code>SELECT COUNT(&#42;) AS total, MIN(made) AS first, DATE(made) AS day, YEAR(made) AS year, CONCAT(title, id) AS code…</code> | rows | <code>&#91;&#91;"1","2024-01-05 10:00:00","2024-01-05","2024","a1","1","0.5000","0"],&#91;"1","2024-02-29 23:59:59","2024-02-29","2024","b2","2","1.0000","1"]]</code> | <code>&#91;&#91;"1","2024-01-05 10:00:00","2024-01-05","2024","a1","1","0.5000","0"],&#91;"1","2024-02-29 23:59:59","2024-02-29","2024","b2","2","1.0000","1"]]</code> | <code>&#91;&#91;"1","2024-01-05 10:00:00","2024-01-05","2024","a1","1","0.5","0"],&#91;"1","2024-02-29 23:59:59","2024-02-29","2024","b2","2","1","1"]]</code> |
 | 6 <code>SELECT n.&#42;, m.id FROM notes n JOIN notes m ON m.id = n.id ORDER BY n.id</code> | types | <code>&#91;"int","string","float","string","int","string","int"]</code> | <code>&#91;"int","string","float","string","int","string","int"]</code> | <code>&#91;"int","string","float","float","int","string","int"]</code> |
 | 6 <code>SELECT n.&#42;, m.id FROM notes n JOIN notes m ON m.id = n.id ORDER BY n.id</code> | rows | <code>&#91;&#91;"1","a","1.5","2.50","1","2024-01-05 10:00:00","1"],&#91;"2","b","2","3.00","0","2024-02-29 23:59:59","2"]]</code> | <code>&#91;&#91;"1","a","1.5","2.50","1","2024-01-05 10:00:00","1"],&#91;"2","b","2","3.00","0","2024-02-29 23:59:59","2"]]</code> | <code>&#91;&#91;"1","a","1.5","2.5","1","2024-01-05 10:00:00","1"],&#91;"2","b","2","3","0","2024-02-29 23:59:59","2"]]</code> |
+
+### spatial: the polygon around a point has 32 corners in MySQL
+
+Omeka S 4.3.0 with Mapping 2.4.2: what ST_Buffer() gives to ST_Intersects() in its searches. A feature between two corners of the polygon is within the radius and is not found.
+
+Reasons: [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 0 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1)) AS corners</code> | rows | <code>&#91;&#91;"POLYGON((1 0,0.9807852804032312 0.19509032201612436,0.9238795325112882 0.3826834323650863,0.8314696123025472 0.5555702330195993,0.7071067811865499 …</code> | <code>&#91;&#91;"POLYGON((0 -1,-0.04906767432741802 -0.9987954562051724,-0.0980171403295606 -0.9951847266721968,-0.1467304744553618 -0.989176509964781,-0.1950903220…</code> | <code>&#91;&#91;"POLYGON((1 0,0.9807852804032312 0.19509032201612436,0.9238795325112882 0.3826834323650863,0.8314696123025472 0.5555702330195993,0.7071067811865499 …</code> (as MySQL 8.4) |
+| 1 <code>SELECT HEX(ST&#95;AsBinary(ST&#95;Buffer(ST&#95;GeomFromText('POINT(-16.2507843 28.4671780)'), '0.17966305541376168'))) AS…</code> | rows | <code>&#91;&#91;"01030000000100000021000000788C7B00351230C0236937FA98773C40D1445F3E171330C0AFD76A0C92803C40DEE94946B51530C031C72DD832893C4035BE8258F51930C05CBB817B2…</code> | <code>&#91;&#91;"0103000000010000007F000000AAD95E66334030C0F11B54949A493C40C9F46724754230C0BDA61EC3A8493C4002F8217EB54430C0AE12BF46D3493C40338A1910F34630C06B27FD041…</code> | <code>&#91;&#91;"01030000000100000021000000788C7B00351230C0236937FA98773C40D1445F3E171330C0AFD76A0C92803C40DEE94946B51530C031C72DD832893C4035BE8258F51930C05CBB817B2…</code> (as MySQL 8.4) |
+| 2 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1)) AS kind, ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;B…</code> | rows | <code>&#91;&#91;"POLYGON","33","0","545"]]</code> | <code>&#91;&#91;"POLYGON","127","0","2049"]]</code> | <code>&#91;&#91;"POLYGON","33","0","545"]]</code> (as MySQL 8.4) |
+| 3 <code>SELECT ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1), ST&#95;GeomFromText('POINT(1 0)')) AS first&#95;corn…</code> | rows | <code>&#91;&#91;"1","1","1","1","0","0","0"]]</code> | <code>&#91;&#91;"1","0","0","1","1","1","0"]]</code> | <code>&#91;&#91;"1","1","1","1","0","0","0"]]</code> (as MySQL 8.4) |
+| 4 <code>SELECT ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1), ST&#95;GeomFromText('LINESTRING(2 0,0.9903 0.097…</code> | rows | <code>&#91;&#91;"1","0","1","1","0","0"]]</code> | <code>&#91;&#91;"1","1","1","1","1","0"]]</code> | <code>&#91;&#91;"1","0","1","1","0","0"]]</code> (as MySQL 8.4) |
+
+### spatial: the radius of a buffer
+
+Omeka S 4.3.0 with Mapping 2.4.2: the radius is what the visitor wrote, divided by the length of a degree.
+
+Reasons: [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 0 <code>SELECT ST&#95;Buffer(ST&#95;GeomFromText(?), ?) = ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 0.5) AS as&#95;a&#95;text, ST&#95;NumPo…</code> | rows | <code>&#91;&#91;"1","33"]]</code> | <code>&#91;&#91;"1","127"]]</code> | <code>&#91;&#91;"1","33"]]</code> (as MySQL 8.4) |
+| 3 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 1e-11)) AS as&#95;good&#95;as&#95;zero</code> | rows | <code>&#91;&#91;"POINT(1 2)"]]</code> | <code>&#91;&#91;"POLYGON((1 1.99999999999,0.9999999999995093 1.999999999990012,0.9999999999990198 1.9999999999900482,0.9999999999985327 1.9999999999901081,0.9999999…</code> | <code>&#91;&#91;"POINT(1 2)"]]</code> (as MySQL 8.4) |
+| 4 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), -1e-11)) AS as&#95;good&#95;as&#95;zero</code> | rows | <code>&#91;&#91;"POINT(1 2)"]]</code> | <code>&#91;&#91;"GEOMETRYCOLLECTION EMPTY"]]</code> | <code>&#91;&#91;"POINT(1 2)"]]</code> (as MySQL 8.4) |
+| 5 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 1.1e-11)) AS too&#95;small</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POLYGON"]]</code> | error 3035 (HY000) (as MySQL 8.4) |
+| 6 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 8.434e-9)) AS too&#95;small</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POLYGON"]]</code> | error 3035 (HY000) (as MySQL 8.4) |
+| 8 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(100000000000 100000000000)'), 0.00001)) AS lost&#95;in&#95;the…</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"MULTILINESTRING"]]</code> | error 3035 (HY000) (as MySQL 8.4) |
+| 10 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 1e308)) AS huger</code> | rows | <code>&#91;&#91;"POLYGON"]]</code> | <code>&#91;&#91;"POINT"]]</code> | <code>&#91;&#91;"POLYGON"]]</code> (as MySQL 8.4) |
+| 11 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1e308 2)'), 1e308)) AS too&#95;far</code> | answer | error 3035 (HY000) | <code>&#91;&#91;"POINT"]]</code> | error 3035 (HY000) (as MySQL 8.4) |
+| 12 <code>SELECT ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), -1) AS negative</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> | error 1210 (HY000) (as MySQL 8.4) |
+| 13 <code>SELECT ST&#95;Buffer(ST&#95;GeomFromText(?), ?) AS negative ← &#91;"POINT(1 2)","-0.5"]</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> | error 1210 (HY000) (as MySQL 8.4) |
+| 16 <code>SELECT ST&#95;Buffer(x'00', 1) AS no&#95;geometry</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> | error 3037 (22023) (as MySQL 8.4) |
+
+### spatial: two numbers that differ in their last bit are the same for MySQL
+
+Shared: coordinates that come from a computation, such as the ones of a geocoder. MySQL compares with the tolerance of Boost.Geometry and MariaDB exactly, and for MySQL a line that only ends within that tolerance of a corner does not meet it.
+
+Reasons: [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 20 <code>SELECT id, ST&#95;Intersects(a, b) AS a&#95;b, ST&#95;Intersects(b, a) AS b&#95;a FROM pairs ORDER BY id</code> | rows | <code>&#91;&#91;"1","1","1"],&#91;"2","0","0"],&#91;"3","1","1"],&#91;"4","0","0"],&#91;"5","1","1"],&#91;"6","0","0"],&#91;"7","1","1"],&#91;"8","0","0"],&#91;"9","1","1"],&#91;"10","0","0"],&#91;"11","1…</code> | <code>&#91;&#91;"1","0","0"],&#91;"2","0","0"],&#91;"3","0","0"],&#91;"4","0","0"],&#91;"5","0","0"],&#91;"6","0","0"],&#91;"7","0","0"],&#91;"8","0","0"],&#91;"9","0","0"],&#91;"10","0","0"],&#91;"11","1…</code> | <code>&#91;&#91;"1","1","1"],&#91;"2","0","0"],&#91;"3","1","1"],&#91;"4","0","0"],&#91;"5","1","1"],&#91;"6","0","0"],&#91;"7","1","1"],&#91;"8","0","0"],&#91;"9","1","1"],&#91;"10","0","0"],&#91;"11","1…</code> (as MySQL 8.4) |
+
+### spatial: features and a place in two reference systems
+
+Omeka S 4.3.0 with Mapping 2.4.2, whose features have no reference system, next to DataTypeGeometry 3.4.10, whose geographies have the number 4326. MySQL refuses to compare the two, and it measures the ones of 4326 on the ellipsoid, which the engine does not do.
+
+Reasons: [spatial-functions](#spatial-functions), [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 3 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?), ?), g) = 1 ORDER BY id ← &#91;"POINT(-16.2…</code> | answer | error 3033 (HY000) | <code>&#91;]</code> | error 3033 (HY000) (as MySQL 8.4) |
+| 4 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;GeomFromText(?), g) = 1 ORDER BY id ← &#91;"POINT(28.4636 -16.2518)"]</code> | answer | error 3033 (HY000) | <code>&#91;&#91;"1"]]</code> | error 3033 (HY000) (as MySQL 8.4) |
+| 5 <code>SELECT ST&#95;Intersects(ST&#95;GeomFromText('GEOMETRYCOLLECTION EMPTY'), ST&#95;GeomFromText('POINT(1 1)', 4326)) AS noth…</code> | answer | error 3033 (HY000) | <code>&#91;&#91;null]]</code> | error 3033 (HY000) (as MySQL 8.4) |
+| 8 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, 4326), ?), g) = 1 ORDER BY id ← &#91;"POINT(…</code> | error | <code>3033</code> | <code>—</code> | <code>1235</code> (as MariaDB 11.8) |
+| 8 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, 4326), ?), g) = 1 ORDER BY id ← &#91;"POINT(…</code> | state | <code>"HY000"</code> | <code>—</code> | <code>"42000"</code> (as MariaDB 11.8) |
+| 8 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, 4326), ?), g) = 1 ORDER BY id ← &#91;"POINT(…</code> | answer | error 3033 (HY000) | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1235 (42000) (as MySQL 8.4) |
+| 9 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, 4326), ?), g) = 1 ORDER BY id ← &#91;"POINT…</code> | answer | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1235 (42000) |
+| 10 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;GeomFromText(?, 4326), g) = 1 ORDER BY id ← &#91;"POINT(28.4636 -16.2…</code> | answer | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | error 1235 (42000) |
+
+### spatial: DataTypeGeometry gives its geographies the reference system 4326
+
+Omeka S 4.3.0 with DataTypeGeometry 3.4.10, Module::fixSridInDatabase(), after every resource that is saved, and for every annotation of Cartography 3.4.5. MariaDB has no ST_SRID() of two arguments: the module catches its error and the values keep the number 0.
+
+Reasons: [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 5 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHERE &#96;resource&#95;id&#96; = ? AND ST&#95;SRID(&#96;value&#96;)…</code> | answer | 2 affected, id 0 | error 1582 (42000) | 2 affected, id 0 (as MySQL 8.4) |
+| 6 <code>SELECT ST&#95;SRID(value), COUNT(&#42;) FROM data&#95;type&#95;geography GROUP BY ST&#95;SRID(value) ORDER BY 1</code> | rows | <code>&#91;&#91;"0","1"],&#91;"4326","2"]]</code> | <code>&#91;&#91;"0","3"]]</code> | <code>&#91;&#91;"0","1"],&#91;"4326","2"]]</code> (as MySQL 8.4) |
+| 7 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHERE &#96;resource&#95;id&#96; = ? AND ST&#95;SRID(&#96;value&#96;)…</code> | answer | 0 affected, id 0 | error 1582 (42000) | 0 affected, id 0 (as MySQL 8.4) |
+| 8 <code>SELECT id, ST&#95;SRID(value) AS srid, ST&#95;AsText(value) AS as&#95;text, HEX(ST&#95;AsBinary(value)) AS bytes FROM data&#95;typ…</code> | rows | <code>&#91;&#91;"1","4326","POINT(28.4636 -16.2518)","0101000000F46C567DAE763C40FF21FDF6754030C0"],&#91;"2","4326","POLYGON((28.4 -16.4,28.4 -16.2,28.6 -16.2,28.6 -16.4…</code> | <code>&#91;&#91;"1","0","POINT(-16.2518 28.4636)","0101000000FF21FDF6754030C0F46C567DAE763C40"],&#91;"2","0","POLYGON((-16.4 28.4,-16.2 28.4,-16.2 28.6,-16.4 28.6,-16.4…</code> | <code>&#91;&#91;"1","4326","POINT(28.4636 -16.2518)","0101000000F46C567DAE763C40FF21FDF6754030C0"],&#91;"2","4326","POLYGON((28.4 -16.4,28.4 -16.2,28.6 -16.2,28.6 -16.4…</code> (as MySQL 8.4) |
+| 9 <code>SELECT ST&#95;X(value) AS x, ST&#95;Y(value) AS y FROM data&#95;type&#95;geography WHERE id = 1</code> | rows | <code>&#91;&#91;"28.4636","-16.2518"]]</code> | <code>&#91;&#91;"-16.2518","28.4636"]]</code> | <code>&#91;&#91;"28.4636","-16.2518"]]</code> (as MySQL 8.4) |
+
+### spatial: the reference system, the points of a line and the ring of a polygon
+
+Shared: what an application reads from a geometry, and ST_SRID() with a second argument, which only MySQL has.
+
+Reasons: [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 3 <code>SELECT ST&#95;NumPoints(x'00') AS no&#95;geometry</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> | error 3037 (22023) (as MySQL 8.4) |
+| 4 <code>SELECT ST&#95;ExteriorRing(x'00') AS no&#95;geometry</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> | error 3037 (22023) (as MySQL 8.4) |
+| 5 <code>SELECT HEX(ST&#95;SRID(ST&#95;GeomFromText('POINT(1 2)'), 4326)) AS bytes, ST&#95;SRID(ST&#95;SRID(ST&#95;GeomFromText('POINT(1 2)…</code> | answer | <code>&#91;&#91;"E61000000101000000000000000000F03F0000000000000040","3857","POINT(2 1)","0"]]</code> | error 1582 (42000) | <code>&#91;&#91;"E61000000101000000000000000000F03F0000000000000040","3857","POINT(2 1)","0"]]</code> (as MySQL 8.4) |
+| 6 <code>SELECT ST&#95;SRID(ST&#95;SRID(ST&#95;GeomFromText(?), ?)) AS as&#95;a&#95;text, ST&#95;SRID(ST&#95;SRID(ST&#95;GeomFromText(?), 4326.4)) AS r…</code> | answer | <code>&#91;&#91;"4326","4326"]]</code> | error 1582 (42000) | <code>&#91;&#91;"4326","4326"]]</code> (as MySQL 8.4) |
+| 7 <code>SELECT ST&#95;SRID(NULL, 4326) AS of&#95;nothing, ST&#95;SRID(ST&#95;GeomFromText('POINT(1 2)'), NULL) AS to&#95;nothing</code> | answer | <code>&#91;&#91;null,null]]</code> | error 1582 (42000) | <code>&#91;&#91;null,null]]</code> (as MySQL 8.4) |
+| 8 <code>SELECT ST&#95;SRID(ST&#95;GeomFromText('POINT(1 2)'), -1) AS under&#95;zero</code> | error | <code>1690</code> | <code>1582</code> | <code>1690</code> (as MySQL 8.4) |
+| 8 <code>SELECT ST&#95;SRID(ST&#95;GeomFromText('POINT(1 2)'), -1) AS under&#95;zero</code> | state | <code>"22003"</code> | <code>"42000"</code> | <code>"22003"</code> (as MySQL 8.4) |
+| 9 <code>SELECT ST&#95;SRID(ST&#95;GeomFromText('POINT(1 2)'), 4294967296) AS too&#95;large</code> | error | <code>1690</code> | <code>1582</code> | <code>1690</code> (as MySQL 8.4) |
+| 9 <code>SELECT ST&#95;SRID(ST&#95;GeomFromText('POINT(1 2)'), 4294967296) AS too&#95;large</code> | state | <code>"22003"</code> | <code>"42000"</code> | <code>"22003"</code> (as MySQL 8.4) |
+| 10 <code>SELECT ST&#95;SRID(NULL, -1) AS under&#95;zero&#95;of&#95;nothing</code> | error | <code>1690</code> | <code>1582</code> | <code>1690</code> (as MySQL 8.4) |
+| 10 <code>SELECT ST&#95;SRID(NULL, -1) AS under&#95;zero&#95;of&#95;nothing</code> | state | <code>"22003"</code> | <code>"42000"</code> | <code>"22003"</code> (as MySQL 8.4) |
+| 11 <code>SELECT ST&#95;SRID(x'00', 4326) AS no&#95;geometry</code> | error | <code>3037</code> | <code>1582</code> | <code>3037</code> (as MySQL 8.4) |
+| 11 <code>SELECT ST&#95;SRID(x'00', 4326) AS no&#95;geometry</code> | state | <code>"22023"</code> | <code>"42000"</code> | <code>"22023"</code> (as MySQL 8.4) |
+
+### spatial: the numbers of a geometry as a text, and a collection with nothing in it
+
+Shared: what ST_AsText() gives to an application, such as the corners of a buffer next to an axis. MySQL writes a number in at most 25 characters, and MariaDB writes a small one in full.
+
+Reasons: [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 0 <code>SELECT ST&#95;AsText(ST&#95;GeomFromText('POINT(1e-15 1e-16)')) AS small, ST&#95;AsText(ST&#95;GeomFromText('POINT(1.23456789e…</code> | rows | <code>&#91;&#91;"POINT(0.000000000000001 1e-16)","POINT(0.00000000000000123456789 1.234567891e-15)","POINT(-1.23456789e-15 -0.0000000000000012345678)","POINT(1.2345…</code> | <code>&#91;&#91;"POINT(0.000000000000001 1e-16)","POINT(0.00000000000000123456789 0.000000000000001234567891)","POINT(-0.00000000000000123456789 -0.0000000000000012…</code> | <code>&#91;&#91;"POINT(0.000000000000001 1e-16)","POINT(0.00000000000000123456789 1.234567891e-15)","POINT(-1.23456789e-15 -0.0000000000000012345678)","POINT(1.2345…</code> (as MySQL 8.4) |
+| 2 <code>SELECT ST&#95;AsText(ST&#95;GeomFromText('POINT(0 -0)')) AS zero, ST&#95;AsText(ST&#95;GeomFromText('POINT(0.1 100)')) AS plai…</code> | rows | <code>&#91;&#91;"POINT(0 -0)","POINT(0.1 100)","POINT(5e-324 1.7976931348623157e308)"]]</code> | <code>&#91;&#91;"POINT(0 0)","POINT(0.1 100)","POINT(5e-324 1.7976931348623157e308)"]]</code> | <code>&#91;&#91;"POINT(0 -0)","POINT(0.1 100)","POINT(5e-324 1.7976931348623157e308)"]]</code> (as MySQL 8.4) |
+| 4 <code>SELECT ST&#95;GeometryType(ST&#95;GeomFromText('GEOMETRYCOLLECTION EMPTY')) AS kind</code> | rows | <code>&#91;&#91;"GEOMCOLLECTION"]]</code> | <code>&#91;&#91;"GEOMETRYCOLLECTION"]]</code> | <code>&#91;&#91;"GEOMCOLLECTION"]]</code> (as MySQL 8.4) |
+| 5 <code>SELECT ST&#95;AsText(ST&#95;GeomFromText('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION EMPTY,POINT(1 2))')) AS inside&#95;another</code> | rows | <code>&#91;&#91;"GEOMETRYCOLLECTION(GEOMETRYCOLLECTION EMPTY,POINT(1 2))"]]</code> | <code>&#91;&#91;null]]</code> | <code>&#91;&#91;"GEOMETRYCOLLECTION(GEOMETRYCOLLECTION EMPTY,POINT(1 2))"]]</code> (as MySQL 8.4) |
+| 6 <code>SELECT ST&#95;Intersects(ST&#95;GeomFromText('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(1 1)),POINT(3 3))'), ST&#95;Geom…</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;null]]</code> | <code>&#91;&#91;"1"]]</code> (as MySQL 8.4) |
+| 7 <code>SELECT ST&#95;GeomFromText('GEOMETRYCOLLECTIONEMPTY') AS no&#95;space</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> | error 3037 (22023) (as MySQL 8.4) |
+| 8 <code>SELECT ST&#95;GeomFromText('GEOMETRYCOLLECTION EMPTY x') AS something&#95;after</code> | answer | error 3037 (22023) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> | error 3037 (22023) (as MySQL 8.4) |
+| 9 <code>SELECT ST&#95;GeomFromText('POINT EMPTY') AS a&#95;point</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> | error 3037 (22023) (as MySQL 8.4) |
+
+### spatial: the searches of DataTypeGeometry are refused
+
+Omeka S 4.3.0 with DataTypeGeometry 3.4.10, QueryGeometryTrait and ConfigForm, reduced to the tables they read; Cartography 3.4.5 searches its annotations with the same ones. On MySQL the geographies are of 4326 by then and are read latitude first, so that what the module asks longitude first finds nothing, and on MariaDB it finds rows. The engine has none of these functions and says so.
+
+Reasons: [spatial-functions](#spatial-functions), [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 3 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHERE &#96;resource&#95;id&#96; = ? AND ST&#95;SRID(&#96;value&#96;)…</code> | answer | 1 affected, id 0 | error 1582 (42000) | 1 affected, id 0 (as MySQL 8.4) |
+| 5 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHERE &#96;resource&#95;id&#96; = ? AND ST&#95;SRID(&#96;value&#96;)…</code> | answer | 1 affected, id 0 | error 1582 (42000) | 1 affected, id 0 (as MySQL 8.4) |
+| 7 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHERE &#96;resource&#95;id&#96; = ? AND ST&#95;SRID(&#96;value&#96;)…</code> | answer | 1 affected, id 0 | error 1582 (42000) | 1 affected, id 0 (as MySQL 8.4) |
+| 9 <code>SELECT d2&#95;.resource&#95;id AS id&#95;0 FROM data&#95;type&#95;geography d2&#95; WHERE ST&#95;Distance&#95;Sphere(ST&#95;GeomFromText(?, ?), d2…</code> | answer | <code>&#91;]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1305 (42000) |
+| 10 <code>SELECT d2&#95;.resource&#95;id AS id&#95;0 FROM data&#95;type&#95;geography d2&#95; WHERE MBRContains(ST&#95;GeomFromText(?, ?), d2&#95;.value…</code> | answer | <code>&#91;]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1305 (42000) |
+| 11 <code>SELECT d2&#95;.resource&#95;id AS id&#95;0 FROM data&#95;type&#95;geography d2&#95; WHERE ST&#95;Contains(ST&#95;GeomFromText(?, ?), d2&#95;.value…</code> | answer | <code>&#91;]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1305 (42000) |
+| 12 <code>SELECT d2&#95;.resource&#95;id AS id&#95;0 FROM data&#95;type&#95;geometry d2&#95; WHERE MBRContains(ST&#95;GeomFromText(?, ?), d2&#95;.value)…</code> | answer | <code>&#91;&#91;"4"],&#91;"6"],&#91;"10"]]</code> | <code>&#91;&#91;"4"],&#91;"6"],&#91;"10"]]</code> | error 1305 (42000) |
+| 13 <code>SELECT d2&#95;.resource&#95;id AS id&#95;0 FROM data&#95;type&#95;geometry d2&#95; WHERE ST&#95;Contains(ST&#95;GeomFromText(?, ?), d2&#95;.value)…</code> | answer | <code>&#91;&#91;"4"],&#91;"6"],&#91;"10"]]</code> | <code>&#91;&#91;"4"],&#91;"6"],&#91;"10"]]</code> | error 1305 (42000) |
+| 14 <code>SELECT DISTINCT &#96;g&#96;.&#96;resource&#95;id&#96; FROM &#96;data&#95;type&#95;geography&#96; AS &#96;g&#96; WHERE ST&#95;X(ST&#95;Centroid(&#96;g&#96;.&#96;value&#96;)) NOT B…</code> | error | <code>3618</code> | <code>—</code> | <code>1305</code> (as MariaDB 11.8) |
+| 14 <code>SELECT DISTINCT &#96;g&#96;.&#96;resource&#95;id&#96; FROM &#96;data&#95;type&#95;geography&#96; AS &#96;g&#96; WHERE ST&#95;X(ST&#95;Centroid(&#96;g&#96;.&#96;value&#96;)) NOT B…</code> | state | <code>"22S00"</code> | <code>—</code> | <code>"42000"</code> (as MariaDB 11.8) |
+| 14 <code>SELECT DISTINCT &#96;g&#96;.&#96;resource&#95;id&#96; FROM &#96;data&#95;type&#95;geography&#96; AS &#96;g&#96; WHERE ST&#95;X(ST&#95;Centroid(&#96;g&#96;.&#96;value&#96;)) NOT B…</code> | answer | error 3618 (22S00) | <code>&#91;]</code> | error 1305 (42000) (as MySQL 8.4) |
+| 15 <code>SELECT DISTINCT &#96;g&#96;.&#96;resource&#95;id&#96; FROM &#96;data&#95;type&#95;geometry&#96; AS &#96;g&#96; WHERE ST&#95;X(ST&#95;Centroid(&#96;g&#96;.&#96;value&#96;)) NOT BE…</code> | answer | <code>&#91;&#91;"5"]]</code> | <code>&#91;]</code> | error 1305 (42000) |
+
+### spatial: the groups of maps of Mapping, and what else measures, are refused
+
+Omeka S 4.3.0 with Mapping 2.4.2, MapGroups, reduced to the table of the features: the block asks whether the server has ST_Collect(), and leaves itself out of the page when it does not, as on MariaDB. Then the functions that the survey of the modules asked for one by one.
+
+Reasons: [spatial-functions](#spatial-functions).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 5 <code>SELECT ST&#95;COLLECT(null)</code> | answer | <code>&#91;&#91;null]]</code> | error 1305 (42000) | error 1305 (42000) (as MariaDB 11.8) |
+| 6 <code>SELECT COUNT(DISTINCT item&#95;id) AS count, ST&#95;AsGeoJSON(ST&#95;ConvexHull(ST&#95;Collect(geography))) AS geography FROM …</code> | answer | <code>&#91;&#91;"4","{\"type\": \"Polygon\", \"coordinates\": &#91;&#91;&#91;-21.9426, 64.1466], &#91;-16.4, 28.4], &#91;-16.2, 28.4], &#91;-3.7, 40.42], &#91;-21.9426, 64.1466]]]}"]]</code> | error 1305 (42000) | error 1305 (42000) (as MariaDB 11.8) |
+| 7 <code>SELECT COUNT(DISTINCT item&#95;id) AS count, ST&#95;AsGeoJSON(ST&#95;Centroid(ST&#95;ConvexHull(ST&#95;Collect(geography)))) AS ge…</code> | answer | <code>&#91;&#91;"4","{\"type\": \"Point\", \"coordinates\": &#91;-14.005401400502054, 44.2674303805222]}"]]</code> | error 1305 (42000) | error 1305 (42000) (as MariaDB 11.8) |
+| 8 <code>SELECT ST&#95;Distance(ST&#95;GeomFromText('POINT(0 0)'), ST&#95;GeomFromText('POINT(3 4)')) AS distance</code> | answer | <code>&#91;&#91;"5"]]</code> | <code>&#91;&#91;"5"]]</code> | error 1305 (42000) |
+| 9 <code>SELECT ST&#95;Within(ST&#95;GeomFromText('POINT(1 1)'), ST&#95;GeomFromText('POLYGON((0 0,4 0,4 4,0 4,0 0))')) AS within</code> | answer | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | error 1305 (42000) |
+| 10 <code>SELECT ST&#95;AsText(ST&#95;Envelope(ST&#95;GeomFromText('LINESTRING(0 0,2 3)'))) AS envelope</code> | answer | <code>&#91;&#91;"POLYGON((0 0,2 0,2 3,0 3,0 0))"]]</code> | <code>&#91;&#91;"POLYGON((0 0,2 0,2 3,0 3,0 0))"]]</code> | error 1305 (42000) |
+| 11 <code>SELECT ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;Buffer(ST&#95;GeomFromText('LINESTRING(0 0,1 1)'), 1))) AS around&#95;a&#95;line</code> | answer | <code>&#91;&#91;"36"]]</code> | <code>&#91;&#91;"130"]]</code> | error 1235 (42000) |
+| 12 <code>SELECT ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;Buffer(ST&#95;GeomFromText('POLYGON((0 0,4 0,4 4,0 4,0 0))'), 1))) AS aroun…</code> | answer | <code>&#91;&#91;"37"]]</code> | <code>&#91;&#91;"133"]]</code> | error 1235 (42000) |
