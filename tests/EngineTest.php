@@ -426,12 +426,42 @@ final class EngineTest extends TestCase
         }
     }
 
-    public function testOpenRequiresTheTranslator(): void
+    public function testTheTranslatorIsThereWithoutAnOption(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('"translator"');
+        $engine = Engine::open(':memory:');
+        $engine->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY)');
 
-        Engine::open(':memory:');
+        self::assertSame(1, $engine->stats()['translated']);
+    }
+
+    public function testAnotherCopyOfTheTranslatorIsRefused(): void
+    {
+        $refused = static function (callable $use): void {
+            try {
+                $use();
+                self::fail('It was accepted.');
+            } catch (\LogicException $e) {
+                self::assertSame('Another copy of the translator is loaded: ' . realpath(MYSQL_SHIM_TRANSLATOR), $e->getMessage());
+            }
+        };
+        // The one of the tests is loaded, and this one would do nothing without a word.
+        $copy = sys_get_temp_dir() . '/shim-translator-' . bin2hex(random_bytes(4)) . '.php';
+        copy(MYSQL_SHIM_TRANSLATOR, $copy);
+        try {
+            $refused(static fn (): Engine => Engine::open(':memory:', ['translator' => $copy]));
+
+            // Another name for the same file is not a copy, until it is.
+            unlink($copy);
+            symlink((string) realpath(MYSQL_SHIM_TRANSLATOR), $copy);
+            clearstatcache(true);
+            $engine = Engine::open(':memory:', ['translator' => $copy]);
+            unlink($copy);
+            copy(MYSQL_SHIM_TRANSLATOR, $copy);
+            clearstatcache(true);
+            $refused(static fn () => $engine->query('CREATE TABLE t (id INT)'));
+        } finally {
+            unlink($copy);
+        }
     }
 
     public function testOpenRejectsATranslatorPathThatIsNotAFile(): void

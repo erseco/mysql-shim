@@ -7,6 +7,8 @@ on:
       - 'tests/stream/**'
       - '.github/workflows/native-profile.yml'
       - 'src/**'
+      - 'translator/**'
+      - 'bin/build-dist.sh'
       - 'bin/patch-translator.php'
       - 'bin/translator-speed.diff'
   workflow_dispatch:

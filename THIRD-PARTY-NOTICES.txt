@@ -1,0 +1,72 @@
+MySQL dialect on SQLite
+
+The library in src/ is licensed under GPL-2.0-or-later. See LICENSE.
+
+Third-party source notices
+
+The translator directory contains WordPress MySQL on SQLite 3.2.1 with local
+changes. WordPress declares GPL-2.0-or-later. See translator/LICENSE and
+translator/README.txt for the license text, modifications and provenance.
+https://github.com/WordPress/sqlite-database-integration/tree/6f2eb496b557901d0da05dc8403e6a0e7fd3a944/packages/mysql-on-sqlite
+
+The grammar and lexer draw on MySQL Workbench 8.0.38. The original source
+notices below specify GPL version 2.0 with an additional linking permission.
+The library's license declaration does not change those notices.
+
+The WordPress grammar source and conversion tools are at
+https://github.com/WordPress/sqlite-database-integration/tree/6f2eb496b557901d0da05dc8403e6a0e7fd3a944/grammar-tools
+
+MySQLLexer.g4 and MySQLParser.g4 both carry this notice. The lexer also
+references predefined.tokens from the same directory.
+https://github.com/mysql/mysql-workbench/tree/a1a527a89ee6412abed8ae0cca58f2e572b46ce7/library/parsers/grammars
+
+/*
+ * Copyright (c) 2012, 2020, Oracle and/or its affiliates. All rights reserved.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License, version 2.0,
+ * as published by the Free Software Foundation.
+ *
+ * This program is designed to work with certain software (including
+ * but not limited to OpenSSL) that is licensed under separate terms, as
+ * designated in a particular file or component or in included license
+ * documentation. The authors of MySQL hereby grant you an additional
+ * permission to link the program and your derivative works with the
+ * separately licensed software that they have either included with
+ * the program or referenced in the documentation.
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See
+ * the GNU General Public License, version 2.0, for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software Foundation, Inc.,
+ * 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
+ */
+
+MySQLBaseLexer.cpp
+https://github.com/mysql/mysql-workbench/blob/a1a527a89ee6412abed8ae0cca58f2e572b46ce7/library/parsers/mysql/MySQLBaseLexer.cpp
+
+/*
+ * Copyright (c) 2016, 2021, Oracle and/or its affiliates.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License, version 2.0,
+ * as published by the Free Software Foundation.
+ *
+ * This program is designed to work with certain software (including
+ * but not limited to OpenSSL) that is licensed under separate terms, as
+ * designated in a particular file or component or in included license
+ * documentation. The authors of MySQL hereby grant you an additional
+ * permission to link the program and your derivative works with the
+ * separately licensed software that they have either included with
+ * the program or referenced in the documentation.
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See
+ * the GNU General Public License, version 2.0, for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software Foundation, Inc.,
+ * 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
+ */

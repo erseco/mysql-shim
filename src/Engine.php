@@ -91,6 +91,8 @@ final class Engine
         if (!is_string($loader) || !is_file($loader)) {
             throw new \InvalidArgumentException('The "translator" option must be the path of the translator\'s load.php.');
         }
+        // Now, and not at the first statement that needs it, when others have already written.
+        self::refuseAnotherTranslator($loader);
         $database = $options['database'] ?? 'moodle';
         $version = isset($options['mysql_version']) ? (int) $options['mysql_version'] : null;
 
@@ -107,6 +109,7 @@ final class Engine
 
         $factory = static function (\PDO $pdo) use ($loader, $path, $database, $version): \WP_MySQL_On_SQLite {
             require_once $loader;
+            self::refuseAnotherTranslator($loader);
             // The translator has its own defaults; keep whatever the connection already uses.
             $journal = strtoupper((string) $pdo->query('PRAGMA journal_mode')->fetchColumn());
             $timeout = (int) $pdo->query('PRAGMA busy_timeout')->fetchColumn();
@@ -120,6 +123,15 @@ final class Engine
         };
 
         return new self($pdo, $factory, $options);
+    }
+
+    /** A loader does nothing when the same classes are there already, and those may not have our fixes. */
+    private static function refuseAnotherTranslator(string $loader): void
+    {
+        $loaded = defined('WP_MYSQL_ON_SQLITE_LOADER_PATH') ? constant('WP_MYSQL_ON_SQLITE_LOADER_PATH') : $loader;
+        if (realpath($loaded) !== realpath($loader)) {
+            throw new \LogicException('Another copy of the translator is loaded: ' . $loaded);
+        }
     }
 
     public function __destruct()

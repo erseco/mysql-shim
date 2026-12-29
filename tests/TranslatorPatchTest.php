@@ -55,6 +55,9 @@ final class TranslatorPatchTest extends TestCase
         self::assertStringContainsString('// mysql-shim: column-default-collation.', $builder);
         self::assertStringContainsString('-- mysql-shim: column-key.', $builder);
         self::assertStringContainsString(TRANSLATOR_PATCHES['drop-table-constraints']['from'], $builder);
+        // Many patches change this file, and it says once that it is not the one of upstream.
+        self::assertStringStartsWith(TRANSLATOR_NOTICE, $patched);
+        self::assertSame(1, substr_count($patched, TRANSLATOR_NOTICE));
 
         self::assertSame([], patch_translator($this->directory));
         self::assertSame($patched, file_get_contents($this->directory . '/sqlite/class-wp-mysql-on-sqlite.php'));
@@ -100,6 +103,10 @@ final class TranslatorPatchTest extends TestCase
 
     public function testTheInstalledTranslatorIsPatched(): void
     {
-        self::assertSame([], patch_translator(dirname(MYSQL_SHIM_TRANSLATOR)), 'Run "composer patch-translator".');
+        // On a copy: the patcher writes what is missing, and the next run would find nothing wrong.
+        foreach (['version.php', ...array_unique(array_column(translator_patches(), 'file'))] as $file) {
+            copy(dirname(MYSQL_SHIM_TRANSLATOR) . '/' . $file, $this->directory . '/' . $file);
+        }
+        self::assertSame([], patch_translator($this->directory), 'Run bin/build-translator.sh.');
     }
 }

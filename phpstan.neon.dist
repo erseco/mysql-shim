@@ -5,7 +5,7 @@ parameters:
         - bin
         - autoload.php
     scanDirectories:
-        - vendor/wordpress/sqlite-database-integration/wp-includes/database
+        - translator
     phpVersion:
         min: 80100
         max: 80599
