@@ -1,6 +1,9 @@
 # Known differences from MySQL
 
-- One connection: named locks are always granted; nothing ever blocks.
+- One connection: named locks are always granted; nothing ever blocks. When several processes open one file,
+  there is one writer at a time: another write waits for it, for the 60 seconds of PDO's timeout unless
+  `busy_timeout` is among the `pragmas`, and then fails with error 1205. MySQL only makes a write wait for the
+  rows that another one holds.
 - `LIKE` and `ORDER BY` ignore the case and the accents, as in MySQL. `=`, `IN`,
   `GROUP BY`, `DISTINCT` and unique keys only ignore the case of ASCII letters:
   `name = 'Jose'` does not find `José`. So does an `ORDER BY` in a `UNION`, by a
@@ -69,7 +72,8 @@
   that does not exist, and `USE` with another name is error 1105, and not 1049.
 - The mysqli classes have no `prepare()`, `begin_transaction()`, `commit()`, `rollback()` nor `real_query()`: a
   call to one of them is an `Error` of PHP. A transaction is written with `START TRANSACTION` and `COMMIT`.
-  There are no `mysqli_*()` functions.
+  There are no `mysqli_*()` functions. Only the global class of `mysqli.php` is a `mysqli` for a type declaration:
+  a `Connection` is not, nor a result a `mysqli_result`, and there is no `mysqli_sql_exception`.
 - `autocommit(false)` of the global `mysqli` class does nothing: what is not between `START TRANSACTION` and
   `COMMIT` is committed. `SET autocommit = 0` does work.
 - After an `INSERT` where only some of the rows have an id of their own, `LAST_INSERT_ID()` may not be the first
@@ -126,6 +130,11 @@
   have the latitude first, only 4326 does here.
 - There are no views, triggers, routines or events. `information_schema` has
   their tables, empty.
+- What is about the server, and not about the data of the one database, is refused with error 1105: `EXPLAIN`
+  of a query, `DO`, `PREPARE` and `EXECUTE`, `SET GLOBAL`, `LOAD DATA`, `HANDLER`, `FLUSH`, `KILL`,
+  `CREATE DATABASE`, `GRANT`, `CREATE USER`, `XA`, and `SHOW PROCESSLIST`, `ENGINES`, `CHARACTER SET`,
+  `PLUGINS`, `PRIVILEGES` or `OPEN TABLES`. `SELECT … INTO` a variable or a file, and `DROP DATABASE`, are
+  syntax errors. `EXPLAIN` of a table is answered, like `DESCRIBE`.
 - `MATCH … AGAINST` finds the words that InnoDB finds with its default settings, for which `de` or `la`
   are nothing, with `+`, `-`, `word*` and quoted phrases in boolean mode. It ignores the case and
   the accents, also in a column with a `_bin` collation, where MySQL does not. `ß` is not `ss`, nor `œ`
