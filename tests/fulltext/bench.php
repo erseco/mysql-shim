@@ -8,7 +8,8 @@ use MysqlSqliteBridge\Engine;
 //
 //     php tests/fulltext/bench.php <installed copy> <documents> [passes]
 //
-// It prints a line of JSON for each search. The digest tells whether two copies of the library give the same rows.
+// It prints a line of JSON for each search. The digest tells whether two copies of the library give the same rows,
+// and the two numbers of bytes what the search needs of PHP: its peak, over what was in use before it.
 [, $dist, $documents, $passes] = $argv + [null, null, null, 7];
 if (!is_file($dist . '/autoload.php') || filter_var($documents, FILTER_VALIDATE_INT) === false || (int) $documents < 1 || (int) $passes < 1) {
     throw new InvalidArgumentException('bench.php <installed copy> <documents> [passes]');
@@ -57,6 +58,12 @@ $searches = [
 foreach ($searches as $name => $sql) {
     // Not timed: the first statement of a kind also loads classes.
     $engine->query($sql);
+    // Another statement, so that nothing of the search is kept. From PHP 8.2 the peak is then the one of this search alone.
+    $engine->query('SELECT 1');
+    if (function_exists('memory_reset_peak_usage')) {
+        memory_reset_peak_usage();
+    }
+    $startMemory = memory_get_usage();
     $times = [];
     for ($pass = 0; $pass < (int) $passes; ++$pass) {
         $start = hrtime(true);
@@ -67,6 +74,7 @@ foreach ($searches as $name => $sql) {
     echo json_encode([
         'search' => $name, 'documents' => (int) $documents, 'medianMs' => $times[intdiv(count($times), 2)], 'minMs' => $times[0], 'maxMs' => end($times),
         'rows' => count($rows), 'digest' => substr(hash('sha256', serialize($rows)), 0, 12), 'statement' => substr(hash('sha256', $sql), 0, 12),
-        'php' => PHP_VERSION, 'intSize' => PHP_INT_SIZE, 'sqlite' => $pdo->getAttribute(PDO::ATTR_SERVER_VERSION), 'peakPhpBytes' => memory_get_peak_usage(),
+        'php' => PHP_VERSION, 'intSize' => PHP_INT_SIZE, 'sqlite' => $pdo->getAttribute(PDO::ATTR_SERVER_VERSION),
+        'startPhpBytes' => $startMemory, 'peakPhpBytes' => memory_get_peak_usage(),
     ], JSON_THROW_ON_ERROR), "\n";
 }
