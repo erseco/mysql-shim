@@ -233,8 +233,26 @@
   PHP, as they can in `ST_AsText()`.
 - There are no views, triggers, routines or events. `information_schema` has
   their tables, empty.
-- `MATCH … AGAINST` finds the words that InnoDB finds with its default settings, for which `de` or `la`
-  are nothing, with `+`, `-`, `word*` and quoted phrases in boolean mode. It ignores the case and
-  the accents, also in a column with a `_bin` collation, where MySQL does not. `ß` is not `ss`, nor `œ`
-  the same as `oe`. There is no relevance weighting, so rows may come in another order. Parentheses, `>`, `<`
-  and `~` are ignored, and a query with a mistake is not an error.
+- `MATCH … AGAINST` searches and ranks as InnoDB does with its default settings, in natural language and in
+  boolean mode: words of 3 to 84 letters that are not in its list of stop words, `+`, `-`, `~`, `<`, `>`,
+  parentheses, `word*` and quoted phrases. A search with a mistake is error 1064, one with more than 32 groups
+  is error 209, columns that no `FULLTEXT` index has exactly are error 1191, and words that change from row
+  to row are error 1210, though only when two rows give different ones. The rows that are found are the ones
+  of MySQL 8.4, and the relevance is the same `DOUBLE`, digit by digit, while every row of the table is as it
+  was inserted. Where the number is not the same, or the rows are not:
+  - After a `DELETE` or an `UPDATE`, InnoDB goes on counting the row as it was among the rows that have a
+    word, until `OPTIMIZE TABLE`, in every search but that of a single word. The engine counts the rows that
+    the table has. The same rows are found, a search of one word sorts them alike, and one of several words
+    may sort them in another way, because the words do not weigh the same.
+  - MySQL takes the number of rows of the table from the statistics of InnoDB, which are an estimate after
+    an `INSERT` of several rows or an `ALTER TABLE`, until `ANALYZE TABLE`. The engine counts the rows, as
+    MariaDB does.
+  - For `word*`, in a row with several words that start like that, InnoDB counts how often the row has the
+    one that its index gives first, which depends on what the index has in memory. The engine counts the
+    first one in alphabetical order.
+  - In MySQL, and not in MariaDB, `word*` in a search that also has a phrase does not find the rows that the
+    index still has in memory. The engine finds them.
+  - The rows that a transaction has written and not committed are searched, and InnoDB does not search them.
+  - `WITH QUERY EXPANSION`, and a distance after a phrase (`"some words" @4`), are error 1235. So is a
+    `MATCH` whose columns are in an index of two tables of the statement, when they do not say which one.
+  - `ß` is not `ss`, nor `œ` the same as `oe`.
