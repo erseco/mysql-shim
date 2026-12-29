@@ -17,6 +17,8 @@
 - `LIKE` and `ORDER BY` ignore the case of what is computed from a column with bytes, as in
   `CONCAT(raw, 'x') LIKE 'a%'`. `LIKE` also ignores the one of such a column when a text column of any table
   has the same name, and in a statement that reads from a subquery, or has `WITH` or `HAVING`.
+  The other way round, a text column tells the accents apart in `LIKE` and `ORDER BY` when a column with a
+  `_bin` collation of any table has its name, and in `ORDER BY` also when a number column has it.
 - `COLLATE x` counts, with the letters of their own that Spanish, Swedish and Danish have, such
   as the ñ. Those of other languages sort like `utf8mb4_0900_ai_ci`. The collation of a column
   only counts if it ends in `_bin`.
@@ -74,6 +76,7 @@
   call to one of them is an `Error` of PHP. A transaction is written with `START TRANSACTION` and `COMMIT`.
   There are no `mysqli_*()` functions. Only the global class of `mysqli.php` is a `mysqli` for a type declaration:
   a `Connection` is not, nor a result a `mysqli_result`, and there is no `mysqli_sql_exception`.
+  `close()` does not release the file: PHP does, at the end of the request or when it collects cycles.
 - `autocommit(false)` of the global `mysqli` class does nothing: what is not between `START TRANSACTION` and
   `COMMIT` is committed. `SET autocommit = 0` does work.
 - After an `INSERT` where only some of the rows have an id of their own, `LAST_INSERT_ID()` may not be the first
