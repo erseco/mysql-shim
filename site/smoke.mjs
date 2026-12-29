@@ -53,6 +53,14 @@ try {
   await page.waitForSelector('#run:enabled');
   assert.match(await page.innerText('#result'), /The Odyssey/);
   assert.equal(await page.innerText('#outcome'), 'SQLite · Unchanged');
+  await page.fill('#sql', 'CREATE TABLE author (id INT PRIMARY KEY)');
+  await page.click('#run');
+  await page.waitForSelector('#run:enabled');
+  assert.match(await page.innerText('#trace'), /^CREATE TABLE `author`/);
+  // The notices send the reader to these two files.
+  for (const name of ['LICENSE', 'README.txt']) {
+    assert.equal((await page.request.get('http://127.0.0.1:8765/translator/' + name)).status(), 200, name);
+  }
   await page.setViewportSize({width:375, height:800});
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 } finally {

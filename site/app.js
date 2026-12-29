@@ -35,9 +35,11 @@ sql.oninput = () => {
 const normalize = statement => statement.trim().replace(/;$/, '').trimEnd();
 function showSQL(query, data) {
   const statements = data.trace;
-  // A metadata lookup can end with COMMIT. Keep transaction control in
-  // the full trace without presenting it as the translated query.
-  const relevant = statements.filter(s => !/^(?:BEGIN(?: TRANSACTION)?|COMMIT|ROLLBACK)$/i.test(normalize(s)));
+  // A metadata lookup can end with COMMIT, and a statement without columns
+  // with the translator's empty result. Keep both in the full trace without
+  // presenting them as the translated query.
+  const relevant = statements.filter(s =>
+    !/^(?:BEGIN(?: TRANSACTION)?|COMMIT|ROLLBACK|PRAGMA _wp_sqlite_empty_result)$/i.test(normalize(s)));
   const prepared = relevant.at(-1) || statements.at(-1);
   const same = prepared && normalize(prepared) === normalize(query);
   const translated = data.routes.includes('translated');
