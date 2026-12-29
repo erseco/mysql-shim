@@ -145,12 +145,60 @@ final class MysqliTest extends TestCase
         $db->query('DELETE FROM t');
         self::assertTrue(self::script($db, 'INSERT INTO t VALUES ' . self::rows(4000)));
         self::assertSame(4000, $db->affected_rows);
+        self::assertSame(4000, $db->insert_id);
         self::assertSame('9001', self::value($db, 'LAST_INSERT_ID()'));
 
         // Only the second batch has a row without one.
         $db->query('DELETE FROM t');
         self::assertTrue(self::script($db, "INSERT INTO t VALUES (1,'" . str_repeat('x', 40000) . "',1),(NULL,'last',1)"));
         self::assertSame('last', self::value($db, 'b', 'FROM t WHERE a = LAST_INSERT_ID()'));
+    }
+
+    public function testAfterSetAutocommitTheApplicationCanUndoALongStatement(): void
+    {
+        $db = self::connection();
+        $db->query('SET autocommit = 0');
+
+        self::assertTrue(self::script($db, 'INSERT INTO t VALUES ' . self::rows(4000)));
+        $db->query('ROLLBACK');
+        self::assertSame('0', self::value($db, 'COUNT(*)', 'FROM t'));
+    }
+
+    public function testALongStatementDoesNotStartWhileAnotherProcessWrites(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'mysqli');
+        try {
+            $db = new Mysqli($file);
+            $db->query('CREATE TABLE t (a INTEGER NOT NULL AUTO_INCREMENT, b VARCHAR(50), c DOUBLE, PRIMARY KEY (a))');
+            $db->query("INSERT INTO t (b) VALUES ('first')");
+            $db->engine()->pdo()->exec('PRAGMA busy_timeout = 0');
+            $other = new \PDO('sqlite:' . $file);
+            $other->exec('BEGIN IMMEDIATE');
+
+            self::assertFalse($db->multi_query('INSERT INTO t (a, b, c) VALUES ' . self::rows(4000)));
+            self::assertStringContainsString('locked', $db->error);
+            self::assertNotSame(0, $db->errno);
+            $other->exec('ROLLBACK');
+            self::assertSame('1', self::value($db, 'LAST_INSERT_ID()'));
+            self::assertSame('1', self::value($db, 'COUNT(*)', 'FROM t'));
+        } finally {
+            unlink($file);
+        }
+    }
+
+    public function testAnotherQueryForgetsTheRestOfALongScript(): void
+    {
+        $script = "SELECT 1; INSERT INTO t VALUES (1,'" . str_repeat('x', 40000) . "',1)";
+        foreach (['query' => ['SELECT 2'], 'close' => []] as $method => $arguments) {
+            $db = self::connection();
+            self::assertTrue($db->multi_query($script));
+            self::assertTrue($db->more_results());
+
+            self::assertNotFalse($db->$method(...$arguments));
+            self::assertFalse($db->more_results());
+            self::assertFalse($db->next_result());
+            self::assertSame('0', self::value($db, 'COUNT(*)', 'FROM t'));
+        }
     }
 
     public function testALongScriptRunsItsStatementsOneAfterAnother(): void
@@ -184,16 +232,35 @@ final class MysqliTest extends TestCase
         $db = self::connection();
 
         self::assertSame('8.4.0-sqlite', $db->server_info);
+        self::assertSame(80400, $db->server_version);
+        self::assertSame(0, $db->connect_errno);
+        self::assertNull($db->connect_error);
         self::assertSame('8.4.0', self::value($db, '@@version'));
         self::assertSame('2', self::value($db, '1 /*!80400 + 1 */ /*!80401 + 1 */'));
         self::assertSame('fs', self::value($db, 'DATABASE()'));
         self::assertTrue(isset($db->errno));
-        self::assertFalse(isset($db->connect_error));
+        self::assertFalse(isset($db->nothing));
         self::assertTrue($db->set_charset('utf8mb4'));
         self::assertSame('utf8mb4', $db->character_set_name());
         self::assertSame("it\\'s", $db->escape_string("it's"));
         self::assertSame("it\\'s", $db->real_escape_string("it's"));
         self::assertSame('', $db->escape_string(null));
+    }
+
+    public function testTheUserAndTheDatabaseMayBeMissing(): void
+    {
+        foreach ([new Mysqli(':memory:'), new Mysqli(':memory:', null, null, null, null, null), new Mysqli(':memory:', '', '', '')] as $db) {
+            self::assertTrue($db->query('CREATE TABLE t (a INTEGER NOT NULL AUTO_INCREMENT, PRIMARY KEY (a))'), $db->error);
+            self::assertSame('app', self::value($db, 'DATABASE()'));
+        }
+    }
+
+    public function testAFileThatCannotBeOpenedIsAnErrorOfTheConnection(): void
+    {
+        $db = new Mysqli(sys_get_temp_dir() . '/missing/' . bin2hex(random_bytes(4)) . '/app.sqlite');
+
+        self::assertSame(2002, $db->connect_errno);
+        self::assertStringContainsString('unable to open database file', (string) $db->connect_error);
     }
 
     public function testWithoutAutocommitTheApplicationStillOpensItsTransactions(): void

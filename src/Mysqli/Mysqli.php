@@ -20,37 +20,66 @@ final class Mysqli
     /** Longer INSERT statements are run in batches of about this many bytes. */
     private const BATCH_BYTES = 32768;
 
-    private readonly Connection $connection;
+    /** The version that MySQL writes as 8.4.0. */
+    public int $server_version = 80400;
+    public int $connect_errno = 0;
+    public ?string $connect_error = null;
+
+    private Connection $connection;
 
     /** @var list<list<string>> The batches of each statement of a long script that has not run yet. */
     private array $pending = [];
 
     /**
-     * @param string $hostname Path of the SQLite file: there is no server to name, nor to take the user.
+     * @param string|null $hostname Path of the SQLite file: there is no server to name, nor to take the user.
      */
     public function __construct(
-        string $hostname,
-        string $username = '',
-        string $password = '',
-        string $database = '',
-        int $port = 0,
+        ?string $hostname = null,
+        ?string $username = null,
+        ?string $password = null,
+        ?string $database = null,
+        ?int $port = null,
+        ?string $socket = null,
     ) {
         $version = '8.4.0';
-        $engine = Engine::open($hostname, [
-            'database' => $database,
-            'mysql_version' => 80400,
-            'variables' => ['version' => $version],
-        ]);
+        try {
+            $engine = Engine::open((string) $hostname, [
+                'database' => (string) $database === '' ? 'app' : $database,
+                'mysql_version' => $this->server_version,
+                'variables' => ['version' => $version],
+            ]);
+        } catch (\PDOException $e) {
+            // What the extension says of a server that does not answer. Like there, the object is of no use.
+            $this->connect_errno = 2002;
+            $this->connect_error = $e->getMessage();
+
+            return;
+        }
         $this->connection = new Connection($engine, $version . '-sqlite');
     }
 
     /**
-     * Does nothing. FacturaScripts turns it off, and then opens and commits its own
-     * transactions: without autocommit, every SELECT would open one as well.
+     * Does nothing: a statement that is not in a transaction is always committed. FacturaScripts turns it
+     * off, but opens and commits its own transactions. Without autocommit, every SELECT would open one as
+     * well, and keep the other processes from writing.
      */
     public function autocommit(bool $enable): bool
     {
         return true;
+    }
+
+    public function query(string $sql, int $mode = Connection::STORE_RESULT): Result|bool
+    {
+        $this->pending = [];
+
+        return $this->connection->query($sql, $mode);
+    }
+
+    public function close(): bool
+    {
+        $this->pending = [];
+
+        return $this->connection->close();
     }
 
     /**
@@ -94,14 +123,19 @@ final class Mysqli
     private function runBatches(array $batches): bool
     {
         $db = $this->connection;
+        // After SET autocommit = 0, a statement opens the transaction that the application will end.
+        $db->query('SELECT 1');
         [$start, $undo, $end] = $db->engine()->inTransaction()
             ? ['SAVEPOINT bridge_batch', 'ROLLBACK TO SAVEPOINT bridge_batch', 'RELEASE SAVEPOINT bridge_batch']
             : ['START TRANSACTION', 'ROLLBACK', 'COMMIT'];
         $lastId = static fn (string $set = ''): int => (int) $db->query("SELECT LAST_INSERT_ID($set) AS id")->fetch_assoc()['id'];
         $previous = $lastId();
+        // Another process may be writing.
+        if ($db->query($start) === false) {
+            return false;
+        }
         $lastId('0');
         $rows = $id = $generated = 0;
-        $db->query($start);
         foreach ($batches as $batch) {
             if ($db->query($batch) === false) {
                 $failure = [$db->error, $db->errno, $db->sqlstate];
@@ -113,8 +147,11 @@ final class Mysqli
                 return false;
             }
             $rows += $db->affected_rows;
-            $id = $id ?: $db->insert_id;
-            $generated = $generated ?: $lastId();
+            // The first one that was generated, or the last one of the rows.
+            if ($generated === 0) {
+                $id = $db->insert_id;
+                $generated = $lastId();
+            }
         }
         // The first generated id, or the one there was when the rows bring their own.
         $lastId((string) ($generated ?: $previous));
