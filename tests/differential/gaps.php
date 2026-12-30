@@ -138,4 +138,23 @@ return [
         'title' => 'The time now has no fraction of a second, also when one is asked for, as in `NOW(3)`',
         'documented' => '`DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second',
     ],
+    'missing-parent-table' => [
+        'title' => 'A foreign key to a table that does not exist is taken, in `CREATE TABLE` and in `ALTER TABLE`. Until that table is there, a row for the table with the key is error 1146,'
+            . ' also when the key is `NULL`',
+        'documented' => null,
+    ],
+    'session-variables' => [
+        'title' => 'A system variable that the engine does not keep is `NULL` until a `SET` gives it a value, as `@@autocommit`, `@@time_zone` and `@@collation_connection` are,'
+            . ' and so is one that no server has, which is error 1193 there, also in a `SET`',
+        'documented' => null,
+    ],
+    'show-create-table' => [
+        'title' => '`SHOW CREATE TABLE` writes a `SPATIAL KEY` with a length, and before the keys that were declared before it. Like MariaDB, and unlike MySQL, it leaves out the collation of'
+            . ' a text column that has the one of its table',
+        'documented' => null,
+    ],
+    'decimal-digits' => [
+        'title' => 'A `DECIMAL` is a `REAL` of SQLite, which has 15 digits: a longer number is read, compared and added as the nearest one that fits',
+        'documented' => null,
+    ],
 ];

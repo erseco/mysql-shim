@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2212 statements in 113 scenarios, the engine answers 430 in another way than at least one of the two, in 74 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2262 statements in 119 scenarios, the engine answers 454 in another way than at least one of the two, in 79 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -18,13 +18,13 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="number-as-text"></a>A number with decimals or an exponent that is written into a text column is measured, and kept, as SQLite writes it | 1 | Under "A text that is longer than its" |
 | <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint is error 19 with SQLSTATE 23000, which are the ones of SQLite. MySQL answers 3819 with HY000, and MariaDB 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
 | <a id="new-check-unseen"></a>An `ALTER TABLE` that cuts a text, when the mode is not strict, and adds a `CHECK` constraint in the same statement does not look at the rows for the new constraint | 1 | Under "An `ALTER TABLE` that makes a column smaller" |
-| <a id="spatial-functions"></a>The spatial functions that measure or build geometries, such as `ST_Distance()`, `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, with a reference system other than 0, both it and `ST_Intersects()` | 4 | Under "These fail with an error" |
+| <a id="spatial-functions"></a>The spatial functions that measure or build geometries, such as `ST_Distance()`, `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, with a reference system other than 0, both it and `ST_Intersects()` | 5 | Under "These fail with an error" |
 | <a id="fulltext-prefix"></a>A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-deleted-rows"></a>The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-first-rows"></a>A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-unsupported"></a>`WITH QUERY EXPANSION`, and a distance after a phrase of a boolean search, are errors | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
-| <a id="decimal-display"></a>A `DECIMAL` has no zeros of its scale when it becomes a text inside the statement, as in `CONCAT()`, `CAST(… AS CHAR)` and `GROUP_CONCAT()`; with more than 15 digits it is the number that SQLite keeps; `IF()` and `CASE` show every row with their longest scale, as MariaDB does; next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 2 | Under "A `DECIMAL` is read with the digits of its scale" |
-| <a id="result-types"></a>A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
+| <a id="decimal-display"></a>A `DECIMAL` has no zeros of its scale when it becomes a text inside the statement, as in `CONCAT()`, `CAST(… AS CHAR)` and `GROUP_CONCAT()`; with more than 15 digits it is the number that SQLite keeps; `IF()` and `CASE` show every row with their longest scale, as MariaDB does; next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
+| <a id="result-types"></a>A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text | 4 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="affected-rows"></a>An `UPDATE` counts the rows it matched, also the ones it left as they were, when a new value may not be the same if it is worked out twice, and with `ORDER BY`, `LIMIT`, `IGNORE`, an alias, a column given twice, a `BLOB`, the spaces that a `CHAR` drops, and a date, a time or a year that is given anything but `NULL` or a literal in the form of its type | 2 | Under "Affected rows are the rows that changed" |
 | <a id="upsert-affected-rows"></a>`ON DUPLICATE KEY UPDATE` counts 2, and gives its id, for a row that it leaves as it was, when a new value may not be the same if it is worked out twice | 1 | Under "Affected rows are the rows that changed" |
 | <a id="replace-affected-rows"></a>`REPLACE` counts 1 for each row that it writes, and not the rows that it deletes too | 3 | Under "Affected rows are the rows that changed" |
@@ -34,11 +34,15 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="upsert-insert-id"></a>`ON DUPLICATE KEY UPDATE` gives no id for the row when it gives the `AUTO_INCREMENT` column a value that is built from another assignment | 1 | Under "`ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0" |
 | <a id="unused-ids"></a>The ids that are taken and not used are not the same ones, so the next id may be another number: the servers lose some after rows that bring their own id and keep the ones of a `ROLLBACK`, and the engine loses the one of a row that is ignored or updated | 4 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
-| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 22 | No |
+| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 23 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
 | <a id="drop-missing"></a>`ALTER TABLE … DROP COLUMN` of a column that the table does not have is not an error | 1 | Under "`ADD COLUMN … AFTER` and `FIRST` put the column at the end" |
 | <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
 | <a id="time-precision"></a>The time now has no fraction of a second, also when one is asked for, as in `NOW(3)` | 1 | Under "`DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second" |
+| <a id="missing-parent-table"></a>A foreign key to a table that does not exist is taken, in `CREATE TABLE` and in `ALTER TABLE`. Until that table is there, a row for the table with the key is error 1146, also when the key is `NULL` | 1 | No |
+| <a id="session-variables"></a>A system variable that the engine does not keep is `NULL` until a `SET` gives it a value, as `@@autocommit`, `@@time_zone` and `@@collation_connection` are, and so is one that no server has, which is error 1193 there, also in a `SET` | 1 | No |
+| <a id="show-create-table"></a>`SHOW CREATE TABLE` writes a `SPATIAL KEY` with a length, and before the keys that were declared before it. Like MariaDB, and unlike MySQL, it leaves out the collation of a text column that has the one of its table | 1 | No |
+| <a id="decimal-digits"></a>A `DECIMAL` is a `REAL` of SQLite, which has 15 digits: a longer number is read, compared and added as the nearest one that fits | 1 | No |
 
 ## Where MySQL and MariaDB do not agree
 
@@ -48,6 +52,15 @@ The engine can be like one of them at most. Each has its own file in `answers/`.
 | --- | --- | --- | --- | --- |
 | audit: what the audit found and is as it was | 7 <code>SELECT LENGTH(LOCALTIME) AS a, LENGTH(LOCALTIME()) AS b</code> | rows | <code>&#91;&#91;"19","19"]]</code> | <code>&#91;&#91;"8","8"]]</code> |
 | audit: what the audit found and is as it was | 8 <code>CREATE TABLE plain (id INT PRIMARY KEY, made DATE DEFAULT CURRENT&#95;DATE…</code> | answer | error 1064 (42000) | 0 affected, id 0 |
+| audit: a foreign key to a table that is made later | 0 <code>CREATE TABLE order&#95;lines (id INT PRIMARY KEY, order&#95;id INT, CONSTRAINT…</code> | error | <code>1824</code> | <code>1005</code> |
+| audit: a foreign key to a table that is made later | 14 <code>ALTER TABLE authors ADD COLUMN editor&#95;id INT, ADD CONSTRAINT authors&#95;e…</code> | error | <code>1824</code> | <code>1005</code> |
+| audit: what a session answers about its variables | 2 <code>SELECT @@collation&#95;connection AS collation</code> | rows | <code>&#91;&#91;"utf8mb4&#95;general&#95;ci"]]</code> | <code>&#91;&#91;"utf8mb4&#95;uca1400&#95;ai&#95;ci"]]</code> |
+| audit: how SHOW CREATE TABLE writes a spatial index and a text column | 1 <code>SHOW CREATE TABLE shapes</code> | rows | <code>&#91;&#91;"shapes","CREATE TABLE &#96;shapes&#96; (\n &#96;id&#96; int NOT NULL AUTO&#95;INCREMENT,\n &#96;owner&#95;id&#96; int NOT NULL,\n &#96;shape&#96; geometry NOT NULL,\n PRIMARY KEY (&#96;id&#96;),\…</code> | <code>&#91;&#91;"shapes","CREATE TABLE &#96;shapes&#96; (\n &#96;id&#96; int(11) NOT NULL AUTO&#95;INCREMENT,\n &#96;owner&#95;id&#96; int(11) NOT NULL,\n &#96;shape&#96; geometry NOT NULL,\n PRIMARY KEY …</code> |
+| audit: how SHOW CREATE TABLE writes a spatial index and a text column | 3 <code>SHOW CREATE TABLE labels</code> | rows | <code>&#91;&#91;"labels","CREATE TABLE &#96;labels&#96; (\n &#96;code&#96; varchar(20) COLLATE utf8mb4&#95;unicode&#95;ci NOT NULL,\n &#96;label&#96; varchar(255) COLLATE utf8mb4&#95;unicode&#95;ci DEFAUL…</code> | <code>&#91;&#91;"labels","CREATE TABLE &#96;labels&#96; (\n &#96;code&#96; varchar(20) NOT NULL,\n &#96;label&#96; varchar(255) DEFAULT NULL,\n &#96;exact&#96; varchar(20) CHARACTER SET utf8mb4 CO…</code> |
+| audit: what measures a geometry or builds one, asked one by one | 2 <code>SELECT id, ST&#95;Length(shape) AS length FROM shapes ORDER BY id</code> | rows | <code>&#91;&#91;"1",null],&#91;"2","5"],&#91;"3",null]]</code> | <code>&#91;&#91;"1","0"],&#91;"2","5"],&#91;"3",null]]</code> |
+| audit: what measures a geometry or builds one, asked one by one | 4 <code>SELECT ST&#95;Area(shape) AS area FROM shapes WHERE id = 1</code> | answer | error 3516 (22S01) | <code>&#91;&#91;"0"]]</code> |
+| audit: what measures a geometry or builds one, asked one by one | 7 <code>SELECT ST&#95;AsGeoJSON(shape) AS json FROM shapes WHERE id = 1</code> | rows | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1.0, 2.0]}"]]</code> | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1, 2]}"]]</code> |
+| audit: what measures a geometry or builds one, asked one by one | 8 <code>SELECT ST&#95;AsText(ST&#95;ConvexHull(shape)) AS hull FROM shapes WHERE id = …</code> | rows | <code>&#91;&#91;"POLYGON((0 0,4 0,4 4,0 4,0 0))"]]</code> | <code>&#91;&#91;"POLYGON((0 0,0 4,4 4,4 0,0 0))"]]</code> |
 | facturascripts: the totals of an invoice | 10 <code>SELECT ROUND(pvptotal &#42; iva / 100, 2) AS cuota, ROUND(cantidad &#42; pvpun…</code> | rows | <code>&#91;&#91;"11.33","53.973"],&#91;"0.12","1.23457"],&#91;"-0.6","-15"],&#91;"0.02","0.1"],&#91;"0.04","0.2"]]</code> | <code>&#91;&#91;"11.33","53.97300"],&#91;"0.12","1.23457"],&#91;"-0.60","-15.00000"],&#91;"0.02","0.10000"],&#91;"0.04","0.20000"]]</code> |
 | facturascripts: amounts in DECIMAL columns keep their scale | 7 <code>SELECT CONCAT(importe, ' EUR') AS texto, CAST(importe AS CHAR) AS cade…</code> | rows | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.00 …</code> | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0.00"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.…</code> |
 | fulltext: a boolean search and its operators | 57 <code>SELECT id, ROUND(MATCH (title, body) AGAINST (? IN BOOLEAN MODE), 4) A…</code> | rows | <code>&#91;&#91;"1","1.295"],&#91;"3","0.9998"],&#91;"2","0.3999"],&#91;"7","0.3999"],&#91;"8","0.2"]]</code> | <code>&#91;&#91;"1","1.2950"],&#91;"3","0.9998"],&#91;"2","0.3999"],&#91;"7","0.3999"],&#91;"8","0.2000"]]</code> |
@@ -224,6 +237,80 @@ Reasons: [drop-missing](#drop-missing), [current-user](#current-user), [time-pre
 | 6 <code>SELECT LENGTH(NOW(3)) AS a, LENGTH(CURRENT&#95;TIMESTAMP(3)) AS b, LENGTH(CURTIME(3)) AS c, LENGTH(CURRENT&#95;TIME(3)…</code> | rows | <code>&#91;&#91;"23","23","12","12","12","23","23","23"]]</code> | <code>&#91;&#91;"23","23","12","12","12","23","23","23"]]</code> | <code>&#91;&#91;"19","19","8","8","8","19","19","19"]]</code> |
 | 7 <code>SELECT LENGTH(LOCALTIME) AS a, LENGTH(LOCALTIME()) AS b</code> | rows | <code>&#91;&#91;"19","19"]]</code> | <code>&#91;&#91;"8","8"]]</code> | <code>&#91;&#91;"19","19"]]</code> (as MySQL 8.4) |
 | 8 <code>CREATE TABLE plain (id INT PRIMARY KEY, made DATE DEFAULT CURRENT&#95;DATE)</code> | answer | error 1064 (42000) | 0 affected, id 0 | error 1064 (42000) (as MySQL 8.4) |
+
+### audit: a foreign key to a table that is made later
+
+FacturaScripts 2026.85 with the plugins POS 2.91, Proyectos 5.32 and Servicios 4.5, which create a table with a foreign key to a table that a later statement creates. MySQL answers error 1824 and MariaDB 1005.
+
+Reasons: [missing-parent-table](#missing-parent-table).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 0 <code>CREATE TABLE order&#95;lines (id INT PRIMARY KEY, order&#95;id INT, CONSTRAINT lines&#95;order FOREIGN KEY (order&#95;id) REFE…</code> | answer | error 1824 (HY000) | error 1005 (HY000) | 0 affected, id 0 |
+| 1 <code>SELECT COUNT(&#42;) AS tables FROM information&#95;schema.tables WHERE table&#95;schema = DATABASE() AND table&#95;name = 'ord…</code> | rows | <code>&#91;&#91;"0"]]</code> | <code>&#91;&#91;"0"]]</code> | <code>&#91;&#91;"1"]]</code> |
+| 10 <code>INSERT INTO notes VALUES (1, NULL)</code> | answer | 1 affected, id 0 | 1 affected, id 0 | error 1146 (42S02) |
+| 11 <code>INSERT INTO notes VALUES (2, 5)</code> | error | <code>1452</code> | <code>1452</code> | <code>1146</code> |
+| 11 <code>INSERT INTO notes VALUES (2, 5)</code> | state | <code>"23000"</code> | <code>"23000"</code> | <code>"42S02"</code> |
+| 14 <code>ALTER TABLE authors ADD COLUMN editor&#95;id INT, ADD CONSTRAINT authors&#95;editor FOREIGN KEY (editor&#95;id) REFERENCES…</code> | answer | error 1824 (HY000) | error 1005 (HY000) | 0 affected, id 0 |
+
+### audit: what a session answers about its variables
+
+FacturaScripts 2026.85, whose connection was asked for the variables of its session. The collation is the one of the connection of the recorder: PDO asks for the charset utf8mb4, for which MySQL 8.4 takes utf8mb4_general_ci, and utf8mb4_0900_ai_ci only after a SET NAMES.
+
+Reasons: [session-variables](#session-variables).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 0 <code>SELECT @@autocommit</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;null]]</code> |
+| 1 <code>SELECT @@character&#95;set&#95;connection AS charset</code> | rows | <code>&#91;&#91;"utf8mb4"]]</code> | <code>&#91;&#91;"utf8mb4"]]</code> | <code>&#91;&#91;null]]</code> |
+| 2 <code>SELECT @@collation&#95;connection AS collation</code> | rows | <code>&#91;&#91;"utf8mb4&#95;general&#95;ci"]]</code> | <code>&#91;&#91;"utf8mb4&#95;uca1400&#95;ai&#95;ci"]]</code> | <code>&#91;&#91;null]]</code> |
+| 3 <code>SELECT @@time&#95;zone</code> | rows | <code>&#91;&#91;"+00:00"]]</code> | <code>&#91;&#91;"+00:00"]]</code> | <code>&#91;&#91;null]]</code> |
+| 7 <code>SELECT @@nosuch&#95;variable</code> | answer | error 1193 (HY000) | error 1193 (HY000) | <code>&#91;&#91;null]]</code> |
+| 8 <code>SET nosuch&#95;variable = 1</code> | answer | error 1193 (HY000) | error 1193 (HY000) | 0 affected, id 0 |
+
+### audit: how SHOW CREATE TABLE writes a spatial index and a text column
+
+Omeka S 4.3.0 with DataTypeGeometry 3.4.10 and Mapping 2.4.2: the tables of the two modules, reduced, as SHOW CREATE TABLE gives them back. No module read that text. MariaDB writes int(11) where MySQL writes int, and no collation for a column that has the one of its table.
+
+Reasons: [show-create-table](#show-create-table), [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 1 <code>SHOW CREATE TABLE shapes</code> | rows | <code>&#91;&#91;"shapes","CREATE TABLE &#96;shapes&#96; (\n &#96;id&#96; int NOT NULL AUTO&#95;INCREMENT,\n &#96;owner&#95;id&#96; int NOT NULL,\n &#96;shape&#96; geometry NOT NULL,\n PRIMARY KEY (&#96;id&#96;),\…</code> | <code>&#91;&#91;"shapes","CREATE TABLE &#96;shapes&#96; (\n &#96;id&#96; int(11) NOT NULL AUTO&#95;INCREMENT,\n &#96;owner&#95;id&#96; int(11) NOT NULL,\n &#96;shape&#96; geometry NOT NULL,\n PRIMARY KEY …</code> | <code>&#91;&#91;"shapes","CREATE TABLE &#96;shapes&#96; (\n &#96;id&#96; int NOT NULL AUTO&#95;INCREMENT,\n &#96;owner&#95;id&#96; int NOT NULL,\n &#96;shape&#96; geometry NOT NULL,\n PRIMARY KEY (&#96;id&#96;),\…</code> |
+| 3 <code>SHOW CREATE TABLE labels</code> | rows | <code>&#91;&#91;"labels","CREATE TABLE &#96;labels&#96; (\n &#96;code&#96; varchar(20) COLLATE utf8mb4&#95;unicode&#95;ci NOT NULL,\n &#96;label&#96; varchar(255) COLLATE utf8mb4&#95;unicode&#95;ci DEFAUL…</code> | <code>&#91;&#91;"labels","CREATE TABLE &#96;labels&#96; (\n &#96;code&#96; varchar(20) NOT NULL,\n &#96;label&#96; varchar(255) DEFAULT NULL,\n &#96;exact&#96; varchar(20) CHARACTER SET utf8mb4 CO…</code> | <code>&#91;&#91;"labels","CREATE TABLE &#96;labels&#96; (\n &#96;code&#96; varchar(20) NOT NULL,\n &#96;label&#96; varchar(255) DEFAULT NULL,\n &#96;exact&#96; varchar(20) CHARACTER SET utf8mb4 CO…</code> (as MariaDB 11.8) |
+
+### audit: what measures a geometry or builds one, asked one by one
+
+Omeka S 4.3.0 with Mapping 2.4.2 and DataTypeGeometry 3.4.10: the functions that the survey of the modules asked for one by one, and that no other scenario asks on their own. For the length and the area of a point the two servers do not agree.
+
+Reasons: [spatial-functions](#spatial-functions).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>SELECT id, ST&#95;Length(shape) AS length FROM shapes ORDER BY id</code> | answer | <code>&#91;&#91;"1",null],&#91;"2","5"],&#91;"3",null]]</code> | <code>&#91;&#91;"1","0"],&#91;"2","5"],&#91;"3",null]]</code> | error 1305 (42000) |
+| 3 <code>SELECT id, ST&#95;Area(shape) AS area FROM shapes WHERE id = 3</code> | answer | <code>&#91;&#91;"3","16"]]</code> | <code>&#91;&#91;"3","16"]]</code> | error 1305 (42000) |
+| 4 <code>SELECT ST&#95;Area(shape) AS area FROM shapes WHERE id = 1</code> | error | <code>3516</code> | <code>—</code> | <code>1305</code> (as MariaDB 11.8) |
+| 4 <code>SELECT ST&#95;Area(shape) AS area FROM shapes WHERE id = 1</code> | state | <code>"22S01"</code> | <code>—</code> | <code>"42000"</code> (as MariaDB 11.8) |
+| 4 <code>SELECT ST&#95;Area(shape) AS area FROM shapes WHERE id = 1</code> | answer | error 3516 (22S01) | <code>&#91;&#91;"0"]]</code> | error 1305 (42000) (as MySQL 8.4) |
+| 5 <code>SELECT id FROM shapes WHERE MBRIntersects(ST&#95;GeomFromText('POINT(1 2)'), shape) = 1 ORDER BY id</code> | answer | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | error 1305 (42000) |
+| 6 <code>SELECT ST&#95;AsText(Point(1, 2)) AS made</code> | answer | <code>&#91;&#91;"POINT(1 2)"]]</code> | <code>&#91;&#91;"POINT(1 2)"]]</code> | error 1305 (42000) |
+| 7 <code>SELECT ST&#95;AsGeoJSON(shape) AS json FROM shapes WHERE id = 1</code> | answer | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1.0, 2.0]}"]]</code> | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1, 2]}"]]</code> | error 1305 (42000) |
+| 8 <code>SELECT ST&#95;AsText(ST&#95;ConvexHull(shape)) AS hull FROM shapes WHERE id = 3</code> | answer | <code>&#91;&#91;"POLYGON((0 0,4 0,4 4,0 4,0 0))"]]</code> | <code>&#91;&#91;"POLYGON((0 0,0 4,4 4,4 0,0 0))"]]</code> | error 1305 (42000) |
+
+### audit: a number of more than 15 digits in a DECIMAL column
+
+Omeka S 4.3.0 with NumericDataTypes 1.15.0, which keeps its integers in a NUMERIC(32,16) column: one above 2^53 came back as the number before it.
+
+Reasons: [decimal-digits](#decimal-digits), [decimal-display](#decimal-display), [result-types](#result-types).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>SELECT id, value FROM measures ORDER BY id</code> | types | <code>&#91;"int","string"]</code> | <code>&#91;"int","string"]</code> | <code>&#91;"int","float"]</code> |
+| 2 <code>SELECT id, value FROM measures ORDER BY id</code> | rows | <code>&#91;&#91;"1","9007199254740993.0000000000000000"],&#91;"2","1234567890123456.1234567890123456"]]</code> | <code>&#91;&#91;"1","9007199254740993.0000000000000000"],&#91;"2","1234567890123456.1234567890123456"]]</code> | <code>&#91;&#91;"1","9007199254740992"],&#91;"2","1234567890123456"]]</code> |
+| 3 <code>SELECT id FROM measures WHERE value = 9007199254740993</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | <code>&#91;]</code> |
+| 4 <code>SELECT id FROM measures WHERE value &gt; 9007199254740992 ORDER BY id</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | <code>&#91;]</code> |
+| 5 <code>SELECT value + 1 AS next, value = 9007199254740992 AS one&#95;less FROM measures WHERE id = 1</code> | types | <code>&#91;"string","int"]</code> | <code>&#91;"string","int"]</code> | <code>&#91;"float","int"]</code> |
+| 5 <code>SELECT value + 1 AS next, value = 9007199254740992 AS one&#95;less FROM measures WHERE id = 1</code> | rows | <code>&#91;&#91;"9007199254740994.0000000000000000","0"]]</code> | <code>&#91;&#91;"9007199254740994.0000000000000000","0"]]</code> | <code>&#91;&#91;"9007199254740992","1"]]</code> |
 
 ### facturascripts: the reference of a product is unique whatever its case and its accents [unique]
 
@@ -1344,11 +1431,16 @@ Reasons: [affected-rows](#affected-rows), [alter-affected-rows](#alter-affected-
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 430 statements, it then answers 129 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 454 statements, it then answers 129 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
 | audit: what the audit found and is as it was | 6 | 0 | 6 |
+| audit: a foreign key to a table that is made later | 5 | 0 | 5 |
+| audit: what a session answers about its variables | 6 | 0 | 6 |
+| audit: how SHOW CREATE TABLE writes a spatial index and a text column | 2 | 0 | 2 |
+| audit: what measures a geometry or builds one, asked one by one | 7 | 0 | 7 |
+| audit: a number of more than 15 digits in a DECIMAL column | 4 | 0 | 4 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 10 | 9 | 4 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [scan] | 6 | 6 | 0 |
 | facturascripts: a reference that is longer than its column | 5 | 0 | 5 |

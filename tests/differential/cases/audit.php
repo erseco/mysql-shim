@@ -3,10 +3,14 @@
 declare(strict_types=1);
 
 /**
- * What an audit of FacturaScripts on the engine found: the words that tell the time now. The tables and the values are made up.
+ * What the audits of Omeka S and FacturaScripts on the engine found that no other file asks, each reduced to a few
+ * statements. The tables and the values are made up, and each scenario names the case of the audit that it came from.
+ * What the audit of Moodle found is in moodle.php and shared.php.
  *
  * The time is never an answer of its own, which would not be the same twice: it is compared with CURDATE(), or its length is.
  */
+$lines = 'order_lines (id INT PRIMARY KEY, order_id INT, CONSTRAINT lines_order FOREIGN KEY (order_id) REFERENCES orders (id))';
+
 return [
     'seed rows that take the day from a bare CURRENT_DATE' => [
         'origin' => 'A FacturaScripts plugin that inserts its seed rows with a bare CURRENT_DATE, and the other words that MySQL has for the time now',
@@ -61,6 +65,110 @@ return [
             // For MariaDB, LOCALTIME is a time without its day, and a default needs no parentheses.
             'SELECT LENGTH(LOCALTIME) AS a, LENGTH(LOCALTIME()) AS b',
             'CREATE TABLE plain (id INT PRIMARY KEY, made DATE DEFAULT CURRENT_DATE)',
+        ],
+    ],
+    // Omeka S, case 12, and FacturaScripts, case 6.
+    'a table and a column that are not there' => [
+        'origin' => 'Omeka S 4.3.0 with EasyAdmin 3.4.55, which reads one row of a table to learn whether a module is installed, and FacturaScripts 2026.85 with Verifactu 1.52,'
+            . ' whose migrations name columns that a new table does not have. The number and the SQLSTATE of the error are the ones of the servers. Its text is not, and it is not compared',
+        'steps' => [
+            'CREATE TABLE settings (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(40), since DATE)',
+            'SELECT 1 FROM plugins LIMIT 1',
+            'SELECT 1 FROM settings LIMIT 1',
+            'SELECT missing FROM settings',
+            "UPDATE settings SET name = SUBSTRING(name, LOCATE('x', missing)) WHERE name LIKE '%x%'",
+            // The servers name the first column that is not there, and the engine the second one.
+            'SELECT * FROM `settings` WHERE `missing_a` IS NOT NULL AND `missing_b` IS NOT NULL AND `since` IS NULL',
+            "INSERT INTO settings (missing) VALUES ('b')",
+        ],
+    ],
+    // FacturaScripts, case 9.
+    'a foreign key to a table that is made later' => [
+        'origin' => 'FacturaScripts 2026.85 with the plugins POS 2.91, Proyectos 5.32 and Servicios 4.5, which create a table with a foreign key to a table that a later statement creates.'
+            . ' MySQL answers error 1824 and MariaDB 1005',
+        'gaps' => ['missing-parent-table'],
+        'steps' => [
+            'CREATE TABLE ' . $lines,
+            "SELECT COUNT(*) AS tables FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'order_lines'",
+            // Once the other table is there, the three have both and refuse the same row.
+            'CREATE TABLE orders (id INT PRIMARY KEY)',
+            'CREATE TABLE IF NOT EXISTS ' . $lines,
+            'INSERT INTO orders VALUES (1)',
+            'INSERT INTO order_lines VALUES (1, 1), (2, NULL)',
+            'INSERT INTO order_lines VALUES (3, 9)',
+            // With the checks off the servers take the table too. A row for it has no table to look its key up in.
+            'SET foreign_key_checks = 0',
+            'CREATE TABLE notes (id INT PRIMARY KEY, author_id INT, CONSTRAINT notes_author FOREIGN KEY (author_id) REFERENCES authors (id))',
+            'SET foreign_key_checks = 1',
+            'INSERT INTO notes VALUES (1, NULL)',
+            'INSERT INTO notes VALUES (2, 5)',
+            'CREATE TABLE authors (id INT PRIMARY KEY)',
+            'INSERT INTO notes VALUES (2, 5)',
+            // A foreign key that is added to a table that is there.
+            'ALTER TABLE authors ADD COLUMN editor_id INT, ADD CONSTRAINT authors_editor FOREIGN KEY (editor_id) REFERENCES editors (id)',
+        ],
+    ],
+    // FacturaScripts, cases 7 and 10.
+    'what a session answers about its variables' => [
+        'origin' => 'FacturaScripts 2026.85, whose connection was asked for the variables of its session. The collation is the one of the connection of the recorder:'
+            . ' PDO asks for the charset utf8mb4, for which MySQL 8.4 takes utf8mb4_general_ci, and utf8mb4_0900_ai_ci only after a SET NAMES',
+        'gaps' => ['session-variables'],
+        'steps' => [
+            'SELECT @@autocommit',
+            'SELECT @@character_set_connection AS charset',
+            'SELECT @@collation_connection AS collation',
+            'SELECT @@time_zone',
+            'SELECT @@sql_mode',
+            // A variable has a value once it is given one.
+            'SET autocommit = 1',
+            'SELECT @@autocommit',
+            // No server has this one.
+            'SELECT @@nosuch_variable',
+            'SET nosuch_variable = 1',
+        ],
+    ],
+    // Omeka S, case 11.
+    'how SHOW CREATE TABLE writes a spatial index and a text column' => [
+        'origin' => 'Omeka S 4.3.0 with DataTypeGeometry 3.4.10 and Mapping 2.4.2: the tables of the two modules, reduced, as SHOW CREATE TABLE gives them back. No module read that text.'
+            . ' MariaDB writes int(11) where MySQL writes int, and no collation for a column that has the one of its table',
+        'gaps' => ['show-create-table', 'servers-disagree'],
+        'steps' => [
+            'CREATE TABLE shapes (id INT AUTO_INCREMENT NOT NULL, owner_id INT NOT NULL, shape GEOMETRY NOT NULL, INDEX shapes_owner (owner_id), SPATIAL INDEX shapes_shape (shape), PRIMARY KEY(id))'
+                . ' DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB',
+            'SHOW CREATE TABLE shapes',
+            'CREATE TABLE labels (code VARCHAR(20) NOT NULL, label VARCHAR(255) DEFAULT NULL, exact VARCHAR(20) COLLATE utf8mb4_bin DEFAULT NULL, PRIMARY KEY(code))'
+                . ' DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB',
+            'SHOW CREATE TABLE labels',
+        ],
+    ],
+    // Omeka S, case 10.
+    'what measures a geometry or builds one, asked one by one' => [
+        'origin' => 'Omeka S 4.3.0 with Mapping 2.4.2 and DataTypeGeometry 3.4.10: the functions that the survey of the modules asked for one by one, and that no other scenario asks on their own.'
+            . ' For the length and the area of a point the two servers do not agree',
+        'gaps' => ['spatial-functions'],
+        'steps' => [
+            'CREATE TABLE shapes (id INT PRIMARY KEY, shape GEOMETRY NOT NULL)',
+            "INSERT INTO shapes VALUES (1, ST_GeomFromText('POINT(1 2)')), (2, ST_GeomFromText('LINESTRING(0 0,3 4)')), (3, ST_GeomFromText('POLYGON((0 0,4 0,4 4,0 4,0 0))'))",
+            'SELECT id, ST_Length(shape) AS length FROM shapes ORDER BY id',
+            'SELECT id, ST_Area(shape) AS area FROM shapes WHERE id = 3',
+            'SELECT ST_Area(shape) AS area FROM shapes WHERE id = 1',
+            "SELECT id FROM shapes WHERE MBRIntersects(ST_GeomFromText('POINT(1 2)'), shape) = 1 ORDER BY id",
+            'SELECT ST_AsText(Point(1, 2)) AS made',
+            'SELECT ST_AsGeoJSON(shape) AS json FROM shapes WHERE id = 1',
+            'SELECT ST_AsText(ST_ConvexHull(shape)) AS hull FROM shapes WHERE id = 3',
+        ],
+    ],
+    // Omeka S, case 13.
+    'a number of more than 15 digits in a DECIMAL column' => [
+        'origin' => 'Omeka S 4.3.0 with NumericDataTypes 1.15.0, which keeps its integers in a NUMERIC(32,16) column: one above 2^53 came back as the number before it',
+        'gaps' => ['decimal-digits', 'decimal-display', 'result-types'],
+        'steps' => [
+            'CREATE TABLE measures (id INT PRIMARY KEY, value NUMERIC(32, 16) NOT NULL)',
+            'INSERT INTO measures VALUES (1, 9007199254740993), (2, 1234567890123456.1234567890123456)',
+            'SELECT id, value FROM measures ORDER BY id',
+            'SELECT id FROM measures WHERE value = 9007199254740993',
+            'SELECT id FROM measures WHERE value > 9007199254740992 ORDER BY id',
+            'SELECT value + 1 AS next, value = 9007199254740992 AS one_less FROM measures WHERE id = 1',
         ],
     ],
 ];
