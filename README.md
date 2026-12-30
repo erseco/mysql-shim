@@ -16,11 +16,13 @@ or Doctrine DBAL 2.
 
 ![Time to run all the SQL of a session of Moodle, FacturaScripts and Omeka S in PHP-WASM: Moodle, 24.7 s with MySQL SQLite Bridge and 151.4 s with the WordPress translator alone; FacturaScripts, 11.5 s and 49.8 s; Omeka S, 16.5 s and 52.0 s](docs/performance.svg)
 
-- ⚡️ **3 to 6 times faster** than translating every statement. What SQLite reads like MySQL goes
-  straight to it: in PHP-WASM, a `SELECT` by primary key takes 37 µs instead of 856.
+- ⚡️ **3 to 6 times faster** than the WordPress translator alone, in an earlier measurement of the SQL of
+  three applications, of which the translator alone refused a part. What SQLite reads like MySQL goes
+  straight to it: in PHP-WASM, a `SELECT` by primary key took 37 µs instead of 856.
   [All the numbers](docs/performance.md), also where it is slower.
-- 🎯 **The answers of MySQL.** Every pull request compares more than 1,300 statements with what MySQL 8.4
-  and MariaDB 11.8 answer: dates, collations, rounding, `ENUM`, insert ids and errors.
+- 🎯 **The answers of MySQL.** Every pull request compares more than 1,900 statements with what
+  MariaDB 11.8 answers, on collations, rounding, `ENUM`, insert ids and errors, and nearly 13,000 comparisons of
+  dates with what MariaDB 11.8 and MySQL 8.4 answer alike.
 - 🧩 **Fits in what you have.** A `mysqli`-like connection, a Doctrine DBAL 2 driver, or the engine itself.
 - 📦 **Only PHP.** One Composer package with nothing to compile and no other package. The same files run in the
   command line, in PHP-FPM and in the browser with WebAssembly.
@@ -43,7 +45,10 @@ These run whole applications in your browser, with nothing to install:
 composer require erseco/mysql-sqlite-bridge
 ```
 
-It needs 64-bit PHP 8.1 or later with `pdo_sqlite`, `mbstring` and `ctype`, and SQLite 3.37 or later.
+It needs 64-bit PHP 8.1 or later with `pdo_sqlite`, `mbstring` and `ctype`, and SQLite 3.44 or later.
+It opens with an older one, from 3.37, but `GROUP_CONCAT(… ORDER BY …)` and `CONCAT_WS()` are errors before
+3.44, `OCTET_LENGTH()` before 3.43, `RIGHT JOIN` and a `HAVING` without `GROUP BY` before 3.39, and
+`JSON_EXTRACT()` and `->` with 3.37.
 From 3.46, `DATE_ADD()` also gives the last day of a month as MySQL does.
 
 Without Composer, each [release](https://github.com/erseco/mysql-sqlite-bridge/releases) has a ZIP with
@@ -62,7 +67,8 @@ $db->query("INSERT INTO book (title) VALUES ('The Odyssey')");
 echo $db->query('SELECT title FROM book WHERE id = 1')->rows[0][0]; // The Odyssey
 ```
 
-An error is a `QueryException` with the `errno` and the `sqlState` of MySQL.
+An error is a `QueryException` with the `errno` and the `sqlState` of MySQL. One that the library does not
+know keeps the code of SQLite: a `CHECK` that fails is 19, and in MySQL 3819.
 [Options of `Engine::open()`](docs/how-it-works.md).
 
 ### Like mysqli
@@ -76,11 +82,16 @@ $result = $mysqli->query('SELECT title FROM book WHERE id = 1');
 echo $result->fetch_assoc()['title']; // The Odyssey
 ```
 
+The second argument is what `server_info` gives. `SELECT VERSION()` gives the version of the `mysql_version`
+option of the engine, which is 8.0.38 unless it is given.
+
 It has the part of `mysqli` that Moodle and FacturaScripts use. As with reporting off, a statement that
-fails returns `false`, and the reason is in `error`, `errno` and `sqlstate`.
+fails returns `false`, and the reason is in `error`, `errno` and `sqlstate`. A function that declares the
+type `mysqli` does not accept it, nor one that declares `mysqli_result` its results.
 
 When the application itself writes `new mysqli(…)`, load `mysqli.php` before it, in a PHP without the
-`mysqli` extension. It defines the global class, and the host is then the path of the SQLite file:
+`mysqli` extension, such as the official Docker images: with the extension, the file throws a `LogicException`.
+It defines the global class, and the host is then the path of the SQLite file:
 
 ```ini
 ; php.ini
@@ -124,7 +135,8 @@ npm install @erseco/mysql-sqlite-bridge
 ```
 
 Put them in the file system of PHP and load `autoload.php`, or `mysqli.php` for the global class. It needs
-no WebAssembly module of its own.
+no WebAssembly module of its own. `mysqli.php` is for the build for browsers: the one for Node has the `mysqli`
+extension.
 
 ## Who uses it
 
@@ -139,9 +151,9 @@ no WebAssembly module of its own.
 
 ## How it works
 
-The engine reads each statement once. It answers by itself what needs no database, such as `@@version`. It
+The engine scans each statement, and again when it has rewritten it. It answers by itself what needs no database, such as a named lock. It
 rewrites the expressions that SQLite evaluates in another way. A `SELECT`, `INSERT`, `UPDATE` or `DELETE`
-that SQLite then reads like MySQL runs directly. The rest, with all the DDL and `information_schema`, goes
+that SQLite then reads like MySQL runs directly. The rest, with most of the DDL and `information_schema`, goes
 through the [WordPress MySQL-on-SQLite translator](https://github.com/WordPress/sqlite-database-integration),
 which is inside the package with [our fixes](docs/adr/0004-distribute-the-patched-translator.md). Both
 share the connection and the transaction.
