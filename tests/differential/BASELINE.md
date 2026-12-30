@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 380 statements in 29 scenarios, the engine answers 170 in another way than at least one of the two, in 26 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 617 statements in 43 scenarios, the engine answers 200 in another way than at least one of the two, in 36 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -11,7 +11,12 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | --- | ---: | --- |
 | <a id="unicode-equality"></a>`=`, `<>`, `IN`, `GROUP BY`, `DISTINCT`, `UNION` and unique keys take two texts for the same one only when they differ in the case of ASCII letters | 11 | Under "`LIKE` and `ORDER BY` ignore the case and the accents" |
 | <a id="trailing-spaces"></a>Spaces at the end of a text count in a comparison and in a unique key | 4 | Under "Trailing spaces count" |
-| <a id="column-limits"></a>The length of a text column and the range of a number are not enforced, on a write or when the column is made smaller | 5 | Under "`VARCHAR` lengths are not enforced, nor the range of a number" |
+| <a id="column-limits"></a>The range of a number is not enforced on a write, nor the bytes of a `TEXT` or a `BLOB`, nor a text after a NUL character, and an `ALTER TABLE` to fewer decimals does not round the rows | 2 | Under "The range of a number is not enforced when it is written" |
+| <a id="copied-text"></a>MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine | 1 | Under "MySQL, and not MariaDB, answers 1265 and not 1406" |
+| <a id="cut-then-read"></a>When the mode is not strict and an `UPDATE` cuts a text to its column, the assignments after it read the whole text | 1 | Under "When the mode is not strict and an `UPDATE` cuts a text" |
+| <a id="number-as-text"></a>A number with decimals or an exponent that is written into a text column is measured, and kept, as SQLite writes it | 1 | Under "A text that is longer than its" |
+| <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint is error 19 with SQLSTATE 23000, which are the ones of SQLite. MySQL answers 3819 with HY000, and MariaDB 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
+| <a id="new-check-unseen"></a>An `ALTER TABLE` that cuts a text, when the mode is not strict, and adds a `CHECK` constraint in the same statement does not look at the rows for the new constraint | 1 | Under "An `ALTER TABLE` that makes a column smaller" |
 | <a id="spatial-functions"></a>The spatial functions that compare or build geometries, such as `ST_Buffer()` and `ST_Intersects()`, are errors | 3 | Under "These fail with an error" |
 | <a id="fulltext-boolean"></a>A boolean full-text search ignores parentheses, `>`, `<` and `~`, and takes a query with a mistake | 1 | Under "`MATCH … AGAINST` finds the words that InnoDB finds" |
 | <a id="fulltext-relevance"></a>`MATCH … AGAINST` as a value is not the relevance of InnoDB, so rows sorted by it may come in another order | 1 | Under "`MATCH … AGAINST` finds the words that InnoDB finds" |
@@ -19,12 +24,12 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="result-types"></a>A `DECIMAL`, and what the servers compute as one, such as `SUM()` and a division, is a number in PHP and not a text | 3 | No |
 | <a id="affected-rows"></a>An `UPDATE` counts the rows it matched, also the ones it left as they were | 2 | Under "Affected rows count what the statement matched" |
 | <a id="upsert-affected-rows"></a>`ON DUPLICATE KEY UPDATE` and `REPLACE` count 1 for a row that they change, and not 2, and 1 for a row that they leave as it was, and not 0 | 4 | Under "Affected rows count what the statement matched" |
-| <a id="alter-affected-rows"></a>An `ALTER TABLE` that rewrites a table counts no rows | 2 | No |
-| <a id="insert-id"></a>The id after an `INSERT` of several rows of which some are ignored, updated or bring their own, and after a `ROLLBACK`, is not always the one of the servers | 3 | Under "After an `INSERT` where only some of the rows have an id of their own" |
+| <a id="alter-affected-rows"></a>An `ALTER TABLE` that rewrites a table counts no rows | 7 | No |
+| <a id="insert-id"></a>The id after an `INSERT` of several rows of which some are ignored, updated or bring their own, and after a `ROLLBACK` or an `INSERT` of several rows that failed, is not always the one of the servers | 5 | Under "After an `INSERT` where only some of the rows have an id of their own" |
 | <a id="row-count"></a>`ROW_COUNT()` is an error | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 3 | No |
-| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 2 | No |
-| <a id="warnings"></a>`SHOW WARNINGS` never has rows | 2 | No |
+| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 3 | No |
+| <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
 
 ## Where MySQL and MariaDB do not agree
 
@@ -34,6 +39,23 @@ The engine can be like one of them at most. Each has its own file in `answers/`.
 | --- | --- | --- | --- | --- |
 | facturascripts: the totals of an invoice | 10 <code>SELECT ROUND(pvptotal &#42; iva / 100, 2) AS cuota, ROUND(cantidad &#42; pvpun…</code> | rows | <code>&#91;&#91;"11.33","53.973"],&#91;"0.12","1.23457"],&#91;"-0.6","-15"],&#91;"0.02","0.1"],&#91;"0.04","0.2"]]</code> | <code>&#91;&#91;"11.33","53.97300"],&#91;"0.12","1.23457"],&#91;"-0.60","-15.00000"],&#91;"0.02","0.10000"],&#91;"0.04","0.20000"]]</code> |
 | facturascripts: amounts in DECIMAL columns keep their scale | 7 <code>SELECT CONCAT(importe, ' EUR') AS texto, CAST(importe AS CHAR) AS cade…</code> | rows | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.00 …</code> | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0.00"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.…</code> |
+| limits: a text that is copied from a column into a shorter one | 2 <code>UPDATE drafts SET short = title WHERE id = 1</code> | answer | error 1265 (01000) | 1 affected, id 0 |
+| limits: a text that is copied from a column into a shorter one | 3 <code>UPDATE drafts SET short = title WHERE id = 2</code> | error | <code>1265</code> | <code>1406</code> |
+| limits: a text that is copied from a column into a shorter one | 3 <code>UPDATE drafts SET short = title WHERE id = 2</code> | state | <code>"01000"</code> | <code>"22001"</code> |
+| limits: a text that is copied from a column into a shorter one | 4 <code>INSERT INTO drafts (id, short) SELECT id + 10, title FROM drafts WHERE…</code> | error | <code>1265</code> | <code>1406</code> |
+| limits: a text that is copied from a column into a shorter one | 4 <code>INSERT INTO drafts (id, short) SELECT id + 10, title FROM drafts WHERE…</code> | state | <code>"01000"</code> | <code>"22001"</code> |
+| limits: a text that is copied from a column into a shorter one | 6 <code>INSERT INTO drafts (id, short) SELECT id + 30, CONCAT(title, 'x') FROM…</code> | error | <code>1265</code> | <code>1406</code> |
+| limits: a text that is copied from a column into a shorter one | 6 <code>INSERT INTO drafts (id, short) SELECT id + 30, CONCAT(title, 'x') FROM…</code> | state | <code>"01000"</code> | <code>"22001"</code> |
+| limits: a text that is copied from a column into a shorter one | 7 <code>SELECT id, CONCAT('&#91;', short, ']') AS short FROM drafts ORDER BY id</code> | rows | <code>&#91;&#91;"1",null],&#91;"2",null]]</code> | <code>&#91;&#91;"1","&#91;abcde]"],&#91;"2",null]]</code> |
+| limits: an ALTER TABLE on a table with CHECK constraints of its own | 2 <code>ALTER TABLE stock MODIFY n TINYINT</code> | error | <code>3819</code> | <code>4025</code> |
+| limits: an ALTER TABLE on a table with CHECK constraints of its own | 2 <code>ALTER TABLE stock MODIFY n TINYINT</code> | state | <code>"HY000"</code> | <code>"23000"</code> |
+| limits: an ALTER TABLE on a table with CHECK constraints of its own | 6 <code>INSERT INTO stock VALUES (3, -1, 'x')</code> | error | <code>3819</code> | <code>4025</code> |
+| limits: an ALTER TABLE on a table with CHECK constraints of its own | 6 <code>INSERT INTO stock VALUES (3, -1, 'x')</code> | state | <code>"HY000"</code> | <code>"23000"</code> |
+| limits: an ALTER TABLE on a table with CHECK constraints of its own | 12 <code>ALTER TABLE stock MODIFY name VARCHAR(2), ADD CONSTRAINT small CHECK (…</code> | error | <code>3819</code> | <code>4025</code> |
+| limits: an ALTER TABLE on a table with CHECK constraints of its own | 12 <code>ALTER TABLE stock MODIFY name VARCHAR(2), ADD CONSTRAINT small CHECK (…</code> | state | <code>"HY000"</code> | <code>"23000"</code> |
+| limits: a default that is longer than its column is refused | 12 <code>CREATE TABLE spaced (id INT PRIMARY KEY, name VARCHAR(3) DEFAULT 'abc …</code> | answer | 0 affected, id 0 | error 1067 (42000) |
+| limits: a default that is longer than its column is refused | 13 <code>INSERT INTO spaced (id) VALUES (1)</code> | answer | 1 affected, id 0 | error 1146 (42S02) |
+| limits: a default that is longer than its column is refused | 14 <code>SELECT CONCAT('&#91;', name, ']') AS name FROM spaced</code> | answer | <code>&#91;&#91;"&#91;abc]"]]</code> | error 1146 (42S02) |
 | omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB | 0 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1)) AS…</code> | rows | <code>&#91;&#91;"POLYGON","33"]]</code> | <code>&#91;&#91;"POLYGON","127"]]</code> |
 | omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB | 1 <code>SELECT ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1), ST&#95;G…</code> | rows | <code>&#91;&#91;"0","1","0"]]</code> | <code>&#91;&#91;"1","1","0"]]</code> |
 | omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB | 2 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 0)) AS no&#95;ra…</code> | rows | <code>&#91;&#91;"POINT(1 2)","4326"]]</code> | <code>&#91;&#91;"POINT(1 2)","0"]]</code> |
@@ -82,33 +104,26 @@ Reasons: [unicode-equality](#unicode-equality).
 
 FacturaScripts 2026.85, Core/Table/variantes.xml: referencia is character varying(30) and codbarras character varying(20).
 
-Reasons: [column-limits](#column-limits), [warnings](#warnings).
+Reasons: [warnings](#warnings), [insert-id](#insert-id).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 3 <code>INSERT INTO variantes (codbarras,coste,idproducto,precio,referencia,stockfis) VALUES (NULL,0,1,0,'AAAAAAAAAAAA…</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 3 |
-| 4 <code>INSERT INTO variantes (codbarras,coste,idproducto,precio,referencia,stockfis) VALUES (NULL,0,1,0,'😀😀😀😀😀😀😀😀😀😀😀😀…</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 4 |
-| 5 <code>INSERT INTO variantes (idproducto,referencia) VALUES (1,'REF-0002'), (1,'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'), (1…</code> | answer | error 1406 (22001) | error 1406 (22001) | 3 affected, id 5 |
-| 6 <code>UPDATE variantes SET referencia = CONCAT(referencia, '------------------------------') WHERE referencia = 'REF…</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 0 |
-| 7 <code>INSERT INTO variantes (idproducto,referencia) SELECT 1, CONCAT(referencia, '++++++++++++++++++++++++++++++') F…</code> | answer | error 1406 (22001) | error 1406 (22001) | 0 affected, id 0 |
-| 8 <code>INSERT INTO variantes (idproducto,referencia) VALUES (1,'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC ');</code> | id | <code>6</code> | <code>6</code> | <code>8</code> |
+| 8 <code>INSERT INTO variantes (idproducto,referencia) VALUES (1,'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC ');</code> | id | <code>6</code> | <code>6</code> | <code>3</code> |
 | 9 <code>SHOW WARNINGS;</code> | rows | <code>&#91;&#91;"Note","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;&#91;"Note","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;]</code> |
-| 10 <code>INSERT IGNORE INTO variantes (idproducto,referencia) VALUES (1,'DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD');</code> | id | <code>7</code> | <code>7</code> | <code>9</code> |
+| 10 <code>INSERT IGNORE INTO variantes (idproducto,referencia) VALUES (1,'DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD');</code> | id | <code>7</code> | <code>7</code> | <code>4</code> |
 | 11 <code>SHOW WARNINGS;</code> | rows | <code>&#91;&#91;"Warning","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;&#91;"Warning","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;]</code> |
-| 12 <code>SELECT idvariante, referencia, CHAR&#95;LENGTH(referencia) AS chars, LENGTH(referencia) AS bytes FROM variantes OR…</code> | rows | <code>&#91;&#91;"1","REF-0001","8","8"],&#91;"2","ÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑ","30","60"],&#91;"6","CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC","30","30"],&#91;"7","DDDDDDDDDDDDDDDDDDDD…</code> | <code>&#91;&#91;"1","REF-0001","8","8"],&#91;"2","ÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑ","30","60"],&#91;"6","CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC","30","30"],&#91;"7","DDDDDDDDDDDDDDDDDDDD…</code> | <code>&#91;&#91;"1","REF-0001------------------------------","38","38"],&#91;"2","ÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑ","30","60"],&#91;"3","AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","31"…</code> |
+| 12 <code>SELECT idvariante, referencia, CHAR&#95;LENGTH(referencia) AS chars, LENGTH(referencia) AS bytes FROM variantes OR…</code> | rows | <code>&#91;&#91;"1","REF-0001","8","8"],&#91;"2","ÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑ","30","60"],&#91;"6","CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC","30","30"],&#91;"7","DDDDDDDDDDDDDDDDDDDD…</code> | <code>&#91;&#91;"1","REF-0001","8","8"],&#91;"2","ÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑ","30","60"],&#91;"6","CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC","30","30"],&#91;"7","DDDDDDDDDDDDDDDDDDDD…</code> | <code>&#91;&#91;"1","REF-0001","8","8"],&#91;"2","ÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑ","30","60"],&#91;"3","CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC","30","30"],&#91;"4","DDDDDDDDDDDDDDDDDDDD…</code> |
 
 ### facturascripts: what does not fit is cut when the mode is not strict
 
 FacturaScripts 2026.85, the same table on a server without STRICT_TRANS_TABLES, which hosting providers still have.
 
-Reasons: [column-limits](#column-limits), [warnings](#warnings), [alter-affected-rows](#alter-affected-rows).
+Reasons: [warnings](#warnings), [alter-affected-rows](#alter-affected-rows).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 2 <code>SHOW WARNINGS;</code> | rows | <code>&#91;&#91;"Warning","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;&#91;"Warning","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;]</code> |
-| 4 <code>SELECT referencia, codbarras FROM variantes;</code> | rows | <code>&#91;&#91;"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","99999999999999999999"]]</code> | <code>&#91;&#91;"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","99999999999999999999"]]</code> | <code>&#91;&#91;"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","9999999999999999999999999"]]</code> |
 | 5 <code>ALTER TABLE variantes MODIFY &#96;referencia&#96; varchar(10) NOT NULL;</code> | affected | <code>1</code> | <code>1</code> | <code>0</code> |
-| 6 <code>SELECT referencia FROM variantes;</code> | rows | <code>&#91;&#91;"AAAAAAAAAA"]]</code> | <code>&#91;&#91;"AAAAAAAAAA"]]</code> | <code>&#91;&#91;"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"]]</code> |
 
 ### facturascripts: the totals of an invoice
 
@@ -151,6 +166,140 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [co
 | 14 <code>SELECT COUNT(&#42;) AS total, SUM(importe) AS importe FROM pagos;</code> | types | <code>&#91;"int","string"]</code> | <code>&#91;"int","string"]</code> | <code>&#91;"int","float"]</code> |
 | 14 <code>SELECT COUNT(&#42;) AS total, SUM(importe) AS importe FROM pagos;</code> | rows | <code>&#91;&#91;"8","147.09"]]</code> | <code>&#91;&#91;"8","147.09"]]</code> | <code>&#91;&#91;"9","12345679048.32"]]</code> |
 
+### limits: spaces after the length are cut, and IGNORE cuts the rest
+
+Limits: a form field that is pasted with spaces, and the INSERT IGNORE of an import.
+
+Reasons: [warnings](#warnings).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>SHOW WARNINGS</code> | rows | <code>&#91;&#91;"Note","1265","Data truncated for column 'title' at row 1"]]</code> | <code>&#91;&#91;"Note","1265","Data truncated for column 'title' at row 1"]]</code> | <code>&#91;]</code> |
+| 10 <code>SHOW WARNINGS</code> | rows | <code>&#91;&#91;"Warning","1265","Data truncated for column 'hash' at row 1"],&#91;"Warning","1265","Data truncated for column 'title' at row 1"]]</code> | <code>&#91;&#91;"Warning","1265","Data truncated for column 'hash' at row 1"],&#91;"Warning","1265","Data truncated for column 'title' at row 1"]]</code> | <code>&#91;]</code> |
+
+### limits: a text that is copied from a column into a shorter one
+
+Limits: MySQL copies a column into another one, and the rows of a temporary table into the table that a query reads and fills, without looking at what it cuts.
+
+Reasons: [copied-text](#copied-text).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>UPDATE drafts SET short = title WHERE id = 1</code> | answer | error 1265 (01000) | 1 affected, id 0 | 1 affected, id 0 (as MariaDB 11.8) |
+| 3 <code>UPDATE drafts SET short = title WHERE id = 2</code> | error | <code>1265</code> | <code>1406</code> | <code>1406</code> (as MariaDB 11.8) |
+| 3 <code>UPDATE drafts SET short = title WHERE id = 2</code> | state | <code>"01000"</code> | <code>"22001"</code> | <code>"22001"</code> (as MariaDB 11.8) |
+| 4 <code>INSERT INTO drafts (id, short) SELECT id + 10, title FROM drafts WHERE id = 2</code> | error | <code>1265</code> | <code>1406</code> | <code>1406</code> (as MariaDB 11.8) |
+| 4 <code>INSERT INTO drafts (id, short) SELECT id + 10, title FROM drafts WHERE id = 2</code> | state | <code>"01000"</code> | <code>"22001"</code> | <code>"22001"</code> (as MariaDB 11.8) |
+| 6 <code>INSERT INTO drafts (id, short) SELECT id + 30, CONCAT(title, 'x') FROM drafts WHERE id &lt; 3</code> | error | <code>1265</code> | <code>1406</code> | <code>1406</code> (as MariaDB 11.8) |
+| 6 <code>INSERT INTO drafts (id, short) SELECT id + 30, CONCAT(title, 'x') FROM drafts WHERE id &lt; 3</code> | state | <code>"01000"</code> | <code>"22001"</code> | <code>"22001"</code> (as MariaDB 11.8) |
+| 7 <code>SELECT id, CONCAT('&#91;', short, ']') AS short FROM drafts ORDER BY id</code> | rows | <code>&#91;&#91;"1",null],&#91;"2",null]]</code> | <code>&#91;&#91;"1","&#91;abcde]"],&#91;"2",null]]</code> | <code>&#91;&#91;"1","&#91;abcde]"],&#91;"2",null]]</code> (as MariaDB 11.8) |
+
+### limits: a text is cut to its column when the mode is not strict
+
+Limits: the same writes on a server without STRICT_TRANS_TABLES.
+
+Reasons: [cut-then-read](#cut-then-read).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 15 <code>SELECT title, body FROM notes WHERE id = 4</code> | rows | <code>&#91;&#91;"longt","longt"]]</code> | <code>&#91;&#91;"longt","longt"]]</code> | <code>&#91;&#91;"longt","longtoolo"]]</code> |
+
+### limits: a column is not made smaller than what it holds
+
+Limits: what xmldb, DbUpdater and a Doctrine migration write to change the size of a column, with rows that do not fit it.
+
+Reasons: [alter-affected-rows](#alter-affected-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>ALTER TABLE people MODIFY name VARCHAR(12) NOT NULL</code> | affected | <code>3</code> | <code>3</code> | <code>0</code> |
+| 8 <code>ALTER TABLE people MODIFY age SMALLINT</code> | affected | <code>3</code> | <code>3</code> | <code>0</code> |
+| 11 <code>ALTER TABLE people MODIFY balance DECIMAL(6,3)</code> | affected | <code>3</code> | <code>3</code> | <code>0</code> |
+| 30 <code>ALTER TABLE empty&#95;one CHANGE name label CHAR(1), MODIFY n TINYINT UNSIGNED</code> | affected | <code>1</code> | <code>1</code> | <code>0</code> |
+
+### limits: a column that is made smaller cuts what it holds when the mode is not strict
+
+Limits: the same changes on a server without STRICT_TRANS_TABLES.
+
+Reasons: [alter-affected-rows](#alter-affected-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>ALTER TABLE people MODIFY age TINYINT, MODIFY points SMALLINT UNSIGNED, MODIFY balance DECIMAL(4,2), MODIFY ha…</code> | affected | <code>3</code> | <code>3</code> | <code>0</code> |
+| 8 <code>ALTER TABLE people CHANGE name short VARCHAR(3) NOT NULL</code> | affected | <code>3</code> | <code>3</code> | <code>0</code> |
+
+### limits: what is not measured
+
+Limits: the range of a number, the bytes of a TEXT and what a text has after a NUL character, which the engine does not look at, so that the baseline tells it.
+
+Reasons: [column-limits](#column-limits), [alter-affected-rows](#alter-affected-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>INSERT INTO counts (id, small) VALUES (2, 128)</code> | answer | error 1264 (22003) | error 1264 (22003) | 1 affected, id 0 |
+| 3 <code>INSERT INTO counts (id, positive) VALUES (3, -1)</code> | answer | error 1264 (22003) | error 1264 (22003) | 1 affected, id 0 |
+| 4 <code>INSERT INTO counts (id, price) VALUES (4, 1000)</code> | answer | error 1264 (22003) | error 1264 (22003) | 1 affected, id 0 |
+| 5 <code>UPDATE counts SET small = small + 1 WHERE id = 1</code> | answer | error 1264 (22003) | error 1264 (22003) | 1 affected, id 0 |
+| 6 <code>INSERT INTO counts (id, short) VALUES (5, REPEAT('a', 256))</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 0 |
+| 7 <code>INSERT INTO counts (id, raw) VALUES (6, REPEAT('b', 256))</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 0 |
+| 8 <code>SELECT id, small, positive, CHAR&#95;LENGTH(short) AS short, LENGTH(raw) AS raw FROM counts ORDER BY id</code> | rows | <code>&#91;&#91;"1","127","0","255","255"]]</code> | <code>&#91;&#91;"1","127","0","255","255"]]</code> | <code>&#91;&#91;"1","128","0","255","255"],&#91;"2","128",null,null,null],&#91;"3",null,"-1",null,null],&#91;"4",null,null,null,null],&#91;"5",null,null,"256",null],&#91;"6",null,null,…</code> |
+| 9 <code>ALTER TABLE counts MODIFY price DECIMAL(6,1)</code> | affected | <code>1</code> | <code>1</code> | <code>0</code> |
+| 10 <code>SELECT price = 1000 AS rounded, price = 999.99 AS kept FROM counts WHERE id = 1</code> | rows | <code>&#91;&#91;"1","0"]]</code> | <code>&#91;&#91;"1","0"]]</code> | <code>&#91;&#91;"0","1"]]</code> |
+| 12 <code>INSERT INTO codes VALUES (1, CONCAT('a', CHAR(0), 'bcdef'))</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 0 |
+| 13 <code>SELECT id, HEX(code) AS code FROM codes</code> | rows | <code>&#91;]</code> | <code>&#91;]</code> | <code>&#91;&#91;"1","61006263646566"]]</code> |
+
+### limits: an ALTER TABLE looks at the rows only of a column that it makes smaller
+
+Limits: the upgrades of the three applications rename columns and give them longer types with CHANGE and MODIFY.
+
+Reasons: [alter-affected-rows](#alter-affected-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 4 <code>ALTER TABLE people CHANGE AGE years BIGINT</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
+| 5 <code>ALTER TABLE people MODIFY code VARCHAR(4), MODIFY hash VARBINARY(8)</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
+| 15 <code>ALTER TABLE people CHANGE bio summary VARCHAR(5), MODIFY years VARCHAR(2), CHANGE code label CHAR(4) NOT NULL</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
+
+### limits: an ALTER TABLE on a table with CHECK constraints of its own
+
+Limits: the constraints that an application declares have to hold for the rows that an ALTER TABLE cuts.
+
+Reasons: [check-constraint-error](#check-constraint-error), [new-check-unseen](#new-check-unseen), [alter-affected-rows](#alter-affected-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>ALTER TABLE stock MODIFY n TINYINT</code> | error | <code>3819</code> | <code>4025</code> | <code>19</code> |
+| 2 <code>ALTER TABLE stock MODIFY n TINYINT</code> | state | <code>"HY000"</code> | <code>"23000"</code> | <code>"23000"</code> (as MariaDB 11.8) |
+| 4 <code>ALTER TABLE stock MODIFY name VARCHAR(3), ADD CONSTRAINT positive CHECK (n &gt;= 0)</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
+| 6 <code>INSERT INTO stock VALUES (3, -1, 'x')</code> | error | <code>3819</code> | <code>4025</code> | <code>19</code> |
+| 6 <code>INSERT INTO stock VALUES (3, -1, 'x')</code> | state | <code>"HY000"</code> | <code>"23000"</code> | <code>"23000"</code> (as MariaDB 11.8) |
+| 12 <code>ALTER TABLE stock MODIFY name VARCHAR(2), ADD CONSTRAINT small CHECK (n &lt; 1000)</code> | answer | error 3819 (HY000) | error 4025 (23000) | 0 affected, id 0 |
+| 13 <code>SELECT id, name, n FROM stock ORDER BY id</code> | rows | <code>&#91;&#91;"1","abc","300"],&#91;"2","ab","3000"]]</code> | <code>&#91;&#91;"1","abc","300"],&#91;"2","ab","3000"]]</code> | <code>&#91;&#91;"1","ab","300"],&#91;"2","ab","3000"]]</code> |
+
+### limits: a default that is longer than its column is refused
+
+Limits: both servers answer 1067 to the CREATE TABLE and to the ALTER TABLE, and MariaDB also when only the spaces at the end of the default of a VARCHAR are too many.
+
+Reasons: [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 12 <code>CREATE TABLE spaced (id INT PRIMARY KEY, name VARCHAR(3) DEFAULT 'abc ')</code> | answer | 0 affected, id 0 | error 1067 (42000) | 0 affected, id 0 (as MySQL 8.4) |
+| 13 <code>INSERT INTO spaced (id) VALUES (1)</code> | answer | 1 affected, id 0 | error 1146 (42S02) | 1 affected, id 0 (as MySQL 8.4) |
+| 14 <code>SELECT CONCAT('&#91;', name, ']') AS name FROM spaced</code> | answer | <code>&#91;&#91;"&#91;abc]"]]</code> | error 1146 (42S02) | <code>&#91;&#91;"&#91;abc]"]]</code> (as MySQL 8.4) |
+
+### limits: a number that is written into a text column
+
+Limits: SQLite and MySQL do not write the same text for a number with decimals or an exponent, and the text is what is measured.
+
+Reasons: [number-as-text](#number-as-text).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 1 <code>INSERT INTO amounts VALUES (1, 1e3)</code> | answer | 1 affected, id 0 | 1 affected, id 0 | error 1406 (22001) |
+| 2 <code>INSERT INTO amounts VALUES (3, 100 / 4)</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 0 |
+| 5 <code>SELECT &#42; FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"1","1000"],&#91;"4","1.5"],&#91;"5","12345"]]</code> | <code>&#91;&#91;"1","1000"],&#91;"4","1.5"],&#91;"5","12345"]]</code> | <code>&#91;&#91;"3","25.0"],&#91;"4","1.5"],&#91;"5","12345"]]</code> |
+
 ### moodle: sql_equal() with and without the case and the accents [scan]
 
 Moodle 5.3, lib/dml/tests/dml_test.php, test_sql_equal(), with what mysqli_native_moodle_database::sql_equal() writes.
@@ -179,19 +328,15 @@ Reasons: [unicode-equality](#unicode-equality).
 
 Moodle 5.3, lib/ddl/tests/ddl_test.php, test_change_field_precision(), with what mysql_sql_generator writes.
 
-Reasons: [column-limits](#column-limits), [alter-affected-rows](#alter-affected-rows).
+Reasons: [alter-affected-rows](#alter-affected-rows).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 3 <code>ALTER TABLE mdl&#95;test&#95;table1 MODIFY COLUMN intro LONGTEXT COLLATE utf8mb4&#95;unicode&#95;ci NOT NULL</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
 | 4 <code>ALTER TABLE mdl&#95;test&#95;table1 MODIFY COLUMN secondname VARCHAR(20) COLLATE utf8mb4&#95;unicode&#95;ci NOT NULL</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
-| 5 <code>ALTER TABLE mdl&#95;test&#95;table1 MODIFY COLUMN secondname VARCHAR(10) COLLATE utf8mb4&#95;unicode&#95;ci NOT NULL</code> | answer | error 1265 (01000) | error 1265 (01000) | 0 affected, id 0 |
-| 6 <code>SELECT COLUMN&#95;NAME, CHARACTER&#95;MAXIMUM&#95;LENGTH FROM information&#95;schema.columns WHERE table&#95;schema = DATABASE() A…</code> | rows | <code>&#91;&#91;"secondname","20"]]</code> | <code>&#91;&#91;"secondname","20"]]</code> | <code>&#91;&#91;"secondname","10"]]</code> |
 | 7 <code>ALTER TABLE mdl&#95;test&#95;table1 MODIFY COLUMN grade DECIMAL(10,2)</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
 | 8 <code>ALTER TABLE mdl&#95;test&#95;table1 MODIFY COLUMN userid TINYINT(2) NOT NULL DEFAULT 0</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
 | 9 <code>ALTER TABLE mdl&#95;test&#95;table1 MODIFY COLUMN userid MEDIUMINT(6)</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
-| 11 <code>ALTER TABLE mdl&#95;test&#95;table1 MODIFY COLUMN userid TINYINT(2) NOT NULL DEFAULT 0</code> | answer | error 1264 (22003) | error 1264 (22003) | 0 affected, id 0 |
-| 12 <code>SELECT COLUMN&#95;NAME, DATA&#95;TYPE FROM information&#95;schema.columns WHERE table&#95;schema = DATABASE() AND table&#95;name =…</code> | rows | <code>&#91;&#91;"userid","mediumint"]]</code> | <code>&#91;&#91;"userid","mediumint"]]</code> | <code>&#91;&#91;"userid","tinyint"]]</code> |
 
 ### moodle: the full-text search of the simple search engine
 
@@ -444,16 +589,18 @@ Reasons: [upsert-affected-rows](#upsert-affected-rows), [affected-rows](#affecte
 
 Shared: a Playground keeps the SQLite file of a site in the browser, and reads it again at the next visit.
 
-Reasons: [unicode-equality](#unicode-equality), [decimal-display](#decimal-display), [result-types](#result-types), [column-limits](#column-limits).
+Reasons: [unicode-equality](#unicode-equality), [decimal-display](#decimal-display), [result-types](#result-types), [insert-id](#insert-id).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 5 <code>SELECT id, name, code, amount, raw, ST&#95;AsText(shape) AS shape FROM kept ORDER BY id</code> | types | <code>&#91;"int","string","string","string","string","string"]</code> | <code>&#91;"int","string","string","string","string","string"]</code> | <code>&#91;"int","string","string","float","string","string"]</code> |
 | 5 <code>SELECT id, name, code, amount, raw, ST&#95;AsText(shape) AS shape FROM kept ORDER BY id</code> | rows | <code>&#91;&#91;"1","José","a","12.50","x'00ff10'","POINT(1 2)"],&#91;"2","Pena","A","0.10",null,null]]</code> | <code>&#91;&#91;"1","José","a","12.50","x'00ff10'","POINT(1 2)"],&#91;"2","Pena","A","0.10",null,null]]</code> | <code>&#91;&#91;"1","José","a","12.5","x'00ff10'","POINT(1 2)"],&#91;"2","Pena","A","0.1",null,null]]</code> |
 | 7 <code>INSERT INTO kept (name) VALUES ('jose')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 3 |
-| 8 <code>INSERT INTO kept (name) VALUES ('Much too long a name')</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 4 |
+| 9 <code>INSERT INTO kept (name, code) VALUES ('Zoë', 'a')</code> | id | <code>5</code> | <code>5</code> | <code>4</code> |
+| 10 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"5"]]</code> | <code>&#91;&#91;"5"]]</code> | <code>&#91;&#91;"4"]]</code> |
+| 11 <code>SELECT id FROM kept WHERE name = 'pena' OR code = 'a' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"5"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"5"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"4"]]</code> |
 | 14 <code>SELECT id, name, SUM(amount) AS total FROM kept GROUP BY id, name ORDER BY id</code> | types | <code>&#91;"int","string","string"]</code> | <code>&#91;"int","string","string"]</code> | <code>&#91;"int","string","float"]</code> |
-| 14 <code>SELECT id, name, SUM(amount) AS total FROM kept GROUP BY id, name ORDER BY id</code> | rows | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.5"],&#91;"2","Pena","0.1"],&#91;"3","jose","0"],&#91;"4","Much too long a name","0"],&#91;"5","Zoë","0"]]</code> |
+| 14 <code>SELECT id, name, SUM(amount) AS total FROM kept GROUP BY id, name ORDER BY id</code> | rows | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.5"],&#91;"2","Pena","0.1"],&#91;"3","jose","0"],&#91;"4","Zoë","0"]]</code> |
 
 ### shared: the names and the types of the columns of a result
 

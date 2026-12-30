@@ -34,7 +34,7 @@ return [
     ],
     'change_field_precision() refuses to cut what a column holds' => [
         'origin' => 'Moodle 5.3, lib/ddl/tests/ddl_test.php, test_change_field_precision(), with what mysql_sql_generator writes',
-        'gaps' => ['column-limits', 'alter-affected-rows'],
+        'gaps' => ['alter-affected-rows'],
         'steps' => [
             'CREATE TABLE mdl_test_table1 (id BIGINT(10) NOT NULL AUTO_INCREMENT, course BIGINT(10) NOT NULL DEFAULT 0,'
                 . " secondname VARCHAR(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Moodle', intro MEDIUMTEXT COLLATE utf8mb4_unicode_ci NOT NULL,"

@@ -44,9 +44,12 @@ final class TranslatorPatchTest extends TestCase
         $patched = file_get_contents($this->directory . '/sqlite/class-wp-mysql-on-sqlite.php');
         self::assertStringContainsString('COLLATE BINARY', $patched);
         foreach (['function-calls', 'keyword-function-calls', 'having-without-group-by', 'month-arithmetic', 'trim-function', 'empty-information-schema-tables', 'update-with-outer-join', 'update-list-value', 'substring-function', 'show-create-collation', 'insert-value-count', 'insert-query-value-count',
-            'delete-tables', 'delete-with-one-alias', 'update-join-condition', 'show-index-condition', 'show-condition', 'geometry-types', 'add-column-implicit-default', 'add-date-function'] as $name) {
+            'delete-tables', 'delete-with-one-alias', 'update-join-condition', 'show-index-condition', 'show-condition', 'geometry-types', 'add-column-implicit-default', 'add-date-function', 'column-limit-check', 'column-default-length', 'insert-column-limit', 'update-column-limit'] as $name) {
             self::assertStringContainsString('// mysql-sqlite-bridge: ' . $name . '.', $patched);
         }
+        // The two that only read one more column have no room for a comment.
+        self::assertSame(1, substr_count($patched, TRANSLATOR_PATCHES['insert-column-length']['to']));
+        self::assertSame(1, substr_count($patched, TRANSLATOR_PATCHES['update-column-length']['to']));
         $builder = file_get_contents($this->directory . '/sqlite/class-wp-sqlite-information-schema-builder.php');
         self::assertStringContainsString("'referential_constraints'", $builder);
         self::assertStringContainsString("'key_column_usage'", $builder);

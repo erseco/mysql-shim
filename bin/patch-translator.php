@@ -405,6 +405,44 @@ const TRANSLATOR_PATCHES = [
         'from' => "\t\t\tcase WP_MySQL_Lexer::AUTO_INCREMENT_SYMBOL:\n\t\t\t\treturn 'AUTOINCREMENT';\n",
         'to' => "\t\t\t// mysql-sqlite-bridge: auto-increment-name.\n",
     ],
+    // Upstream leaves the lengths for later ("TODO: This is also a good place to implement checks for maximum column
+    // lengths"). A column gets the CHECK constraint that refuses a text that is too long where its table is written
+    // for SQLite, so every way of making the table again keeps it. And when the mode is not strict MySQL cuts the
+    // text to its column: see MysqlSqliteBridge\ColumnLimits.
+    'column-limit-check' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$rows[] = \$query;\n\t\t}\n\n\t\t// 6. Generate CREATE TABLE statement constraints, collect indexes.\n",
+        'to' => "\t\t\t// mysql-sqlite-bridge: column-limit-check.\n"
+            . "\t\t\t\$rows[] = \$query . \\MysqlSqliteBridge\\ColumnLimits::check( \$column );\n\t\t}\n\n\t\t// 6. Generate CREATE TABLE statement constraints, collect indexes.\n",
+    ],
+    'column-default-length' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\t\$query .= ' DEFAULT ' . \$this->format_sqlite_column_default( \$column );\n",
+        'to' => "\t\t\t\t\t// mysql-sqlite-bridge: column-default-length.\n"
+            . "\t\t\t\t\t\$query .= ' DEFAULT ' . \$this->format_sqlite_column_default( \\MysqlSqliteBridge\\ColumnLimits::defined( \$column ) );\n",
+    ],
+    'insert-column-length' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "is_nullable, column_default, data_type, extra\n",
+        'to' => "is_nullable, column_default, data_type, extra, character_maximum_length\n",
+    ],
+    'insert-column-limit' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\$value             = \$this->cast_value_for_saving( \$column['DATA_TYPE'], \$identifier );\n",
+        'to' => "\t\t\t\t// mysql-sqlite-bridge: insert-column-limit.\n"
+            . "\t\t\t\t\$value             = \\MysqlSqliteBridge\\ColumnLimits::cut( \$this->cast_value_for_saving( \$column['DATA_TYPE'], \$identifier ), \$column, \$is_strict_mode );\n",
+    ],
+    'update-column-length' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "is_nullable, data_type, column_default, extra\n",
+        'to' => "is_nullable, data_type, column_default, extra, character_maximum_length\n",
+    ],
+    'update-column-limit' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$value         = \$this->cast_value_for_saving( \$data_type, \$value, \$target_column );\n",
+        'to' => "\t\t\t// mysql-sqlite-bridge: update-column-limit.\n"
+            . "\t\t\t\$value         = \\MysqlSqliteBridge\\ColumnLimits::cut( \$this->cast_value_for_saving( \$data_type, \$value, \$target_column ), \$column_info, \$is_strict_mode );\n",
+    ],
 ];
 
 /** @return array<string, array{file: string, from: string, to: string}> The pieces of a unified diff. */

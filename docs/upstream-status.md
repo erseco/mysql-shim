@@ -4,8 +4,8 @@ Upstream is [WordPress/sqlite-database-integration](https://github.com/WordPress
 This library installs its release 3.2.1, and [stays on it for now](adr/0002-stay-on-the-pinned-translator.md). A patch leaves
 `bin/patch-translator.php` when a release has the fix and the library moves to it.
 
-Checked on 2026-12-27 against trunk `13cf432`: none of the 28 patches is unnecessary there. Each one makes tests fail when it is
-left out.
+Checked on 2026-12-27 against trunk `13cf432`: none of the 28 patches that there were is unnecessary there. Each one makes tests
+fail when it is left out, and so do the six of the column lengths, which came later.
 
 ## Before moving to the release after 3.2.1
 
@@ -49,9 +49,10 @@ same answers as on 3.2.1. On 3.2.1 itself, steps 1 and 2 are wrong.
 | `substring-function` | Position 0 and some negative positions give other text | Adapter | Not reported yet |
 | `geometry-types` | Two different points are equal, as in a text column | Adapter | No geometry functions there |
 | `empty-information-schema-tables` | Tables such as `VIEWS` do not exist | Adapter | Not reported yet |
+| `column-limit-check`, `column-default-length`, `insert-column-length`, `insert-column-limit`, `update-column-length`, `update-column-limit` | A text that is longer than its `VARCHAR` is stored whole, and so is a `DEFAULT`. Hooks for `ColumnLimits` | Adapter | Not reported yet. Trunk has it as a `TODO` in `cast_value_for_saving()` |
 | `translator-speed.diff`, 15 pieces | The same answers, more slowly: parsing takes most of the time of a simple statement | Speed | [#667](https://github.com/WordPress/sqlite-database-integration/pull/667), merged after 3.2.1, and three drafts in our fork: [4](https://github.com/erseco/sqlite-database-integration/pull/4), [5](https://github.com/erseco/sqlite-database-integration/pull/5) and [6](https://github.com/erseco/sqlite-database-integration/pull/6) |
 
-**17 of the 28 go** when a release has the eight open pull requests, and 11 stay: 6 adapters and 5 fixes, 82 lines added and 15
+**17 of the 34 go** when a release has the eight open pull requests, and 17 stay: 12 adapters and 5 fixes, 92 lines added and 21
 removed. Each of the eight was tried on trunk without our patch: only #681 changes a result.
 
 ## Outside the patches

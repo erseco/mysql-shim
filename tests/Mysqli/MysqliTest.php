@@ -96,6 +96,16 @@ final class MysqliTest extends TestCase
         self::assertSame([$sql], self::batches($sql));
     }
 
+    public function testATextThatIsLongerThanItsColumnIsRefused(): void
+    {
+        $db = self::connection();
+
+        self::assertFalse(self::script($db, "INSERT INTO t (b) VALUES ('fits'); INSERT INTO t (b) VALUES ('" . str_repeat('ñ', 51) . "'); INSERT INTO t (b) VALUES ('never')"));
+        self::assertSame([1406, '22001', "Data too long for column 'b'"], [$db->errno, $db->sqlstate, $db->error]);
+        self::assertTrue(self::script($db, "INSERT INTO t (b) VALUES ('" . str_repeat('ñ', 50) . "')"));
+        self::assertSame('2', self::value($db, 'COUNT(*)', 'FROM t'));
+    }
+
     public function testALongStatementThatFailsInsertsNothing(): void
     {
         $db = self::connection();
@@ -148,8 +158,9 @@ final class MysqliTest extends TestCase
         self::assertSame(4000, $db->insert_id);
         self::assertSame('9001', self::value($db, 'LAST_INSERT_ID()'));
 
-        // Only the second batch has a row without one.
+        // Only the second batch has a row without one. Its first row does not fit a VARCHAR(50).
         $db->query('DELETE FROM t');
+        $db->query('ALTER TABLE t MODIFY b LONGTEXT');
         self::assertTrue(self::script($db, "INSERT INTO t VALUES (1,'" . str_repeat('x', 40000) . "',1),(NULL,'last',1)"));
         self::assertSame('last', self::value($db, 'b', 'FROM t WHERE a = LAST_INSERT_ID()'));
     }
