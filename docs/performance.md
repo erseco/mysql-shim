@@ -59,6 +59,9 @@ by 14% and the phrase by 26%. A phrase now also looks for each of its words, whi
 every search keeps and looks up the relevance of each row. The two copies do not do the same work. The older
 one ignored the groups and had no relevance, so only the count returns the same rows in both.
 
+The phrase grows faster than the table: from 50,000 to 100,000 documents it went from 101 to 386 ms, and in the
+older copy from 80 to 230 ms. Why was not looked into, so take it as a ceiling for large tables.
+
 A search with a `LIMIT` and no `ORDER BY` gives the best rows, as the servers do, so it asks for the relevance
 of every row: on 100,000 short rows it took 124 ms, the same as with the `ORDER BY` written. The older copy
 stopped at the first ten rows that had the word, in 0.3 ms, and they were not the best ones.
