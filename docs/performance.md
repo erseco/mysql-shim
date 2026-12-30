@@ -60,6 +60,10 @@ by 14% and the phrase by 26%. A phrase now also looks for each of its words, whi
 every search keeps and looks up the relevance of each row. The two copies do not do the same work. The older
 one ignored the groups and had no relevance, so only the count returns the same rows in both.
 
+These numbers are from before the table of a search was found in the parsed statement. That adds about 0.2 ms to
+each statement with a search, whatever the size of the table: 0.3 ms of 5.0 at 1,000 documents, and nothing that can
+be told from the noise at 50,000 and 100,000. The rows and the memory are the same.
+
 The phrase grows faster than the table: from 50,000 to 100,000 documents it went from 101 to 386 ms, and in the
 older copy from 80 to 230 ms. Why was not looked into, so take it as a ceiling for large tables.
 
