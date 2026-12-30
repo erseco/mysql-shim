@@ -1822,7 +1822,7 @@ final class EngineTest extends TestCase
         yield 'ansi quotes' => ['ANSI_QUOTES', [[3]], 0];
         yield 'pipes that join strings' => ['STRICT_ALL_TABLES,PIPES_AS_CONCAT', [[3]], 0];
         yield 'both, by the name of the two' => ['ansi', [[3]], 0];
-        yield 'a mode that reads the literals as always' => ['STRICT_ALL_TABLES', [[3.5]], 1];
+        yield 'a mode that reads the literals as always' => ['STRICT_ALL_TABLES', [['3.5000']], 1];
     }
 
     /**
