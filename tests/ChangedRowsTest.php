@@ -25,7 +25,7 @@ final class ChangedRowsTest extends TestCase
     /** How the translator is asked whether a column already has a value. */
     private static function same(string $column, string $value): string
     {
-        return "COALESCE(`$column` = ($value) COLLATE `BINARY`, `$column` IS NULL AND ($value) COLLATE `BINARY` IS NULL)";
+        return "COALESCE(`$column` = (+($value)) COLLATE `BINARY`, `$column` IS NULL AND (+($value)) COLLATE `BINARY` IS NULL)";
     }
 
     /** @return iterable<string, array{string, string, string}> The statement, and what SQLite and the translator get. */
@@ -33,43 +33,43 @@ final class ChangedRowsTest extends TestCase
     {
         yield 'a number' => [
             "UPDATE c SET v = 1 WHERE k = 'a'",
-            "UPDATE c SET v = 1 WHERE (k = 'a') AND NOT (`v` IS (1) COLLATE `BINARY`)",
+            "UPDATE c SET v = 1 WHERE (k = 'a') AND NOT (`v` IS (+(1)) COLLATE `BINARY`)",
             "UPDATE c SET v = 1 WHERE (k = 'a') AND NOT (" . self::same('v', '1') . ')',
         ];
         yield 'no condition, a name with its table, and what comes after the statement' => [
             "UPDATE `c` SET `c`.`v` = v + 1,\n note = NULL ;\n",
-            "UPDATE `c` SET `c`.`v` = v + 1,\n note = NULL  WHERE NOT (`v` IS (v + 1) COLLATE `BINARY` AND `note` IS (NULL) COLLATE `BINARY`);\n",
+            "UPDATE `c` SET `c`.`v` = v + 1,\n note = NULL  WHERE NOT (`v` IS (+(v + 1)) COLLATE `BINARY` AND `note` IS (+(NULL)) COLLATE `BINARY`);\n",
             "UPDATE `c` SET `c`.`v` = v + 1,\n note = NULL  WHERE NOT (" . self::same('v', 'v + 1') . ' AND ' . self::same('note', 'NULL') . ");\n",
         ];
         yield 'a text with quotes, and one in double quotes' => [
             'UPDATE c SET note = \'it\\\'s a \\\\ "x"\' WHERE k = "a" OR id = 2',
-            'UPDATE c SET note = \'it\'\'s a \\ "x"\' WHERE (k = \'a\' OR id = 2) AND NOT (`note` IS (\'it\'\'s a \\ "x"\') COLLATE `BINARY`)',
+            'UPDATE c SET note = \'it\'\'s a \\ "x"\' WHERE (k = \'a\' OR id = 2) AND NOT (`note` IS (+(\'it\'\'s a \\ "x"\')) COLLATE `BINARY`)',
             'UPDATE c SET note = \'it\'\'s a \\\\ "x"\' WHERE (k = \'a\' OR id = 2) AND NOT (' . self::same('note', '\'it\'\'s a \\\\ "x"\'') . ')',
         ];
         yield 'functions that give the same twice' => [
             "update c set note = CONCAT(UPPER(note), ' ', trim(k)), v = GREATEST(0, ABS(v) - 1), k = LOWER(COALESCE(IFNULL(NULLIF(k, ''), note), LEAST(k, note), ROUND(v, 2))) where id = 2",
             "update c set note = CONCAT(UPPER(note), ' ', trim(k)), v = GREATEST(0, ABS(v) - 1), k = LOWER(COALESCE(IFNULL(NULLIF(k, ''), note), LEAST(k, note), ROUND(v, 2))) WHERE (id = 2) AND NOT ("
-                . "`note` IS (CONCAT(UPPER(note), ' ', trim(k))) COLLATE `BINARY` AND `v` IS (GREATEST(0, ABS(v) - 1)) COLLATE `BINARY`"
-                . " AND `k` IS (LOWER(COALESCE(IFNULL(NULLIF(k, ''), note), LEAST(k, note), ROUND(v, 2)))) COLLATE `BINARY`)",
+                . "`note` IS (+(CONCAT(UPPER(note), ' ', trim(k)))) COLLATE `BINARY` AND `v` IS (+(GREATEST(0, ABS(v) - 1))) COLLATE `BINARY`"
+                . " AND `k` IS (+(LOWER(COALESCE(IFNULL(NULLIF(k, ''), note), LEAST(k, note), ROUND(v, 2))))) COLLATE `BINARY`)",
             "update c set note = CONCAT(UPPER(note), ' ', trim(k)), v = GREATEST(0, ABS(v) - 1), k = LOWER(COALESCE(IFNULL(NULLIF(k, ''), note), LEAST(k, note), ROUND(v, 2))) WHERE (id = 2) AND NOT ("
                 . self::same('note', "CONCAT(UPPER(note), ' ', trim(k))") . ' AND ' . self::same('v', 'GREATEST(0, ABS(v) - 1)')
                 . ' AND ' . self::same('k', "LOWER(COALESCE(IFNULL(NULLIF(k, ''), note), LEAST(k, note), ROUND(v, 2)))") . ')',
         ];
         yield 'numbers, signs and words that are values' => [
             'UPDATE c SET v = -V % 2 * 1e3 / .5, `año` = año + 0x1F, note = True, k = false',
-            'UPDATE c SET v = -V % 2 * 1e3 / .5, `año` = año + 0x1F, note = True, k = false WHERE NOT (`v` IS (-V % 2 * 1e3 / .5) COLLATE `BINARY` AND `año` IS (año + 0x1F) COLLATE `BINARY`'
-                . ' AND `note` IS (True) COLLATE `BINARY` AND `k` IS (false) COLLATE `BINARY`)',
+            'UPDATE c SET v = -V % 2 * 1e3 / .5, `año` = año + 0x1F, note = True, k = false WHERE NOT (`v` IS (+(-V % 2 * 1e3 / .5)) COLLATE `BINARY` AND `año` IS (+(año + 0x1F)) COLLATE `BINARY`'
+                . ' AND `note` IS (+(True)) COLLATE `BINARY` AND `k` IS (+(false)) COLLATE `BINARY`)',
             'UPDATE c SET v = -V % 2 * 1e3 / .5, `año` = año + 0x1F, note = True, k = false WHERE NOT (' . self::same('v', '-V % 2 * 1e3 / .5') . ' AND ' . self::same('año', 'año + 0x1F')
                 . ' AND ' . self::same('note', 'True') . ' AND ' . self::same('k', 'false') . ')',
         ];
         yield 'a column twice, and spaces around the values' => [
             'UPDATE c SET v =  1 , v = (2) ',
-            'UPDATE c SET v =  1 , v = (2) WHERE NOT (`v` IS (1) COLLATE `BINARY` AND `v` IS ((2)) COLLATE `BINARY`) ',
+            'UPDATE c SET v =  1 , v = (2) WHERE NOT (`v` IS (+(1)) COLLATE `BINARY` AND `v` IS (+((2))) COLLATE `BINARY`) ',
             'UPDATE c SET v =  1 , v = (2) WHERE NOT (' . self::same('v', '1') . ' AND ' . self::same('v', '(2)') . ') ',
         ];
         yield 'a column in quotes as a value, and a comment for some versions in the condition' => [
             'UPDATE c SET v = `V` + 1 WHERE id = 1 /*!40000 OR id = 2 */',
-            'UPDATE c SET v = `V` + 1 WHERE (id = 1 /*!40000 OR id = 2 */) AND NOT (`v` IS (`V` + 1) COLLATE `BINARY`)',
+            'UPDATE c SET v = `V` + 1 WHERE (id = 1 /*!40000 OR id = 2 */) AND NOT (`v` IS (+(`V` + 1)) COLLATE `BINARY`)',
             'UPDATE c SET v = `V` + 1 WHERE (id = 1 /*!40000 OR id = 2 */) AND NOT (' . self::same('v', '`V` + 1') . ')',
         ];
     }
@@ -141,7 +141,7 @@ final class ChangedRowsTest extends TestCase
     public function testAColumnOfATableThatIsNotKnownIsNotAValue(): void
     {
         self::assertNull(ChangedRows::update(SqlScanner::scan('UPDATE d SET v = v + 1'), self::schema(), true));
-        self::assertSame('UPDATE d SET v = 1 WHERE NOT (`v` IS (1) COLLATE `BINARY`)', ChangedRows::update(SqlScanner::scan('UPDATE d SET v = 1'), self::schema(), true));
+        self::assertSame('UPDATE d SET v = 1 WHERE NOT (`v` IS (+(1)) COLLATE `BINARY`)', ChangedRows::update(SqlScanner::scan('UPDATE d SET v = 1'), self::schema(), true));
     }
 
     /** @return iterable<string, array{string, string|null, string|null}> The statement, the id column, and what the translator gets. */

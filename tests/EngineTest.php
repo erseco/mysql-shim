@@ -2662,7 +2662,131 @@ final class EngineTest extends TestCase
         ] as [$sql, $rows]) {
             self::assertSame($rows, $engine->query($sql)->affectedRows, $sql);
         }
-        self::assertSame([[1, 'A ', 3, 'X', '1.51'], [2, "it's", 3, 'X', null], [3, 'c', 1, 'X', '2.00']], $engine->query('SELECT id, k, v, note, amount FROM c ORDER BY id')->rows);
+        self::assertSame(
+            [[1, 'A ', 3, 'X', '1.51', '2024-01-05 10:00:00', 0.5], [2, "it's", 3, 'X', null, null, null], [3, 'c', 1, 'X', '2.00', '2024-01-06 00:00:00', 1.0]],
+            $engine->query('SELECT id, k, v, note, amount, made, f FROM c ORDER BY id')->rows,
+        );
+    }
+
+    /**
+     * The rows that are left out are only the ones that would stay as they are: a text is not the number that it
+     * reads as, and TRUE is 1. Every count and every row is what MySQL 8.4 and MariaDB 11.8 give.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAnUpdateWritesEveryRowThatItChanges(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE f (id INT PRIMARY KEY, i INT, t VARCHAR(20), d DECIMAL(10,2), dt DATE, tb VARCHAR(20) COLLATE utf8mb4_bin, t2 VARCHAR(20), flag TINYINT, note VARCHAR(20))');
+        $engine->query("INSERT INTO f VALUES (1, 5, '05', 5, '2024-01-05', '5 ', '5', 2, ''), (6, 10, '1e1', 10, '2024-01-05', '10', '10.0', 0, 'abc'), (7, 2, 'TRUE', 0.5, '2024-02-29', '2 ', '+2', NULL, NULL),"
+            . " (8, 3, '3', 3, NULL, '3', '3', 1, '1')");
+        foreach ([
+            // A text column that is given a column of numbers: '05' and '1e1' are not what 5 and 10 are stored as.
+            ['UPDATE f SET t = i', 3, 'SELECT id, t FROM f ORDER BY id', [[1, '5'], [6, '10'], [7, '2'], [8, '3']]],
+            ['UPDATE f SET t = i', 0, 'SELECT COUNT(*) FROM f', [[4]]],
+            ['UPDATE f SET t2 = (i) WHERE id > 1', 2, 'SELECT id, t2 FROM f ORDER BY id', [[1, '5'], [6, '10'], [7, '2'], [8, '3']]],
+            ['UPDATE f SET tb = i', 2, 'SELECT id, tb FROM f ORDER BY id', [[1, '5'], [6, '10'], [7, '2'], [8, '3']]],
+            ["UPDATE f SET t = '05' WHERE id = 1", 1, 'SELECT t FROM f WHERE id = 1', [['05']]],
+            ['UPDATE f SET t = ROUND(i) WHERE id = 1', 1, 'SELECT t FROM f WHERE id = 1', [['5']]],
+            ['UPDATE f SET t = ABS(i), t2 = i + 0, tb = COALESCE(i, 0)', 0, 'SELECT id, t, t2, tb FROM f WHERE id > 6 ORDER BY id', [[7, '2', '2', '2'], [8, '3', '3', '3']]],
+            // A column of numbers that is given a text keeps the number that the text reads as.
+            ["UPDATE f SET t = '5.0', t2 = ' 5', tb = '5e0' WHERE id = 1", 1, 'SELECT t, t2, tb FROM f WHERE id = 1', [['5.0', ' 5', '5e0']]],
+            ['UPDATE f SET i = t WHERE id = 1', 0, 'SELECT i FROM f WHERE id = 1', [[5]]],
+            ['UPDATE f SET i = t2 WHERE id = 1', 0, 'SELECT i FROM f WHERE id = 1', [[5]]],
+            ["UPDATE f SET i = '5.0' WHERE id = 1", 0, 'SELECT i FROM f WHERE id = 1', [[5]]],
+            ["UPDATE f SET i = ' 5' WHERE id = 1", 0, 'SELECT i FROM f WHERE id = 1', [[5]]],
+            ["UPDATE f SET d = '5.00', dt = 20240105 WHERE id = 1", 0, 'SELECT d, dt FROM f WHERE id = 1', [['5.00', '2024-01-05']]],
+            ['UPDATE f SET d = t WHERE id = 1', 0, 'SELECT d FROM f WHERE id = 1', [['5.00']]],
+            ["UPDATE f SET dt = '2024-1-5' WHERE id = 1", 0, 'SELECT dt FROM f WHERE id = 1', [['2024-01-05']]],
+            // Each value is the one that the row had: the second one does not see the first.
+            ['UPDATE f SET t = tb, tb = t2 WHERE id = 1', 1, 'SELECT * FROM f WHERE id = 1', [[1, 5, '5e0', '5.00', '2024-01-05', ' 5', ' 5', 2, '']]],
+            // Two collations: the letters are compared byte by byte.
+            ["UPDATE f SET t = 'a', tb = 'A' WHERE id = 6", 1, 'SELECT t, tb FROM f WHERE id = 6', [['a', 'A']]],
+            ['UPDATE f SET t = tb WHERE id = 6', 1, 'SELECT t, tb FROM f WHERE id = 6', [['A', 'A']]],
+            ['UPDATE f SET t = tb WHERE id = 6', 0, 'SELECT t, tb FROM f WHERE id = 6', [['A', 'A']]],
+            ['UPDATE f SET tb = LOWER(t) WHERE id = 6', 1, 'SELECT t, tb FROM f WHERE id = 6', [['A', 'a']]],
+            // TRUE is the number 1, and 2 is not it.
+            ['UPDATE f SET flag = TRUE', 3, 'SELECT id, flag FROM f ORDER BY id', [[1, 1], [6, 1], [7, 1], [8, 1]]],
+            ['UPDATE f SET flag = TRUE', 0, 'SELECT COUNT(*) FROM f WHERE flag = 1', [[4]]],
+            ['UPDATE f SET i = TRUE WHERE id <> 6', 3, 'SELECT id, i FROM f ORDER BY id', [[1, 1], [6, 10], [7, 1], [8, 1]]],
+            ['UPDATE f SET note = FALSE, t2 = false', 4, 'SELECT id, note, t2 FROM f ORDER BY id', [[1, '0', '0'], [6, '0', '0'], [7, '0', '0'], [8, '0', '0']]],
+            ['UPDATE f SET note = FALSE, flag = true', 0, 'SELECT COUNT(*) FROM f', [[4]]],
+            ['UPDATE f SET flag = FALSE WHERE id > 6', 2, 'SELECT id, flag FROM f ORDER BY id', [[1, 1], [6, 1], [7, 0], [8, 0]]],
+        ] as [$sql, $count, $read, $rows]) {
+            self::assertSame($count, $engine->query($sql)->affectedRows, $sql);
+            self::assertSame($rows, $engine->query($read)->rows, $sql);
+        }
+
+        // The bytes of a BLOB are not compared with a text: every row that matches is written, and counted.
+        $engine->query('CREATE TABLE h (id INT PRIMARY KEY, i INT, t VARCHAR(20), bl BLOB)');
+        $engine->query("INSERT INTO h VALUES (1, 5, '5', '5'), (2, 7, 'x', 'X')");
+        foreach ([
+            ['UPDATE h SET bl = t', [[1, '5', '5'], [2, 'x', 'x']]],
+            ["UPDATE h SET bl = '5' WHERE id = 1", [[1, '5', '5'], [2, 'x', 'x']]],
+            ['UPDATE h SET bl = i', [[1, '5', '5'], [2, 'x', '7']]],
+            ['UPDATE h SET t = bl', [[1, '5', '5'], [2, '7', '7']]],
+        ] as [$sql, $rows]) {
+            self::assertSame(substr_count($sql, 'WHERE') === 1 ? 1 : 2, $engine->query($sql)->affectedRows, $sql);
+            self::assertSame($rows, $engine->query('SELECT id, t, bl FROM h ORDER BY id')->rows, $sql);
+        }
+    }
+
+    /**
+     * Counting the rows that change must not change what is written: after each of some hundreds of statements, an
+     * engine that counts them stores what one that counts the rows it finds stores, and never counts more.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAnUpdateStoresTheSameRowsWhateverItCounts(array $options): void
+    {
+        $columns = ['i', 't', 'r', 'd', 'dt', 'b', 'c', 'tb', 'n', 't2', 'bl', 'tx'];
+        $literals = ['0', '1', '2', '5', '10', '-1', '1.5', '0.5', '5.0', "'5'", "'05'", "'5.0'", "''", "'a'", "'A'", "'abc'", "'1e1'", "' 5'", "'5abc'", "'10'", 'NULL', 'TRUE', 'FALSE', 'true', 'false',
+            "'x'", "'x '", "'2024-01-05'", '20240105', "'1.50'"];
+        mt_srand(12345);
+        $pick = static fn (array $from): string => $from[mt_rand(0, count($from) - 1)];
+        $value = static fn (): string => match (mt_rand(0, 11)) {
+            0, 1, 2 => $pick($literals),
+            3, 4, 5 => $pick($columns),
+            6 => $pick($columns) . ' + ' . $pick(['0', '1', $pick($columns)]),
+            7 => '-' . $pick($columns),
+            8 => $pick(['ABS', 'LOWER', 'UPPER', 'TRIM', 'ROUND']) . '(' . $pick($columns) . ')',
+            9 => $pick(['COALESCE', 'IFNULL', 'NULLIF', 'GREATEST', 'LEAST']) . '(' . $pick($columns) . ', ' . $pick([...$literals, ...$columns]) . ')',
+            10 => 'CONCAT(' . $pick($columns) . ', ' . $pick(["''", $pick($columns), "'x'"]) . ')',
+            default => '(' . $pick($columns) . ')',
+        };
+        // The type that SQLite keeps and every byte.
+        $stored = 'SELECT id, ' . implode(', ', array_map(static fn (string $column): string => "typeof(`$column`) || ':' || coalesce(hex(`$column`), '')", $columns)) . ' FROM f ORDER BY id';
+        $engines = [self::engine($options), self::engine($options + ['found_rows' => true])];
+        foreach ($engines as $engine) {
+            $engine->query('CREATE TABLE f (id INT PRIMARY KEY, i INT, t VARCHAR(20), r DOUBLE, d DECIMAL(10,2), dt DATE, b TINYINT, c CHAR(5), tb VARCHAR(20) COLLATE utf8mb4_bin, n BIGINT, t2 VARCHAR(20), bl BLOB, tx TEXT)');
+            $engine->query("INSERT INTO f VALUES (1, 5, '05', 5, 5, '2024-01-05', 2, 'a', 'A', 5, '5', '5', '5.0'), (2, 0, '', 0, 0, NULL, 0, '', '', 0, '0', '', '0'),"
+                . ' (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),'
+                . " (4, 1, '1.0', 1.5, 1.5, '2024-12-31', 1, 'A', 'a', 1, 'a', 'a', '1.50'), (5, -1, 'abc', -0.0, -1.5, '2000-01-01', -1, 'x ', 'x', 10, ' 5', ' 5', '5abc'),"
+                . " (6, 10, '1e1', 10, 10, '2024-01-05', 10, '10', '10', 10, '10.0', '10', '20240105'), (7, 2, 'TRUE', 0.5, 0.5, '2024-02-29', 3, '+2', '2 ', 2, '+2', '2', '2024-02-29')");
+        }
+        $fewer = 0;
+        for ($i = 0; $i < 250; ++$i) {
+            $sql = 'UPDATE f SET ' . $pick($columns) . ' = ' . $value() . (mt_rand(0, 3) === 0 ? ', ' . $pick($columns) . ' = ' . $value() : '')
+                . $pick(['', '', ' WHERE id > 0', ' WHERE id = 1 OR id = 4 OR id = 6', ' WHERE id <> 3']);
+            $answers = [];
+            foreach ($engines as $engine) {
+                // Each statement starts from the same rows.
+                $engine->query('START TRANSACTION');
+                try {
+                    $answers[] = [$engine->query($sql)->affectedRows, $engine->pdo()->query($stored)->fetchAll(\PDO::FETCH_NUM)];
+                } catch (QueryException $error) {
+                    $answers[] = [$error->errno, []];
+                }
+                $engine->query('ROLLBACK');
+            }
+            self::assertSame($answers[1][1], $answers[0][1], $sql);
+            self::assertLessThanOrEqual($answers[1][0], $answers[0][0], $sql);
+            $fewer += (int) ($answers[0][0] < $answers[1][0]);
+        }
+        // And the statements that leave rows out are many of them.
+        self::assertGreaterThan(80, $fewer);
     }
 
     /**
@@ -2681,7 +2805,11 @@ final class EngineTest extends TestCase
             ["UPDATE c SET v = (SELECT 1) WHERE k = 'a'", 1],
             ["UPDATE c SET v = 1 WHERE k IN ('a', 'b', 'c') ORDER BY id LIMIT 2", 2],
             ["UPDATE c SET v = IF(v = 1, 1, v) WHERE k IN ('a', 'b', 'c')", 3],
-            ["UPDATE c SET v = v + 0, note = v WHERE k = 'none'", 0],
+            // IGNORE, and a table with another name.
+            ['UPDATE IGNORE c SET v = v', 3],
+            ['UPDATE c x SET x.v = x.v', 3],
+            // None matches.
+            ["UPDATE c SET v = (SELECT 2) WHERE k = 'none'", 0],
         ] as [$sql, $rows]) {
             self::assertSame($rows, $engine->query($sql)->affectedRows, $sql);
         }

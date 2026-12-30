@@ -135,8 +135,10 @@ final class ChangedRows
                 return null;
             }
             // Byte by byte: a text that only changes its case is another one. And never NULL, which the translator has no
-            // operator for.
-            $value = '(' . $value . ') COLLATE `BINARY`';
+            // operator for. The sign makes it a value and not a column, so SQLite compares it as the type of the column
+            // that it is written to, which is how it would be stored: next to a column of numbers it would read the
+            // text '05' as 5. And with it TRUE is 1, and not the test of what is true.
+            $value = '(+(' . $value . ')) COLLATE `BINARY`';
             $same[] = $forSqlite ? '`' . $column . '` IS ' . $value : 'COALESCE(`' . $column . '` = ' . $value . ', `' . $column . '` IS NULL AND ' . $value . ' IS NULL)';
         }
 
