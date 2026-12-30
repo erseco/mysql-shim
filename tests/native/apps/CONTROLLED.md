@@ -8,6 +8,9 @@ for a small, measured saving during FacturaScripts installation. The merge
 tree matches P2 exactly. P1 always means the frozen control before #41.
 No timings were regenerated or relabelled after the merge.
 
+The commands below need the scripts of commit `7bc7477` ([Inputs](README.md#inputs)): the ones
+here ask for the new class names, which P1 and P2 do not have.
+
 * In 32 matched rounds per application, mysqlnd alone saved 0.84% on
   Moodle 5.3, cost 0.71% on Omeka S and cost 0.25% on FacturaScripts.
   The paired scatter exceeds every one of those differences. With #41

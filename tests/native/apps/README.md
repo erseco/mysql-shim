@@ -12,7 +12,7 @@ Every run starts an isolated server, invokes Playwright with one worker and zero
 checks the selected engine, and removes its temporary Playwright output.
 
 The earlier [client comparison](VARIANTS.md) and its [results](RESULTS.md)
-add the current published package,
+add the package published then (v0.2.1),
 two optimized PHP versions, native Unicode callbacks, replacement drivers,
 the official clients on mysqlnd and historical SQLite references. The
 original two-arm experiment below remains a separate observation.
@@ -22,7 +22,12 @@ original two-arm experiment below remains a separate observation.
 The revisions and the lab sessions below are from before the namespace changed
 ([ADR 0005](../../../docs/adr/0005-name-and-namespace.md)). `autoload.php` keeps the old
 names, but `get_class()` gives the new one, and the pinned Omeka S specification compares
-the driver with the old one: use the library of v0.2.4 to repeat those measurements.
+the driver with the old one: repeat each measurement with the library revision that it
+names. All are from before the change, and v0.2.4 is the last release with the old names.
+Take these scripts from commit `7bc7477` then, the last one before the change. The ones
+here ask for the new class names and for `mysqli.php`, and those libraries have neither.
+That holds for the commands of [CONTROLLED.md](CONTROLLED.md), [COMPARISON.md](COMPARISON.md)
+and [VARIANTS.md](VARIANTS.md) too.
 
 | Playground revision | Application | Web runtime |
 | --- | --- | --- |
@@ -53,7 +58,7 @@ BRIDGE_INSTALL_CHROMIUM=1 sh "$APP/facturascripts.sh" ../facturascripts-playgrou
 
 Omit `BRIDGE_INSTALL_CHROMIUM` if the matching browser and OS dependencies
 are already installed. An external build can use the same test by setting
-`BRIDGE_ROOT` to a clean library checkout and supplying `MODULE` with
+`BRIDGE_ROOT` to a clean library checkout of v0.3.0 or later, which has `mysqli.php`, and supplying `MODULE` with
 `ENABLE` for C, or `MYSQLND_MODULES` with `MYSQLND_SESSION` for the
 official client. All four are local paths. The portable check still runs.
 See [the input table](VARIANTS.md#inputs-and-staging) for tested versions.
@@ -70,7 +75,8 @@ the interpreter, driver activity and durability settings for every run.
 For existing prepared applications, use `npm ci`, `npm run build:version` and
 the host's worker and bundle scripts in separate fresh checkouts. Build with
 `MYSQL_SHIM_DIR` pointing to the intended library checkout so `SOURCE.json`
-contains the local reference. Omeka and FacturaScripts also need
+contains the local reference. The hosts of these revisions read that name. Later
+ones read `MYSQL_SQLITE_BRIDGE_DIR` and ignore it. Omeka and FacturaScripts also need
 `npm run sync-browser-deps` and `npm run prepare-runtime` before bundling.
 For Moodle, prepare **both** `MOODLE_405_STABLE` with PHP 8.3 and
 `MOODLE_503_STABLE` with PHP 8.4 via `BRANCH=… npm run bundle`. Confirm the
@@ -183,11 +189,12 @@ Chromium. Both arms record these console messages separately in
 `sandbox_blocks`. Any other console error or uncaught page error fails the
 measurement. The frame's permissions are unchanged. WebKit is Playwright's
 WebKit build. Real Chrome uses Playwright's installed `chrome` channel.
-Safari is outside this application harness.
+Safari is outside this benchmark. The [check in installed Safari](COMPARISON.md#static-compatibility-and-installed-safari)
+is `safari.mjs`.
 
 GitHub Actions checks the saved pairs and uses a pinned application revision
-with both complete FacturaScripts suites on Chromium. Installations, compiler
-availability, host readiness and semantic checks are correctness gates.
+with both complete FacturaScripts suites on Chromium. Installations, host
+readiness and semantic checks are correctness gates.
 Benchmark durations have no CI thresholds.
 
 ### Paired results

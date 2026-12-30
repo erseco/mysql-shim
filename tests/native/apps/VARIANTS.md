@@ -17,7 +17,7 @@ This keeps PR 302's official release and removes an explicit optimization
 pragma now supplied by the library. Later Moodle PR 487 and FacturaScripts
 PR 246 update the fetched library. Keep the same host builds for the matched
 test. Replace their entire installed library via the overlay below, including
-the current published version. Never replace an application snapshot.
+the version published then, v0.2.1. Never replace an application snapshot.
 
 Build distributions from clean trees with `sh bin/build-dist.sh <new-path>`.
 The first three rows reproduce the portable comparison. Native inputs are

@@ -7,9 +7,11 @@ Use only disposable installations with synthetic accounts. The [decision](../../
 The [original findings](RESULTS.md) and [historical matrix](VARIANTS.md) used different inputs.
 Keep those samples separate.
 
-These runs came before the corrections were in main, and keep the revisions they used. Main has since merged
+These runs came before the corrections were in main, and keep the revisions they used. Their commands need the
+scripts of commit `7bc7477` ([Inputs](README.md#inputs)): `stage.mjs` only accepts the libraries of then, and
+`restore.inc` here asks for the new class names. Main has since merged
 [#51](https://github.com/erseco/mysql-shim/commit/1b5687288bbd33c0c3a49f6467a002c6f42cc587), [#49](https://github.com/erseco/mysql-shim/commit/9e9e8b2eb21dbd1fb4ca0107e0b7ffa6b2bae181) and
-[#46](https://github.com/erseco/mysql-shim/commit/ebfee6ae1e1080ed52f8785ff38ae07dd3502552). Its library is the one of the [integrated portable control](#integrated-portable-control)
+[#46](https://github.com/erseco/mysql-shim/commit/ebfee6ae1e1080ed52f8785ff38ae07dd3502552). On 28 December 2026 its library was the one of the [integrated portable control](#integrated-portable-control)
 with one more correction: an unbuffered DBAL connection also reads `LAST_INSERT_ID()` and the metadata, which failed
 with error 1235 in the control. #35–#39 and #42–#44 are closed. Their commits stay available as evidence,
 and no check in this repository needs them.
@@ -452,7 +454,7 @@ done
 
 ## Verify the EasyAdmin writer
 
-Prepare Omeka stages as above. Use `buffer` for current main, `stream` for
+Prepare Omeka stages as above. Use `buffer` for the `main` stage of [the table](#software), `stream` for
 a cursor candidate and the same stream check for the unsupported #42 control.
 Use the [pinned add-on fixtures](inputs.json) and a fresh destination.
 

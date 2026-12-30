@@ -35,7 +35,7 @@ The [initial parity check](https://github.com/erseco/mysql-sqlite-bridge/commit/
 | Normal dispatch | 725 | 683 | 7 | 17 | 0 |
 | Forced translator | 0 | 1,408 | 7 | 17 | 0 |
 
-The 17 unsupported queries are 12 insert-ID requests and five information-schema reads. The cursor preserves the buffered adapter's existing DECIMAL behavior. A separate DBAL comparison with real MySQL 8.4.13 and MariaDB 11.8.10 returned `10.25` and `-2.5` as floats in the shim, where PDO MySQL returned strings `'10.25'` and `'-2.50'`. Switching buffering modes did not change this difference.
+The 17 unsupported queries are 12 insert-ID requests and five information-schema reads. The cursor preserves the buffered adapter's existing DECIMAL behavior. A separate DBAL comparison with real MySQL 8.4.13 and MariaDB 11.8.10 returned `10.25` and `-2.5` as floats in the library, where PDO MySQL returned strings `'10.25'` and `'-2.50'`. Switching buffering modes did not change this difference.
 
 ```sh
 sh bin/build-dist.sh .cache/cursor
