@@ -231,6 +231,7 @@ final class MysqlCollationsTest extends TestCase
             foreach ([
                 "SELECT id FROM t WHERE u = 'JOSE' ORDER BY id", 'SELECT id, u FROM t ORDER BY u, id', 'SELECT COUNT(*) FROM t', 'SELECT u, COUNT(*) FROM t GROUP BY u ORDER BY 2, 1', 'SHOW CREATE TABLE t',
                 'SHOW TABLE STATUS', "SELECT TABLE_NAME, TABLE_ROWS FROM information_schema.tables WHERE TABLE_SCHEMA = 'app' ORDER BY 1", 'SELECT t.id, kid.id FROM t JOIN kid USING (u)', 'SELECT u FROM t UNION SELECT u FROM kid',
+                "WITH s AS (SELECT u FROM t) SELECT COUNT(*) FROM s WHERE u = 'jose'", "UPDATE t SET b = 'q' WHERE b = 'a'", 'DELETE FROM kid ORDER BY u LIMIT 1',
                 "INSERT INTO t (u, b, n) VALUES ('nuevo', 'x', 5)", "INSERT INTO t (u, b, n) VALUES ('ANA', 'x', 5)", "INSERT IGNORE INTO t (u, b, n) VALUES ('ANA', 'x', 5), ('b', 'b', 6)",
                 "REPLACE INTO t (u, b, n) VALUES ('ANA', 'x', 5)", "INSERT INTO t (u, n) VALUES ('ANA', 5) ON DUPLICATE KEY UPDATE n = 50", 'INSERT INTO t (u, n) SELECT CONCAT(u, id), n FROM t',
                 "UPDATE t SET n = 9 WHERE u = 'jose'", "UPDATE t SET u = 'otro' WHERE id = 1", 'UPDATE t SET u = CONCAT(u, id)', 'UPDATE t JOIN kid ON kid.u = t.u SET t.n = 7', "DELETE FROM t WHERE u = 'zzz'",
