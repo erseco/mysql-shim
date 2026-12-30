@@ -63,7 +63,7 @@ final class BrokenCollationsTest extends TestCase
     /** @return \Closure(string, string): int The comparator of a family for a connection, which Collations gives to SQLite. */
     private static function comparator(string $family, \PDO $pdo): \Closure
     {
-        return (new \ReflectionMethod(Collations::class, 'exact'))->invoke(null, $family, $pdo);
+        return (new \ReflectionMethod(Collations::class, 'exact'))->invoke(null, $family, \WeakReference::create($pdo));
     }
 
     /** An engine with the table, whose connection has a comparator that cannot read its table for the column. */

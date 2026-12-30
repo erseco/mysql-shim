@@ -154,7 +154,9 @@ final class Engine
             throw QueryException::from($e);
         } finally {
             // Whatever the statement answered, when it is the one that found out.
-            $this->refuseAfterABrokenCollation();
+            if (Collations::$hasFailed) {
+                $this->refuseAfterABrokenCollation();
+            }
         }
     }
 
@@ -205,13 +207,17 @@ final class Engine
         } catch (\PDOException $error) {
             throw QueryException::from($error);
         } finally {
-            $this->refuseAfterABrokenCollation();
+            if (Collations::$hasFailed) {
+                $this->refuseAfterABrokenCollation();
+            }
         }
     }
 
     private function answer(string $sql, bool $stream = false): Result|Cursor
     {
-        $this->refuseAfterABrokenCollation();
+        if (Collations::$hasFailed) {
+            $this->refuseAfterABrokenCollation();
+        }
         $this->ids->start();
         $sql = self::withoutVersion($sql);
         // SQLite substitutes NULL for an unbound marker, even in a DELETE.
