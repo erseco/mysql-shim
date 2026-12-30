@@ -239,3 +239,5 @@ jobs:
       # The oldest and the newest PHP that a Playground runs, each with its own SQLite and PCRE.
       - run: node tests/differential/wasm.mjs 8.1
       - run: node tests/differential/wasm.mjs 8.5
+      # The statistics of tests/combined, which need no browser.
+      - run: node --test tests/combined/report.test.mjs
