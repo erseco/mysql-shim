@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 1673 statements in 86 scenarios, the engine answers 393 in another way than at least one of the two, in 64 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 1783 statements in 90 scenarios, the engine answers 395 in another way than at least one of the two, in 66 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -21,6 +21,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="spatial-functions"></a>The spatial functions that measure or build geometries, such as `ST_Distance()`, `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, with a reference system other than 0, both it and `ST_Intersects()` | 4 | Under "These fail with an error" |
 | <a id="fulltext-prefix"></a>A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-deleted-rows"></a>The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
+| <a id="fulltext-first-rows"></a>A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-unsupported"></a>`WITH QUERY EXPANSION`, and a distance after a phrase of a boolean search, are errors | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="decimal-display"></a>A `DECIMAL` shows without the zeros of its scale, and what is computed from it with all its digits | 3 | Under "Numbers follow SQLite" |
 | <a id="result-types"></a>A `DECIMAL`, and what the servers compute as one, such as `SUM()` and a division, is a number in PHP and not a text | 3 | No |
@@ -31,7 +32,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="refused-row-id"></a>A row that a unique key refuses takes no `AUTO_INCREMENT` id, and the next row gets the one that the servers skip | 9 | Under "A row that a unique key refuses" |
 | <a id="row-count"></a>`ROW_COUNT()` is an error | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
-| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 20 | No |
+| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 21 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
 
 ## Where MySQL and MariaDB do not agree
@@ -50,6 +51,8 @@ The engine can be like one of them at most. Each has its own file in `answers/`.
 | fulltext: the mistakes of a search | 51 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FR…</code> | error | <code>209</code> | <code>128</code> |
 | fulltext: the start of a word that a row has in several words | 19 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FR…</code> | rows | <code>&#91;&#91;"1","1.5674073696136475"]]</code> | <code>&#91;&#91;"9","1.6311430931091309"],&#91;"1","1.5674073696136475"],&#91;"4","0.8155715465545654"]]</code> |
 | fulltext: the start of a word that a row has in several words | 20 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FR…</code> | rows | <code>&#91;&#91;"3","1.2758824825286865"],&#91;"1","0.5103530287742615"],&#91;"2","0.5103530287742615"],&#91;"7","0.5103530287742615"],&#91;"8","0.25517651438713074"]]</code> | <code>&#91;&#91;"3","1.2758824825286865"],&#91;"1","0.5103530287742615"],&#91;"7","0.5103530287742615"]]</code> |
+| fulltext: the columns that a search cannot have | 27 <code>SELECT id FROM posts WHERE EXISTS (SELECT 1 FROM plain WHERE plain.id …</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"1"],&#91;"3"]]</code> |
+| fulltext: a boolean search with a limit and without an order | 9 <code>SELECT id FROM picked WHERE MATCH (body) AGAINST (? IN BOOLEAN MODE) L…</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"8"]]</code> |
 | limits: a text that is copied from a column into a shorter one | 2 <code>UPDATE drafts SET short = title WHERE id = 1</code> | answer | error 1265 (01000) | 1 affected, id 0 |
 | limits: a text that is copied from a column into a shorter one | 3 <code>UPDATE drafts SET short = title WHERE id = 2</code> | error | <code>1265</code> | <code>1406</code> |
 | limits: a text that is copied from a column into a shorter one | 3 <code>UPDATE drafts SET short = title WHERE id = 2</code> | state | <code>"01000"</code> | <code>"22001"</code> |
@@ -362,6 +365,26 @@ Reasons: [fulltext-prefix](#fulltext-prefix).
 | 17 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | rows | <code>&#91;&#91;"16","0.7655295133590698"],&#91;"15","0.25517651438713074"]]</code> | <code>&#91;&#91;"16","0.7655295133590698"],&#91;"15","0.25517651438713074"]]</code> | <code>&#91;&#91;"15","0.25517651438713074"],&#91;"16","0.25517651438713074"]]</code> |
 | 19 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | rows | <code>&#91;&#91;"1","1.5674073696136475"]]</code> | <code>&#91;&#91;"9","1.6311430931091309"],&#91;"1","1.5674073696136475"],&#91;"4","0.8155715465545654"]]</code> | <code>&#91;&#91;"9","1.6311430931091309"],&#91;"1","1.5674073696136475"],&#91;"4","0.8155715465545654"]]</code> (as MariaDB 11.8) |
 | 20 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | rows | <code>&#91;&#91;"3","1.2758824825286865"],&#91;"1","0.5103530287742615"],&#91;"2","0.5103530287742615"],&#91;"7","0.5103530287742615"],&#91;"8","0.25517651438713074"]]</code> | <code>&#91;&#91;"3","1.2758824825286865"],&#91;"1","0.5103530287742615"],&#91;"7","0.5103530287742615"]]</code> | <code>&#91;&#91;"3","1.2758824825286865"],&#91;"1","0.5103530287742615"],&#91;"7","0.5103530287742615"]]</code> (as MariaDB 11.8) |
+
+### fulltext: the columns that a search cannot have
+
+Shared: a table or a column that is not there, one that two tables have, the columns of two tables, an expression, and the rows of a subquery that are not the ones of a table.
+
+Reasons: [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 27 <code>SELECT id FROM posts WHERE EXISTS (SELECT 1 FROM plain WHERE plain.id = posts.id AND MATCH (posts.title) AGAIN…</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"1"],&#91;"3"]]</code> | error 1210 (HY000) (as MySQL 8.4) |
+
+### fulltext: a boolean search with a limit and without an order
+
+Shared: MySQL 8.4 gives the rows that it indexed first when the search is all the WHERE and has no "+", "-" or phrase, and MariaDB the best ones.
+
+Reasons: [fulltext-first-rows](#fulltext-first-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 9 <code>SELECT id FROM picked WHERE MATCH (body) AGAINST (? IN BOOLEAN MODE) LIMIT 1 ← &#91;"apple"]</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"8"]]</code> | <code>&#91;&#91;"8"]]</code> (as MariaDB 11.8) |
 
 ### fulltext: what a search cannot do yet
 
@@ -1214,7 +1237,7 @@ Reasons: [refused-row-id](#refused-row-id).
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 393 statements, it then answers 128 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 395 statements, it then answers 128 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1230,6 +1253,8 @@ the collation that it has in MySQL. Of the 393 statements, it then answers 128 l
 | fulltext: the mistakes of a search | 2 | 0 | 2 |
 | fulltext: the relevance after each write | 2 | 0 | 2 |
 | fulltext: the start of a word that a row has in several words | 3 | 0 | 3 |
+| fulltext: the columns that a search cannot have | 1 | 0 | 1 |
+| fulltext: a boolean search with a limit and without an order | 1 | 0 | 1 |
 | fulltext: what a search cannot do yet | 5 | 0 | 5 |
 | limits: spaces after the length are cut, and IGNORE cuts the rest | 2 | 0 | 2 |
 | limits: a text that is copied from a column into a shorter one | 5 | 0 | 5 |

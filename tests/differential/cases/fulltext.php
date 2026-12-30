@@ -37,6 +37,15 @@ $fruits = static fn (string $table, string ...$bodies): array => [
     'CREATE TABLE ' . $table . ' (id INT PRIMARY KEY, body TEXT, n INT DEFAULT 0, FULLTEXT KEY ' . $table . '_ft (body)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
     ...array_map(static fn (int $i, string $body): array => ['INSERT INTO ' . $table . ' (id, body) VALUES (?, ?)', [$i + 1, $body]], array_keys($bodies), $bodies),
 ];
+/** Two tables with the same index and one without it. */
+$titles = [
+    'CREATE TABLE posts (id INT PRIMARY KEY, title VARCHAR(100), n INT DEFAULT 0, FULLTEXT KEY posts_ft (title)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+    'CREATE TABLE pages (id INT PRIMARY KEY, title VARCHAR(100), FULLTEXT KEY pages_ft (title)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+    'CREATE TABLE plain (id INT PRIMARY KEY, title VARCHAR(100)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+    ...array_map(static fn (array $row): array => ['INSERT INTO posts (id, title) VALUES (?, ?)', $row], [[1, 'apple post'], [2, 'pear post'], [3, 'apple apple'], [4, 'kiwi plum']]),
+    ...array_map(static fn (array $row): array => ['INSERT INTO pages (id, title) VALUES (?, ?)', $row], [[1, 'apple post'], [2, 'plum page'], [3, 'plum plum']]),
+    ...array_map(static fn (array $row): array => ['INSERT INTO plain (id, title) VALUES (?, ?)', $row], [[1, 'apple post'], [2, 'pear'], [3, 'plum'], [4, 'kiwi']]),
+];
 /** @var \Closure(string, list<string>): list<array{string, list<string>}> $each One statement for each search, which it has twice. */
 $each = static fn (string $sql, array $searches): array => array_map(static fn (string $search): array => [$sql, [$search, $search]], $searches);
 
@@ -341,6 +350,97 @@ return [
             // Without the index of the search, the rows come as the table has them.
             ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) OR id = 9 LIMIT 2', ['apple']],
             ['SELECT id FROM articles WHERE NOT MATCH (title, body) AGAINST (?) LIMIT 2', ['apple']],
+        ],
+    ],
+    'the table of a search in each shape of a statement' => [
+        'origin' => 'Shared: the parts of EXCEPT and INTERSECT, the names of WITH, a column with another name, and DELETE … USING, with two tables that have the same index',
+        'steps' => [
+            ...$titles,
+            'CREATE TABLE odd (id INT PRIMARY KEY, `ti``tle` VARCHAR(100), FULLTEXT KEY odd_ft (`ti``tle`)) ENGINE=InnoDB',
+            'INSERT INTO odd VALUES (1, \'apple mine\')',
+            'INSERT INTO odd VALUES (2, \'plum\')',
+            // Each part of a set of queries has its own tables.
+            ['SELECT id FROM posts EXCEPT SELECT id FROM pages WHERE MATCH (title) AGAINST (?) ORDER BY 1', ['plum']],
+            ['SELECT id FROM posts INTERSECT SELECT id FROM pages WHERE MATCH (title) AGAINST (?) ORDER BY 1', ['plum']],
+            ['SELECT id FROM posts WHERE MATCH (title) AGAINST (?) INTERSECT SELECT id FROM pages WHERE MATCH (title) AGAINST (?) ORDER BY 1', ['apple', 'plum']],
+            ['SELECT id FROM plain EXCEPT SELECT id FROM pages WHERE MATCH (title) AGAINST (?) ORDER BY 1', ['apple']],
+            ['SELECT id FROM posts WHERE id IN (SELECT id FROM posts EXCEPT SELECT id FROM pages WHERE MATCH (title) AGAINST (?)) ORDER BY id', ['plum']],
+            // A name of WITH hides the table with that name.
+            ['WITH posts AS (SELECT id, title FROM pages) SELECT id, MATCH (title) AGAINST (?) AS score FROM posts ORDER BY id', ['plum']],
+            ['WITH posts AS (SELECT id, title FROM plain) SELECT id FROM posts WHERE MATCH (title) AGAINST (?)', ['plum']],
+            ['SELECT id FROM posts WHERE id IN (WITH posts AS (SELECT id, title FROM pages) SELECT id FROM posts WHERE MATCH (title) AGAINST (?)) AND MATCH (title) AGAINST (?)', ['plum', 'pear']],
+            // The names that a list or an alias gives to the columns.
+            ['WITH x (id, title) AS (SELECT id, title FROM posts) SELECT id FROM x WHERE MATCH (title) AGAINST (?) ORDER BY id', ['apple']],
+            ['WITH x (i, t) AS (SELECT * FROM (SELECT id, title FROM posts) y) SELECT i FROM x WHERE MATCH (t) AGAINST (?) ORDER BY i', ['apple']],
+            ['SELECT x.id FROM (SELECT id, title AS heading FROM posts) x WHERE MATCH (x.heading) AGAINST (?) ORDER BY x.id', ['apple']],
+            ['SELECT x.id FROM (SELECT id, id AS `was from`, title FROM posts) x WHERE MATCH (x.title) AGAINST (?) ORDER BY x.id', ['apple']],
+            ['SELECT posts.id FROM posts JOIN pages USING (title) WHERE MATCH (title) AGAINST (?) ORDER BY posts.id', ['apple']],
+            // A name with a back-quote, and MATCH without its parentheses.
+            ['SELECT id FROM odd WHERE MATCH (odd.`ti``tle`) AGAINST (?)', ['apple']],
+            ['SELECT `a``b`.id FROM posts AS `a``b` WHERE MATCH (`a``b`.title) AGAINST (?) ORDER BY 1', ['apple']],
+            ['SELECT id FROM posts WHERE MATCH title AGAINST (?) ORDER BY id', ['apple']],
+            // The statements that write.
+            ['INSERT INTO plain SELECT id + 10, title FROM plain EXCEPT SELECT id, title FROM posts WHERE MATCH (title) AGAINST (?)', ['apple']],
+            ['DELETE FROM x USING posts AS x JOIN plain AS y ON x.id = y.id WHERE MATCH (x.title) AGAINST (?)', ['kiwi']],
+            ['DELETE FROM pages USING posts AS pages JOIN plain ON plain.id = pages.id WHERE MATCH (pages.title) AGAINST (?)', ['pear']],
+            'SELECT id FROM plain ORDER BY id',
+            'SELECT id FROM posts ORDER BY id',
+            'SELECT id FROM pages ORDER BY id',
+        ],
+    ],
+    'the columns that a search cannot have' => [
+        'origin' => 'Shared: a table or a column that is not there, one that two tables have, the columns of two tables, an expression, and the rows of a subquery that are not the ones of a table',
+        'gaps' => ['servers-disagree'],
+        'steps' => [
+            ...$titles,
+            ['SELECT id FROM nosuch WHERE MATCH (title) AGAINST (?)', ['apple']],
+            ['UPDATE nosuch SET title = ? WHERE MATCH (title) AGAINST (?)', ['x', 'apple']],
+            ['INSERT INTO plain SELECT id, title FROM nosuch WHERE MATCH (title) AGAINST (?)', ['apple']],
+            ['SELECT id FROM posts WHERE MATCH (nosuch) AGAINST (? IN BOOLEAN MODE)', ['+']],
+            ['SELECT id FROM posts WHERE MATCH (title, nosuch) AGAINST (?)', ['apple']],
+            ['SELECT id FROM posts WHERE MATCH (nosuch.title) AGAINST (?)', ['apple']],
+            ['SELECT p.id FROM posts p WHERE MATCH (posts.title) AGAINST (?)', ['apple']],
+            ['SELECT p.id FROM posts p JOIN pages g ON g.id = p.id WHERE MATCH (title) AGAINST (?)', ['apple']],
+            ['SELECT p.id FROM posts p JOIN pages g ON g.id = p.id WHERE MATCH (p.title, g.title) AGAINST (?)', ['apple']],
+            ['SELECT x.id FROM (SELECT id, UPPER(title) AS title FROM posts) x WHERE MATCH (x.title) AGAINST (?)', ['apple']],
+            ['SELECT x.id FROM (SELECT id, n AS title FROM posts) x WHERE MATCH (x.title) AGAINST (?)', ['apple']],
+            ['SELECT x.id FROM (SELECT DISTINCT id, title FROM posts) x WHERE MATCH (x.title) AGAINST (?)', ['apple']],
+            ['SELECT x.id FROM (SELECT id, title FROM posts UNION ALL SELECT id, title FROM pages) x WHERE MATCH (x.title) AGAINST (?)', ['apple']],
+            // MySQL does not search the table of a query around the one of the MATCH. MariaDB does.
+            ['SELECT id FROM posts WHERE EXISTS (SELECT 1 FROM plain WHERE plain.id = posts.id AND MATCH (posts.title) AGAINST (?)) ORDER BY id', ['apple']],
+        ],
+    ],
+    'the words of a search that are not a literal' => [
+        'origin' => 'Shared: a variable, a function and a subquery as the words, also in a statement that writes, and a column, which has other words in each row',
+        'steps' => [
+            ...$titles,
+            "SET @w = 'apple'",
+            'SELECT id FROM posts WHERE MATCH (title) AGAINST (@w) ORDER BY id',
+            "SELECT id FROM posts WHERE MATCH (title) AGAINST (CONCAT('+', @w, ' -post') IN BOOLEAN MODE)",
+            'SELECT id, MATCH (title) AGAINST ((SELECT title FROM plain WHERE id = 3)) AS score FROM pages ORDER BY id',
+            "SELECT id FROM pages WHERE MATCH (title) AGAINST ((SELECT title FROM posts WHERE MATCH (title) AGAINST ('kiwi'))) ORDER BY id",
+            'WITH c AS (SELECT title FROM plain WHERE id = 3) SELECT id FROM pages WHERE MATCH (title) AGAINST ((SELECT title FROM c)) ORDER BY id',
+            'SELECT id FROM posts WHERE MATCH (title) AGAINST (@nothing)',
+            'SELECT id FROM posts WHERE id = 1 AND MATCH (title) AGAINST (title)',
+            'SELECT id FROM posts WHERE MATCH (title) AGAINST ((SELECT title FROM plain WHERE plain.id = posts.id))',
+            'SELECT id FROM posts WHERE MATCH (title) AGAINST (nosuch)',
+            'UPDATE posts SET n = 1 WHERE id = 1 AND MATCH (title) AGAINST (title)',
+            'UPDATE posts SET n = 2 WHERE MATCH (title) AGAINST (@w)',
+            "DELETE FROM pages WHERE id = 1 OR MATCH (title) AGAINST (CONCAT('pl', 'um')) > 0.1",
+            'SELECT id, n FROM posts ORDER BY id',
+            'SELECT id FROM pages ORDER BY id',
+        ],
+    ],
+    'a boolean search with a limit and without an order' => [
+        'origin' => 'Shared: MySQL 8.4 gives the rows that it indexed first when the search is all the WHERE and has no "+", "-" or phrase, and MariaDB the best ones',
+        'gaps' => ['fulltext-first-rows'],
+        'steps' => [
+            ...$fruits('picked', 'one apple', 'apple apple apple', 'pear', 'apple apple', 'plum', 'fig', 'an apple', 'apple apple apple apple'),
+            ['SELECT id FROM picked WHERE MATCH (body) AGAINST (? IN BOOLEAN MODE) LIMIT 1', ['apple']],
+            ['SELECT id FROM picked WHERE MATCH (body) AGAINST (? IN BOOLEAN MODE) LIMIT 1', ['+apple']],
+            ['SELECT id FROM picked WHERE MATCH (body) AGAINST (? IN BOOLEAN MODE) > 0 LIMIT 1', ['apple']],
+            ['SELECT id FROM picked WHERE MATCH (body) AGAINST (? IN BOOLEAN MODE) AND id > 0 LIMIT 1', ['apple']],
+            ['SELECT id FROM picked WHERE MATCH (body) AGAINST (?) LIMIT 1', ['apple']],
         ],
     ],
     'what a search cannot do yet' => [

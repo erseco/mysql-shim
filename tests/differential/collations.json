@@ -56,6 +56,12 @@
         "19": {"rows":{"both":{"is":[["9","1.6311430931091309"],["1","1.5674073696136475"],["4","0.8155715465545654"]],"unlike":["mysql-8.4"]}}},
         "20": {"rows":{"both":{"is":[["3","1.2758824825286865"],["1","0.5103530287742615"],["7","0.5103530287742615"]],"unlike":["mysql-8.4"]}}}
     },
+    "fulltext: the columns that a search cannot have": {
+        "27": {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}}
+    },
+    "fulltext: a boolean search with a limit and without an order": {
+        "9": {"rows":{"both":{"is":[["8"]],"unlike":["mysql-8.4"]}}}
+    },
     "fulltext: what a search cannot do yet": {
         "15": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "16": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},

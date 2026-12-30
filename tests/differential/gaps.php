@@ -59,6 +59,10 @@ return [
         'title' => 'The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word',
         'documented' => '`MATCH … AGAINST` searches and ranks as InnoDB does',
     ],
+    'fulltext-first-rows' => [
+        'title' => 'A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives',
+        'documented' => '`MATCH … AGAINST` searches and ranks as InnoDB does',
+    ],
     'fulltext-unsupported' => [
         'title' => '`WITH QUERY EXPANSION`, and a distance after a phrase of a boolean search, are errors',
         'documented' => '`MATCH … AGAINST` searches and ranks as InnoDB does',
