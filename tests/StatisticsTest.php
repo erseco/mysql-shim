@@ -33,7 +33,8 @@ final class StatisticsTest extends TestCase
 
     private function connect(): \PDO
     {
-        return new \PDO('sqlite:' . $this->file);
+        // As the engine does. From PHP 8.5 on, the other way has the old names of the methods, with a warning.
+        return method_exists(\PDO::class, 'connect') ? \PDO::connect('sqlite:' . $this->file) : new \PDO('sqlite:' . $this->file);
     }
 
     /** With 1 KB in each row. In "a" there is only one value, and in "b" all of them are different. */
