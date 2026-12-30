@@ -172,7 +172,9 @@
   is lost, and the ones of a `ROLLBACK` are given again. `LAST_INSERT_ID()` keeps its value after an `INSERT` of
   several rows that fails, where MySQL leaves an id that no row has, and when the first row brings an id that
   is not a plain number, such as `200 + 1` or `'301'`. After an `INSERT IGNORE` of several rows of which some
-  bring their own id, the id may be the one of another row of the statement.
+  bring their own id, the id may be the one of another row of the statement. When only some rows bring their
+  id, the first generated one is looked for in the table after the statement: outside a transaction, a row that
+  another connection adds at that moment may be taken for it.
 - A row that a unique key refuses with an error takes no `AUTO_INCREMENT` id: the next row gets the id that
   MySQL skips. One that `INSERT IGNORE` leaves out does take it, as in MySQL. With the option `mysql_collations`
   a unique key refuses rows that it took without it, so the ids that follow are no longer the ones of MySQL
@@ -190,8 +192,14 @@
   `NULLIF()`, `ROUND()`, `TRIM()`, `UPPER()` and `VALUES()`, or one that reads a column that the same statement
   assigns before. So does an `UPDATE` with `ORDER BY`, `LIMIT`, `IGNORE`, an alias, a table with its database or
   several tables, or with a `"` in the `ANSI_QUOTES` mode, and one that gives a `BLOB` the bytes that it has, a
-  `CHAR` its text with spaces at the end, or a value to the same column twice. `REPLACE` counts 1 for each row
-  that it writes, and not the rows that it deletes too. `ROW_COUNT()` gives what the last statement counted.
+  `CHAR` its text with spaces at the end, or a value to the same column twice. A row also counts as changed
+  when it is given the value that it has, written in another way than it is kept: the bytes of a `BINARY`, a
+  `VARBINARY` or a `BIT`, an `ENUM` by its number, a `YEAR` as `24`, a `TIME` as `'10:00'` or `100000`, a
+  `JSON` with other spaces (which MariaDB counts too), or 0.3 to a `DOUBLE` that holds `0.1 + 0.2`. A row that
+  an `UPDATE` leaves as it was is not written, so a trigger that was made in SQLite through `pdo()` does not
+  run for it, and in MySQL a trigger runs for every row that matches; with `found_rows` every row is written.
+  `REPLACE` counts 1 for each row that it writes, and not the rows that it deletes too. `ROW_COUNT()` gives
+  what the last statement counted.
 - `ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0 when it gives the `AUTO_INCREMENT`
   column a value that reads a column that the same statement assigns before, as in `n = n + 1, id = id + n`, or
   that has a function other than the ones above. MySQL gives the id that the row is left with, as is done here
