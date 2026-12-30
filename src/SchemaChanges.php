@@ -32,6 +32,9 @@ final class SchemaChanges
     /** The translator fails at this one. */
     private const RENAME_COLUMN = '~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')\s+RENAME\s+COLUMN\s+(`(?:[^`]|``)+`|[A-Za-z0-9_$]+)\s+TO\s+(`(?:[^`]|``)+`|[A-Za-z0-9_$]+)\s*;?\s*$~i';
 
+    /** An ALTER TABLE that may give a column another type, to which the translator copies the rows as they are. */
+    private const RESIZES = '~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')\s.*\b(?:MODIFY|CHANGE)\b~is';
+
     /** A foreign key in the output of SHOW CREATE TABLE, with the comma that precedes its line. */
     private const FOREIGN_KEY = '~,\s*\n\s*(CONSTRAINT `((?:[^`]|``)+)` FOREIGN KEY [^\n]*?)(?=,?\n)~';
 
@@ -65,6 +68,20 @@ final class SchemaChanges
      * @throws \PDOException
      */
     public function run(\WP_MySQL_On_SQLite $translator, string $verb, string $sql, string $skeleton): Result
+    {
+        // What makes a table again copies its rows as they are, also the texts of an earlier version that are longer
+        // than their columns: ColumnLimits::fit() looks at the columns that changed. The rows that fill a new table
+        // are looked at, and so are the ones that a new CHECK constraint finds.
+        $looks = $verb === 'CREATE' || preg_match('~^\s*ALTER\b.*\bCHECK\b~is', $skeleton) === 1;
+        $this->pdo->exec('PRAGMA ignore_check_constraints = ' . ($looks ? 'OFF' : 'ON'));
+        try {
+            return $this->apply($translator, $verb, $sql, $skeleton);
+        } finally {
+            $this->pdo->exec('PRAGMA ignore_check_constraints = OFF');
+        }
+    }
+
+    private function apply(\WP_MySQL_On_SQLite $translator, string $verb, string $sql, string $skeleton): Result
     {
         if (!self::commits($skeleton) || !$this->foreignKeysAreOn()) {
             return $this->change($translator, $verb, $sql, $skeleton);
@@ -113,9 +130,45 @@ final class SchemaChanges
                 return $result;
             }
         }
+        if (preg_match(self::RESIZES, $skeleton, $match) === 1) {
+            self::atomically($translator, fn () => $this->resize($translator, $sql, self::name($match[1])));
+
+            return Result::done();
+        }
         $statement = $translator->query($sql);
 
         return $statement->columnCount() > 0 ? Result::read($statement) : Result::done();
+    }
+
+    /**
+     * Runs an ALTER TABLE and sees that the rows fit the columns that it gave another type: the translator
+     * copies them as they are. When they do not, the caller undoes it.
+     */
+    private function resize(\WP_MySQL_On_SQLite $translator, string $sql, string $table): void
+    {
+        $temporary = $this->exists($table, true);
+        $before = ColumnLimits::of($this->pdo, $temporary, $table);
+        $translator->query($sql);
+        $changed = array_filter(
+            ColumnLimits::of($this->pdo, $temporary, $table),
+            static fn (array $limit, string $column): bool => ($before[$column] ?? null) !== $limit,
+            ARRAY_FILTER_USE_BOTH,
+        );
+        $strict = $translator->is_sql_mode_active('STRICT_TRANS_TABLES') || $translator->is_sql_mode_active('STRICT_ALL_TABLES');
+        ColumnLimits::fit($this->pdo, ($temporary ? 'temp.' : 'main.') . self::quote($table), $changed, $strict);
+    }
+
+    /** Runs some statements, and undoes them all when one fails. */
+    private static function atomically(\WP_MySQL_On_SQLite $translator, \Closure $work): void
+    {
+        $translator->query('START TRANSACTION');
+        try {
+            $work();
+        } catch (\Throwable $e) {
+            $translator->query('ROLLBACK');
+            throw $e;
+        }
+        $translator->query('COMMIT');
     }
 
     private static function hasGeneratedColumn(\WP_MySQL_On_SQLite $translator, string $sql): bool
@@ -207,17 +260,12 @@ final class SchemaChanges
         )->fetchColumn();
 
         $before = $orphans();
-        $translator->query('START TRANSACTION');
-        try {
-            $translator->query($sql);
+        self::atomically($translator, function () use ($translator, $sql, $table, $orphans, $before): void {
+            $this->resize($translator, $sql, $table);
             if ($orphans() > $before) {
                 throw new QueryException('Cannot add or update a child row: a foreign key constraint fails', '23000', 1452);
             }
-        } catch (\Throwable $e) {
-            $translator->query('ROLLBACK');
-            throw $e;
-        }
-        $translator->query('COMMIT');
+        });
 
         return Result::done();
     }

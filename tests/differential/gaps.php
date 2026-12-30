@@ -20,8 +20,16 @@ return [
         'documented' => 'Trailing spaces count',
     ],
     'column-limits' => [
-        'title' => 'The length of a text column and the range of a number are not enforced, on a write or when the column is made smaller',
-        'documented' => '`VARCHAR` lengths are not enforced, nor the range of a number',
+        'title' => 'The range of a number is not enforced on a write, nor the bytes of a `TEXT` or a `BLOB`, nor a text after a NUL character, nor a `DEFAULT` that is longer than its column, and an `ALTER TABLE` to fewer decimals does not round the rows',
+        'documented' => 'The range of a number is not enforced when it is written',
+    ],
+    'copied-text' => [
+        'title' => 'MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine',
+        'documented' => 'MySQL, and not MariaDB, answers 1265 and not 1406',
+    ],
+    'cut-then-read' => [
+        'title' => 'When the mode is not strict and an `UPDATE` cuts a text to its column, the assignments after it read the whole text',
+        'documented' => 'When the mode is not strict and an `UPDATE` cuts a text',
     ],
     'spatial-functions' => [
         'title' => 'The spatial functions that compare or build geometries, such as `ST_Buffer()` and `ST_Intersects()`, are errors',
@@ -56,7 +64,7 @@ return [
         'documented' => null,
     ],
     'insert-id' => [
-        'title' => 'The id after an `INSERT` of several rows of which some are ignored, updated or bring their own, and after a `ROLLBACK`, is not always the one of the servers',
+        'title' => 'The id after an `INSERT` of several rows of which some are ignored, updated or bring their own, and after a `ROLLBACK` or an `INSERT` of several rows that failed, is not always the one of the servers',
         'documented' => 'After an `INSERT` where only some of the rows have an id of their own',
     ],
     'row-count' => [

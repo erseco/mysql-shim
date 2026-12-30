@@ -32,8 +32,10 @@ The mysqli adapter records errors on the connection and returns `false`.
    callbacks. `Calls` handles selected functions during translation.
 4. `SchemaChanges` handles table changes, including implicit commits, foreign key
    handling during table rebuilds, `RENAME TABLE`, `CREATE TABLE … LIKE` and
-   `CREATE TABLE … SELECT`. `InsertIds` tracks the session's `LAST_INSERT_ID()`
-   separately from the adapter's statement insert ID.
+   `CREATE TABLE … SELECT`. `ColumnLimits` writes the `CHECK` constraints with
+   which SQLite refuses a text that is longer than its column, and looks at the
+   rows when an `ALTER TABLE` makes a column smaller. `InsertIds` tracks the session's
+   `LAST_INSERT_ID()` separately from the adapter's statement insert ID.
 5. The ordinary result holds column metadata and buffered rows. For an eligible
    read, `cursor()` keeps the original statement open and fetches one row at a time.
    An error after execution starts must propagate without replaying the cursor.

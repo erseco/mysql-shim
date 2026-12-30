@@ -6443,7 +6443,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		$columns_table = $this->information_schema_builder->get_table_name( $is_temporary, 'columns' );
 		$columns       = $this->execute_sqlite_query(
 			'
-				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, column_default, data_type, extra
+				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, column_default, data_type, extra, character_maximum_length
 				FROM ' . $this->quote_sqlite_identifier( $columns_table ) . '
 				WHERE table_schema = ?
 				AND table_name = ?
@@ -6606,7 +6606,8 @@ class WP_MySQL_On_SQLite extends PDO {
 				// When a column value is included, we need to apply type casting.
 				$position          = array_search( $column['COLUMN_NAME'], $insert_list, true );
 				$identifier        = $this->quote_sqlite_identifier( $select_list[ $position ] );
-				$value             = $this->cast_value_for_saving( $column['DATA_TYPE'], $identifier );
+				// mysql-sqlite-bridge: insert-column-limit.
+				$value             = \MysqlSqliteBridge\ColumnLimits::cut( $this->cast_value_for_saving( $column['DATA_TYPE'], $identifier ), $column, $is_strict_mode );
 				$is_auto_increment = str_contains( $column['EXTRA'], 'auto_increment' );
 
 				/*
@@ -6767,7 +6768,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		$columns_table = $this->information_schema_builder->get_table_name( $is_temporary, 'columns' );
 		$columns       = $this->execute_sqlite_query(
 			'
-				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, data_type, column_default, extra
+				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, data_type, column_default, extra, character_maximum_length
 				FROM ' . $this->quote_sqlite_identifier( $columns_table ) . '
 				WHERE table_schema = ?
 				AND table_name = ?
@@ -6817,7 +6818,8 @@ class WP_MySQL_On_SQLite extends PDO {
 
 			// Apply type casting.
 			$target_column = $this->quote_sqlite_identifier( $table_alias ?? $table_name ) . '.' . $this->translate( end( $column_ref_parts ) );
-			$value         = $this->cast_value_for_saving( $data_type, $value, $target_column );
+			// mysql-sqlite-bridge: update-column-limit.
+			$value         = \MysqlSqliteBridge\ColumnLimits::cut( $this->cast_value_for_saving( $data_type, $value, $target_column ), $column_info, $is_strict_mode );
 
 			/*
 			 * In MySQL non-STRICT mode, when a column is declared as NOT NULL,
@@ -7825,7 +7827,8 @@ class WP_MySQL_On_SQLite extends PDO {
 					$query .= ' DEFAULT ' . $this->format_sqlite_column_default( $column );
 				}
 			}
-			$rows[] = $query;
+			// mysql-sqlite-bridge: column-limit-check.
+			$rows[] = $query . \MysqlSqliteBridge\ColumnLimits::check( $column );
 		}
 
 		// 6. Generate CREATE TABLE statement constraints, collect indexes.

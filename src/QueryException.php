@@ -38,6 +38,8 @@ final class QueryException extends \RuntimeException
         'Incorrect date value' => [1292, '22007'],
         'Incorrect datetime value' => [1292, '22007'],
         'Incorrect time value' => [1292, '22007'],
+        // What ColumnLimits::refused() says.
+        'Data too long for column' => [1406, '22001'],
     ];
 
     public function __construct(
@@ -57,6 +59,7 @@ final class QueryException extends \RuntimeException
     {
         $info = $e->errorInfo;
         $message = isset($info[2]) ? (string) $info[2] : $e->getMessage();
+        $message = ColumnLimits::refused($message) ?? $message;
         $errno = isset($info[1]) ? (int) $info[1] : 1105;
 
         // SQLite reports every broken constraint as error 19. Give the MySQL number,

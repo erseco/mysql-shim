@@ -38,14 +38,31 @@
   with `day < 3000`, because 3000 is not a date.
 - `SELECT *` from `a JOIN b USING (x)`, or from a `NATURAL JOIN`, gives the columns
   in the order of the tables. MySQL puts first the ones that they share.
-- `VARCHAR` lengths are not enforced, nor the range of a number: a `TINYINT` keeps 300. A
-  `DOUBLE(20,8)` or a `FLOAT(7,3)` keeps every digit.
+- A text that is longer than its `CHAR`, `VARCHAR`, `BINARY` or `VARBINARY` column is refused, or cut when the
+  mode is not strict or the statement has `IGNORE`, as in MySQL. The error does not say which row it was
+  (`at row 2`), and `SHOW WARNINGS` has no row for what was cut. A text is measured up to its first NUL character.
+- The range of a number is not enforced when it is written: a `TINYINT` keeps 300. A `DOUBLE(20,8)` or a
+  `FLOAT(7,3)` keeps every digit. Nor are the bytes that a `TEXT` or a `BLOB` type may have. A table with a
+  `DEFAULT` that is longer than its column is created, and the row that takes it is refused.
+- An `ALTER TABLE` that makes a column smaller than what its rows hold is refused, or cuts them when the mode is
+  not strict, as in MySQL: for the lengths of those four types and for the range of an integer or a `DECIMAL`.
+  The row that the error tells is counted in the order in which SQLite keeps the rows, which is not always the
+  one of the key. To fewer decimals, the rows keep the ones they have, and MySQL rounds them.
+- MySQL, and not MariaDB, answers 1265 and not 1406 to a text that it copies from a column, or from the temporary
+  table of a query, into a shorter column, also when only the spaces at its end do not fit. Here it is 1406, and
+  those spaces are cut.
+- When the mode is not strict and an `UPDATE` cuts a text, the assignments after it in the same statement read
+  the whole text, and in MySQL the one that was cut.
+- A table that an earlier version of this library created is not measured until it is made again: by an
+  `ALTER TABLE` that changes its columns or its indexes, a `RENAME TABLE`, an `OPTIMIZE TABLE` or a `REPAIR TABLE`.
+  The last two change nothing else. Its rows keep what they have, also a text that is longer than its column,
+  until that column is written again. While it holds such a text, the table cannot get a `CHECK` constraint.
 - `rowid`, `oid` and `_rowid_` can be read in any table, because they are SQLite's names for
   its key. Assigning one is error 1054, as in MySQL.
 - Numbers follow SQLite: 64-bit signed integers, no unsigned types. Decimals
   are stored with the digits of their column but shown without the final zeros
-  (`2.5`, not `2.50000`), and a division shows all its digits. What does not fit an
-  integer or decimal column, or is not in an `ENUM`, is stored and not refused.
+  (`2.5`, not `2.50000`), and a division shows all its digits. What is written and
+  does not fit an integer or decimal column, or is not in an `ENUM`, is stored and not refused.
 - JSON is written without white space, and `->` compares its result as JSON text.
 - `UNION` may keep the last of two texts that are equal except for the case.
 - A string is a number for a comparison only when all of it is one. MySQL also

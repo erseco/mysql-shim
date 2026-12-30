@@ -277,6 +277,8 @@ final class Engine
             return $this->translate($sql, $scan, $doubles, true);
         }
 
+        // MySQL cuts to its column a text that a statement with IGNORE writes. SQLite would leave the row out.
+        ColumnLimits::$forgiven = preg_match('~\b(?:INSERT|UPDATE)\s+(?:LOW_PRIORITY\s+)?IGNORE\b~i', $scan->skeleton) === 1 ? ColumnLimits::EVERYTHING : null;
         try {
             return $this->translate($sql, $scan, $doubles, false);
         } catch (QueryException $e) {
@@ -287,6 +289,15 @@ final class Engine
 
                 return $this->run($original, $originalScan);
             }
+            if ($e->errno === 1406) {
+                // A column refused a text that is too long. MySQL takes it when only the spaces at its end are too
+                // many: the translator cuts them this time. The first time does not count.
+                --$this->stats['translated'];
+                $this->ids->start();
+                ColumnLimits::$forgiven = ColumnLimits::SPACES;
+
+                return $this->translate($sql, $scan, $doubles, false);
+            }
             if (!$this->lexical || !str_contains($e->getMessage(), 'cannot store REAL value in INTEGER column')) {
                 throw $e;
             }
@@ -295,6 +306,8 @@ final class Engine
             $rounded = Rewriter::rewrite($original, $originalScan, $this->schema, true);
 
             return $this->translate($rounded, SqlScanner::scan($rounded), [], false);
+        } finally {
+            ColumnLimits::$forgiven = null;
         }
     }
 

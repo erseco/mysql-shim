@@ -148,7 +148,7 @@ share the connection and the transaction.
 ## Known differences from MySQL
 
 There is one writer at a time, and nothing waits for a lock of a row. `=` and unique keys do not ignore
-the accents, numbers have 64 bits with a sign, `VARCHAR` lengths are not enforced, and there are no views,
+the accents, numbers have 64 bits with a sign and their range is not enforced, and there are no views,
 triggers or routines. [The complete list](docs/known-differences.md) also has the SQL that is refused.
 
 ## Coming from mysql-shim
