@@ -69,12 +69,6 @@ final class Collations
     /** While a table is written again: what its text columns get, whatever the connection asked. */
     private static ?bool $forced = null;
 
-    /** @var \WeakMap<\PDO, \Throwable>|null Why a comparator of a connection could not read its table: see failure(). */
-    private static ?\WeakMap $failed = null;
-
-    /** Whether a comparator of any connection has failed. Engine looks at it for every statement, and it costs less than to ask failure(). */
-    public static bool $hasFailed = false;
-
     /** Whether this PHP has what the comparators of collations/ call. */
     private static ?bool $usable = null;
 
@@ -111,27 +105,16 @@ final class Collations
             self::$asked ??= new \WeakMap();
             self::$asked[$pdo] = true;
         }
-        // The connection keeps the comparators: they must not keep the connection.
-        $connection = \WeakReference::create($pdo);
         foreach (self::COMMON as $name) {
-            self::define($pdo, $name, self::comparison($name, $mysql ? $connection : null));
+            self::define($pdo, $name, self::comparison($name, $mysql));
         }
         // The one that this library writes.
         self::define($pdo, 'mysql_fold', static fn (string $a, string $b): int => strcmp((string) Accents::fold($a), (string) Accents::fold($b)));
         // The ones of the columns. Every connection has them, because any file may have such a column. A PHP that
         // cannot run them does not, and SQLite says that it does not know the collation.
         foreach ($usable ? self::FAMILIES : [] as $family) {
-            self::define($pdo, 'mysql_' . $family, self::exact($family, $connection));
+            self::define($pdo, 'mysql_' . $family, self::exact($family));
         }
-    }
-
-    /**
-     * Why a comparator of this connection compares by the bytes, if one does: it could not read its table of keys.
-     * What the connection answers from then on may miss rows, so Engine answers no more statements.
-     */
-    public static function failure(\PDO $pdo): ?\Throwable
-    {
-        return self::$failed === null ? null : self::$failed[$pdo] ?? null;
     }
 
     /**
@@ -291,7 +274,7 @@ final class Collations
         if (!isset(self::$tables[$family])) {
             $table = self::file($family);
             $keys = $table['base'] === null ? [] : self::table($table['base'])[0];
-            foreach (json_decode($table['classes'], true, flags: JSON_THROW_ON_ERROR) as $key => $characters) {
+            foreach (json_decode($table['classes'], true) ?? throw self::unreadable($family) as $key => $characters) {
                 foreach (mb_str_split($characters, 1, 'UTF-8') as $character) {
                     $keys[$character] = (string) $key;
                 }
@@ -308,20 +291,19 @@ final class Collations
      *
      * @return array{base: string|null, classes: string, pad: bool, astral: string|null, hangul: bool}
      *
-     * @throws QueryException With the number that the client of MySQL has for a character set that it cannot read.
+     * @throws QueryException
      */
     private static function file(string $family): array
     {
         if (!isset(self::$files[$family])) {
-            $path = __DIR__ . '/collations/' . $family . '.php';
             try {
                 // A file that is not there is a warning, which an application may turn into an exception of its own.
-                $table = @include $path;
+                $table = @include self::path($family);
             } catch (\Throwable $error) {
                 $table = $error;
             }
             if (!is_array($table) || !is_string($table['classes'] ?? null)) {
-                throw new QueryException("Can't initialize the collation mysql_" . $family . ' (path: ' . $path . ')', 'HY000', 2019, $table instanceof \Throwable ? $table : null);
+                throw self::unreadable($family, $table instanceof \Throwable ? $table : null);
             }
             if ($table['base'] !== null) {
                 self::file($table['base']);
@@ -332,50 +314,37 @@ final class Collations
         return self::$files[$family];
     }
 
+    private static function path(string $family): string
+    {
+        return __DIR__ . '/collations/' . $family . '.php';
+    }
+
+    /** With the number that the client of MySQL has for a character set that it cannot read. */
+    private static function unreadable(string $family, ?\Throwable $previous = null): QueryException
+    {
+        return new QueryException("Can't initialize the collation mysql_" . $family . ' (path: ' . self::path($family) . ')', 'HY000', 2019, $previous);
+    }
+
     /**
-     * The comparison of a "mysql_" collation, for a connection. It makes the table at the first two texts.
+     * The comparison of a "mysql_" collation. It makes the table at the first two texts.
      *
-     * It never throws. PDO answers that two texts are the same one for every comparison after an exception, and lets
-     * the statement end: a DELETE with a WHERE would delete every row. By their bytes fewer texts are the same one,
-     * never more, and failure() tells that the answers of the connection are not to be trusted.
-     *
-     * What the statement writes from then on is not in the order of the collation. SQLite commits it when it ends,
-     * unless a transaction is open, so the comparator opens one, and Engine undoes it. In a transaction of the
-     * translator for one statement, the translator asks for failure() before the COMMIT.
-     *
-     * @param \WeakReference<\PDO> $connection
+     * PHP may not come back from it: the table cannot be read, there is an exit() in the handler of a signal, or a limit
+     * of PHP is reached. SQLite then takes every two texts that are left for the same one, and ends the statement. So a
+     * write that may compare with it has to be undone unless it comes back: see Engine::guarded().
      *
      * @return \Closure(string, string): int
      */
-    private static function exact(string $family, \WeakReference $connection): \Closure
+    private static function exact(string $family): \Closure
     {
         $key = null;
 
-        return static function (string $a, string $b) use ($family, $connection, &$key): int {
+        return static function (string $a, string $b) use ($family, &$key): int {
             if ($a === $b) {
                 return 0;
             }
-            try {
-                $key ??= self::remembered(self::keyOf($family));
+            $key ??= self::remembered(self::keyOf($family));
 
-                return strcmp($key($a), $key($b));
-            } catch (\Throwable $error) {
-                // Not once more: within a statement two texts cannot be the same one and then two.
-                $key = static fn (string $text): string => $text;
-                $pdo = $connection->get();
-                if ($pdo !== null) {
-                    self::$failed ??= new \WeakMap();
-                    self::$failed[$pdo] ??= $error;
-                    self::$hasFailed = true;
-                    try {
-                        $pdo->exec('BEGIN');
-                    } catch (\PDOException) {
-                        // There is one already.
-                    }
-                }
-
-                return strcmp($a, $b);
-            }
+            return strcmp($key($a), $key($b));
         };
     }
 
@@ -418,7 +387,7 @@ final class Collations
             return false;
         }
         $known[$name = strtolower($missing[1])] = true;
-        self::define($pdo, $name, self::comparison($name, isset(self::$asked[$pdo]) ? \WeakReference::create($pdo) : null));
+        self::define($pdo, $name, self::comparison($name, isset(self::$asked[$pdo])));
 
         return true;
     }
@@ -472,17 +441,17 @@ final class Collations
      * depends on them, and a connection that asked for the collations of MySQL can have them as MySQL does: the keys
      * of collations/, and a "_bin" one without the spaces at the end.
      *
-     * @param \WeakReference<\PDO>|null $mysql The connection, when it asked for the collations of MySQL.
+     * @param bool $mysql Whether the connection asked for the collations of MySQL.
      *
      * @return callable(string, string): int
      */
-    private static function comparison(string $name, ?\WeakReference $mysql = null): callable
+    private static function comparison(string $name, bool $mysql = false): callable
     {
-        if ($mysql !== null && isset(self::FAMILIES[$name])) {
-            return self::exact(self::FAMILIES[$name], $mysql);
+        if ($mysql && isset(self::FAMILIES[$name])) {
+            return self::exact(self::FAMILIES[$name]);
         }
         if (str_ends_with($name, '_bin')) {
-            return $mysql !== null && self::pads($name) ? static fn (string $a, string $b): int => strcmp(rtrim($a, ' '), rtrim($b, ' ')) : strcmp(...);
+            return $mysql && self::pads($name) ? static fn (string $a, string $b): int => strcmp(rtrim($a, ' '), rtrim($b, ' ')) : strcmp(...);
         }
         [$letters, $case, $accents] = self::$named[$name] ??= self::named($name);
         $key = self::remembered(static fn (string $text): string => self::key($text, $letters));

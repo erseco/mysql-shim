@@ -106,12 +106,14 @@ way back for a file that such a program has to open.
   as it was and the call throws; the tables before it stay migrated, and calling again goes on with the rest.
 - A foreign key compares with the collation of the table that it points at. A row that references `José` as `jose`
   would reference nothing after going back, and an `ON DELETE CASCADE` would no longer reach it. So the call stops
-  at the table that is referenced, which stays as it was, with number 1452 and the table, the column and the
-  `rowid` of the row. A row that referenced nothing before the call does not stop it.
+  at the table that is referenced, which stays as it was, with number 1452, the two tables, the columns and the
+  `rowid` of the row. A row that referenced nothing before the call does not stop it, nor does a foreign key to
+  columns that are not a unique key, which SQLite cannot check.
 - A table that would lose something stays as it was too, and the error names what it is: a trigger or an index
   that was made through `$engine->pdo()`, or the `CHECK` or the foreign key of a table that another program made.
   So does a table that a view reads. Drop it, migrate, and make it again. The rest of a definition that another
-  program wrote is not looked at: a `DEFAULT` that is an expression becomes a text.
+  program wrote is not looked at: a `DEFAULT` that is an expression becomes a text, and an `"id" INTEGER PRIMARY KEY`
+  no longer gives an id to a row without one, which is then error 1048.
 - It looks at the tables that the engine created. It may not know one that was made in another way: that table
   stays as it is, and is not in the list that the call returns. Temporary tables are not migrated. While one has
   the name of a table that the call would migrate, the call throws and changes nothing.
@@ -121,23 +123,31 @@ way back for a file that such a program has to open.
 - The file keeps the pages of the old tables until a `VACUUM`.
 
 The keys are in `src/collations`, 75 KB for the five collations. They are the same in every PHP: which texts are
-one does not depend on what its mbstring knows of the letters. The comparators do call three functions of mbstring,
-`mb_str_split()`, `mb_ord()` and `mb_chr()`, to read the files.
+one does not depend on what its mbstring knows of the letters. The comparators do call three functions of mbstring:
+`mb_str_split()` to read the files, and `mb_ord()` and `mb_chr()` for the key of a syllable of Hangul.
 
-A comparator that cannot answer must not be asked: SQLite has no way to hear that it failed, and PDO takes every
-two texts for the same one from then on, so a `DELETE` with a `WHERE` would delete every row.
+PHP may not come back from a comparator: a file cannot be read, the handler of a signal calls `exit()`, or the time or
+the memory limit is reached. SQLite cannot be told. It takes every two texts that are left for the same one and ends
+the statement, so a `DELETE` with a `WHERE` would delete every row.
 
+- So a write that may compare two texts in PHP runs in a transaction of its own, or in a savepoint of the one that is
+  open, and only stays when it comes back. That is every write to a file with a table that has these collations, and
+  in any other file only an `UPDATE` or a `DELETE` that names a collation. When the comparator fails with an exception,
+  the statement is an error and changes nothing, and what the transaction did before it is there, as in MySQL.
+- After `exit()` or a limit, the connection undoes the write when it closes. What runs at shutdown may send another
+  statement before that, as Moodle does to write its session. The engine then undoes the whole transaction first, as
+  the server does when it loses a connection. After the time limit SQLite takes the write for one that is still
+  running, and what runs at shutdown cannot write: the error is `SQL statements in progress`.
 - A connection with the option reads the five files when it opens, and `Engine::open()` throws a `QueryException`
-  with number 2019 when one cannot be read or a function is missing. After that it asks nothing of the disk: the
+  with number 2019 when one is not there or a function is missing. After that it asks nothing of the disk: the
   files may change or go away under a process that is running.
 - A connection without the option reads nothing when it opens, and a file when it first compares two different
-  texts of a column that needs it. If the file cannot be read then, the comparator compares by the bytes from that
-  moment, which takes fewer texts for the same one and never more, the statement ends with a `QueryException`
-  with number 2019, and the connection runs no other statement. Nothing that the statement wrote stays, because it
-  would be in the order of the bytes and not in the one of the collation: it is rolled back, with the transaction
-  that was open. Only one that takes several steps, as `RENAME TABLE` and `CREATE TABLE … SELECT`, can leave an
-  empty table with the new name. What the application runs itself through `$engine->pdo()` gets no exception, and is rolled back when the engine runs a
-  statement or the connection closes.
+  texts of a column that needs it. While that file cannot be read, a statement that needs it is a `QueryException`
+  with number 2019, and the other ones work. PHP 8.1 also writes a warning for each comparison that was left.
+- What the application runs itself through `$engine->pdo()` is not looked after. The exception comes out of `exec()` or
+  `query()`, and SQLite has already committed the statement when there was no transaction. In one that the application
+  began, with `beginTransaction()` or `BEGIN`, the wrong rows are there until it rolls them back, and a `COMMIT` keeps
+  them.
 - A PHP without one of the three functions has no comparators, and SQLite answers
   `no such collation sequence: mysql_unicode_ci` to whatever would need one.
 
@@ -148,10 +158,10 @@ Call `$engine->migrateCollations(false)` with this release first. It gives every
 what happens when one of them opens a file that still has a table with the collations of MySQL:
 
 - What compares a text of such a table fails with `no such collation sequence: mysql_unicode_ci`: `=`, `IN`,
-  `GROUP BY`, `DISTINCT`, a foreign key, and `PRAGMA integrity_check` of the whole file. So does a write of a text
-  that has an index, or the removal of its row.
-- What compares none works, as reading by a number, and so does a write of a text in a column without an index. The
-  text is written right.
+  `GROUP BY`, `DISTINCT`, a foreign key, and `PRAGMA integrity_check` of the whole file. So does `ORDER BY` of the text
+  in `sqlite3` and in PDO alone, a write of a text that has an index, or the removal of its row, and
+  `SELECT COUNT(*)` from a table that has such an index, because SQLite counts there.
+- Reading by a number works, and so does a write of a text in a column without an index. The text is written right.
 - **Release 0.3.0 changes such a table without an error.** Its `ALTER TABLE`, `OPTIMIZE TABLE` and `RENAME TABLE`
   write the table again with `NOCASE` and `BINARY`, and answer that all went well. That undoes the migration for that
   table, and does not look for the rows that then reference nothing. `migrateCollations()` of this release migrates
