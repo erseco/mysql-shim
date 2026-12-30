@@ -161,7 +161,7 @@ final class Engine
     /**
      * A comparator of this connection could not read its table of keys, and compares by the bytes from then on: see
      * Collations::exact(). The statement that found it out may have missed rows, and SQLite has told nothing. Its
-     * transaction is undone if it is still open, and the connection runs no more statements.
+     * transaction is undone, the one that the comparator opened too, and the connection runs no more statements.
      *
      * @throws QueryException
      */
@@ -170,6 +170,11 @@ final class Engine
         $failure = Collations::failure($this->pdo);
         if ($failure !== null) {
             $this->endLostTransaction();
+            try {
+                // Before PHP 8.4, the translator only knows of the transactions that it began.
+                $this->pdo->exec('ROLLBACK');
+            } catch (\PDOException) {
+            }
 
             throw new QueryException('A collation of MySQL could not be loaded, so this connection runs no more statements: ' . $failure->getMessage(), 'HY000', 2019, $failure);
         }

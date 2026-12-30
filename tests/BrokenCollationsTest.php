@@ -197,14 +197,46 @@ final class BrokenCollationsTest extends TestCase
         self::assertSame([[2], [3]], $this->open($passthrough)->query("SELECT id FROM t WHERE u = 'd' ORDER BY id")->rows);
     }
 
-    #[DataProvider('paths')]
-    public function testADeleteWhoseComparatorFailsDeletesAtMostTheRowsOfThoseBytes(bool $passthrough): void
+    /** @return iterable<string, array{bool, string}> */
+    public static function writes(): iterable
+    {
+        foreach (self::paths() as $path => [$passthrough]) {
+            // By the bytes, 'É' goes after 'l' in the index, where no other connection would find it.
+            foreach (["INSERT INTO t (u, n) VALUES ('É', 7)", "REPLACE INTO t (id, u, n) VALUES (1, 'É', 7)", "UPDATE t SET u = 'É' WHERE id = 1", "DELETE FROM t WHERE u = 'd'",
+                'INSERT INTO t (u, n) SELECT UPPER(u), n FROM t', 'ALTER TABLE t ADD KEY both_ix (u, n)', 'CREATE TABLE copy (u VARCHAR(30) COLLATE utf8mb4_unicode_ci PRIMARY KEY) SELECT DISTINCT u FROM t', 'OPTIMIZE TABLE t'] as $sql) {
+                yield $sql . ', ' . $path => [$passthrough, $sql];
+            }
+        }
+    }
+
+    /** What a statement has written by the bytes is not in the order of the collation, so it must not stay. */
+    #[DataProvider('writes')]
+    public function testAWriteWhoseComparatorFailsChangesNothing(bool $passthrough, string $sql): void
     {
         $engine = $this->broken($passthrough);
+        $before = self::rows($engine);
 
-        self::assertSame(2019, self::refused($engine, "DELETE FROM t WHERE u = 'd'")->errno);
-        // 'D' is the same text for MySQL, and the comparator could not tell.
-        self::assertSame([], array_udiff([['b', 1], ['D', 3], ['h', 4], ['j', 5], ['l', 6]], self::rows($engine), static fn (array $a, array $b): int => $a <=> $b));
+        self::assertSame([self::REFUSED . 'Syntax error', 2019], [($e = self::refused($engine, $sql))->getMessage(), $e->errno]);
+        self::assertFalse($engine->inTransaction());
+        self::assertSame($before, self::rows($engine));
+        // Nor is there a transaction that another connection would have to wait for.
+        $other = $this->open($passthrough);
+        self::assertSame(['ok'], $other->pdo()->query('PRAGMA integrity_check')->fetchAll(\PDO::FETCH_COLUMN));
+        self::assertSame([[2]], $other->query("SELECT COUNT(*) FROM t WHERE u = 'd'")->rows);
+        self::assertSame(1, $other->query("DELETE FROM t WHERE u = 'B'")->affectedRows);
+    }
+
+    /** The engine is not there to tell, but what was written does not stay either. */
+    public function testAWriteThroughThePdoWhoseComparatorFailsIsUndoneByTheNextStatement(): void
+    {
+        $engine = $this->broken(true);
+        $before = self::rows($engine);
+
+        self::assertSame(1, $engine->pdo()->exec("INSERT INTO t (u, n) VALUES ('É', 7)"));
+        self::assertCount(7, self::rows($engine));
+        self::assertSame(2019, self::refused($engine, 'SELECT 1')->errno);
+        self::assertSame($before, self::rows($engine));
+        self::assertSame(1, $this->open(true)->query("INSERT INTO t (u, n) VALUES ('É', 7)")->affectedRows);
     }
 
     #[DataProvider('paths')]
@@ -364,7 +396,7 @@ final class BrokenCollationsTest extends TestCase
         self::assertSame($rows, $out['after the update']);
         self::assertSame($out['update'], $out['next']);
         self::assertSame($out['update'], $out['delete']);
-        self::assertSame([], array_udiff([['b', 1], ['D', 3], ['h', 4], ['j', 5], ['l', 6]], $out['after the delete'], static fn (array $a, array $b): int => $a <=> $b));
+        self::assertSame($rows, $out['after the delete']);
         self::assertSame(0, $out['by the bytes']);
         self::assertSame($out['update'], $out['still']);
         self::assertSame([[1]], $out['another']);
@@ -465,6 +497,6 @@ final class BrokenCollationsTest extends TestCase
         self::assertTrue($out['open']);
         self::assertSame([2019, 'HY000', self::REFUSED . 'Syntax error'], $out['delete']);
         self::assertSame($out['delete'], $out['next']);
-        self::assertGreaterThanOrEqual(5, $out['rows']);
+        self::assertSame(6, $out['rows']);
     }
 }

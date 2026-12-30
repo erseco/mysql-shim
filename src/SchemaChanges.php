@@ -400,11 +400,6 @@ final class SchemaChanges
         if ($lost !== []) {
             throw new QueryException($asItWas . $lost[0] . ' would reference nothing. Give it the text that it references, as it is written there, and migrate again.', '23000', 1452);
         }
-        // An index that is built by the bytes would be a wrong one for every other connection.
-        $failure = Collations::failure($this->pdo);
-        if ($failure !== null) {
-            throw $failure;
-        }
     }
 
     /**

@@ -334,6 +334,10 @@ final class Collations
      * the statement end: a DELETE with a WHERE would delete every row. By their bytes fewer texts are the same one,
      * never more, and failure() tells that the answers of the connection are not to be trusted.
      *
+     * What the statement writes from then on is not in the order of the collation. SQLite commits it when it ends,
+     * unless a transaction is open, so the comparator opens one, and Engine undoes it. In a transaction of the
+     * translator for one statement, the translator asks for failure() before the COMMIT.
+     *
      * @return \Closure(string, string): int
      */
     private static function exact(string $family, \PDO $pdo): \Closure
@@ -357,6 +361,11 @@ final class Collations
                 if ($pdo !== null) {
                     self::$failed ??= new \WeakMap();
                     self::$failed[$pdo] ??= $error;
+                    try {
+                        $pdo->exec('BEGIN');
+                    } catch (\PDOException) {
+                        // There is one already.
+                    }
                 }
 
                 return strcmp($a, $b);
