@@ -72,7 +72,8 @@ final class Calls
             $name === 'MYSQL_ROUND_DOUBLE' => 'CAST(mysql_round_double(CAST(' . $arguments[0] . ' AS REAL), CAST(' . ($arguments[1] ?? '0') . ' AS INTEGER)) AS NUMERIC)',
             // Bytes, and not a text. An integer goes as a REAL: before PHP 8.4, a function gets it in 32 bits.
             ($name === 'ST_BUFFER' || $name === 'ST_SRID') && $count === 2 => 'CAST(' . $name . '(' . $arguments[0] . ', CASE TYPEOF(' . $arguments[1] . ") WHEN 'integer' THEN (" . $arguments[1] . ') * 1.0 ELSE ' . $arguments[1] . ' END) AS BLOB)',
-            str_starts_with($name, 'ST_') && preg_match('~(?:FROMTEXT|ASBINARY|ASWKB|BUFFER|EXTERIORRING)$~D', $name) === 1 => 'CAST(' . $name . '(' . implode(', ', $arguments) . ') AS BLOB)',
+            $name === 'ST_EXTERIORRING',
+            str_starts_with($name, 'ST_') && preg_match('~(?:FROMTEXT|ASBINARY|ASWKB)$~D', $name) === 1 => 'CAST(' . $name . '(' . implode(', ', $arguments) . ') AS BLOB)',
             // A number, which PDO would not give back whole before PHP 8.4.
             $name === 'ST_SRID' && $count === 1 => 'CAST(ST_SRID(' . $arguments[0] . ') AS INTEGER)',
             // The integer division of MySQL: see Expressions.

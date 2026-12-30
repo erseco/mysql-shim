@@ -382,6 +382,39 @@ final class GeometryTest extends TestCase
             'two tiny lines at a right angle, apart' => ['LINESTRING(0 0,1e-9 0)', 'LINESTRING(5e-10 5e-10,5e-10 2e-9)', 0],
             'two short lines at a right angle from one point, away from zero' => ['LINESTRING(1 1,1.000000001 1)', 'LINESTRING(1 1,1 1.000000001)', 1],
             'two short lines that cross at a right angle, away from zero' => ['LINESTRING(1 1,1.000000001 1)', 'LINESTRING(1.0000000005 0.999999999,1.0000000005 1.000000001)', 1],
+            'a line that ends on the corner of another, in line with one of its parts' => ['LINESTRING(2 1,3 1,3 3,2 0)', 'LINESTRING(3 4,3 3)', 1],
+            'the corner of a line on a part of another' => ['LINESTRING(3 4,1 3,3 1)', 'LINESTRING(4 0,2 2,3 0)', 1],
+            'a line of one place at the end of a line with a corner' => ['LINESTRING(4 2,1 2,3 1)', 'LINESTRING(3 1,3 1)', 1],
+            'two lines with parts on one line, apart' => ['LINESTRING(3 3,2 3,4 4)', 'LINESTRING(0 3,1 3,3 1)', 0],
+            'a line that starts at the corner of another and goes on straight' => ['LINESTRING(4 1,4 2,2 2,0 3)', 'LINESTRING(2 2,1 2)', 1],
+            'a line of one place at the start of another' => ['LINESTRING(3 1,1 2)', 'LINESTRING(3 1,3 1)', 1],
+            'a line of one place at the end of another' => ['LINESTRING(0 3,1 1)', 'LINESTRING(1 1,1 1)', 1],
+            'a line whose first point is there twice, and which ends in the middle of another' => ['LINESTRING(4 0,4 0,1 2)', 'LINESTRING(1 1,1 3)', 1],
+            'the corner of a line two last bits from the corner of a triangle' => ['LINESTRING(0 1,0.99999999999999978 1.9999999999999996,1 3)', 'POLYGON((1.0000000000000002 2,1 0,3 2,1.0000000000000002 2))', 0],
+            'a line as long as two last bits, beside the end of another' => ['LINESTRING(1 3,1.0000000000000002 2.9999999999999996)', 'LINESTRING(3 2,1.0000000000000002 3)', 0],
+            'two upright lines that stop a last bit from each other' => ['LINESTRING(3 2,3 2.0000000000000004,3 4)', 'LINESTRING(3 1,3 1.9999999999999998,0 2)', 0],
+            'a line that starts a last bit from the corner of another' => ['LINESTRING(1.0000000000000002 1,2 0)', 'LINESTRING(4 4,1 3,0.99999999999999989 1,3 0)', 1],
+            'a line that starts a last bit from the end of another' => ['LINESTRING(2 3,0 0)', 'LINESTRING(4 4,2.0000000000000004 3)', 1], // MariaDB: 0
+            'the corner of a line a last bit over the corner of another' => ['LINESTRING(4 2,3 1,4 3)', 'LINESTRING(0 2,2 1,3 1.0000000000000004,2 4)', 1], // MariaDB: 0
+            'a line that ends a last bit from the corner of a triangle' => ['POLYGON((1.0000000000000002 2,1 1,3 2,1.0000000000000002 2))', 'LINESTRING(1 4,0.99999999999999989 2)', 1], // MariaDB: 0
+            'two lines that stop last bits from the corner of a triangle' => ['MULTILINESTRING((0 2,0.99999999999999978 3.0000000000000013),(1.0000000000000002 3,1 4))', 'POLYGON((0.99999999999999978 3,2 0,3 1,0.99999999999999978 3))', 0],
+            'a line as long as two last bits at the end of another' => ['LINESTRING(3 3,2 2)', 'LINESTRING(2 1.9999999999999996,2 2)', 1],
+            'the corner of a line a last bit from the corner of a triangle' => ['POLYGON((2 2,1 2,1 4,2 2))', 'LINESTRING(2 1,3 0,2.0000000000000004 2,3 2)', 1], // MariaDB: 0
+            'a line that starts last bits under the corner of another' => ['LINESTRING(4 3,0 4,1 1.0000000000000002,0 0)', 'LINESTRING(1 0.99999999999999978,2 2)', 1], // MariaDB: 0
+            'two triangles with corners last bits apart' => ['POLYGON((2.9999999999999991 2,1 2,3 0,2.9999999999999991 2))', 'POLYGON((3 2.0000000000000004,2 2,2 4,3 2.0000000000000004))', 1],
+            'a line as long as two last bits, next to a corner of a polygon that has no area' => ['LINESTRING(1 1.0000000000000004,1 1)', 'POLYGON((1.5 1,2 1,1 1,1.5 1))', 0], // MariaDB: 1
+            'a line as long as a last bit, and a line of one place' => ['LINESTRING(1.0000000000000002 4,1 4)', 'LINESTRING(1 4,1 4)', 1],
+            'the corner of a line two last bits under the corner where a triangle starts' => ['POLYGON((1 1,2 4,2 3,1 1))', 'LINESTRING(2 1,1 0.99999999999999956,0 3)', 0],
+            'a line in a small hole that ends two last bits from its corner' => ['POLYGON((-9 -9,14 -9,14 14,-9 14,-9 -9),(1 2,2 1,1 1,1 2))', 'LINESTRING(1.375 1.5,1.0000000000000004 2)', 1],
+            'a line in a small hole that ends two last bits over its corner' => ['POLYGON((-9 -9,14 -9,14 14,-9 14,-9 -9),(3.5 1.5,3 1.5,3 1,3.5 1,3.5 1.5))', 'LINESTRING(3.375 1.125,3.5 1.0000000000000004)', 0], // MariaDB: 1
+            'the corner of a line in a small hole, last bits from its corner' => ['POLYGON((-9 14,14 14,14 -9,-9 -9,-9 14),(1.5000000000000007 0,1 0.5,1 0,1.5000000000000007 0))', 'LINESTRING(1.125 0.125,1.5 4.4408920985006262e-16,1.375 0.125)', 1],
+            'in a billionth: a line and two lines that do not reach it' => ['LINESTRING(2.0000000000000001e-9 0,0 1.0000000000000001e-9)', 'MULTILINESTRING((3.0000000000000004e-9 1.9999996e-9,2.0000000000000001e-9 3.0000000000000004e-9),(2.0000000000000001e-9 2.0000000000000001e-9,2.0000000000000001e-9 4.0000000000000002e-9,3.0000003000000005e-9 0,4.0000007999999997e-9 4.0000000000000002e-9))', 0],
+            'in a billionth: a line that turns back, across another' => ['MULTILINESTRING((3.9999992e-9 1.0000000000000001e-9,4.0000000000000002e-9 1.0000000000000001e-9,2.0000002000000002e-9 1.0000000000000001e-9))', 'LINESTRING(1.9999998000000001e-9 4.0000000000000002e-9,2.0000000000000001e-9 3.0000000000000004e-9,3.0000000000000004e-9 0,0 0)', 1],
+            'in a billionth: two lines with corners, apart' => ['LINESTRING(0 2.0000002000000002e-9,0 1.0000000000000001e-9,2.0000000000000001e-9 1.0000000000000001e-9,2.0000000000000001e-9 4.0000000000000002e-9)', 'LINESTRING(1.0000000000000001e-9 4.0000000000000002e-9,4.0000000000000002e-9 4.0000000000000002e-9,4.0000004000000004e-9 1.0000000000000001e-9,4.0000000000000002e-9 0)', 0], // MariaDB: 1
+            'in a billionth: a triangle and a line in a collection, apart' => ['POLYGON((4.0000000000000002e-9 2.0000000000000001e-9,3.0000000000000004e-9 4.0000000000000002e-9,4.0000000000000002e-9 4.0000000000000002e-9,4.0000000000000002e-9 2.0000000000000001e-9))', 'GEOMETRYCOLLECTION(MULTILINESTRING((2.0000000000000001e-9 2.0000000000000001e-9,0 2.0000000000000001e-9,2.0000000000000001e-9 0,3.0000000000000004e-9 2.0000000000000001e-9)))', 0],
+            'in a billionth: a point beside a line whose first point is there twice' => ['POINT(3.0000000000000004e-9 4.0000000000000002e-9)', 'LINESTRING(4.0000000000000002e-9 0,4.0000000000000002e-9 0,1.0000000000000001e-9 2.0000000000000001e-9)', 1], // MariaDB: 0
+            'in a billionth: an upright line, and a line with a side across it' => ['MULTILINESTRING((2.0000000000000001e-9 1.0000000000000001e-9,2.0000000000000001e-9 0))', 'MULTILINESTRING((3.0000000000000004e-9 1.0000000000000001e-9,3.9999988000000007e-9 0,3.0000006000000002e-9 0,1.0000000000000001e-9 4.0000000000000002e-9))', 1], // MariaDB: 0
+            'in a billionth: two lines with corners that cross' => ['MULTILINESTRING((0 3.0000000000000004e-9,1.0000000000000001e-9 0,0 2.0000000000000001e-9,4.0000000000000002e-9 2.9999997000000007e-9))', 'LINESTRING(4.0000000000000002e-9 1.0000000000000001e-9,4.0000000000000002e-9 0,2.0000000000000001e-9 2.0000000000000001e-9,2.0000000000000001e-9 3.0000009000000003e-9)', 1],
         ];
         foreach ($pairs as $name => $pair) {
             yield $name . ', direct' => [...$pair, true];
@@ -551,6 +584,7 @@ final class GeometryTest extends TestCase
                 "ST_SRID(ST_SRID(ST_GeomFromText('POINT(1 2)'), '4326.9'))" => 4326, // MariaDB: error 1582 42000
                 "ST_SRID(ST_SRID(ST_GeomFromText('POINT(1 2)'), '-0.9'))" => 0, // MariaDB: error 1582 42000
                 "ST_SRID(ST_SRID(ST_GeomFromText('POINT(1 2)'), 4.326e3))" => 4326, // MariaDB: error 1582 42000
+                'ST_SRID(ST_SRID(ST_GeomFromText(\'POINT(1 2)\'), \'abc\\n5\'))' => 0, // MariaDB: error 1582 42000
             ]],
             'no reference system for nothing' => [[
                 'ST_SRID(NULL, 4326)' => null, // MariaDB: error 1582 42000
