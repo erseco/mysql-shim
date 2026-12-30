@@ -399,19 +399,38 @@ final class Engine
      *
      * The collations of MySQL take for one text what NOCASE and BINARY take for two, such as "José" and "jose", or
      * "a" and "a ". So the rows that a unique or primary key would refuse are looked for first, without the index.
-     * Each table is then written again in a transaction of its own, and one that fails stays as it was. As any
-     * statement that changes a table, this ends the transaction that is open.
+     * Each table is then written again in a transaction of its own, and one that fails stays as it was.
      *
      * @return list<string> The tables that changed.
      *
      * @throws QueryException With number 1062, the table, the key and the two texts, when two rows would be one for
-     *                        a key. No table has changed then.
+     *                        a key, and with number 1192 inside a transaction. No table has changed then.
      */
     public function migrateCollations(bool $mysql = true): array
     {
+        $this->refuseAfterABrokenCollation();
+        try {
+            // SQLite knows of every transaction. Before PHP 8.4, PDO only knows of the ones that it began.
+            $this->pdo->exec('BEGIN');
+            $this->pdo->exec('COMMIT');
+        } catch (\PDOException $e) {
+            throw new QueryException('migrateCollations() does not run inside a transaction: commit it or roll it back first. No table has changed.', 'HY000', 1192, $e);
+        }
+        try {
+            return $this->migrateTables($this->translator(), $mysql);
+        } catch (\PDOException $e) {
+            throw QueryException::from($e);
+        }
+    }
+
+    /** @return list<string> The tables that changed. */
+    private function migrateTables(\WP_MySQL_On_SQLite $translator, bool $mysql): array
+    {
+        // Not query(), which opens a transaction for a statement when autocommit is off.
+        $rows = static fn (string $sql): array => $translator->query($sql)->fetchAll(\PDO::FETCH_NUM);
         $tables = $collations = $keys = [];
         $columns = 'SELECT TABLE_NAME, COLUMN_NAME, COLLATION_NAME FROM information_schema.columns WHERE TABLE_SCHEMA = DATABASE() AND COLLATION_NAME IS NOT NULL ORDER BY TABLE_NAME';
-        foreach ($this->query($columns)->rows as [$table, $column, $collation]) {
+        foreach ($rows($columns) as [$table, $column, $collation]) {
             $collations[$table] ??= Collations::columns($this->pdo, $table);
             $wanted = Collations::column($mysql, $collation);
             if (isset($collations[$table][$column]) && ' COLLATE ' . $collations[$table][$column] !== $wanted) {
@@ -420,7 +439,7 @@ final class Engine
         }
         // The collations of the release never take for one text what the ones of MySQL take for two.
         $unique = 'SELECT TABLE_NAME, INDEX_NAME, COLUMN_NAME FROM information_schema.statistics WHERE TABLE_SCHEMA = DATABASE() AND NON_UNIQUE = 0 ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX';
-        foreach ($mysql ? $this->query($unique)->rows : [] as [$table, $key, $column]) {
+        foreach ($mysql ? $rows($unique) : [] as [$table, $key, $column]) {
             $keys[$table][$key][] = $column;
         }
         foreach ($tables as $table => $changed) {

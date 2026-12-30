@@ -364,7 +364,6 @@ final class MysqlCollationsTest extends TestCase
         $engine->query("CREATE TABLE people (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(40) COLLATE utf8mb4_unicode_ci NOT NULL, CONSTRAINT not_jose CHECK (name <> 'jose'))");
         $engine->query("INSERT INTO people (name) VALUES ('José'), ('x')");
         $definition = $engine->pdo()->query("SELECT sql FROM sqlite_master WHERE name = 'people'")->fetchColumn();
-        $engine->query('START TRANSACTION');
         $engine->query("INSERT INTO a_first VALUES (1, 'kept')");
 
         try {
@@ -377,8 +376,9 @@ final class MysqlCollationsTest extends TestCase
         self::assertSame($definition, $engine->pdo()->query("SELECT sql FROM sqlite_master WHERE name = 'people'")->fetchColumn());
         self::assertSame([[1, 'José'], [2, 'x']], self::rows($engine, 'SELECT * FROM people'));
         self::assertSame(['name' => 'mysql_unicode_ci'], Collations::columns($engine->pdo(), 'a_first'));
-        // As any statement that changes a table, it ended the transaction.
+        // Its own transaction is over, and SQLite checks the foreign keys again.
         self::assertFalse($engine->inTransaction());
+        self::assertSame('1', (string) $engine->pdo()->query('PRAGMA foreign_keys')->fetchColumn());
         self::assertSame([[1, 'kept']], self::rows($engine, 'SELECT * FROM a_first'));
         // Nothing is left of the way the tables were being written.
         $engine->query('CREATE TABLE later (name VARCHAR(9) COLLATE utf8mb4_unicode_ci)');
@@ -387,6 +387,97 @@ final class MysqlCollationsTest extends TestCase
         $engine->query('DELETE FROM people WHERE id = 1');
         self::assertSame(['later', 'people'], $engine->migrateCollations());
         self::assertSame(['name' => 'mysql_unicode_ci'], Collations::columns($engine->pdo(), 'people'));
+    }
+
+    /** @return iterable<string, array{bool, \Closure(Engine): mixed, \Closure(Engine): mixed}> */
+    public static function transactions(): iterable
+    {
+        $ways = [
+            'START TRANSACTION' => [
+                static fn (Engine $engine) => $engine->query('START TRANSACTION'),
+                static fn (Engine $engine) => $engine->query('ROLLBACK'),
+            ],
+            'autocommit off' => [
+                static fn (Engine $engine) => [$engine->query('SET autocommit = 0'), $engine->query('DELETE FROM people WHERE id = 9')],
+                static fn (Engine $engine) => [$engine->query('ROLLBACK'), $engine->query('SET autocommit = 1')],
+            ],
+            'beginTransaction() of PDO' => [
+                static fn (Engine $engine) => $engine->pdo()->beginTransaction(),
+                static fn (Engine $engine) => $engine->pdo()->rollBack(),
+            ],
+            'BEGIN in SQLite' => [
+                static fn (Engine $engine) => $engine->pdo()->exec('BEGIN'),
+                static fn (Engine $engine) => $engine->pdo()->exec('ROLLBACK'),
+            ],
+            'SAVEPOINT in SQLite' => [
+                static fn (Engine $engine) => $engine->pdo()->exec('SAVEPOINT mine'),
+                static fn (Engine $engine) => $engine->pdo()->exec('ROLLBACK TO mine; RELEASE mine'),
+            ],
+        ];
+        foreach (self::paths() as $path => [$passthrough]) {
+            foreach ($ways as $name => [$begin, $rollBack]) {
+                yield $name . ', ' . $path => [$passthrough, $begin, $rollBack];
+            }
+        }
+    }
+
+    /**
+     * Each table is written again in a transaction of its own, so there is no way to do it inside another one, and
+     * ending the one of the application is not for this call to do.
+     *
+     * @param \Closure(Engine): mixed $begin
+     * @param \Closure(Engine): mixed $rollBack
+     */
+    #[DataProvider('transactions')]
+    public function testMigratingDoesNotStartInsideATransaction(bool $passthrough, \Closure $begin, \Closure $rollBack): void
+    {
+        $engine = $this->open($passthrough, false);
+        $engine->query(self::PEOPLE);
+        $engine->query("INSERT INTO people (name) VALUES ('José')");
+
+        foreach ([true, false] as $mysql) {
+            $kind = $mysql ? self::RELEASE : self::MYSQL;
+            $begin($engine);
+            // Not through the engine: before PHP 8.4 the translator does not know of a transaction of the PDO either.
+            $engine->pdo()->exec("INSERT INTO people (name) VALUES ('open')");
+            try {
+                $engine->migrateCollations($mysql);
+                self::fail('It ran inside a transaction.');
+            } catch (QueryException $e) {
+                self::assertSame(
+                    ['migrateCollations() does not run inside a transaction: commit it or roll it back first. No table has changed.', 1192, 'HY000'],
+                    [$e->getMessage(), $e->errno, $e->sqlState],
+                );
+            }
+            self::assertSame($kind, Collations::columns($engine->pdo(), 'people'));
+            // The transaction is the one that was open, with what it had written and not committed.
+            self::assertSame(2, (int) $engine->pdo()->query('SELECT COUNT(*) FROM people')->fetchColumn());
+            $rollBack($engine);
+            self::assertSame([[1]], self::rows($engine, 'SELECT COUNT(*) FROM people'));
+            self::assertFalse($engine->inTransaction());
+
+            self::assertSame(['people'], $engine->migrateCollations($mysql));
+            self::assertSame($mysql ? self::MYSQL : self::RELEASE, Collations::columns($engine->pdo(), 'people'));
+        }
+    }
+
+    /** With autocommit off, a transaction starts with the next statement: the call is not one, and leaves none open. */
+    #[DataProvider('paths')]
+    public function testMigratingWithAutocommitOffLeavesNoTransactionOpen(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, false);
+        $engine->query(self::PEOPLE);
+        $engine->query('SET autocommit = 0');
+        $engine->query("INSERT INTO people (name) VALUES ('José')");
+        $engine->query('COMMIT');
+
+        self::assertSame(['people'], $engine->migrateCollations());
+        self::assertFalse($engine->inTransaction());
+        self::assertSame([], $engine->migrateCollations());
+        self::assertFalse($engine->inTransaction());
+        // Nothing is waiting for a COMMIT: another connection sees the table.
+        self::assertSame(self::MYSQL, Collations::columns($this->open($passthrough, false)->pdo(), 'people'));
+        self::assertSame([[1, 'José']], self::rows($this->open($passthrough, false), "SELECT id, name FROM people WHERE name = 'jose'"));
     }
 
     /** SQLite without the library, and release 0.3.0, do not have the collation: they say so and answer nothing. */

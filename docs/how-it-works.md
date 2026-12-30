@@ -98,8 +98,10 @@ way back for a file that such a program has to open.
 - Then each table is written again in a transaction of its own, with its rows, its indexes and its next
   `AUTO_INCREMENT` id. A table that cannot be written again stays as it was and the call throws; the tables
   before it stay migrated, and calling again goes on with the rest.
-- As any statement that changes a table, it ends the transaction that is open. The file keeps the pages of the
-  old tables until a `VACUUM`.
+- It does not run inside a transaction, whoever opened it: the engine, with `START TRANSACTION` or with
+  `autocommit` off, or the application through `$engine->pdo()`. It then throws a `QueryException` with number
+  1192, no table has changed, and the transaction is still open.
+- The file keeps the pages of the old tables until a `VACUUM`.
 
 The keys are in `src/collations`, 75 KB for the five collations. They are the same in every PHP: which texts are
 one does not depend on what its mbstring knows of the letters. The comparators do call three functions of mbstring,
