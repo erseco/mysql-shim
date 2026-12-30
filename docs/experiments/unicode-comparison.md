@@ -115,7 +115,7 @@ and `spanish = 'pena'` twice.
 
 These counts, and every time in this document, were taken with the library and the 29 scenarios of pull request
 [#58](https://github.com/erseco/mysql-sqlite-bridge/pull/58), at commit `5c315ce`. This branch also has the
-scenarios of #66 and #67, and there the same command reads 806 statements, of which 79 differ with S0. The
+scenarios of #66 and #67, and there the same command reads 926 statements, of which 79 differ with S0. The
 strategies fix the same statements, 0, 59, 66 and 68. S2 leaves 13 and 11 unlike and makes 5 unlike, and not 11, 9
 and 8, because of one scenario, "the database is the same after it is opened again": #66 refuses its row that is
 too long, as the servers do, so three of its ids already differ with S0.
