@@ -227,6 +227,7 @@ final class CollationsTest extends TestCase
     {
         [$release, $mysql] = [mysql_shim_test_pdo(), mysql_shim_test_pdo()];
         Collations::register($release);
+        Collations::give($release);
         Collations::register($mysql, true);
         // Another one that asks does not make the first one forget.
         Collations::register($other = mysql_shim_test_pdo(), true);
@@ -316,11 +317,56 @@ final class CollationsTest extends TestCase
         self::assertSame(' COLLATE mysql_unicode_ci', Collations::writing(null, static fn (): string => $column($mysql, 'utf8mb4_unicode_ci')));
     }
 
-    /** With or without the option, because any file may have a column with one of them. */
-    public function testTheCollationsOfTheColumnsAreInEveryConnection(): void
+    /** Few files have a column with one of them: a connection without the option has them when SQLite asks for one. */
+    public function testTheCollationsOfTheColumnsAreGivenWhenSqliteAsksForOne(): void
     {
-        $pdo = mysql_shim_test_pdo();
-        Collations::register($pdo);
+        $asked = static function (\PDO $pdo, string $name): string {
+            try {
+                $pdo->query("SELECT 'é ' = 'E' COLLATE $name");
+            } catch (\PDOException $e) {
+                return $e->getMessage();
+            }
+
+            return '';
+        };
+        $known = [];
+        Collations::register($pdo = mysql_shim_test_pdo());
+        self::assertFalse(Collations::areGiven($pdo));
+        $error = $asked($pdo, 'mysql_general_ci');
+        self::assertStringEndsWith('no such collation sequence: mysql_general_ci', $error);
+        self::assertTrue(Collations::learn($pdo, $error, $known));
+        self::assertTrue(Collations::areGiven($pdo));
+        // The five of them, and there is no other one.
+        self::assertSame(['', '', '', '', ''], array_map(static fn (string $family): string => $asked($pdo, 'mysql_' . $family), ['unicode_ci', 'unicode_520_ci', 'general_ci', 'spanish_ci', '0900_ai_ci']));
+        self::assertFalse(Collations::learn($pdo, $error, $known));
+        self::assertTrue(Collations::give($pdo));
+
+        // The ones of a table, for a statement that cannot start again.
+        $file = (string) tempnam(sys_get_temp_dir(), 'shim');
+        try {
+            Collations::register($pdo = new \PDO('sqlite:' . $file));
+            $pdo->exec('CREATE TABLE a (x TEXT COLLATE NOCASE)');
+            $known = [];
+            Collations::learnAll($pdo, $known);
+            self::assertFalse(Collations::areGiven($pdo));
+            Collations::give($other = new \PDO('sqlite:' . $file));
+            $other->exec('CREATE TABLE b (x TEXT COLLATE mysql_0900_ai_ci)');
+            self::assertFalse(Collations::areGiven($pdo));
+            Collations::learnAll($pdo, $known);
+            self::assertTrue(Collations::areGiven($pdo));
+        } finally {
+            unlink($file);
+        }
+
+        // The option gives them at once, and to its connection.
+        Collations::register($pdo = mysql_shim_test_pdo(), true);
+        self::assertTrue(Collations::areGiven($pdo));
+        self::assertFalse(Collations::areGiven(mysql_shim_test_pdo()));
+    }
+
+    public function testTheCollationsOfTheColumns(): void
+    {
+        Collations::give($pdo = mysql_shim_test_pdo());
 
         self::assertSame([1, 1, 0, 1, 0, 1, 0], $pdo->query(
             "SELECT 'Straße ' = 'STRASSE' COLLATE mysql_unicode_ci, 'Straße' = 'strasse' COLLATE mysql_unicode_520_ci, 'Straße' = 'strasse' COLLATE mysql_general_ci,"

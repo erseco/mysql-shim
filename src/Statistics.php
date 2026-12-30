@@ -63,6 +63,8 @@ final class Statistics
         // An error when there is a transaction, of the application or of whoever has the PDO.
         $pdo->exec('BEGIN');
         try {
+            // An index may be in the order of one.
+            Collations::give($pdo);
             $pdo->exec('PRAGMA analysis_limit = 400');
             $pdo->exec('ANALYZE main');
             $write = $pdo->prepare('UPDATE sqlite_stat1 SET stat = ? WHERE rowid = ?');

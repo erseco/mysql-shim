@@ -69,7 +69,10 @@ final class Collations
     /** While a table is written again: what its text columns get, whatever the connection asked. */
     private static ?bool $forced = null;
 
-    /** Whether this PHP has what the comparators of collations/ call. */
+    /** @var \WeakMap<\PDO, true>|null The connections that have the comparators of collations/: see give(). */
+    private static ?\WeakMap $given = null;
+
+    /** Whether this PHP has what they call. */
     private static ?bool $usable = null;
 
     /**
@@ -95,9 +98,8 @@ final class Collations
      */
     public static function register(\PDO $pdo, bool $mysql = false): void
     {
-        $usable = self::$usable ??= array_filter(self::NEEDED, function_exists(...)) === self::NEEDED;
         if ($mysql) {
-            if (!$usable) {
+            if (!self::give($pdo)) {
                 throw new QueryException('The collations of MySQL need the mbstring extension of PHP', 'HY000', 2019);
             }
             // Now, when it harms nothing to fail. A comparator asks nothing of the disk afterwards.
@@ -110,11 +112,33 @@ final class Collations
         }
         // The one that this library writes.
         self::define($pdo, 'mysql_fold', static fn (string $a, string $b): int => strcmp((string) Accents::fold($a), (string) Accents::fold($b)));
-        // The ones of the columns. Every connection has them, because any file may have such a column. A PHP that
-        // cannot run them does not, and SQLite says that it does not know the collation.
-        foreach ($usable ? self::FAMILIES : [] as $family) {
-            self::define($pdo, 'mysql_' . $family, self::exact($family));
+    }
+
+    /**
+     * Gives a connection the comparators of the "mysql_" collations of the columns, once. Any file may have such a
+     * column, and few have one. So a connection without the option gets them when SQLite asks for one, which it does
+     * before it runs the statement: see learn(). What it runs without them compares with none.
+     *
+     * @return bool False for a PHP that cannot run them. SQLite then says that it does not know the collation.
+     */
+    public static function give(\PDO $pdo): bool
+    {
+        self::$usable ??= array_filter(self::NEEDED, function_exists(...)) === self::NEEDED;
+        if (self::$usable && !self::areGiven($pdo)) {
+            self::$given ??= new \WeakMap();
+            self::$given[$pdo] = true;
+            foreach (self::FAMILIES as $family) {
+                self::define($pdo, 'mysql_' . $family, self::exact($family));
+            }
         }
+
+        return self::$usable;
+    }
+
+    /** Whether a statement of this connection may compare with one of them. */
+    public static function areGiven(\PDO $pdo): bool
+    {
+        return isset(self::$given[$pdo]);
     }
 
     /**
@@ -383,10 +407,13 @@ final class Collations
     public static function learn(\PDO $pdo, string $error, array &$known): bool
     {
         // An error may also have a text of the user inside.
-        if (preg_match('~no such collation sequence: (' . self::NAME . ')$~Di', $error, $missing) !== 1 || isset($known[strtolower($missing[1])])) {
+        if (preg_match('~no such collation sequence: (' . self::NAME . '|mysql_\w+_ci)$~Di', $error, $missing) !== 1 || isset($known[strtolower($missing[1])])) {
             return false;
         }
         $known[$name = strtolower($missing[1])] = true;
+        if (str_starts_with($name, 'mysql_')) {
+            return self::give($pdo);
+        }
         self::define($pdo, $name, self::comparison($name, isset(self::$asked[$pdo])));
 
         return true;
@@ -401,6 +428,9 @@ final class Collations
     {
         $tables = $pdo->query("SELECT sql FROM sqlite_master WHERE type = 'table' UNION ALL SELECT sql FROM sqlite_temp_master WHERE type = 'table'");
         while (($sql = $tables->fetchColumn()) !== false) {
+            if (str_contains($sql, ' COLLATE mysql_')) {
+                self::give($pdo);
+            }
             if (preg_match('~\bCOLLATE\b\s*[`"\']?' . self::NAME . '\b~i', $sql) === 1) {
                 self::learnNames($pdo, SqlScanner::scan($sql), $known);
             }

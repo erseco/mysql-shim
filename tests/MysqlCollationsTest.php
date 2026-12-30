@@ -194,6 +194,146 @@ final class MysqlCollationsTest extends TestCase
         self::assertSame(['name' => 'NOCASE', 'extra' => 'BINARY'], Collations::columns($release->pdo(), 'copy2'));
     }
 
+    /** The PDO of an engine, without taking it: Engine::pdo() gives the comparators, for what the application runs there. */
+    private static function connection(Engine $engine): \PDO
+    {
+        return (new \ReflectionProperty(Engine::class, 'pdo'))->getValue($engine);
+    }
+
+    /** What an application pays for the option without using it is nothing: SQLite never asks for a comparator. */
+    #[DataProvider('paths')]
+    public function testAConnectionToAFileWithoutSuchTablesNeverHasTheComparators(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, false);
+        $engine->query(self::PEOPLE);
+        foreach ([
+            "INSERT INTO people (name, code, n) VALUES ('José', 'a', 1), ('ana', 'b', 2)", "UPDATE people SET n = 3 WHERE name = 'ANA'", "SELECT id FROM people WHERE name IN ('jose', 'ana') ORDER BY name",
+            'SELECT COUNT(DISTINCT name) FROM people GROUP BY code', "SELECT id FROM people WHERE name COLLATE utf8mb4_unicode_ci = 'jose'", 'ALTER TABLE people ADD COLUMN extra VARCHAR(9) COLLATE utf8mb4_unicode_ci',
+            'CREATE TABLE copy LIKE people', 'RENAME TABLE copy TO moved', 'OPTIMIZE TABLE people', 'CHECK TABLE people', "DELETE FROM people WHERE name = 'ana'",
+        ] as $sql) {
+            $engine->query($sql);
+            self::assertFalse(Collations::areGiven(self::connection($engine)), $sql);
+        }
+        foreach ($engine->cursor('SELECT name FROM people ORDER BY name') as $row) {
+            self::assertSame(['José'], $row);
+        }
+        self::assertFalse(Collations::areGiven(self::connection($engine)));
+
+        self::assertTrue(Collations::areGiven($engine->pdo()));
+        $mysql = $this->open($passthrough, true);
+        self::assertTrue(Collations::areGiven(self::connection($mysql)));
+    }
+
+    /** @return iterable<string, array{bool, string}> */
+    public static function statements(): iterable
+    {
+        foreach (self::paths() as $path => [$passthrough]) {
+            foreach ([
+                "SELECT id FROM t WHERE u = 'JOSE' ORDER BY id", 'SELECT id, u FROM t ORDER BY u, id', 'SELECT COUNT(*) FROM t', 'SELECT u, COUNT(*) FROM t GROUP BY u ORDER BY 2, 1', 'SHOW CREATE TABLE t',
+                'SHOW TABLE STATUS', "SELECT TABLE_NAME, TABLE_ROWS FROM information_schema.tables WHERE TABLE_SCHEMA = 'app' ORDER BY 1", 'SELECT t.id, kid.id FROM t JOIN kid USING (u)', 'SELECT u FROM t UNION SELECT u FROM kid',
+                "WITH s AS (SELECT u FROM t) SELECT COUNT(*) FROM s WHERE u = 'jose'", "UPDATE t SET b = 'q' WHERE b = 'a'", 'DELETE FROM kid ORDER BY u LIMIT 1',
+                "INSERT INTO t (u, b, n) VALUES ('nuevo', 'x', 5)", "INSERT INTO t (u, b, n) VALUES ('ANA', 'x', 5)", "INSERT IGNORE INTO t (u, b, n) VALUES ('ANA', 'x', 5), ('b', 'b', 6)",
+                "REPLACE INTO t (u, b, n) VALUES ('ANA', 'x', 5)", "INSERT INTO t (u, n) VALUES ('ANA', 5) ON DUPLICATE KEY UPDATE n = 50", 'INSERT INTO t (u, n) SELECT CONCAT(u, id), n FROM t',
+                "UPDATE t SET n = 9 WHERE u = 'jose'", "UPDATE t SET u = 'otro' WHERE id = 1", 'UPDATE t SET u = CONCAT(u, id)', 'UPDATE t JOIN kid ON kid.u = t.u SET t.n = 7', "DELETE FROM t WHERE u = 'zzz'",
+                'DELETE t FROM t JOIN kid ON kid.u = t.u', 'DELETE FROM t',
+                // What compares is in another table: a cascade to an index, a parent key, a trigger, and a subquery.
+                'DELETE FROM numbers WHERE id = 1', "INSERT INTO child VALUES (9, 'JOSE')", "INSERT INTO child VALUES (9, 'nobody')", "UPDATE parent SET u = 'Rosé' WHERE u = 'jose'", "DELETE FROM parent WHERE u = 'jose'",
+                'UPDATE plain SET n = 5', "DELETE FROM plain WHERE id IN (SELECT n FROM t WHERE u = 'jose')",
+                'ALTER TABLE t ADD COLUMN x INT NOT NULL', 'ALTER TABLE t MODIFY n BIGINT', 'ALTER TABLE t DROP COLUMN n', 'ALTER TABLE t ADD KEY n_ix (n), ADD COLUMN y VARCHAR(5) COLLATE utf8mb4_unicode_ci', 'ALTER TABLE t DROP KEY u_ux',
+                'ALTER TABLE t RENAME COLUMN u TO v', 'ALTER TABLE t RENAME TO t9', 'ALTER TABLE lone ADD COLUMN x INT', 'ALTER TABLE lone ADD UNIQUE KEY u_ux (u)', 'ALTER TABLE lone MODIFY u VARCHAR(2) COLLATE utf8mb4_unicode_ci',
+                'ALTER TABLE lone ADD CONSTRAINT f FOREIGN KEY (u) REFERENCES parent (u)', 'ALTER TABLE child DROP FOREIGN KEY named',
+                'CREATE INDEX n_ix ON t (n)', 'CREATE UNIQUE INDEX u_ux ON lone (u)', 'DROP INDEX u_ux ON t', 'RENAME TABLE lone TO away, t TO t9', 'RENAME TABLE parent TO elders',
+                'CREATE TABLE c LIKE t', 'CREATE TABLE c SELECT * FROM t', 'CREATE TABLE c (u VARCHAR(30) COLLATE utf8mb4_unicode_ci PRIMARY KEY) SELECT DISTINCT u FROM t', "CREATE TEMPORARY TABLE c SELECT u FROM t WHERE u = 'jose'",
+                'TRUNCATE TABLE t', 'DROP TABLE t', 'DROP TABLE child, parent', 'OPTIMIZE TABLE t', 'OPTIMIZE TABLE plain, t', 'CHECK TABLE t', 'REPAIR TABLE t', 'ANALYZE TABLE t', 'ANALYZE TABLE plain, t',
+                'migrate to the release', 'migrate to MySQL', 'cursor',
+            ] as $sql) {
+                yield $sql . ', ' . $path => [$passthrough, $sql];
+            }
+        }
+    }
+
+    /**
+     * SQLite asks for a comparator when it reads a statement, and the engine runs it again: a connection without the
+     * option answers and leaves the file as one that has had them from the beginning, in a transaction too.
+     */
+    #[DataProvider('statements')]
+    public function testAStatementThatAsksForTheComparatorsIsTheSameAsWithThem(bool $passthrough, string $sql): void
+    {
+        $text = 'VARCHAR(30) COLLATE utf8mb4_unicode_ci';
+        $engine = $this->open(true, true);
+        foreach ([
+            "CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, u $text, b VARCHAR(30) COLLATE utf8mb4_bin, n INT, UNIQUE KEY u_ux (u))", "CREATE TABLE lone (id INT PRIMARY KEY, u $text)",
+            'CREATE TABLE numbers (id INT PRIMARY KEY)', "CREATE TABLE kid (id INT PRIMARY KEY, number INT, u $text, KEY u_ix (u), CONSTRAINT counted FOREIGN KEY (number) REFERENCES numbers (id) ON DELETE CASCADE)",
+            "CREATE TABLE parent (u $text PRIMARY KEY)", "CREATE TABLE child (id INT PRIMARY KEY, u $text, CONSTRAINT named FOREIGN KEY (u) REFERENCES parent (u) ON DELETE CASCADE ON UPDATE CASCADE)",
+            'CREATE TABLE plain (id INT PRIMARY KEY, n INT)', "INSERT INTO t (u, b, n) VALUES ('José', 'a', 1), ('ana', 'b ', 2), ('x', 'c', 3)", "INSERT INTO lone VALUES (1, 'José'), (2, 'ana')",
+            'INSERT INTO numbers VALUES (1), (2)', "INSERT INTO kid VALUES (1, 1, 'JOSE'), (2, 1, 'y'), (3, 2, 'z')", "INSERT INTO parent VALUES ('José'), ('ana')", "INSERT INTO child VALUES (1, 'jose'), (2, 'ANA')", 'INSERT INTO plain VALUES (1, 1), (2, 2)',
+        ] as $statement) {
+            $engine->query($statement);
+        }
+        $engine->pdo()->exec("CREATE TRIGGER touched AFTER UPDATE ON plain BEGIN UPDATE t SET n = 0 WHERE u = 'JOSE'; END");
+        unset($engine);
+        gc_collect_cycles();
+        $template = file_get_contents($this->file);
+
+        foreach ([false, true] as $transaction) {
+            $seen = [];
+            foreach ([false, true] as $before) {
+                file_put_contents($this->file, $template);
+                $engine = $this->open($passthrough, false);
+                if ($before) {
+                    $engine->pdo();
+                }
+                self::assertSame($before, Collations::areGiven(self::connection($engine)));
+                if ($transaction && !str_starts_with($sql, 'migrate')) {
+                    $engine->query('START TRANSACTION');
+                    $engine->query('INSERT INTO numbers VALUES (7)');
+                }
+                try {
+                    $answer = match ($sql) {
+                        'migrate to the release' => $engine->migrateCollations(false),
+                        'migrate to MySQL' => $engine->migrateCollations(),
+                        'cursor' => iterator_to_array($engine->cursor("SELECT id FROM t WHERE u <> 'JOSE' ORDER BY u")),
+                        default => ($result = $engine->query($sql)) ? [$result->columns, $result->rows, $result->affectedRows, $result->insertId] : null,
+                    };
+                } catch (QueryException $e) {
+                    $answer = [preg_replace('~_tmp_(\w+?)_[0-9a-f]{13}~', '_tmp_$1', $e->getMessage()), $e->errno];
+                }
+                $inside = $engine->inTransaction();
+                $engine->query('COMMIT');
+                unset($engine);
+                $other = $this->open(true, true);
+                $objects = array_map(static fn (array $object): array => [$object[1], preg_replace('~DEFAULT CURRENT.*~', '', (string) $object[3])], self::schema($other->pdo()));
+                $rows = [];
+                foreach (array_column(self::rows($other, 'SHOW TABLES'), 0) as $table) {
+                    $rows[$table] = $other->pdo()->query('SELECT * FROM `' . $table . '` NOT INDEXED ORDER BY rowid')->fetchAll(\PDO::FETCH_NUM);
+                }
+                $seen[] = [$answer, $inside, $objects, $rows, $other->pdo()->query('PRAGMA integrity_check')->fetchAll(\PDO::FETCH_COLUMN), $other->pdo()->query('PRAGMA foreign_key_check')->fetchAll(\PDO::FETCH_NUM)];
+                unset($other);
+            }
+            self::assertSame($seen[1], $seen[0], $transaction ? 'in a transaction' : 'alone');
+            self::assertSame(['ok'], $seen[0][4]);
+        }
+    }
+
+    /** SQLite takes a new comparator while another statement is open. */
+    #[DataProvider('paths')]
+    public function testTheComparatorsAreGivenWhileACursorIsOpen(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, true);
+        $engine->query(self::PEOPLE);
+        $engine->query("INSERT INTO people (name) VALUES ('José'), ('ana'), ('eva')");
+        $engine = $this->open($passthrough, false);
+        $cursor = $engine->cursor('SELECT id FROM people ORDER BY id');
+        self::assertSame([1], $cursor->fetch());
+        $given = Collations::areGiven(self::connection($engine));
+
+        self::assertSame(1, $engine->query("UPDATE people SET n = 5 WHERE name = 'JOSE'")->affectedRows);
+        // The translator reads and runs a cursor in one call, so all of them are learned before it.
+        self::assertSame([!$passthrough, true], [$given, Collations::areGiven(self::connection($engine))]);
+        self::assertSame([[2], [3]], iterator_to_array($cursor));
+        self::assertSame([[1]], self::rows($engine, "SELECT id FROM people WHERE name = 'jose' AND n = 5"));
+    }
+
     /** @return iterable<string, array{bool, string}> */
     public static function tablesThatTellNothing(): iterable
     {
