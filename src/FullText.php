@@ -51,6 +51,8 @@ final class FullText
 
     /** FTS_MAX_NESTED_EXP of InnoDB, which counts every group of a search and not how deep they are. */
     private const GROUPS = 32;
+    /** A relevance of zero, as put() packs it. */
+    private const NONE = "\0\0\0\0\0\0\0\0";
     /** MAX_PROXIMITY_ITEM of InnoDB: the words of a phrase that the index has. */
     private const PHRASE = 128;
 
@@ -171,7 +173,12 @@ final class FullText
             // These bytes are the end of a row and the start of the next one.
         }
 
-        return $at === false ? self::rankOf($found, $text) : unpack('e', $ranks, $at + 16)[1];
+        if ($at === false) {
+            return self::rankOf($found, $text);
+        }
+
+        // Most rows of a table have none of the words: their number is not unpacked.
+        return substr_compare($ranks, self::NONE, $at + 16, 8) === 0 ? 0.0 : unpack('e', $ranks, $at + 16)[1];
     }
 
     /**
@@ -209,7 +216,14 @@ final class FullText
                 $rows[$pattern][strlen($hashes) >> 4] = $times;
             }
             if ($found === []) {
-                self::put($ranks, hash('xxh128', $text, true), 0.0);
+                // What put() does, without a call for each row of the table.
+                $hash = hash('xxh128', $text, true);
+                $start = ord($hash[0]) << 4 | ord($hash[1]) >> 4;
+                if (isset($ranks[$start])) {
+                    $ranks[$start] .= $hash . self::NONE;
+                } else {
+                    $ranks[$start] = $hash . self::NONE;
+                }
             } else {
                 $hashes .= hash('xxh128', $text, true);
             }

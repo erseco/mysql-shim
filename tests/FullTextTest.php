@@ -607,10 +607,22 @@ final class FullTextTest extends TestCase
         $engine->pdo()->exec("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 9000) INSERT INTO ft SELECT i, CASE i % 3 WHEN 0 THEN 'apple' ELSE 'pear' END, 'w' || i FROM n");
         $cursor = $engine->cursor("SELECT id, MATCH (title, body) AGAINST ('apple') FROM ft WHERE MATCH (title, body) AGAINST ('apple') <> 0");
         self::assertSame([3, 0.22764469683170319], $cursor->fetch());
-        $ranks = current((new \ReflectionProperty(FullText::class, 'found'))->getValue()[$engine->pdo()])['ranks'];
+        $found = (new \ReflectionProperty(FullText::class, 'found'))->getValue();
+        $searches = $found[$engine->pdo()];
+        $ranks = current($searches)['ranks'];
         self::assertSame(24 * 9000, strlen(implode($ranks)));
         self::assertLessThanOrEqual(4096, count($ranks));
-        self::assertCount(2999, iterator_to_array($cursor));
+        $misplaced = 0;
+        foreach ($ranks as $start => $rows) {
+            foreach (str_split($rows, 24) as $row) {
+                $misplaced += (int) ($start !== (ord($row[0]) << 4 | ord($row[1]) >> 4));
+            }
+        }
+        self::assertSame(0, $misplaced);
+        // The relevance of the other rows is the one that was kept: ranked again, a row would have none without the weights.
+        $searches[key($searches)]['weights'] = ['apple' => 0.0];
+        $found[$engine->pdo()] = $searches;
+        self::assertSame(array_fill(0, 2999, 0.22764469683170319), array_column(iterator_to_array($cursor), 1));
     }
 
     public function testAPhraseTakesTheWordsThatInnodbTakes(): void
