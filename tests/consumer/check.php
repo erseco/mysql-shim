@@ -40,6 +40,8 @@ $same([['1', 'Hello']], $rows($engine, 'SELECT * FROM example'), 'the example');
 // More data than the PHP memory limit in run.sh. A cursor must consume each row once.
 if (($argv[3] ?? '') === 'no-dev-no-scripts') {
     $text = str_repeat('x', 1024);
+    // Which does not fit the VARCHAR(255) of the example.
+    $engine->query('ALTER TABLE example MODIFY title TEXT NOT NULL');
     $engine->pdo()->prepare('WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < 32768) INSERT INTO example (title) SELECT ? FROM n')->execute([$text]);
     $last = 1;
     foreach ($engine->cursor('SELECT id, title FROM example WHERE id > 1 ORDER BY id') as [$id, $title]) {
