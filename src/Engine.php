@@ -151,6 +151,26 @@ final class Engine
             return $this->answer($sql);
         } catch (\PDOException $e) {
             throw QueryException::from($e);
+        } finally {
+            // Whatever the statement answered, when it is the one that found out.
+            $this->refuseAfterABrokenCollation();
+        }
+    }
+
+    /**
+     * A comparator of this connection could not read its table of keys, and compares by the bytes from then on: see
+     * Collations::exact(). The statement that found it out may have missed rows, and SQLite has told nothing. Its
+     * transaction is undone if it is still open, and the connection runs no more statements.
+     *
+     * @throws QueryException
+     */
+    private function refuseAfterABrokenCollation(): void
+    {
+        $failure = Collations::failure($this->pdo);
+        if ($failure !== null) {
+            $this->endLostTransaction();
+
+            throw new QueryException('A collation of MySQL could not be loaded, so this connection runs no more statements: ' . $failure->getMessage(), 'HY000', 2019, $failure);
         }
     }
 
@@ -178,11 +198,14 @@ final class Engine
             return $this->answer($sql, true);
         } catch (\PDOException $error) {
             throw QueryException::from($error);
+        } finally {
+            $this->refuseAfterABrokenCollation();
         }
     }
 
     private function answer(string $sql, bool $stream = false): Result|Cursor
     {
+        $this->refuseAfterABrokenCollation();
         $this->ids->start();
         $sql = self::withoutVersion($sql);
         // SQLite substitutes NULL for an unbound marker, even in a DELETE.
@@ -503,7 +526,7 @@ final class Engine
             try {
                 $statement->execute();
 
-                return Result::read($statement, $doubles, $names, true);
+                return Result::read($statement, $doubles, $names, true, $this->refuseAfterABrokenCollation(...));
             } catch (\PDOException $error) {
                 throw QueryException::from($error);
             }
@@ -630,7 +653,7 @@ final class Engine
         }
 
         if ($statement->columnCount() > 0) {
-            return Result::read($statement, $doubles, [], $stream);
+            return Result::read($statement, $doubles, [], $stream, $this->refuseAfterABrokenCollation(...));
         }
 
         $rows = $statement->rowCount();

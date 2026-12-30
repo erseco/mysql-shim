@@ -96,5 +96,21 @@ way back for a file that such a program has to open.
 - As any statement that changes a table, it ends the transaction that is open. The file keeps the pages of the
   old tables until a `VACUUM`.
 
-The keys are in `src/collations`, 75 KB for the five collations, and one is read when a connection first compares
-two different texts with it. They are the same in every PHP: they do not come from mbstring.
+The keys are in `src/collations`, 75 KB for the five collations. They are the same in every PHP: which texts are
+one does not depend on what its mbstring knows of the letters. The comparators do call three functions of mbstring,
+`mb_str_split()`, `mb_ord()` and `mb_chr()`, to read the files.
+
+A comparator that cannot answer must not be asked: SQLite has no way to hear that it failed, and PDO takes every
+two texts for the same one from then on, so a `DELETE` with a `WHERE` would delete every row.
+
+- A connection with the option reads the five files when it opens, and `Engine::open()` throws a `QueryException`
+  with number 2019 when one cannot be read or a function is missing. After that it asks nothing of the disk: the
+  files may change or go away under a process that is running.
+- A connection without the option reads nothing when it opens, and a file when it first compares two different
+  texts of a column that needs it. If the file cannot be read then, the comparator compares by the bytes from that
+  moment, which takes fewer texts for the same one and never more, the statement ends with a `QueryException`
+  with number 2019, and the connection runs no other statement. If a transaction is open, it is rolled back; a
+  statement that was not in one may have missed rows that only differ in case or accents, and what it did is
+  written.
+- A PHP without one of the three functions has no comparators, and SQLite answers
+  `no such collation sequence: mysql_unicode_ci` to whatever would need one.

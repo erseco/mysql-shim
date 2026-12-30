@@ -39,6 +39,9 @@ final class Collations
         . '|latin1_(?:danish|german1|german2|spanish|swedish)_(?:nopad_)?ci|(?:latin2|cp1250)_(?:croatian_(?:nopad_)?ci|czech_cs)|latin2_hungarian_(?:nopad_)?ci'
         . '|latin5_turkish_(?:nopad_)?ci|latin7_estonian_cs|cp1250_polish_(?:nopad_)?ci|cp1251_(?:bulgarian|ukrainian)_(?:nopad_)?ci|cp1257_lithuanian_(?:nopad_)?ci)';
 
+    /** What the comparators of collations/ call that a PHP may not have. */
+    private const NEEDED = ['mb_str_split', 'mb_ord', 'mb_chr'];
+
     /** The collations of MySQL that have a table of keys in collations/, and the family that each one is there. */
     private const FAMILIES = [
         'utf8mb4_unicode_ci' => 'unicode_ci', 'utf8mb4_unicode_520_ci' => 'unicode_520_ci', 'utf8mb4_general_ci' => 'general_ci',
@@ -66,7 +69,19 @@ final class Collations
     /** While a table is written again: what its text columns get, whatever the connection asked. */
     private static ?bool $forced = null;
 
-    /** @var array<string, array{array<string, string>, bool, string|null, bool}> The table of each family, read once. */
+    /** @var \WeakMap<\PDO, \Throwable>|null Why a comparator of a connection could not read its table: see failure(). */
+    private static ?\WeakMap $failed = null;
+
+    /** Whether this PHP has what the comparators of collations/ call. */
+    private static ?bool $usable = null;
+
+    /**
+     * @var array<string, array{base: string|null, classes: string, pad: bool, astral: string|null, hangul: bool}> The
+     *                                                                         file of each family, read once.
+     */
+    private static array $files = [];
+
+    /** @var array<string, array{array<string, string>, bool, string|null, bool}> The table of each family, made once. */
     private static array $tables = [];
 
     /**
@@ -78,22 +93,40 @@ final class Collations
     /**
      * @param bool $mysql Whether the tables that this connection creates get the collations of MySQL: see mysql().
      *                    A collation that a statement names is then the one of MySQL too: see comparison().
+     *
+     * @throws QueryException When the connection asks for the collations of MySQL and they cannot compare.
      */
     public static function register(\PDO $pdo, bool $mysql = false): void
     {
-        foreach (self::COMMON as $name) {
-            self::define($pdo, $name, self::comparison($name, $mysql));
-        }
-        // The one that this library writes.
-        self::define($pdo, 'mysql_fold', static fn (string $a, string $b): int => strcmp((string) Accents::fold($a), (string) Accents::fold($b)));
-        // The ones of the columns. Every connection has them, because any file may have such a column.
-        foreach (self::FAMILIES as $family) {
-            self::define($pdo, 'mysql_' . $family, self::exact($family));
-        }
+        $usable = self::$usable ??= array_filter(self::NEEDED, function_exists(...)) === self::NEEDED;
         if ($mysql) {
+            if (!$usable) {
+                throw new QueryException('The collations of MySQL need the mbstring extension of PHP', 'HY000', 2019);
+            }
+            // Now, when it harms nothing to fail. A comparator asks nothing of the disk afterwards.
+            array_map(self::file(...), self::FAMILIES);
             self::$asked ??= new \WeakMap();
             self::$asked[$pdo] = true;
         }
+        foreach (self::COMMON as $name) {
+            self::define($pdo, $name, self::comparison($name, $mysql ? $pdo : null));
+        }
+        // The one that this library writes.
+        self::define($pdo, 'mysql_fold', static fn (string $a, string $b): int => strcmp((string) Accents::fold($a), (string) Accents::fold($b)));
+        // The ones of the columns. Every connection has them, because any file may have such a column. A PHP that
+        // cannot run them does not, and SQLite says that it does not know the collation.
+        foreach ($usable ? self::FAMILIES : [] as $family) {
+            self::define($pdo, 'mysql_' . $family, self::exact($family, $pdo));
+        }
+    }
+
+    /**
+     * Why a comparator of this connection compares by the bytes, if one does: it could not read its table of keys.
+     * What the connection answers from then on may miss rows, so Engine answers no more statements.
+     */
+    public static function failure(\PDO $pdo): ?\Throwable
+    {
+        return self::$failed === null ? null : self::$failed[$pdo] ?? null;
     }
 
     /**
@@ -233,7 +266,7 @@ final class Collations
     private static function table(string $family): array
     {
         if (!isset(self::$tables[$family])) {
-            $table = require __DIR__ . '/collations/' . $family . '.php';
+            $table = self::file($family);
             $keys = $table['base'] === null ? [] : self::table($table['base'])[0];
             foreach (json_decode($table['classes'], true, flags: JSON_THROW_ON_ERROR) as $key => $characters) {
                 foreach (mb_str_split($characters, 1, 'UTF-8') as $character) {
@@ -246,18 +279,70 @@ final class Collations
         return self::$tables[$family];
     }
 
-    /** @return \Closure(string, string): int The comparison of a "mysql_" collation. It reads the table at the first two texts. */
-    private static function exact(string $family): \Closure
+    /**
+     * What collations/ has for a family, and for the one it starts from. It is read once: nothing is asked of the
+     * disk again, so a file that goes away under a process that has read it changes nothing.
+     *
+     * @return array{base: string|null, classes: string, pad: bool, astral: string|null, hangul: bool}
+     *
+     * @throws QueryException With the number that the client of MySQL has for a character set that it cannot read.
+     */
+    private static function file(string $family): array
+    {
+        if (!isset(self::$files[$family])) {
+            $path = __DIR__ . '/collations/' . $family . '.php';
+            try {
+                // A file that is not there is a warning, which an application may turn into an exception of its own.
+                $table = @include $path;
+            } catch (\Throwable $error) {
+                $table = $error;
+            }
+            if (!is_array($table) || !is_string($table['classes'] ?? null)) {
+                throw new QueryException("Can't initialize the collation mysql_" . $family . ' (path: ' . $path . ')', 'HY000', 2019, $table instanceof \Throwable ? $table : null);
+            }
+            if ($table['base'] !== null) {
+                self::file($table['base']);
+            }
+            self::$files[$family] = $table;
+        }
+
+        return self::$files[$family];
+    }
+
+    /**
+     * The comparison of a "mysql_" collation. It makes the table at the first two texts.
+     *
+     * It never throws. PDO answers that two texts are the same one for every comparison after an exception, and lets
+     * the statement end: a DELETE with a WHERE would delete every row. By their bytes fewer texts are the same one,
+     * never more, and failure() tells that the answers of the connection are not to be trusted.
+     *
+     * @return \Closure(string, string): int
+     */
+    private static function exact(string $family, \PDO $pdo): \Closure
     {
         $key = null;
+        // The connection keeps the comparator: it must not keep the connection.
+        $connection = \WeakReference::create($pdo);
 
-        return static function (string $a, string $b) use ($family, &$key): int {
+        return static function (string $a, string $b) use ($family, $connection, &$key): int {
             if ($a === $b) {
                 return 0;
             }
-            $key ??= self::remembered(self::keyOf($family));
+            try {
+                $key ??= self::remembered(self::keyOf($family));
 
-            return strcmp($key($a), $key($b));
+                return strcmp($key($a), $key($b));
+            } catch (\Throwable $error) {
+                // Not once more: within a statement two texts cannot be the same one and then two.
+                $key = static fn (string $text): string => $text;
+                $pdo = $connection->get();
+                if ($pdo !== null) {
+                    self::$failed ??= new \WeakMap();
+                    self::$failed[$pdo] ??= $error;
+                }
+
+                return strcmp($a, $b);
+            }
         };
     }
 
@@ -300,7 +385,7 @@ final class Collations
             return false;
         }
         $known[$name = strtolower($missing[1])] = true;
-        self::define($pdo, $name, self::comparison($name, isset(self::$asked[$pdo])));
+        self::define($pdo, $name, self::comparison($name, isset(self::$asked[$pdo]) ? $pdo : null));
 
         return true;
     }
@@ -354,15 +439,17 @@ final class Collations
      * depends on them, and a connection that asked for the collations of MySQL can have them as MySQL does: the keys
      * of collations/, and a "_bin" one without the spaces at the end.
      *
+     * @param \PDO|null $mysql The connection, when it asked for the collations of MySQL.
+     *
      * @return callable(string, string): int
      */
-    private static function comparison(string $name, bool $mysql = false): callable
+    private static function comparison(string $name, ?\PDO $mysql = null): callable
     {
-        if ($mysql && isset(self::FAMILIES[$name])) {
-            return self::exact(self::FAMILIES[$name]);
+        if ($mysql !== null && isset(self::FAMILIES[$name])) {
+            return self::exact(self::FAMILIES[$name], $mysql);
         }
         if (str_ends_with($name, '_bin')) {
-            return $mysql && self::pads($name) ? static fn (string $a, string $b): int => strcmp(rtrim($a, ' '), rtrim($b, ' ')) : strcmp(...);
+            return $mysql !== null && self::pads($name) ? static fn (string $a, string $b): int => strcmp(rtrim($a, ' '), rtrim($b, ' ')) : strcmp(...);
         }
         [$letters, $case, $accents] = self::$named[$name] ??= self::named($name);
         $key = self::remembered(static fn (string $text): string => self::key($text, $letters));
