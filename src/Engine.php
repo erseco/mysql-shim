@@ -459,6 +459,9 @@ final class Engine
 
     public function pdo(): \PDO
     {
+        // What the application runs there does not come through run(), which gives them when they are asked for.
+        Collations::give($this->pdo);
+
         return $this->pdo;
     }
 
@@ -488,6 +491,7 @@ final class Engine
             throw new QueryException('migrateCollations() does not run inside a transaction: commit it or roll it back first. No table has changed.', 'HY000', 1192, $e);
         }
         $this->writing = true;
+        Collations::give($this->pdo);
         try {
             return $this->migrateTables($this->translator(), $mysql);
         } catch (\PDOException $e) {
@@ -632,7 +636,7 @@ final class Engine
             }
         }
         // A statement may also name a collation.
-        if ($kind !== PassthroughPolicy::SELECT && ($this->schema->comparesInPhp() || ($kind !== PassthroughPolicy::INSERT && stripos($scan->skeleton, 'COLLATE') !== false))) {
+        if ($kind !== PassthroughPolicy::SELECT && (Collations::areGiven($this->pdo) || ($kind !== PassthroughPolicy::INSERT && stripos($scan->skeleton, 'COLLATE') !== false))) {
             $statement = $this->guarded($sqlite);
         } else {
             $statement = $this->pdo->query($sqlite);
@@ -756,7 +760,7 @@ final class Engine
         ++$this->stats['translated'];
         $this->writing = $verb !== 'SELECT';
         try {
-            if (in_array($verb, ['CHECK', 'OPTIMIZE', 'REPAIR'], true) || (SchemaChanges::handles($verb) && preg_match('~\bRENAME\b~i', $skeleton) === 1)) {
+            if (in_array($verb, ['ANALYZE', 'CHECK', 'OPTIMIZE', 'REPAIR'], true) || (SchemaChanges::handles($verb) && preg_match('~\bRENAME\b~i', $skeleton) === 1)) {
                 // The first ones give the error as a row. With RENAME, half of it may be done when a table needs a collation.
                 Collations::learnAll($this->pdo, $this->collations);
             }
