@@ -1,0 +1,21 @@
+{
+  "source": "https://nominatim.openstreetmap.org/search?q=<address>&format=json",
+  "captured_utc": "2026-12-29T21:21:53Z",
+  "note": "Captured once from the public Nominatim service and reduced to the first result's fields that the Mapping module reads (lat, lon) plus its name. Data © OpenStreetMap contributors, ODbL. Served by the test harness instead of the live service; any other address gets an empty list.",
+  "addresses": {
+    "Santa Cruz de Tenerife": [
+      {
+        "lat": "28.4671780",
+        "lon": "-16.2507843",
+        "display_name": "Santa Cruz de Tenerife, Islas Canarias, España"
+      }
+    ],
+    "Reykjavik": [
+      {
+        "lat": "64.1459810",
+        "lon": "-21.9422367",
+        "display_name": "Reykjavíkurborg, Höfuðborgarsvæðið, Ísland"
+      }
+    ]
+  }
+}

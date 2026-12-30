@@ -1,0 +1,769 @@
+{
+ "arm": "final2",
+ "bridgeSha256": "dbbece221373bb02949966aa84434eca7e765a58eba564f8db1c281298488b3a",
+ "browsers": {
+  "chromium": {
+   "hostSuites": {
+    "mysql": {
+     "as before": 5
+    },
+    "moodle45": {
+     "as before": 2
+    },
+    "sqlite-control": {
+     "as before": 3
+    }
+   },
+   "coreFlows": {
+    "browser": "chromium 161.0.8219.4",
+    "stages": 16,
+    "byStatus": {
+     "pass": 16
+    },
+    "byOutcome": {
+     "as before": 16
+    },
+    "sqlErrors": 0,
+    "changed": []
+   },
+   "plugins": {
+    "browser": "chromium 161.0.8219.4",
+    "plugins": 33,
+    "byVerdict": {
+     "external-service dependency": 10,
+     "verified pass": 19,
+     "baseline failure": 2,
+     "unverified": 2
+    },
+    "verdictsAsOnB0": 33,
+    "verdictsChanged": [],
+    "stages": 254,
+    "stagesByOutcome": {
+     "as before": 254
+    },
+    "stagesChanged": [],
+    "sqlErrors": 0,
+    "verdicts": {
+     "external-service dependency": [
+      "qtype_coderunner",
+      "qtype_stack",
+      "mod_vpl",
+      "tool_objectfs",
+      "logstore_xapi",
+      "mod_zoom",
+      "mod_jitsi",
+      "mod_turnitintooltwo",
+      "local_o365",
+      "qtype_aitext"
+     ],
+     "verified pass": [
+      "theme_moove",
+      "block_xp",
+      "mod_customcert",
+      "theme_boost_union",
+      "mod_questionnaire",
+      "mod_attendance",
+      "block_configurable_reports",
+      "local_staticpage",
+      "tool_trigger",
+      "theme_trema",
+      "filter_filtercodes",
+      "enrol_attributes",
+      "report_coursesize",
+      "mod_checklist",
+      "block_completion_progress",
+      "mod_surveypro",
+      "mod_moodleoverflow",
+      "qtype_formulas",
+      "mod_coursecertificate"
+     ],
+     "baseline failure": [
+      "auth_saml2",
+      "auth_oidc"
+     ],
+     "unverified": [
+      "local_codechecker",
+      "mod_choicegroup"
+     ]
+    },
+    "notRun": []
+   },
+   "together": {
+    "set": [
+     "report_coursesize 2025121009",
+     "tool_trigger 2026120800",
+     "block_xp 2026100302",
+     "mod_customcert 2026100510",
+     "mod_questionnaire 2026113103",
+     "mod_checklist 2026092500",
+     "mod_moodleoverflow 2026122900",
+     "block_completion_progress 2026101200"
+    ],
+    "stages": 35,
+    "byStatus": {
+     "pass": 33,
+     "n/a": 2
+    },
+    "sqlErrors": 0,
+    "notPassing": [
+     {
+      "stage": "block_xp list",
+      "status": "n/a",
+      "why": "a block has no list of its own; the course page is its list"
+     },
+     {
+      "stage": "block_completion_progress list",
+      "status": "n/a",
+      "why": "a block has no list of its own; the course page is its list"
+     }
+    ],
+    "b0": "this check is new: it was not run on B0"
+   },
+   "togetherInOnePage": {
+    "final2": {
+     "byStatus": {
+      "pass": 26,
+      "n/a": 2
+     },
+     "phpOfTheHostRestarted": [
+      {
+       "stage": "mod_moodleoverflow operate",
+       "afterRequests": 479,
+       "why": "No file descriptors available"
+      }
+     ],
+     "notPassing": []
+    },
+    "b0": {
+     "byStatus": {
+      "pass": 26,
+      "n/a": 2
+     },
+     "phpOfTheHostRestarted": [
+      {
+       "stage": "mod_moodleoverflow operate",
+       "afterRequests": 479,
+       "why": "No file descriptors available"
+      }
+     ],
+     "notPassing": []
+    }
+   }
+  },
+  "firefox": {
+   "hostSuites": {
+    "mysql": {
+     "as before": 5
+    },
+    "moodle45": {
+     "as before": 2
+    },
+    "sqlite-control": {
+     "as before": 3
+    }
+   },
+   "coreFlows": {
+    "browser": "firefox 162.0.1",
+    "stages": 16,
+    "byStatus": {
+     "pass": 16
+    },
+    "byOutcome": {
+     "as before": 16
+    },
+    "sqlErrors": 0,
+    "changed": []
+   },
+   "plugins": {
+    "browser": "firefox 162.0.1",
+    "plugins": 14,
+    "byVerdict": {
+     "external-service dependency": 3,
+     "verified pass": 11
+    },
+    "verdictsAsOnB0": 14,
+    "verdictsChanged": [],
+    "stages": 112,
+    "stagesByOutcome": {
+     "as before": 112
+    },
+    "stagesChanged": [],
+    "sqlErrors": 0,
+    "verdicts": {
+     "external-service dependency": [
+      "qtype_coderunner",
+      "qtype_stack",
+      "mod_vpl"
+     ],
+     "verified pass": [
+      "theme_moove",
+      "block_xp",
+      "mod_customcert",
+      "block_configurable_reports",
+      "report_coursesize",
+      "mod_checklist",
+      "block_completion_progress",
+      "mod_surveypro",
+      "mod_moodleoverflow",
+      "qtype_formulas",
+      "mod_coursecertificate"
+     ]
+    },
+    "notRun": [
+     {
+      "plugin": "theme_boost_union",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "tool_objectfs",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "mod_questionnaire",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "mod_attendance",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "auth_saml2",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "logstore_xapi",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "local_codechecker",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "mod_zoom",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "local_staticpage",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "tool_trigger",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "auth_oidc",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "mod_jitsi",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "theme_trema",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "mod_turnitintooltwo",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "filter_filtercodes",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "mod_choicegroup",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "local_o365",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "qtype_aitext",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "enrol_attributes",
+      "why": "breadth is Chromium only; not in the depth list"
+     }
+    ]
+   },
+   "together": {
+    "set": [
+     "report_coursesize 2025121009",
+     "tool_trigger 2026120800",
+     "block_xp 2026100302",
+     "mod_customcert 2026100510",
+     "mod_questionnaire 2026113103",
+     "mod_checklist 2026092500",
+     "mod_moodleoverflow 2026122900",
+     "block_completion_progress 2026101200"
+    ],
+    "stages": 35,
+    "byStatus": {
+     "pass": 33,
+     "n/a": 2
+    },
+    "sqlErrors": 0,
+    "notPassing": [
+     {
+      "stage": "block_xp list",
+      "status": "n/a",
+      "why": "a block has no list of its own; the course page is its list"
+     },
+     {
+      "stage": "block_completion_progress list",
+      "status": "n/a",
+      "why": "a block has no list of its own; the course page is its list"
+     }
+    ],
+    "b0": "this check is new: it was not run on B0"
+   },
+   "togetherInOnePage": {
+    "final2": {
+     "byStatus": {
+      "pass": 25,
+      "n/a": 2,
+      "fail": 1
+     },
+     "phpOfTheHostRestarted": [
+      {
+       "stage": "mod_checklist update",
+       "afterRequests": 1501,
+       "why": "No file descriptors available"
+      }
+     ],
+     "notPassing": [
+      "mod_checklist update"
+     ]
+    },
+    "b0": {
+     "byStatus": {
+      "pass": 26,
+      "n/a": 2
+     },
+     "phpOfTheHostRestarted": [
+      {
+       "stage": "mod_moodleoverflow operate",
+       "afterRequests": 1684,
+       "why": "No file descriptors available"
+      }
+     ],
+     "notPassing": []
+    }
+   }
+  },
+  "webkit": {
+   "hostSuites": {
+    "mysql": {
+     "as before": 5
+    },
+    "moodle45": {
+     "as before": 2
+    },
+    "sqlite-control": {
+     "as before": 3
+    }
+   },
+   "coreFlows": {
+    "browser": "webkit 27.2",
+    "stages": 16,
+    "byStatus": {
+     "pass": 16
+    },
+    "byOutcome": {
+     "as before": 16
+    },
+    "sqlErrors": 0,
+    "changed": []
+   },
+   "plugins": {
+    "browser": "webkit 27.2",
+    "plugins": 14,
+    "byVerdict": {
+     "external-service dependency": 3,
+     "verified pass": 11
+    },
+    "verdictsAsOnB0": 14,
+    "verdictsChanged": [],
+    "stages": 112,
+    "stagesByOutcome": {
+     "as before": 112
+    },
+    "stagesChanged": [],
+    "sqlErrors": 0,
+    "verdicts": {
+     "external-service dependency": [
+      "qtype_coderunner",
+      "qtype_stack",
+      "mod_vpl"
+     ],
+     "verified pass": [
+      "theme_moove",
+      "block_xp",
+      "mod_customcert",
+      "block_configurable_reports",
+      "report_coursesize",
+      "mod_checklist",
+      "block_completion_progress",
+      "mod_surveypro",
+      "mod_moodleoverflow",
+      "qtype_formulas",
+      "mod_coursecertificate"
+     ]
+    },
+    "notRun": [
+     {
+      "plugin": "theme_boost_union",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "tool_objectfs",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "mod_questionnaire",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "mod_attendance",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "auth_saml2",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "logstore_xapi",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "local_codechecker",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "mod_zoom",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "local_staticpage",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "tool_trigger",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "auth_oidc",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "mod_jitsi",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "theme_trema",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "mod_turnitintooltwo",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "filter_filtercodes",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "mod_choicegroup",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "local_o365",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "qtype_aitext",
+      "why": "breadth is Chromium only; not in the depth list"
+     },
+     {
+      "plugin": "enrol_attributes",
+      "why": "breadth is Chromium only; not in the depth list"
+     }
+    ]
+   },
+   "together": {
+    "set": [
+     "report_coursesize 2025121009",
+     "tool_trigger 2026120800",
+     "block_xp 2026100302",
+     "mod_customcert 2026100510",
+     "mod_questionnaire 2026113103",
+     "mod_checklist 2026092500",
+     "mod_moodleoverflow 2026122900",
+     "block_completion_progress 2026101200"
+    ],
+    "stages": 35,
+    "byStatus": {
+     "pass": 33,
+     "n/a": 2
+    },
+    "sqlErrors": 0,
+    "notPassing": [
+     {
+      "stage": "block_xp list",
+      "status": "n/a",
+      "why": "a block has no list of its own; the course page is its list"
+     },
+     {
+      "stage": "block_completion_progress list",
+      "status": "n/a",
+      "why": "a block has no list of its own; the course page is its list"
+     }
+    ],
+    "b0": "this check is new: it was not run on B0"
+   },
+   "togetherInOnePage": {
+    "final2": {
+     "byStatus": {
+      "pass": 26,
+      "n/a": 2
+     },
+     "phpOfTheHostRestarted": [
+      {
+       "stage": "mod_moodleoverflow operate",
+       "afterRequests": 504,
+       "why": "No file descriptors available"
+      }
+     ],
+     "notPassing": []
+    },
+    "b0": {
+     "byStatus": {
+      "pass": 26,
+      "n/a": 2
+     },
+     "phpOfTheHostRestarted": [
+      {
+       "stage": "mod_moodleoverflow operate",
+       "afterRequests": 489,
+       "why": "No file descriptors available"
+      }
+     ],
+     "notPassing": []
+    }
+   }
+  }
+ },
+ "phpunit": {
+  "dml": {
+   "tests": 127,
+   "passed": 123,
+   "byOutcome": {
+    "as before": 127
+   },
+   "notPassing": [
+    "test_sql_equal: failed",
+    "test_concurent_transactions: errored",
+    "test_session_locks: errored",
+    "test_get_server_info_dbfamily_mysql: errored"
+   ],
+   "changed": []
+  },
+  "ddl": {
+   "tests": 45,
+   "passed": 44,
+   "byOutcome": {
+    "fixed": 1,
+    "as before": 44
+   },
+   "notPassing": [
+    "test_concurrent_temp_tables: errored"
+   ],
+   "changed": [
+    {
+     "test": "test_change_field_precision",
+     "b0": "failed",
+     "now": "passed",
+     "outcome": "fixed"
+    }
+   ]
+  }
+ },
+ "hostUnitAndLint": {
+  "unit": {
+   "tests": 1655,
+   "pass": 1655,
+   "fail": 0
+  },
+  "lintExit": 0,
+  "outcome": "as before"
+ },
+ "valuesByOutcome": {
+  "values of the core flows": {
+   "chromium": {
+    "values": 383,
+    "as before": 298,
+    "fixed": 85
+   },
+   "firefox": {
+    "values": 383,
+    "as before": 298,
+    "fixed": 85
+   },
+   "webkit": {
+    "values": 383,
+    "as before": 298,
+    "fixed": 85
+   }
+  },
+  "values of the plugins": {
+   "chromium": {
+    "values": 1545,
+    "as before": 1538,
+    "different": 7
+   },
+   "firefox": {
+    "values": 681,
+    "as before": 681
+   },
+   "webkit": {
+    "values": 681,
+    "as before": 681
+   }
+  }
+ },
+ "sqlCases": {
+  "statements": 68,
+  "asMySQL": {
+   "b0": 37,
+   "final": 56,
+   "coll": 64
+  },
+  "byOutcome": {
+   "as before": 49,
+   "fixed": 19
+  }
+ },
+ "pluginsNotInAnyRun": [
+  {
+   "plugin": "mod_bigbluebuttonbn",
+   "rank": 1,
+   "why": "no release declares Moodle 5.3 (newest declared: 3.9)"
+  },
+  {
+   "plugin": "mod_briefing",
+   "rank": 2,
+   "why": "the source is not the plugin's repository (no version.php at its root): its stars are another project's"
+  },
+  {
+   "plugin": "mod_hvp",
+   "rank": 7,
+   "why": "no release declares Moodle 5.3 (newest declared: 5.2)"
+  },
+  {
+   "plugin": "theme_bootstrap",
+   "rank": 10,
+   "why": "no release declares Moodle 5.3 (newest declared: 3.1)"
+  },
+  {
+   "plugin": "auth_userkey",
+   "rank": 14,
+   "why": "no release declares Moodle 5.3 (newest declared: 5.0)"
+  },
+  {
+   "plugin": "theme_snap",
+   "rank": 17,
+   "why": "no release declares Moodle 5.3 (newest declared: 5.1)"
+  },
+  {
+   "plugin": "plagiarism_turnitin",
+   "rank": 19,
+   "why": "no release declares Moodle 5.3 (newest declared: 5.2)"
+  },
+  {
+   "plugin": "auth_googleoauth2",
+   "rank": 21,
+   "why": "no release declares Moodle 5.3 (newest declared: 3.2)"
+  },
+  {
+   "plugin": "mod_certificate",
+   "rank": 24,
+   "why": "no release declares Moodle 5.3 (newest declared: 3.3)"
+  },
+  {
+   "plugin": "mod_scheduler",
+   "rank": 25,
+   "why": "no release declares Moodle 5.3 (newest declared: 5.2)"
+  },
+  {
+   "plugin": "report_customsql",
+   "rank": 26,
+   "why": "no release declares Moodle 5.3 (newest declared: 5.1)"
+  },
+  {
+   "plugin": "mod_tincanlaunch",
+   "rank": 29,
+   "why": "no release declares Moodle 5.3 (newest declared: 4.1)"
+  },
+  {
+   "plugin": "mod_studentquiz",
+   "rank": 32,
+   "why": "no release declares Moodle 5.3 (newest declared: 5.1)"
+  },
+  {
+   "plugin": "block_openai_chat",
+   "rank": 33,
+   "why": "no release declares Moodle 5.3 (newest declared: 5.2)"
+  },
+  {
+   "plugin": "webservice_restful",
+   "rank": 35,
+   "why": "no release declares Moodle 5.3 (newest declared: 4.5)"
+  },
+  {
+   "plugin": "theme_fordson",
+   "rank": 36,
+   "why": "no release declares Moodle 5.3 (newest declared: 3.9)"
+  },
+  {
+   "plugin": "quizaccess_safeexambrowser",
+   "rank": 38,
+   "why": "no release declares Moodle 5.3 (newest declared: 3.8)"
+  },
+  {
+   "plugin": "theme_boost_campus",
+   "rank": 39,
+   "why": "no release declares Moodle 5.3 (newest declared: 3.9)"
+  },
+  {
+   "plugin": "local_boostnavigation",
+   "rank": 41,
+   "why": "no release declares Moodle 5.3 (newest declared: 3.9)"
+  },
+  {
+   "plugin": "mod_offlinequiz",
+   "rank": 43,
+   "why": "no release declares Moodle 5.3 (newest declared: 5.2)"
+  },
+  {
+   "plugin": "auth_drupalservices",
+   "rank": 44,
+   "why": "no release declares Moodle 5.3 (newest declared: 2.8)"
+  },
+  {
+   "plugin": "mod_ouwiki",
+   "rank": 45,
+   "why": "no release declares Moodle 5.3 (newest declared: 4.4)"
+  },
+  {
+   "plugin": "tool_mfa",
+   "rank": 46,
+   "why": "no release declares Moodle 5.3 (newest declared: 4.2)"
+  },
+  {
+   "plugin": "mod_oublog",
+   "rank": 48,
+   "why": "no release declares Moodle 5.3 (newest declared: 4.4)"
+  }
+ ]
+}

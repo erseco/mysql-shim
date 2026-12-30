@@ -15,7 +15,7 @@ namespace MysqlSqliteBridge;
 final class Rewriter
 {
     /** A cheap test for the constructs that this class rewrites by itself. */
-    private const TRIGGER = '~18446744073709551615|\b(?:HIGH_PRIORITY|SQL_\w*(?:CACHE|RESULT))\b|\bGROUP_CONCAT\s*\(|\b(?:POSITION|EXTRACT)\s*\(|\bCOLLATE\b|\bESCAPE\b|\bAGAINST\b~i';
+    private const TRIGGER = '~18446744073709551615|\b(?:HIGH_PRIORITY|SQL_\w*(?:CACHE|RESULT))\b|\bGROUP_CONCAT\s*\(|\b(?:POSITION|EXTRACT)\s*\(|\bCOLLATE\b|\bESCAPE\b|\bAGAINST\s*\(~i';
 
     /** The statements that have expressions. Never a table definition: a schema must not depend on our functions. */
     private const STATEMENT = '~^\s*(?:\(|(SELECT|DELETE|WITH|(INSERT|REPLACE|UPDATE))\b)~i';
@@ -44,10 +44,21 @@ final class Rewriter
         '~\bBINARY\b~i', '~_bin\s+(?:NOT|LIKE|REGEXP|RLIKE)\b~i', '~\b(?:[xb]|_\w+)\s*\?~i', '~\b\d+\.?\d*[eE][+-]?\d~',
         '~\b(?:CAST|CONVERT|ROUND|FORMAT|LOWER|UPPER|LCASE|UCASE|JSON_EXTRACT|GREATEST|LEAST|FIELD|STRCMP)\s*\(~i', '~\b(?:DATE|TIME|TIMESTAMP)\s*\?~i',
         '~\bCOUNT\s*\(\s*DISTINCT\b[^()]*,~i',
+        // The time now as a word, which is a date like the call that gives one.
+        '~\b(?:(?:CURRENT|UTC)_(?:DATE|TIME)|LOCALTIME)~i',
     ];
 
     /** How many rows a query has: nothing uses its columns. */
     private const COUNTED = '~^\s*SELECT\s+COUNT\s*\(\s*\*\s*\)(?:\s+(?:AS\s+)?[\w`]+)?\s+FROM\s*(\((?:[^()]++|(?1))*+\))\s*(?:AS\s+)?[\w`]+\s*;?\s*$~iD';
+
+    /** A number with decimals. */
+    private const FRACTION = '~(?<![\w.])\d*\.\d~';
+
+    /** What a SELECT gives, up to its FROM: the subqueries that it has in parentheses are a part of it. */
+    private const SELECTED = '~\bSELECT\b((?:(?!\bFROM\b)[^()]|(\((?:[^()]++|(?2))*+\)))*+)~i';
+
+    /** All the columns, in a list of values. */
+    private const STAR = '~\*\s*(?:,|FROM\b|$)~i';
 
     /** A number that a column may be compared with: it only matters if the column has text or dates. */
     private const WITH_NUMBER = '~(' . self::NAME . ')\s*(?:[<>]=?|(?:NOT\s+)?BETWEEN(?:\s+\S+\s+AND)?)[\s<>=]*[-\d.]~i';
@@ -101,17 +112,20 @@ final class Rewriter
      * @param Schema|null $schema        Tells the type of a column. Without it, only what the statement says is known.
      * @param bool        $roundIntegers See Expressions::rewrite().
      * @param list<bool>  $doubles       See Expressions::rewrite().
-     * @param bool        $isPlain       Gets whether nothing was found to change, so that it is the same for all the statements with this shape().
+     * @param bool        $isPlain       Gets whether nothing was found to change, so that it is the same for all the statements with this shape(),
+     *                                   and so are the doubles and the scales.
+     * @param list<int|string|null> $scales See Expressions::rewrite().
      */
-    public static function rewrite(string $sql, ScannedSql $scan, ?Schema $schema = null, bool $roundIntegers = false, array &$doubles = [], bool &$isPlain = false): string
+    public static function rewrite(string $sql, ScannedSql $scan, ?Schema $schema = null, bool $roundIntegers = false, array &$doubles = [], bool &$isPlain = false, array &$scales = []): string
     {
-        $doubles = [];
+        $doubles = $scales = [];
         $skeleton = $scan->skeleton;
         $constructs = preg_match(self::TRIGGER, $skeleton) === 1;
         $expressions = self::hasExpressions($scan, $schema) || ($roundIntegers && !str_contains($skeleton, '/*!'));
         $isPlain = !$constructs && !$expressions;
+        $decimals = !$expressions && self::hasDecimals($scan, $schema);
         $hasTexts = $schema !== null && preg_match('~\b(?:LIKE|ORDER\s+BY)\b~i', $skeleton) === 1 && preg_match(self::STATEMENT, $skeleton) === 1 && !str_contains($skeleton, '/*!');
-        if ((!$constructs && !$expressions && !$hasTexts) || !$scan->terminated || str_contains($skeleton, "\0")) {
+        if ((!$constructs && !$expressions && !$decimals && !$hasTexts) || !$scan->terminated || str_contains($skeleton, "\0")) {
             return $sql;
         }
         $parts = explode('?', $skeleton);
@@ -128,23 +142,19 @@ final class Rewriter
         $literals = $scan->literals;
         // What the constructs were, by what they have become: a column without an alias is called like that.
         $names = [];
-        $rewritten = $constructs ? self::constructs($numbered, $literals, $names) : $numbered;
+        $rewritten = $constructs ? self::constructs($numbered, $literals, $names, $schema) : $numbered;
         if ($hasTexts) {
             $rewritten = Accents::ignore($rewritten, $literals, $schema, $names);
         }
-        if ($expressions || $names !== []) {
-            $rewritten = Expressions::rewrite($rewritten, $literals, $schema, $roundIntegers, $names, $doubles);
+        if ($expressions || $decimals || $names !== []) {
+            $rewritten = Expressions::rewrite($rewritten, $literals, $schema, $roundIntegers, $names, $doubles, $scales);
         }
         if ($rewritten === $numbered) {
             return $sql;
         }
         $isPlain = false;
 
-        return (string) preg_replace_callback(
-            '~' . self::LITERAL . '~',
-            static fn (array $m): string => SqlScanner::quote($literals[(int) substr($m[0], 1, -1)]),
-            $rewritten,
-        );
+        return self::spelled($rewritten, $literals);
     }
 
     /**
@@ -161,6 +171,27 @@ final class Rewriter
 
         // A "?" that is not a literal is one more.
         return count($scan->literals) . preg_replace(self::VALUE, '1', $scan->skeleton);
+    }
+
+    /**
+     * Whether what a statement reads may show the digits of a scale, which only Expressions tells: a number that is
+     * written with decimals, a DECIMAL column by its name, with another one or after a calculation, or all the columns
+     * of a table that has one. Only what is selected counts, and not what a row is looked for with.
+     *
+     * It changes nothing for that, so what it finds is kept with the shape() of the statement.
+     */
+    public static function hasDecimals(ScannedSql $scan, ?Schema $schema = null): bool
+    {
+        // The same as in hasExpressions().
+        $skeleton = $scan->skeleton;
+        if (preg_match(self::STATEMENT, $skeleton) !== 1 || str_contains($skeleton, '/*!')) {
+            return false;
+        }
+        $selected = preg_match_all(self::SELECTED, $skeleton, $lists) > 0 ? implode(',', $lists[1]) : '';
+
+        // The name of a column may be a DECIMAL in another table, so one of the tables of the statement has to have one.
+        return preg_match(self::FRACTION, $selected) === 1 || ($schema !== null
+            && (preg_match(self::STAR, $selected) === 1 || $schema->has('decimal', self::names($selected))) && $schema->has('priced', self::names($skeleton)));
     }
 
     /** Whether a statement may have something for Expressions to change. The schema tells the columns that are dates. */
@@ -258,8 +289,13 @@ final class Rewriter
     }
 
     /** @param list<string> $literals Changed in place when a pattern is rewritten. */
-    private static function constructs(string $sql, array &$literals, array &$names): string
+    private static function constructs(string $sql, array &$literals, array &$names, ?Schema $schema): string
     {
+        if ($schema?->parse !== null && preg_match('~\bAGAINST\s*\(~i', $sql) === 1) {
+            // Before anything else changes: the parser of the translator reads it.
+            $sql = Searches::rewrite($sql, $literals, $names, $schema);
+        }
+
         // LIKE 'a|%' ESCAPE '|' becomes LIKE 'a\%': the backslash is the only escape the translator knows.
         $sql = (string) preg_replace_callback(
             '~\bLIKE\s+\x00(\d+)\x00(\s+COLLATE\s+[A-Za-z0-9_]+)?\s+ESCAPE\s*\x00(\d+)\x00~i',
@@ -321,8 +357,6 @@ final class Rewriter
             );
         }
 
-        $sql = self::fulltext($sql, $names);
-
         // POSITION(a IN b) is LOCATE(a, b).
         $sql = self::eachCall($sql, 'POSITION', static function (string $arguments): ?string {
             $in = self::topLevel($arguments, '~\bIN\b~i');
@@ -365,38 +399,17 @@ final class Rewriter
     }
 
     /**
-     * MATCH (a, b) AGAINST (words [IN BOOLEAN MODE]) becomes a call to our fulltext_match().
+     * A piece of the numbered statement as it was written: two copies of one expression number their literals differently.
+     *
+     * @param list<string> $literals
      */
-    private static function fulltext(string $sql, array &$names): string
+    public static function spelled(string $sql, array $literals): string
     {
-        $offset = 0;
-        while (preg_match('~\bMATCH\s*\(~i', $sql, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
-            $start = $match[0][1];
-            $open = $start + strlen($match[0][0]);
-            $offset = $open;
-            $close = self::closing($sql, $open);
-            if ($close === null || preg_match('~\G\s*AGAINST\s*\(~i', $sql, $against, 0, $close + 1) !== 1) {
-                continue;
-            }
-            $from = $close + 1 + strlen($against[0]);
-            $end = self::closing($sql, $from);
-            if ($end === null) {
-                continue;
-            }
-            $query = substr($sql, $from, $end - $from);
-            $mode = 'NATURAL';
-            $modifier = self::topLevel($query, '~\s+(?:IN\s+(?:BOOLEAN|NATURAL\s+LANGUAGE)\s+MODE|WITH\s+QUERY\s+EXPANSION)\b~i');
-            if ($modifier !== null) {
-                $mode = preg_match('~\bBOOLEAN\b~i', substr($query, $modifier)) === 1 ? 'BOOLEAN' : 'NATURAL';
-                $query = substr($query, 0, $modifier);
-            }
-            $replacement = 'fulltext_match(' . $query . ", '" . $mode . "', " . substr($sql, $open, $close - $open) . ')';
-            $names[$replacement] = substr($sql, $start, $end + 1 - $start);
-            $sql = substr($sql, 0, $start) . $replacement . substr($sql, $end + 1);
-            $offset = $start + strlen($replacement);
-        }
-
-        return $sql;
+        return (string) preg_replace_callback(
+            '~' . self::LITERAL . '~',
+            static fn (array $m): string => SqlScanner::quote($literals[(int) substr($m[0], 1, -1)]),
+            $sql,
+        );
     }
 
     /**
@@ -407,12 +420,7 @@ final class Rewriter
      */
     private static function groupConcatDistinct(string $arguments, array &$literals): ?string
     {
-        // Two copies of one expression number their literals differently: compare what they say.
-        $text = static fn (string $sql): string => (string) preg_replace_callback(
-            '~' . self::LITERAL . '~',
-            static fn (array $m): string => SqlScanner::quote($literals[(int) substr($m[0], 1, -1)]),
-            trim($sql, self::BLANKS),
-        );
+        $text = static fn (string $sql): string => self::spelled(trim($sql, self::BLANKS), $literals);
 
         $pattern = '~^\s*DISTINCT\s+(.+?)(?:\s+ORDER\s+BY\s+(.+?)(?:\s+(ASC|DESC))?)?(?:\s+SEPARATOR\s+(\x00\d+\x00))?\s*$~is';
         if (preg_match($pattern, $arguments, $m, PREG_UNMATCHED_AS_NULL) !== 1) {

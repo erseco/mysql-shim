@@ -1,0 +1,73 @@
+# What of a built arm one performance round needs, relative to the arm's directory.
+# A line that ends with "/" is a whole directory. Usable as a list for tar or rsync:
+#   grep -v '^#' perf-files.txt | tar -C <arm> -cf - -T - | tar -C <copy> -xf -
+#
+# 1. What the browsers ask the arm's server for in a round (the three browsers ask for the
+#    same files; found with --requested). The names with a hash or a build number come
+#    from the build: both arms are built from the same host commit, so they are the same.
+index.html
+remote.html
+sw.bundle.js
+playground.config.json
+favicon.ico
+favicon-32x32.png
+apple-touch-icon.png
+logo.png
+lib/
+src/
+assets/manifests/latest.json
+assets/manifests/MOODLE_503_STABLE.json
+assets/moodle/MOODLE_503_STABLE/moodle-core-5.3.2___Build__20261215_.tar.zst
+assets/moodle/MOODLE_503_STABLE/snapshot/install.mysql.sq3.gz
+assets/moodle/MOODLE_503_STABLE/snapshot/localcache.zip
+dist/php-worker.bundle.js
+dist/php_8_3-JEJT4WEZ.wasm
+dist/intl-RG73DHLM.so
+# 2. The ICU data that the round gives to PHP in place of the public copy (same version).
+node_modules/@php-wasm/web/package.json
+node_modules/@php-wasm/web/shared/icu.dat
+# 3. The server of the arm (the npm package http-server) and the packages it loads.
+node_modules/ansi-styles/
+node_modules/async/
+node_modules/basic-auth/
+node_modules/call-bind-apply-helpers/
+node_modules/call-bound/
+node_modules/chalk/
+node_modules/color-convert/
+node_modules/color-name/
+node_modules/corser/
+node_modules/dunder-proto/
+node_modules/es-define-property/
+node_modules/es-errors/
+node_modules/es-object-atoms/
+node_modules/eventemitter3/
+node_modules/follow-redirects/
+node_modules/function-bind/
+node_modules/get-intrinsic/
+node_modules/get-proto/
+node_modules/gopd/
+node_modules/has-flag/
+node_modules/has-symbols/
+node_modules/hasown/
+node_modules/he/
+node_modules/html-encoding-sniffer/
+node_modules/http-proxy/
+node_modules/http-server/
+node_modules/math-intrinsics/
+node_modules/mime/
+node_modules/minimist/
+node_modules/ms/
+node_modules/object-inspect/
+node_modules/opener/
+node_modules/portfinder/
+node_modules/qs/
+node_modules/requires-port/
+node_modules/safer-buffer/
+node_modules/secure-compare/
+node_modules/side-channel/
+node_modules/side-channel-list/
+node_modules/side-channel-map/
+node_modules/side-channel-weakmap/
+node_modules/union/
+node_modules/url-join/
+node_modules/whatwg-encoding/

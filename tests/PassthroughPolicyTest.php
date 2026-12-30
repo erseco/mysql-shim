@@ -150,6 +150,11 @@ final class PassthroughPolicyTest extends TestCase
         yield 'odbc escape' => ["SELECT {d '2024-01-05'}"];
         yield 'unknown function' => ['SELECT CONCAT_WS(a, b, c) FROM t'];
         yield 'date function' => ['SELECT NOW()'];
+        yield 'the day in a word that SQLite takes for a column' => ['SELECT * FROM t WHERE d = UTC_DATE'];
+        yield 'the time in such a word' => ['SELECT * FROM t WHERE d < utc_time'];
+        yield 'the day and the time in such a word' => ['DELETE FROM t WHERE d < UTC_TIMESTAMP'];
+        yield 'the local time' => ['SELECT * FROM t WHERE d < LOCALTIME'];
+        yield 'the local day and time' => ['SELECT * FROM t WHERE d < LocalTimestamp'];
         yield 'group concat' => ['SELECT GROUP_CONCAT(a) FROM t'];
         yield 'window function' => ['SELECT COUNT(*) OVER (PARTITION BY a) FROM t'];
         yield 'function with a space before the parenthesis' => ['SELECT RAND () FROM t'];

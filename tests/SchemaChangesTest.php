@@ -117,6 +117,12 @@ final class SchemaChangesTest extends TestCase
 
             self::assertSame([[$rows]], self::rows($engine, 'SELECT COUNT(*) FROM p'), $sql);
         }
+        // Nor does the one that is filled undo it.
+        $engine->query('START TRANSACTION');
+        $engine->query("INSERT INTO p (n) VALUES ('c')");
+        $engine->query('CREATE TEMPORARY TABLE another AS SELECT id FROM p');
+        $engine->query('COMMIT');
+        self::assertSame([[3, 3]], self::rows($engine, 'SELECT (SELECT COUNT(*) FROM p), (SELECT COUNT(*) FROM another)'));
     }
 
     public function testANewColumnThatIsNeverNullHasNoDefaultForTheNextRow(): void

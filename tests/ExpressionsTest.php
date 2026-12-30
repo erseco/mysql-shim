@@ -264,7 +264,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'a rounded quotient compared' => [
             'SELECT 1 FROM a WHERE ROUND(n / 3) > 2',
-            'SELECT 1 FROM a WHERE ROUND(ROUND(ROUND(n * 1.0 / 3, 4), 0), 4) > 2',
+            'SELECT 1 FROM a WHERE ROUND(ROUND(n * 1.0 / 3, 4), 0) > 2',
         ];
         yield 'a rounded quotient and more, compared' => [
             'SELECT 1 FROM a WHERE round(n / 3) + 1 > 2',
@@ -800,6 +800,11 @@ final class ExpressionsTest extends TestCase
             "SELECT 1 FROM b WHERE raw LIKE 'a%' AND b.raw NOT LIKE name AND name LIKE raw AND raw REGEXP 'a' AND raw = name",
             "SELECT 1 FROM b WHERE CAST(raw AS CHAR) LIKE BINARY 'a%' AND CAST(b.raw AS CHAR) NOT LIKE BINARY name AND name LIKE BINARY raw AND raw REGEXP BINARY 'a' AND CAST(raw AS CHAR) COLLATE `BINARY` = name",
         ];
+        yield 'the bytes of a geometry, and what is not' => [
+            'SELECT 1 FROM b WHERE ST_BUFFER(raw, 1) = name AND ST_EXTERIORRING(raw) = name AND ST_SRID(raw, 0) = name AND ST_SRID(raw) = name AND ST_SRID(raw, 0, 1) = name AND X_ST_ASWKB(raw) = name AND ST_ASWKBS(raw) = name',
+            // A text is never equal to bytes for SQLite. The last two are no functions of the library: only their argument is bytes.
+            'SELECT 1 FROM b WHERE CAST(ST_BUFFER(raw, 1) AS CHAR) = name AND CAST(ST_EXTERIORRING(raw) AS CHAR) = name AND CAST(ST_SRID(raw, 0) AS CHAR) = name AND ST_SRID(raw) = name AND ST_SRID(raw, 0, 1) = name AND X_ST_ASWKB(raw) COLLATE `BINARY` = name AND ST_ASWKBS(raw) COLLATE `BINARY` = name',
+        ];
         yield 'binary column by another name' => [
             "SELECT CONCAT(bin, '') k, CONCAT(t, '') l FROM c HAVING k = 'a' AND l = 'a'",
             "SELECT CONCAT(bin, '') k, CONCAT(t, '') l FROM c HAVING k = 'a' AND l COLLATE NOCASE = 'a'",
@@ -831,6 +836,14 @@ final class ExpressionsTest extends TestCase
         yield 'dates that are computed' => [
             "SELECT 1 FROM c WHERE DATE(made) = '2024-1-5' AND made = DATE(stamp) AND NOW() > '2024-1-5' AND LAST_DAY(day) < 20240105 AND CAST(stamp AS DATETIME) = '2024-1-5'",
             "SELECT 1 FROM c WHERE DATE(made) = '2024-01-05' AND made = CONCAT(DATE(stamp), ' 00:00:00') AND NOW() > '2024-01-05 00:00:00' AND LAST_DAY(day) < '2024-01-05' AND stamp = '2024-01-05 00:00:00'",
+        ];
+        yield 'the time now, in the words that need no parentheses' => [
+            'SELECT 1 FROM c WHERE made = CURRENT_DATE AND day < UTC_TIMESTAMP AND made >= utc_date AND day = LOCALTIME AND CURRENT_DATE > 20240105 AND made = `CURRENT_DATE`',
+            "SELECT 1 FROM c WHERE made = CONCAT(CURRENT_DATE, ' 00:00:00') AND CONCAT(day, ' 00:00:00') < UTC_TIMESTAMP AND made >= CONCAT(utc_date, ' 00:00:00') AND CONCAT(day, ' 00:00:00') = LOCALTIME AND CURRENT_DATE > '2024-01-05' AND made = `CURRENT_DATE`",
+        ];
+        yield 'the time now, in its other words' => [
+            'SELECT 1 FROM c WHERE day < CURRENT_TIMESTAMP AND day < LOCALTIMESTAMP AND made = UTC_DATE() AND day < SYSDATE() AND day < UTC_TIMESTAMP() AND CURRENT_TIME > 100000 AND UTC_TIME > 100000 AND CURTIME() > 100000',
+            "SELECT 1 FROM c WHERE CONCAT(day, ' 00:00:00') < CURRENT_TIMESTAMP AND CONCAT(day, ' 00:00:00') < LOCALTIMESTAMP AND made = CONCAT(UTC_DATE(), ' 00:00:00') AND CONCAT(day, ' 00:00:00') < SYSDATE() AND CONCAT(day, ' 00:00:00') < UTC_TIMESTAMP() AND (REPLACE(CURRENT_TIME, ':', '') + 0) > 100000 AND (REPLACE(UTC_TIME, ':', '') + 0) > 100000 AND (REPLACE(CURTIME(), ':', '') + 0) > 100000",
         ];
         yield 'dates that move' => [
             "SELECT 1 FROM c WHERE day + INTERVAL 1 DAY = '2024-1-5' AND day - INTERVAL 1 HOUR = '2024-1-5' AND DATE_ADD(made, INTERVAL num DAY) > '2024-1-5' AND SUBDATE('2024-01-09', INTERVAL 1 MINUTE) > made AND DATE_ADD('2024-01-09', INTERVAL 1 DAY) > made",
@@ -994,7 +1007,7 @@ final class ExpressionsTest extends TestCase
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
         $engine->query('CREATE TABLE t (id INT, `the day` DATE, made DATETIME, at TIME, n INT, s TEXT)');
         $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
-        $dates = ['`the day`', 't.made', 'at', 't . made', '`t` . `the day`', '(made)', 'DATE(made)', 'NOW()'];
+        $dates = ['`the day`', 't.made', 'at', 't . made', '`t` . `the day`', '(made)', 'DATE(made)', 'NOW()', 'CURRENT_DATE', 'utc_timestamp', 'CURRENT_TIME', 'LOCALTIME'];
         $others = ['n', 't.n', '`n`', '(n)', 's', 'id', '0', '5', '-5', '1.5', '20240105', "'5'", "'2024-1-5'", 'NULL', 'TRUE', 'n + 1', ...$dates];
         $wrong = [];
         foreach ($dates as $date) {
@@ -1053,6 +1066,94 @@ final class ExpressionsTest extends TestCase
         foreach (["UPDATE t SET n = 5, s = 'x', d = 7, b = NULL WHERE id = 1", "SELECT id FROM t WHERE n > 5 AND s LIKE 'a%'", 'SELECT COUNT(*) AS k FROM (SELECT s FROM t GROUP BY s) x;', 'SELECT id FROM t WHERE d BETWEEN 1 AND 5 AND n < id',
             "SELECT b, h FROM t WHERE s LIKE 'a%' AND t.s NOT LIKE s",  'SELECT id FROM t WHERE id = 100115'] as $sql) {
             self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan($sql), $schema), $sql);
+        }
+    }
+
+    /**
+     * A read needs the pass for the scale of what it selects: a DECIMAL column by its name, a number with decimals, or all
+     * the columns of a table that has a DECIMAL. It is not something to change, so the statement is as plain as before.
+     */
+    public function testTheQuickTestKnowsWhatIsSelectedFromADecimal(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (id INT, n INT, d DECIMAL(8, 2), s VARCHAR(9))');
+        $engine->query('CREATE TABLE u (id INT, n INT, s VARCHAR(9))');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
+        foreach (['SELECT d FROM t', 'SELECT id, t.d AS x FROM t WHERE id = 1', 'SELECT `D` FROM t', 'select id from t where n in (select d from t)', 'SELECT n, (SELECT MAX(d) FROM t q WHERE q.id = t.id) FROM t',
+            'SELECT 1.5', 'SELECT id, .5 AS half FROM t', 'SELECT IFNULL(n, 0.0) FROM t', 'SELECT id FROM t WHERE n IN (SELECT 2.5)', '(SELECT d FROM t) UNION (SELECT n FROM t)', 'WITH w AS (SELECT d FROM t) SELECT id FROM u',
+            // All the columns of a table that has one.
+            'SELECT * FROM t WHERE d = 5', 'select * from T', 'SELECT DISTINCT * FROM `t`', 'SELECT t.* FROM t', 'SELECT u.id, t . * , u.n FROM u JOIN t ON t.id = u.id', 'SELECT id, * FROM t', 'SELECT x.* FROM (SELECT * FROM t) x', 'SELECT x.* FROM (SELECT n FROM t) x',
+            'SELECT (SELECT * FROM t) FROM u', 'select (select * from t) from u', 'SELECT u.*,q.n FROM u JOIN t q ON q.id = u.id', "SELECT *\nFROM t"] as $sql) {
+            self::assertTrue(Rewriter::hasDecimals(SqlScanner::scan($sql), $schema), $sql);
+        }
+        // What a row is looked for with is not read, and a star may be a product or a count.
+        foreach (['SELECT * FROM u WHERE n = 5', 'SELECT u.* FROM u', 'SELECT id, n FROM t WHERE d = 5 AND n = 1.5', 'SELECT COUNT(n), (n) FROM t WHERE d = 5', 'SELECT id FROM t WHERE n = 1.5', 'SELECT t.id FROM t WHERE id = 15',
+            'SELECT id AS v1 FROM t WHERE n = 2', 'SELECT s FROM t LIMIT 5', 'UPDATE t SET n = 1 WHERE id = 2', 'SELECT COUNT(*) FROM t', 'SELECT n * 2, COUNT(*) AS k FROM t', 'SELECT n * id FROM t', 'SELECT COUNT( * ), n FROM t',
+            'SHOW COLUMNS FROM t', 'SET @x = 1.5', 'EXPLAIN SELECT d FROM t', 'CREATE TABLE z AS SELECT 1.5 AS half', 'DESCRIBE t',
+            // An executable comment is left to the translator, with all the statement.
+            'SELECT d FROM t /*!40100 FORCE INDEX (PRIMARY) */', 'SELECT 1.5 /*!, 2 */', 'SELECT * /*! */ FROM t'] as $sql) {
+            self::assertFalse(Rewriter::hasDecimals(SqlScanner::scan($sql), $schema), $sql);
+        }
+        // Without the tables, only the numbers tell.
+        // A name that is a DECIMAL in a table that the statement does not name: Moodle has a "value" like that, and reads
+        // the one of its settings, a text, in every request. It must not pay for reading the statement.
+        self::assertFalse(Rewriter::hasDecimals(SqlScanner::scan('SELECT id, d FROM other WHERE id = 1'), $schema));
+        self::assertTrue(Rewriter::hasDecimals(SqlScanner::scan('SELECT d FROM other JOIN `T` ON `T`.id = other.id'), $schema));
+        self::assertTrue(Rewriter::hasDecimals(SqlScanner::scan('SELECT x.d FROM (SELECT * FROM t) x'), $schema));
+        self::assertFalse(Rewriter::hasDecimals(SqlScanner::scan('SELECT d FROM t')));
+        self::assertFalse(Rewriter::hasDecimals(SqlScanner::scan('SELECT * FROM t')));
+        self::assertTrue(Rewriter::hasDecimals(SqlScanner::scan('SELECT 1.5 FROM t')));
+
+        // The pass has nothing to change in them: they are plain, with what it found.
+        foreach (['SELECT d, id FROM t WHERE id = 5' => [2, 0], 'SELECT * FROM t' => [0, 0, 2, null], 'SELECT n, 0.50 FROM u' => [0, 2], 'SELECT * FROM u' => [], 'SELECT n FROM u' => []] as $sql => $expected) {
+            $scan = SqlScanner::scan($sql);
+            [$doubles, $isPlain, $scales] = [[], false, []];
+            self::assertFalse(Rewriter::hasExpressions($scan, $schema), $sql);
+            self::assertSame($sql, Rewriter::rewrite($sql, $scan, $schema, false, $doubles, $isPlain, $scales), $sql);
+            self::assertTrue($isPlain, $sql);
+            self::assertSame($expected, $scales, $sql);
+        }
+        // And one that it does change is not plain.
+        $scan = SqlScanner::scan($sql = 'SELECT d / 3 FROM t');
+        self::assertNotSame($sql, Rewriter::rewrite($sql, $scan, $schema, false, $doubles, $isPlain, $scales));
+        self::assertFalse($isPlain);
+    }
+
+    /** The digits after the point that MySQL gives to each column of a result: -1 and -2 are a DOUBLE, and null is not a number or not known. */
+    public function testTheScaleOfEachColumnThatAStatementGives(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE t (id INT, n INT, d DECIMAL(8, 2), r DECIMAL(15, 6), f DOUBLE, s VARCHAR(9))');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
+        foreach ([
+            'SELECT d, r, n, f, s, d * r, n / 2, 1.5, NULL, d + f FROM t' => [[2, 6, 0, -1, null, 8, 4, 1, null, -1], [null, null, null, null, null, null, null, 1, null, null]],
+            // The columns of a star, when its table is known.
+            'SELECT t.*, d + 1 FROM t' => [[0, 0, 2, 6, -1, null, 2], ['*', null]],
+            'SELECT 0.5, x.*, t.d FROM t JOIN t x ON x.id = t.id' => [[1, 0, 0, 2, 6, -1, null, 2], [1, '*', null]],
+            'SELECT 1.5, t.*, 2.25 FROM missing t' => [[1, '*', 2], [1, '*', 2]],
+            // The longest one of a UNION, and a DOUBLE if any query gives one.
+            'SELECT d FROM t UNION SELECT r FROM t' => [[6], [null]],
+            'SELECT d FROM t UNION SELECT f FROM t' => [[-1], [null]],
+            'SELECT d FROM t UNION SELECT s FROM t' => [[null], [null]],
+            'SELECT d, 1 FROM t UNION ALL SELECT n, 2.5 FROM t UNION ALL SELECT r, 3 FROM t' => [[6, 1], [null, 1]],
+            // A star that is not known hides which columns of a UNION go together.
+            'SELECT 1.5, t.* FROM missing t UNION SELECT 2.25, 1 FROM u' => [[], []],
+            'SELECT (SELECT MAX(d) FROM t) AS m, (SELECT r FROM t LIMIT 1) FROM t' => [[2, 6], [null, null]],
+            // MySQL rounds to the digits that it is asked for, and does not add any.
+            'SELECT ROUND(d), ROUND(d, 1), ROUND(d, 5), ROUND(d, -1), ROUND(r, 2), TRUNCATE(r, 3), TRUNCATE(d, 4), ROUND(f, 2), ROUND(d, n), ROUND(n, 2), ROUND(d, 2), ROUND(r,  4 ) FROM t'
+                => [[0, 1, 2, 0, 2, 3, 2, -2, 2, 0, 2, 4], array_fill(0, 12, null)],
+            'SELECT MIN(d), MAX(r), SUM(d), AVG(d), COUNT(d), ABS(d), COALESCE(d, r), IF(n > 1, d, r) FROM t' => [[2, 6, 2, 6, 0, 2, 6, 6], [null, null, null, null, 0, null, null, null]],
+            'SELECT (1.50), -(2.5), (0.125) + 1, 3 FROM t;' => [[2, 1, 3, 0], [2, 1, 3, 0]],
+            // FORMAT() gives a text, and it is as it was.
+            'SELECT FORMAT(d, 1), FORMAT(r, 0) FROM t' => [[2, 6], [null, null]],
+            // Nothing for a statement that the pass does not read.
+            'SELECT id FROM t WHERE n = 2' => [[], []],
+        ] as $sql => $expected) {
+            foreach ([$schema, null] as $i => $tables) {
+                [$doubles, $isPlain, $scales] = [[], false, ['not set']];
+                Rewriter::rewrite($sql, SqlScanner::scan($sql), $tables, false, $doubles, $isPlain, $scales);
+                self::assertSame($expected[$i], $scales, $sql);
+            }
         }
     }
 

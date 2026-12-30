@@ -21,6 +21,56 @@
   whose first query has `DISTINCT`, `GROUP BY`, `HAVING` or `LIMIT` compares the
   texts like that query, although another one has a `_bin` column. Older versions
   of SQLite, such as 3.46, ignore the `DISTINCT` of the other queries.
+- A letter that is not another one with an accent, such as `ß`, `œ`, `æ`, `đ`, `ł` or `ø`, sorts after the `z`.
+  With `utf8mb4_unicode_ci` MySQL sorts it with `ss`, `oe`, `ae`, `d`, `l` or `o`, so that `Straße` stands next to
+  `Strasse`. The option `mysql_collations` does not change it.
+- `ORDER BY` minds the accents when the name that it sorts by is also an alias of the statement, or looks like one:
+  `SELECT GROUP_CONCAT(name ORDER BY name) AS name` gives `alba,Zoe,Álvaro`, and so does a column that comes after
+  `BINARY`, `LIKE`, `REGEXP`, `DIV`, `MOD` or `XOR` in the list, as in `SELECT id, BINARY name FROM people ORDER BY name`.
+  Give the alias another name.
+- `LIKE` ignores the accents also with a `COLLATE` that minds them, such as `utf8mb4_0900_as_ci`, except one that ends in
+  `_bin`. A `LIKE` that is selected without an alias and has a letter outside of ASCII is called with a function of this
+  library in its name: `mysql_fold(name) LIKE 'zoe'`.
+- With the option `mysql_collations`, the text columns of the tables that are created with it compare as in MySQL
+  with `=`, `<>`, `IN`, joins, `GROUP BY`, `DISTINCT` and in a unique key: see
+  [the collations of MySQL](how-it-works.md#the-collations-of-mysql). What this list says about `=` and about
+  trailing spaces is then only true of:
+  - A column whose collation is not `utf8mb4_unicode_ci`, `utf8mb4_unicode_520_ci`, `utf8mb4_general_ci`,
+    `utf8mb4_spanish_ci`, `utf8mb4_0900_ai_ci` or one that ends in `_bin`. The ones of `utf8mb3` are not among
+    them, nor `uca1400_ai_ci` of MariaDB, which is also what MariaDB uses for `utf8mb4_0900_ai_ci`: here that
+    name is the collation of MySQL.
+  - A table that was created without the option and has not been migrated.
+  - What is computed from a column, as in `CONCAT(name, '') = 'jose'`, `TRIM(name)` or `COALESCE(name, '')`,
+    `STRCMP()`, `FIND_IN_SET()`, and `FIELD()` of a column with a `_bin` collation.
+  - A `UNION`, where each column compares as the one of the first query. `SELECT 'JOSE' UNION SELECT name FROM people`
+    also gives `José`, because its first query has a literal, and the two queries the other way round give one of
+    them.
+  - Two literals, as in `SELECT 'José' = 'jose'`, unless the statement names a collation. MySQL compares them
+    with the collation of the connection, which depends on how the application connects: PDO with
+    `charset=utf8mb4` gets `utf8mb4_general_ci` from MySQL 8.4, and `mysqli::set_charset()` gets
+    `utf8mb4_0900_ai_ci`.
+  - A column with a `_bin` collation and one without, compared with each other: the one on the left decides, and
+    MySQL compares both as the `_bin` one. With `name` in `utf8mb4_unicode_ci` and `code` in `utf8mb4_bin`,
+    `code = name` finds the rows of MySQL, where the two only differ in spaces at the end. `name = code` also finds
+    the ones with `José` and `jose`, which are two texts for MySQL, and which it does not find without the option;
+    and so does `name IN (SELECT code …)`. Write the `_bin` column on the left. A `UNION` of the two compares byte by
+    byte when `name` is in its first query.
+  - Two columns of different collations without `_bin`, which are compared as the one on the left. When both are
+    `utf8mb4`, MySQL refuses it with error 1267. When only one is, as in `old = name` with `old` in `latin1`, MySQL
+    compares with the collation of the `utf8mb4` one: here that is only so when it is on the left, and else fewer
+    rows are found.
+  - A `CHECK` that names a collation, as in `CHECK (name COLLATE utf8mb4_unicode_ci <> 'x')`. It compares as MySQL
+    for a connection with the option, and as the release for one without it, which can write a row that the other
+    refuses, as `'x '`. With such a row, a connection with the option cannot write the table again.
+
+  `LIKE` and `ORDER BY` do what they do without the option. `<`, `>`, `BETWEEN`, `MIN()` and `MAX()` on such a
+  column follow its keys, which put the letters from `a` to `z`, with or without accents, in the order of MySQL, and
+  not every other character. With any of them but `utf8mb4_general_ci`, a letter that is not another one with an
+  accent comes after `z`, as it does without the option, and MySQL puts most of them between two others: `name > 'z'`
+  finds them only here. Among them are `ı`, `ŋ`, `ŧ` and `ƒ`, with `utf8mb4_unicode_ci` and `utf8mb4_spanish_ci`
+  also `ø`, `đ`, `ł`, `æ` and `ð`, and the `ñ` with the second one. A key is made one character at a time: where a
+  collation gives two characters together a weight of their own, as `utf8mb4_0900_ai_ci` does in a few scripts, the
+  two are compared one by one.
 - `LIKE` and `ORDER BY` ignore the case of what is computed from a column with bytes, as in
   `CONCAT(raw, 'x') LIKE 'a%'`. `LIKE` also ignores the one of such a column when a text column of any table
   has the same name, and in a statement that reads from a subquery, or has `WITH` or `HAVING`.
@@ -28,7 +78,7 @@
   `_bin` collation of any table has its name, and in `ORDER BY` also when a number column has it.
 - `COLLATE x` counts, with the letters of their own that Spanish, Swedish and Danish have, such
   as the ñ. Those of other languages sort like `utf8mb4_0900_ai_ci`. The collation of a column
-  only counts if it ends in `_bin`.
+  only counts if it ends in `_bin`, or in a table that has the collations of MySQL.
 - What gives values of a `DATE` and a `DATETIME`, such as `UNION` or `COALESCE()`,
   shows the `DATE` without a time, and `DISTINCT` takes it for another value.
 - A date in a row, or next to `IN (SELECT …)`, is only equal to a value of its own
@@ -39,7 +89,8 @@
   as `12:00:00` without an error, and `'24:00:00'` as `00:00:00`. `'1:2:3'`, `'25:00:00'` and a negative time are
   error 1292. It is compared with a text as text: `t > '9:00'` finds nothing.
 - `DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second,
-  not even as `DATETIME(3)`. It is dropped and not rounded.
+  not even as `DATETIME(3)`. It is dropped and not rounded. `NOW(3)`, `CURTIME(3)` and
+  the other functions that tell the time now give none.
 - A date is compared as text with a text that is not a constant, such as a
   `VARCHAR` column, or whose year has two digits, as in `'240101'`. MySQL reads a
   date in that text.
@@ -51,16 +102,87 @@
   with `day < 3000`, because 3000 is not a date.
 - `SELECT *` from `a JOIN b USING (x)`, or from a `NATURAL JOIN`, gives the columns
   in the order of the tables. MySQL puts first the ones that they share.
-- `VARCHAR` lengths are not enforced, nor the range of a number: a `TINYINT` keeps 300. A
-  `DOUBLE(20,8)` or a `FLOAT(7,3)` keeps every digit.
+- A text that is longer than its `CHAR`, `VARCHAR`, `BINARY` or `VARBINARY` column is refused, or cut when the
+  mode is not strict or the statement has `IGNORE`, as in MySQL. The message of the error names the column and
+  not the row: it is `Data too long for column 'name'`, and MySQL adds ` at row 2`, which SQLite does not tell.
+  `SHOW WARNINGS` has no row for what was cut. A text is measured up to its first NUL character: one that fits
+  up to there is written whole, whatever comes after it. A number with decimals or an exponent is measured as
+  the text that SQLite writes for it, which is not always the one of MySQL: `1e3` is `1000.0` here and `1000`
+  there, and `100 / 4` is `25.0` and `25.0000`. A `VARCHAR(5)` refuses the first and takes the second, and in
+  MySQL it is the other way.
+- The range of a number is not enforced when it is written: a `TINYINT` keeps 300. A `DOUBLE(20,8)` or a
+  `FLOAT(7,3)` keeps every digit. Nor are the bytes that a `TEXT` or a `BLOB` type may have.
+- A `DEFAULT` that is longer than its `CHAR`, `VARCHAR`, `BINARY` or `VARBINARY` column is error 1067, as in
+  MySQL. The spaces at the end of the default of a text that are too many are cut, which MariaDB refuses for a
+  `VARCHAR`, and `SHOW CREATE TABLE` still shows them. A default that is a number out of the range of its
+  column, or an expression, is not looked at. A table of an earlier version of this library that has such a
+  default answers that error to whatever makes it again, until `ALTER TABLE … ALTER COLUMN … SET DEFAULT` gives
+  the column another one.
+- An `ALTER TABLE` that makes a column smaller than what its rows hold is refused, or cuts them when the mode is
+  not strict, as in MySQL: for the lengths of those four types and for the range of an integer or a `DECIMAL`.
+  The row that the error tells is counted in the order in which SQLite keeps the rows, which is not always the
+  one of the key. To fewer decimals, the rows keep the ones they have, and MySQL rounds them. One that only
+  gives a column another name, or a type that holds all that its type did, does not look at its rows, so a
+  number that is out of the range of its column stays as it is. When the mode is not strict and the statement
+  that cuts a text also adds a `CHECK` constraint, the rows are not looked at for the new constraint. MySQL
+  refuses the statement when one of them breaks it.
+- A row that breaks a `CHECK` constraint is error 19 with SQLSTATE 23000, as SQLite says it. In MySQL it is
+  3819 with HY000, and in MariaDB 4025 with 23000. It is also the error of an `ALTER TABLE` that writes the rows
+  again when one of them does not pass a constraint of the table, or would not once it is cut to its new type.
+  `CHECK TABLE` does not look at the constraints, as in MySQL.
+- MySQL, and not MariaDB, answers 1265 and not 1406 to a text that it copies from a column, or from the temporary
+  table of a query, into a shorter column, also when only the spaces at its end do not fit. Here it is 1406, and
+  those spaces are cut.
+- When the mode is not strict and an `UPDATE` cuts a text, the assignments after it in the same statement read
+  the whole text, and in MySQL the one that was cut.
+- A table that an earlier version of this library created is not measured until it is made again: by an
+  `ALTER TABLE` that changes its columns or its indexes, a `RENAME TABLE`, an `OPTIMIZE TABLE` or a `REPAIR TABLE`.
+  The last two change nothing else. Until then it takes a text that is longer than its column, but for what
+  MySQL cuts: when the mode is not strict or the statement has `IGNORE`, the text is cut for this table too.
+  Its rows keep what they have, also a text that is longer than its column. Once the table is made again, such
+  a row cannot be written with that text: an `UPDATE` that names the column is error 1406, also when it gives
+  the column the text that it has, as an application that saves whole records does. Find those rows with
+  `SELECT … WHERE CHAR_LENGTH(col) > n`, or `LENGTH(col)` for a `BINARY` or a `VARBINARY`, and shorten them.
+  `PRAGMA integrity_check` on the file tells of them too, as `CHECK constraint failed in` the table. While a
+  table holds one, an `ALTER TABLE` copies its rows as they are, and so does not look at them for a `CHECK`
+  constraint that the same statement adds.
 - `rowid`, `oid` and `_rowid_` can be read in any table, because they are SQLite's names for
   its key. Assigning one is error 1054, as in MySQL.
-- Numbers follow SQLite: 64-bit signed integers, no unsigned types. Decimals
-  are stored with the digits of their column but shown without the final zeros
-  (`2.5`, not `2.50000`), and a division shows all its digits. What does not fit an
+- Numbers follow SQLite: 64-bit signed integers, no unsigned types. What does not fit an
   integer or decimal column, or is not in an `ENUM`, is stored and not refused.
   A number above 9223372036854775807 is refused with error 1366, except 18446744073709551615, which is stored
   as 9223372036854775807. `~0` is -1.
+- A `DECIMAL` is read with the digits of its scale, as a string, which is what MySQL gives:
+  `1.50`, `0.10` and `-15.00` from a `DECIMAL(10,2)`. **This is a change:** it was a number
+  in PHP, `1.5`, and code that tests it with `is_float()` or compares it with `===` to a number
+  has to change. So is what MySQL works out as a `DECIMAL` from columns and from numbers that
+  are written with decimals: `SUM(price)` gives `140.30`, `price * 2` gives `107.94`, `price / 3`
+  gives `17.990000` and `10 / 4` gives `2.5000`; and the same after `AVG()`, `MIN()`, `MAX()`,
+  `ROUND()`, `TRUNCATE()`, `ABS()`, `MOD()`, `COALESCE()`, `IFNULL()`, `NULLIF()`, `GREATEST()`, `LEAST()`,
+  `LAG()`, `LEAD()`, `FIRST_VALUE()`, `LAST_VALUE()`, `NTH_VALUE()` and `CAST(… AS DECIMAL(p,s))`,
+  through a subquery, a `UNION`, a star and another name. Half is
+  rounded away from zero. What is not the same:
+  it is stored as a `REAL` of SQLite, which has 15 digits. A column that shows more of them, such as
+  a `NUMERIC(32,16)`, still has the zeros of its scale when its number is written with 15 digits
+  or fewer, so 42 is read as `42.0000000000000000`; a number with more is read as the number that
+  SQLite keeps, and not as a string: `12345678901234567890.1234567891` in a `DECIMAL(30,10)` is
+  `12345678901234567000`, an integer above 2^53 loses its last digits, it is also compared and added as the number
+  that SQLite keeps, so `value = 9007199254740993` does not find the row that was stored with it, and a product that SQLite
+  does not work out exactly stays as it gives it, `0.0010000000000000002` where MySQL has
+  `0.00100000000000000`. One that SQLite rounded to a short number when it stored it looks exact and is not:
+  `99999999999999.999999` in a `DECIMAL(20,6)` is read as `100000000000000.000000`;
+  inside a statement it becomes a text without the zeros, so `CONCAT(price, ' EUR')` gives
+  `-15.0 EUR`, and the same goes for `CAST(price AS CHAR)`, `GROUP_CONCAT(price)` and
+  `LENGTH(price)`; without digits after the point it is a number in PHP and not a string, as a
+  `DECIMAL(10,0)`, `ROUND(price)` and the `SUM()` of integers; `IF()` and `CASE` whose values
+  have different scales show the longest one in every row, as MariaDB does, so
+  `IF(price > 0, price, 0)` gives `0.00` where MySQL gives `0`; `ROUND(price, 4)` of a
+  `DECIMAL(10,2)` gives `53.97`, as MySQL does, and MariaDB gives `53.9700`; next to a text it is a
+  number, as in `IFNULL(price, 'n/a')`, in an `IF()` or a `CASE` with a text in a branch and in a
+  `UNION` with a text or with `NULL`, and so is a subquery in a calculation,
+  `(SELECT MAX(price) FROM items) + 1`; and with `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode`, or
+  with an executable comment `/*! … */` in the statement, no scale is shown, and it is the number
+  `1.5`.
 - JSON is written without white space, and `->` compares its result as JSON text.
 - `UNION` may keep the last of two texts that are equal except for the case.
 - A string is a number for a comparison only when all of it is one. MySQL also
@@ -69,8 +191,18 @@
   number (`code = 5` does not find `'05'`), are compared by SQLite's rules, so
   that indexes can be used.
 - `GROUP BY … WITH ROLLUP` is refused. So is a function that is in neither
-  SQLite, the translator nor `Calls`.
+  SQLite, the translator nor `Calls`. `CURRENT_USER` and `USER()` are two of them:
+  the engine has no users.
 - `SET foreign_key_checks` inside a transaction takes effect when it ends.
+- A foreign key to a table that does not exist is taken, in `CREATE TABLE` and in `ALTER TABLE`. MySQL answers error 1824
+  and MariaDB 1005, unless `foreign_key_checks` is 0, so a schema that creates its tables in another order works here and
+  stops on a server. Until that table is there, an `INSERT`, a `DELETE` or an `UPDATE` of the key is error 1146, also when
+  the key is `NULL`.
+- A system variable that the library does not keep is `NULL` until a `SET` gives it a value: `@@autocommit` and
+  `@@foreign_key_checks`, which are 1 in MySQL, `@@time_zone`, `@@max_allowed_packet`, and `@@character_set_connection` and
+  `@@collation_connection`, to which `SET NAMES` gives none. One that does not exist is `NULL` too, and can be set, where
+  MySQL answers error 1193. `@@sql_mode`, `@@version`, `@@innodb_ft_min_token_size`,
+  `@@innodb_ft_max_token_size` and `@@innodb_ft_enable_stopword` have their value, the last three when a statement asks for one alone.
 - With `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode`, and so with `ANSI`, a statement goes to the translator
   as it is written, and much of this list does not describe it: `LIKE` and `ORDER BY` tell the accents apart, a
   date is not equal to a number, nor an `ENUM` to its position, a division of two integer columns has no decimals, an
@@ -88,16 +220,60 @@
   a `Connection` is not, nor a result a `mysqli_result`, and there is no `mysqli_sql_exception`.
   `close()` does not release the file: PHP does, at the end of the request or when it collects cycles.
 - `autocommit(false)` of the global `mysqli` class does nothing: what is not between `START TRANSACTION` and
-  `COMMIT` is committed. `SET autocommit = 0` does work.
-- After an `INSERT` where only some of the rows have an id of their own, `LAST_INSERT_ID()` may not be the first
-  one that was generated.
-- Affected rows count what the statement matched: an `UPDATE` that changes
-  nothing gives 1 and not 0, and `REPLACE` or `ON DUPLICATE KEY UPDATE` give 1
-  and not 2.
-- `ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0 when it
-  assigns the `AUTO_INCREMENT` column or writes to a temporary table.
-  Then `lastInsertId()` of the `PDO` object itself gives -1.
-  `VALUES (…) AS new` is an error.
+  `COMMIT` is committed. `SET autocommit = 0` does work. After it a transaction is open from the next statement, also
+  one that reads no table, such as `SELECT 1`, where MySQL has not opened one yet.
+- When a statement fails, `query()` of the mysqli classes answers `false`. The mysqli of PHP throws a
+  `mysqli_sql_exception` since PHP 8.1 unless the application turns that off, so code that only catches the exception
+  goes on after an error here. There is no `mysqli_report()`, no `MYSQLI_REPORT_*` and no `mysqli_driver`. A result has
+  no `fetch_fields()`, `fetch_field()` nor `fetch_column()`, and `foreach` over it gives its public properties and no row.
+- The id of an `INSERT` is the first one that it generated, as in MySQL, also when some of its rows bring
+  their own id as a plain number. The numbers may not be the ones of MySQL, because the ids that are taken and
+  not used are not the same: MySQL loses some after rows that bring their own id, and does not give again the
+  ones of a `ROLLBACK`. Here the id of a row that `INSERT IGNORE` skips or that `ON DUPLICATE KEY UPDATE` updates
+  is lost, and the ones of a `ROLLBACK` are given again. `LAST_INSERT_ID()` keeps its value after an `INSERT` of
+  several rows that fails, where MySQL leaves an id that no row has, and when the first row brings an id that
+  is not a plain number, such as `200 + 1` or `'301'`. After an `INSERT IGNORE` of several rows of which some
+  bring their own id, the id may be the one of another row of the statement. When only some rows bring their
+  id, the first generated one is looked for in the table after the statement: outside a transaction, a row that
+  another connection adds at that moment may be taken for it.
+- A row that a unique key refuses with an error takes no `AUTO_INCREMENT` id: the next row gets the id that
+  MySQL skips. One that `INSERT IGNORE` leaves out does take it, as in MySQL. With the option `mysql_collations`
+  a unique key refuses rows that it took without it, so the ids that follow are no longer the ones of MySQL
+  there.
+- Affected rows are the rows that changed, which is what MySQL counts unless the client asks for the rows that
+  match: an `UPDATE` does not count a row that it leaves as it was, and `ON DUPLICATE KEY UPDATE` counts 1 for
+  a row that it adds, 2 for one that it changes and 0 for one that it leaves. **This is a change:** an `UPDATE`
+  used to count every row that it matched, and an upsert 1 for each row. The option `found_rows` of
+  `Engine::open()` counts the rows that match, as `CLIENT_FOUND_ROWS`, `MYSQLI_CLIENT_FOUND_ROWS` and
+  `PDO::MYSQL_ATTR_FOUND_ROWS` do: then an upsert counts 1 for a row that it leaves. The Doctrine driver takes
+  it, or `PDO::MYSQL_ATTR_FOUND_ROWS`, in `driverOptions`; the global `mysqli` class has no place for it.
+  Without the option an `UPDATE` still counts the rows that match, and an upsert 2 for a row that it leaves
+  (with the option too, where MySQL counts 1), when a new value may not be the same if it is worked out twice:
+  one with a subquery, a variable, `CASE`, an operator other than `+`, `-`, `*`, `/` and `%` or a function
+  other than `ABS()`, `COALESCE()`, `CONCAT()`, `GREATEST()`, `IFNULL()`, `LEAST()`, `LOWER()`, `NULLIF()`,
+  `ROUND()`, `TRIM()`, `UPPER()` and `VALUES()`, or one that reads a column that the same statement assigns
+  before. `UPPER()` and `LOWER()` of a number, and `ROUND()` of a `DOUBLE`, are not known either, and neither
+  is what is given to a column whose name is in `"`, in the `ANSI_QUOTES` mode. So does an `UPDATE` with
+  `ORDER BY`, `LIMIT`, `IGNORE`, `LOW_PRIORITY`, an alias, a table with its database or in `"`, or several
+  tables, and one that gives a `BLOB` the bytes that it has, a `CHAR` its text with spaces at the end, or a
+  value to the same column twice. And so does one that gives a `DATE`, a `DATETIME`, a `TIMESTAMP`, a `TIME`
+  or a `YEAR` anything but `NULL` or a literal, as in `day = day`: `ALTER TABLE` leaves the text of such a
+  column as it was, and the `UPDATE` puts it in the form of its type, where MySQL has converted it before. A
+  row also counts as changed when it is given the value that it has, written in another way than it is kept:
+  the bytes of a `BINARY`, a `VARBINARY` or a `BIT`, a `YEAR` as `24`, a `TIME` as `'10:00'`, an `ENUM` or a
+  `SET` in other letters or in another order, a `JSON` with other spaces (which MariaDB counts too), 0.3 to
+  a `DOUBLE` that holds `0.1 + 0.2`, or a text that is cut to the length of its column. An `ENUM` or a `SET` that is given a number, and a `TIME` that is given
+  `100000`, do change: they keep the text `'2'`, and `12:00:00` for `10:00:00`. The other way round, a
+  `DOUBLE` that holds `-0.0` and is given 0 stays as it is and does not count, as in MariaDB; MySQL writes the
+  0. A row that an `UPDATE` leaves as it was is not written, so a trigger that was made in SQLite through
+  `pdo()` does not run for it, and in MySQL a trigger runs for every row that matches; with `found_rows` every
+  row is written. `REPLACE` counts 1 for each row that it writes, and not the rows that it deletes too.
+  `ROW_COUNT()` gives what the last statement counted.
+- `ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0 when it gives the `AUTO_INCREMENT`
+  column a value that reads a column that the same statement assigns before, as in `n = n + 1, id = id + n`, or
+  that has a function other than the ones above. MySQL gives the id that the row is left with, as is done here
+  for `id = id`, `id = id + 100` and `id = LAST_INSERT_ID(id)`, and in a temporary table. `VALUES (…) AS new` is
+  an error.
 - An `ENUM` or a `SET` is its position when it is compared with a number, in a calculation and in
   `CAST(kind AS UNSIGNED)`. Not when a value of the list may be the position of another one, as in
   `ENUM('0','1')`: `flag = 1` finds the `'1'` there, and MySQL the first value. A number that is written is
@@ -148,10 +324,54 @@
   `@variable := value` inside a query, `EXTRACT()` of two parts
   (`YEAR_MONTH`), generated columns,
   and the spatial functions, except the ones that store a geometry and read it back:
-  `ST_GeomFromText()`, `ST_PointFromText()`, `ST_AsBinary()`, `ST_AsText()`,
-  `ST_GeometryType()`, `ST_SRID()`, `ST_X()` and `ST_Y()`. The column keeps the
+  `ST_GeomFromText()`, `ST_GeometryFromText()`, `ST_PointFromText()`, `ST_LineStringFromText()`,
+  `ST_PolygonFromText()`, `ST_AsBinary()`, `ST_AsWKB()`, `ST_AsText()`, `ST_AsWKT()`,
+  `ST_GeometryType()`, `ST_SRID()`, `ST_X()`, `ST_Y()`, `ST_NumPoints()` and `ST_ExteriorRing()`,
+  and except `ST_Buffer()` and `ST_Intersects()`, which the next entry is about. What measures,
+  contains or builds another geometry is error 1305, like a function that does not exist: `ST_Distance()`,
+  `ST_Length()`, `ST_Area()`, `MBRIntersects()`, `Point()`,
+  `ST_Distance_Sphere()`, `ST_Contains()`, `ST_Within()`, `MBRContains()`, `ST_Envelope()` and
+  `ST_Centroid()`, which the searches of the Omeka S modules DataTypeGeometry and Cartography ask
+  for, and `ST_Collect()`, `ST_ConvexHull()` and `ST_AsGeoJSON()`, which the groups of maps of
+  Mapping ask for. The column keeps the
   bytes that MySQL keeps, but it does not refuse a text. Of the reference systems that
-  have the latitude first, only 4326 does here.
+  have the latitude first, only 4326 does here. `ST_SRID()` with a second argument, which MariaDB
+  does not have, changes the number as MySQL does, and no coordinate. For 4326 it refuses a
+  longitude or a latitude out of range with the errors 3731 and 3732 of MySQL, which stop the whole
+  `UPDATE`. It takes any other number: there is no list of reference systems here, and MySQL refuses
+  the ones that it does not know, and looks at the range for every geographic one, such as 4269.
+  `ST_GeomFromText('POINT(200 100)', 4326)` is not refused, which it is in MySQL.
+  Bytes with a coordinate that is not a finite number have no text, and what computes with them
+  is error 3037, as in MySQL, which writes a 0 for one in the ring of a polygon.
+- `ST_Buffer()` and `ST_Intersects()` answer in the plane, for geometries without a reference
+  system, which is how the Mapping module of Omeka S looks for the features around a place. With
+  another reference system they are error 1235, because MySQL measures on the ellipsoid in the
+  geographic ones, with the radius in metres, and which ones are is not known here. `ST_Buffer()`
+  takes a point, and not a line or a polygon. A third argument is error 1582, as in MariaDB: MySQL
+  builds the polygon of an `ST_Buffer_Strategy()` and says 1210 for anything else, as in
+  `ST_Buffer(g, 1, 2)`. It gives the polygon of MySQL 8.4, with its 32 corners and
+  the same bytes, and not the one of 126 corners of MariaDB: a feature next to the edge of a radius
+  is found or not as in MySQL, which is not always as in MariaDB. As in MySQL, a radius of
+  0.00000000001 or less gives the point back, a negative one is error 1210, and one under
+  0.000000008435, or lost in the rounding of the coordinates, is error 3035, because the polygon
+  has no area. So is one so large that a corner is beyond the numbers of a `DOUBLE`. A radius or a
+  reference system written as `0x02` or `b'10'` is read as 0, as in any calculation here, so
+  `ST_Buffer(g, 0x02)` gives the point back; MySQL reads 2. Through the Doctrine driver, a radius
+  that is a float keeps its 17 digits, and `pdo_mysql` sends 14 of them: the last bits of the
+  corners can differ from the ones of a site on MySQL.
+  `ST_Intersects()` takes points, lines and polygons, with holes, and many of them in
+  one geometry. Like MySQL, and unlike MariaDB, it takes two numbers that differ in their last bit
+  for the same one, and it is error 3033 for two different reference systems. It may not answer as
+  MySQL for shapes smaller than 0.00000001, or for a line with two consecutive points that differ
+  in their last bit only: of random pairs of those, about one answer in 6,000 was another. It
+  compares every segment with every segment. Against the 32 sides of a buffer, a row whose polygon
+  has 1,000 corners takes about 0.02 seconds and one with 10,000 about 0.2, but two polygons of
+  1,000 corners take half a second, and ten times the corners in both a hundred times as long.
+  Collections one inside another some 20,000 times are error 1105, and bytes with many more can end
+  PHP, as they can in `ST_AsText()`.
+- `SHOW CREATE TABLE` writes a `SPATIAL KEY` with a length, as in `` SPATIAL KEY `place` (`place`(32)) ``, which a server
+  refuses: take the length away before the statement goes to one. It also writes that key before the ordinary ones. A
+  text column with the collation of its table is written without it, as MariaDB does and MySQL does not.
 - There are no views, triggers, routines or events. `information_schema` has
   their tables, empty.
 - What is about the server, and not about the data of the one database, is refused with error 1105: `EXPLAIN`
@@ -159,8 +379,52 @@
   `CREATE DATABASE`, `GRANT`, `CREATE USER`, `XA`, and `SHOW PROCESSLIST`, `ENGINES`, `CHARACTER SET`,
   `PLUGINS`, `PRIVILEGES` or `OPEN TABLES`. `SELECT … INTO` a variable or a file, and `DROP DATABASE`, are
   syntax errors. `EXPLAIN` of a table is answered, like `DESCRIBE`.
-- `MATCH … AGAINST` finds the words that InnoDB finds with its default settings, for which `de` or `la`
-  are nothing, with `+`, `-`, `word*` and quoted phrases in boolean mode. It ignores the case and
-  the accents, also in a column with a `_bin` collation, where MySQL does not. `ß` is not `ss`, nor `œ`
-  the same as `oe`. There is no relevance weighting, so rows may come in another order. Parentheses, `>`, `<`
-  and `~` are ignored, and a query with a mistake is not an error.
+- `MATCH … AGAINST` searches and ranks as InnoDB does with its default settings, in natural language and in
+  boolean mode: words of 3 to 84 letters that are not in its list of stop words, `+`, `-`, `~`, `<`, `>`,
+  parentheses, `word*` and quoted phrases. A search with a mistake is error 1064, one with more than 32 groups
+  is error 209, a phrase with more than 128 words of the index is error 191, columns that no `FULLTEXT` index
+  has exactly are error 1191, and words that depend on a column are error 1210. The rows that match are the ones
+  that match in MySQL 8.4, and the relevance is the same `DOUBLE`, digit by digit, while every row of the table
+  is as it was inserted. Where the number is not the same, or the rows are not, or their order:
+  - After a `DELETE` or an `UPDATE`, InnoDB goes on counting the row as it was among the rows that have a
+    word, until `OPTIMIZE TABLE`, in every search but that of a single word. The engine counts the rows that
+    the table has. The same rows are found, a search of one word sorts them alike, and one of several words
+    may sort them in another way, because the words do not weigh the same.
+  - MySQL takes the number of rows of the table from the statistics of InnoDB, which are an estimate after
+    an `INSERT` of several rows or an `ALTER TABLE`, until `ANALYZE TABLE`. The engine counts the rows, as
+    MariaDB does.
+  - For `word*`, in a row with several words that start like that, InnoDB counts how often the row has the
+    one that its index gives first, which depends on what the index has in memory. The engine counts the
+    first one in alphabetical order.
+  - In MySQL, and not in MariaDB, `word*` in a search that also has a phrase does not find the rows that the
+    index still has in memory. The engine finds them.
+  - The rows that a transaction has written and not committed are searched, and InnoDB does not search them.
+  - Without an `ORDER BY`, the servers give the rows best first whenever they read them from the index of the
+    search. The engine does it for a `SELECT` of one table whose `WHERE` has the search as one of the conditions
+    that `AND` joins, alone or as `MATCH … > number` (also `>=`, and the number first with `<` or `<=`); the
+    first such search sorts. It does not where the servers also do: a join that they start at the searched
+    table, a derived table, an `IN (SELECT …)`, a part of a `UNION` without parentheses, `DISTINCT`,
+    `GROUP_CONCAT()`, a `HAVING` without groups, an index hint that leaves them that index, and in MySQL a
+    window function and the groups of a `GROUP BY`. There the rows come as SQLite reads the table, and a
+    `LIMIT` may keep others. Rows with the same relevance come as SQLite reads them, which is the order of the
+    table or of another index, and on the servers in the order in which they were indexed.
+  - With a `LIMIT`, those are the best rows here and in MariaDB. MySQL 8.4 does not give them for a search in
+    boolean mode without `+`, `-` or a phrase that is the whole `WHERE` and whose relevance the statement does
+    not use anywhere else: it takes the first rows that it indexed, as many as the `LIMIT` needs, and sorts only
+    those.
+  - The table of a `MATCH` is one that the `FROM` of its own query reads, also through a derived table or a
+    `WITH` name that gives its columns, by any name. A subquery with `UNION`, `EXCEPT`, `INTERSECT`, `DISTINCT`,
+    `GROUP BY`, `HAVING`, `LIMIT`, a total or a window function is error 1214, as in MySQL; MariaDB gives 1191 or
+    1214. A `MATCH` on the columns of a table of an enclosing query is error 1210 as in MySQL; MariaDB answers it.
+  - In `INSERT … VALUES … ON DUPLICATE KEY UPDATE` the relevance is the one of the row that is there; the servers
+    give -1 whatever it has. A `MATCH` in the `VALUES` themselves is error 1054, and -1 on the servers.
+  - The relevance that a scalar subquery gives, `SELECT (SELECT MATCH … FROM …)`, is written with 15 digits, and
+    with all of them on the servers.
+  - A table of another engine is searched with the rules of InnoDB. MyISAM, which a temporary table needs for
+    a `FULLTEXT` index in MySQL, has its own relevance, takes words from 4 letters, and in natural language
+    leaves out a word that half of the rows have.
+  - The same column twice in a `MATCH` is error 1191; the servers take it. A `MATCH` in `HAVING` on columns
+    that the query does not select is answered; the servers give error 1054.
+  - `WITH QUERY EXPANSION`, and a distance after a phrase (`"some words" @4`), are error 1235. So is a phrase
+    with thousands of words that the index does not have between two that it has (the servers find nothing).
+  - `ß` is not `ss`, nor `œ` the same as `oe`.

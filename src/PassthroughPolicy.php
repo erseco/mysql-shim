@@ -33,6 +33,8 @@ final class PassthroughPolicy
         '~\bINTO\s+(?:OUTFILE|DUMPFILE)\b~i', '~\b0x[0-9a-f]+\b~i', '~\b0b[01]+\b~i',
         '~\b[xbn]\?~i', '~\b_[a-z0-9]+\s*\?~i', '~\?\s*\?~', '~\b(?:DATE|TIME|TIMESTAMP)\s*\?~i',
         '~\b(?:INFORMATION_SCHEMA|PERFORMANCE_SCHEMA|MYSQL)\s*\.~i', '~\b_wp_sqlite_~i', '~\bsqlite_~i',
+        // The time now, in words that SQLite does not have: it would read a column of that name.
+        '~\b(?:UTC_(?:DATE|TIME|TIMESTAMP)|LOCALTIME(?:STAMP)?)\b~i',
     ];
 
     /**
