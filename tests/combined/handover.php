@@ -69,8 +69,17 @@ foreach (array_slice($requests, $half) as $request) {
     array_push($texts, ...array_map(base64_decode(...), $request));
 }
 $answers = array_diff_assoc($both[0], $one[0]);
-printf("%d requests on the release, %d on this tree. Of the %d answers of the second part, %d are others than with this tree alone. %d tables, %d with other rows. Integrity: %s, %d broken references.\n",
-    $half, count($requests) - $half, count($one[0]), count($answers), count($one[1]), count(array_diff_assoc($both[1], $one[1])) + count(array_diff_key($one[1], $both[1])), $both[2], $both[3]);
+printf(
+    "%d requests on the release, %d on this tree. Of the %d answers of the second part, %d are others than with this tree alone. %d tables, %d with other rows. Integrity: %s, %d broken references.\n",
+    $half,
+    count($requests) - $half,
+    count($one[0]),
+    count($answers),
+    count($one[1]),
+    count(array_diff_assoc($both[1], $one[1])) + count(array_diff_key($one[1], $both[1])),
+    $both[2],
+    $both[3],
+);
 $shapes = [];
 foreach (array_keys($answers) as $i) {
     $shape = substr((string) preg_replace(["~'(?:[^'\\\\]|\\\\.|'')*'~s", '~\b\d+\b~', '~\s+~'], ['?', '?', ' '], $texts[$i]), 0, 110);
