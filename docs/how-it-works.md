@@ -12,7 +12,7 @@ The mysqli adapter records errors on the connection and returns `false`.
 | `sql_mode` | Requested SQL modes within the range the library emulates |
 | `variables` | Values for `SHOW VARIABLES` and `@@name` |
 | `pragmas` | SQLite PRAGMAs to apply at connection setup |
-| `mysql_collations` | Set to `true` to give the text columns of new tables [the collation they have in MySQL](#the-collations-of-mysql) |
+| `mysql_collations` | Set to `true` to give the text columns of new tables [the collation they have in MySQL](#the-collations-of-mysql). A text is read as an INI file writes it: `"1"`, `"on"`, `"yes"` and `"true"` set it, and `"0"`, `"off"`, `"no"`, `"false"` and `""` do not |
 | `passthrough` | Set to `false` to disable direct execution when checking translation |
 | `translator` | Loader path, normally the bundled `translator/load.php` |
 

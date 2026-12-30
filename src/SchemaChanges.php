@@ -358,7 +358,7 @@ final class SchemaChanges
      *
      * @throws QueryException When a table would lose something, or cannot be written. It is as it was then.
      */
-    public function writeAgain(\WP_MySQL_On_SQLite $translator, array $tables, bool $mysql): void
+    public function writeAgain(\WP_MySQL_On_SQLite $translator, string $database, array $tables, bool $mysql): void
     {
         $foreignKeys = (int) $this->foreignKeysAreOn();
         $children = [];
@@ -370,7 +370,7 @@ final class SchemaChanges
             foreach ($tables as $table) {
                 $translator->query('START TRANSACTION');
                 try {
-                    Collations::writing($mysql, fn () => $this->writeOneAgain($translator, $table, $children[strtolower($table)] ?? []));
+                    Collations::writing($mysql, fn () => $this->writeOneAgain($translator, $database, $table, $children[strtolower($table)] ?? []));
                 } catch (\Throwable $e) {
                     $translator->query('ROLLBACK');
                     throw $e;
@@ -383,11 +383,11 @@ final class SchemaChanges
     }
 
     /** @param list<string> $children The tables that reference it. */
-    private function writeOneAgain(\WP_MySQL_On_SQLite $translator, string $table, array $children): void
+    private function writeOneAgain(\WP_MySQL_On_SQLite $translator, string $database, string $table, array $children): void
     {
         $asItWas = "Table '" . $table . "' is as it was, with its collations: ";
         [$parts, $orphans] = [$this->parts($table), $this->orphans($children)];
-        foreach ($translator->query('OPTIMIZE TABLE ' . self::quote($table))->fetchAll(\PDO::FETCH_NUM) as [, , $type, $text]) {
+        foreach ($translator->query('OPTIMIZE TABLE ' . self::quote($database) . '.' . self::quote($table))->fetchAll(\PDO::FETCH_NUM) as [, , $type, $text]) {
             if ($type === 'Error') {
                 throw new QueryException($asItWas . $text);
             }

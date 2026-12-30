@@ -107,7 +107,8 @@ final class Engine
         // The translator turns this on when it starts; statements that run before that need it too.
         $pdo->exec('PRAGMA foreign_keys = ON');
         // An application may read its options from an INI file, where everything is a text.
-        Collations::register($pdo, (bool) ($options['mysql_collations'] ?? false));
+        // There "false", "off" and "no" are not true.
+        Collations::register($pdo, filter_var($options['mysql_collations'] ?? false, FILTER_VALIDATE_BOOLEAN));
         Functions::register($pdo);
 
         $factory = static function (\PDO $pdo) use ($loader, $path, $database, $version): \WP_MySQL_On_SQLite {
@@ -433,8 +434,10 @@ final class Engine
         // Not query(), which opens a transaction for a statement when autocommit is off.
         $rows = static fn (string $sql): array => $translator->query($sql)->fetchAll(\PDO::FETCH_NUM);
         $tables = $collations = $keys = [];
-        $columns = 'SELECT TABLE_NAME, COLUMN_NAME, COLLATION_NAME FROM information_schema.columns WHERE TABLE_SCHEMA = DATABASE() AND COLLATION_NAME IS NOT NULL ORDER BY TABLE_NAME';
-        foreach ($rows($columns) as [$table, $column, $collation]) {
+        // The database of the file, also after USE information_schema.
+        $database = '';
+        $columns = "SELECT TABLE_NAME, COLUMN_NAME, COLLATION_NAME, TABLE_SCHEMA FROM information_schema.columns WHERE TABLE_SCHEMA <> 'information_schema' AND COLLATION_NAME IS NOT NULL ORDER BY TABLE_NAME";
+        foreach ($rows($columns) as [$table, $column, $collation, $database]) {
             $collations[$table] ??= Collations::columns($this->pdo, $table);
             $wanted = Collations::column($mysql, $collation);
             if (isset($collations[$table][$column]) && ' COLLATE ' . $collations[$table][$column] !== $wanted) {
@@ -442,7 +445,7 @@ final class Engine
             }
         }
         // The collations of the release only take for one text what the ones of MySQL take for two after a NUL.
-        $unique = 'SELECT TABLE_NAME, INDEX_NAME, COLUMN_NAME FROM information_schema.statistics WHERE TABLE_SCHEMA = DATABASE() AND NON_UNIQUE = 0 ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX';
+        $unique = "SELECT TABLE_NAME, INDEX_NAME, COLUMN_NAME FROM information_schema.statistics WHERE TABLE_SCHEMA <> 'information_schema' AND NON_UNIQUE = 0 ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX";
         foreach ($mysql ? $rows($unique) : [] as [$table, $key, $column]) {
             $keys[$table][$key][] = $column;
         }
@@ -473,7 +476,7 @@ final class Engine
         }
         // The definition of a table may name a collation that SQLite has not asked for yet.
         Collations::learnAll($this->pdo, $this->collations);
-        $this->changes->writeAgain($translator, $names, $mysql);
+        $this->changes->writeAgain($translator, $database, $names, $mysql);
 
         return $names;
     }

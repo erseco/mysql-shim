@@ -129,6 +129,26 @@ final class MysqlCollationsTest extends TestCase
         ));
     }
 
+    /** An application may read the option from an INI file, where everything is a text. */
+    public function testTheValuesOfTheOption(): void
+    {
+        $collation = static function (array $options): string {
+            $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR] + $options);
+            $engine->query('CREATE TABLE t (name VARCHAR(9) COLLATE utf8mb4_unicode_ci)');
+
+            return Collations::columns($engine->pdo(), 't')['name'];
+        };
+
+        foreach ([true, 1, '1', 'on', 'yes', 'true', 'TRUE', ' 1 '] as $on) {
+            self::assertSame('mysql_unicode_ci', $collation(['mysql_collations' => $on]), json_encode($on));
+        }
+        foreach ([false, 0, null, '', '0', 'off', 'no', 'false', '0.0', ' ', [0]] as $off) {
+            self::assertSame('NOCASE', $collation(['mysql_collations' => $off]), json_encode($off));
+        }
+        // As any other option that does not exist.
+        self::assertSame('NOCASE', $collation(['mysql_collation' => true]));
+    }
+
     /** With the option, what a statement names is the collation of MySQL too. No column has such a name. */
     #[DataProvider('paths')]
     public function testACollationThatAStatementNames(bool $passthrough): void
@@ -567,6 +587,34 @@ final class MysqlCollationsTest extends TestCase
         }
         self::assertSame([[2]], self::rows($engine, 'SELECT COUNT(*) FROM owners'));
         self::assertSame(['name' => 'mysql_unicode_ci'], Collations::columns($engine->pdo(), 'owners'));
+    }
+
+    /** It is of the file, whatever database the statements are looking at. */
+    #[DataProvider('paths')]
+    public function testMigratingAfterUse(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, false);
+        $engine->query(self::PEOPLE);
+        $engine->query('CREATE TABLE pets (id INT PRIMARY KEY, owner VARCHAR(40) COLLATE utf8mb4_unicode_ci, CONSTRAINT owned FOREIGN KEY (owner) REFERENCES people (name))');
+        $engine->query("INSERT INTO people (name, code, n) VALUES ('José', 'a', 1), ('Jose', 'a ', 1)");
+        $engine->query('USE information_schema');
+
+        try {
+            $engine->migrateCollations();
+            self::fail('There are two rows for one text.');
+        } catch (QueryException $e) {
+            self::assertSame(1062, $e->errno);
+        }
+        $engine->query('DELETE FROM app.people WHERE id = 2');
+        self::assertSame(['people', 'pets'], $engine->migrateCollations());
+        self::assertSame(self::MYSQL, Collations::columns($engine->pdo(), 'people'));
+        // It is still the one in use.
+        self::assertSame([['information_schema']], self::rows($engine, 'SELECT DATABASE()'));
+        self::assertSame(['people', 'pets'], $engine->migrateCollations(false));
+
+        $engine->query('USE app');
+        self::assertSame(self::RELEASE, Collations::columns($engine->pdo(), 'people'));
+        self::assertSame([[1, 'José', 'a', 1]], self::rows($engine, 'SELECT * FROM people'));
     }
 
     /** A statement finds the temporary table and not the one behind it, so its rows would be the ones looked at and written. */
