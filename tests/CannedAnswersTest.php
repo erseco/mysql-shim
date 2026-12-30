@@ -143,6 +143,21 @@ final class CannedAnswersTest extends TestCase
         self::assertSame([[$name, $value]], $result->rows);
     }
 
+    /** Moodle leaves out of a search the words that these say that the index does not have. */
+    public function testWhatTheFullTextIndexLeavesOut(): void
+    {
+        foreach (['innodb_ft_min_token_size' => [3, '3'], 'innodb_ft_max_token_size' => [84, '84'], 'innodb_ft_enable_stopword' => [1, 'ON']] as $name => [$value, $shown]) {
+            self::assertSame([[$value]], self::answer("SELECT @@$name")?->rows);
+            self::assertSame([[$value]], self::answer('SELECT @@GLOBAL.' . strtoupper($name))?->rows);
+            self::assertSame([[$name, $shown]], self::answer("SHOW VARIABLES LIKE '$name'")?->rows);
+            // What the application says comes first.
+            self::assertSame([['2']], self::answer("SELECT @@$name", [$name => 2])?->rows);
+            self::assertSame([[$name, '2']], self::answer("SHOW VARIABLES LIKE '$name'", [$name => 2])?->rows);
+        }
+        self::assertNull(self::answer('SELECT @@innodb_ft_server_stopword_table'));
+        self::assertNull(self::answer("SHOW VARIABLES LIKE 'innodb_ft_server_stopword_table'"));
+    }
+
     /** @return iterable<string, array{string, string}> */
     public static function systemVariableProvider(): iterable
     {
