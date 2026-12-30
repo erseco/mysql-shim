@@ -133,8 +133,8 @@ two texts for the same one from then on, so a `DELETE` with a `WHERE` would dele
   moment, which takes fewer texts for the same one and never more, the statement ends with a `QueryException`
   with number 2019, and the connection runs no other statement. Nothing that the statement wrote stays, because it
   would be in the order of the bytes and not in the one of the collation: it is rolled back, with the transaction
-  that was open. Only a `RENAME TABLE`, which takes several steps, can leave an empty table with the new name. What
-  the application runs itself through `$engine->pdo()` gets no exception, and is rolled back when the engine runs a
+  that was open. Only one that takes several steps, as `RENAME TABLE` and `CREATE TABLE … SELECT`, can leave an
+  empty table with the new name. What the application runs itself through `$engine->pdo()` gets no exception, and is rolled back when the engine runs a
   statement or the connection closes.
 - A PHP without one of the three functions has no comparators, and SQLite answers
   `no such collation sequence: mysql_unicode_ci` to whatever would need one.
