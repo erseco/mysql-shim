@@ -14,6 +14,7 @@ use Doctrine\DBAL\FetchMode;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Platforms\MySqlPlatform;
 use Doctrine\DBAL\Schema\Table;
+use MysqlSqliteBridge\Collations;
 use MysqlSqliteBridge\Doctrine\Dbal2\Connection;
 use MysqlSqliteBridge\Doctrine\Dbal2\Driver;
 use MysqlSqliteBridge\Doctrine\Dbal2\Exception;
@@ -208,6 +209,26 @@ final class DriverTest extends TestCase
 
         self::assertStringStartsWith('8.0.36', (string) $connection->query('SELECT VERSION()')->fetchColumn());
         self::assertSame(0, $connection->engine()->stats()['direct']);
+    }
+
+    /** Omeka S reads them from database.ini, where everything is a text. */
+    public function testTheCollationsOfMySqlAreAnOptionOfTheDriver(): void
+    {
+        foreach (['1' => ['mysql_unicode_ci', '1'], '0' => ['NOCASE', '0']] as $value => [$collation, $found]) {
+            $connection = DriverManager::getConnection([
+                'driverClass' => Driver::class,
+                'path' => ':memory:',
+                'dbname' => 'omeka',
+                'driverOptions' => ['translator' => MYSQL_SHIM_TRANSLATOR, 'mysql_collations' => (string) $value],
+            ]);
+            $connection->executeStatement('CREATE TABLE people (name VARCHAR(9)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci`');
+            $connection->executeStatement("INSERT INTO people VALUES ('José')");
+
+            $wrapped = $connection->getWrappedConnection();
+            self::assertInstanceOf(Connection::class, $wrapped);
+            self::assertSame(['name' => $collation], Collations::columns($wrapped->engine()->pdo(), 'people'));
+            self::assertSame($found, (string) $connection->fetchOne("SELECT COUNT(*) FROM people WHERE name = 'jose'"));
+        }
     }
 
     private static function dbal(): DbalConnection

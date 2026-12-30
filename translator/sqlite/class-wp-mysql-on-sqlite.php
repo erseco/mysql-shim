@@ -7795,7 +7795,8 @@ class WP_MySQL_On_SQLite extends PDO {
 			// @TODO: Respect the actual column and index collation.
 			if ( 'TEXT' === $type ) {
 				// mysql-sqlite-bridge: binary-column-collation.
-				$query .= '_bin' === substr( (string) ( $column['COLLATION_NAME'] ?? '' ), -4 ) ? ' COLLATE BINARY' : ' COLLATE NOCASE';
+				$mysql_collations ??= \MysqlSqliteBridge\Collations::mysql( $this->connection->get_pdo(), $table_is_temporary, null === $new_table_name ? null : $table_name, fn () => array_column( $column_info, 'COLLATION_NAME', 'COLUMN_NAME' ) );
+				$query .= \MysqlSqliteBridge\Collations::column( $mysql_collations, (string) ( $column['COLLATION_NAME'] ?? '' ) );
 			}
 			if ( 'NO' === $column['IS_NULLABLE'] ) {
 				$query .= ' NOT NULL';

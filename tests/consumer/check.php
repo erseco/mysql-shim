@@ -52,6 +52,13 @@ if (($argv[3] ?? '') === 'no-dev-no-scripts') {
     $same(32769, $last, 'streamed rows');
 }
 
+// The collations of MySQL, whose keys are files of the package.
+$collated = Engine::open(':memory:', ['mysql_collations' => true]);
+$collated->query('CREATE TABLE named (name VARCHAR(50) COLLATE utf8mb4_unicode_ci, UNIQUE KEY (name))');
+$collated->query("INSERT INTO named VALUES ('José')");
+$same([['José']], $rows($collated, "SELECT name FROM named WHERE name = 'jose '"), 'a collation of MySQL');
+unset($collated);
+
 $engine->query("CREATE TABLE choice (kind ENUM('b','a'), flags SET('x','y'), amount DECIMAL(8,2))");
 $engine->query("INSERT INTO choice VALUES ('b','x',1.25), ('a','y',-3.75)");
 $engine->query('DELETE FROM choice WHERE kind < 1');

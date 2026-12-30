@@ -42,6 +42,10 @@ for named collations. Two keys were measured:
 
   MariaDB 11.8.10 gives every code point the same key in the first four. Its `utf8mb4_0900_ai_ci` is another
   collation, `uca1400_ai_ci`, and 11,839 code points get another key there.
+
+  The library does not ship these files. `tests/unicode/pack.php` writes `src/collations` from them, 75,341 bytes
+  for the five, with the same key for every code point: a table there has the characters of each key as one text,
+  only where it differs from the table it starts from, and computes the syllables of Hangul.
 - **mb**: `Accents::fold()` of the release, which asks mbstring for the lower case, and then loses the last spaces.
 
 ## Method

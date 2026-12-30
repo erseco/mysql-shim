@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MysqlSqliteBridge\Tests\Mysqli;
 
+use MysqlSqliteBridge\Collations;
 use MysqlSqliteBridge\Mysqli\Mysqli;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -22,6 +23,65 @@ final class MysqliTest extends TestCase
         self::assertSame('', $db->error);
 
         return $db;
+    }
+
+    protected function tearDown(): void
+    {
+        Mysqli::$options = [];
+    }
+
+    /** The application writes "new mysqli(…)", so what the host asks for cannot be an argument. */
+    public function testTheOptionsOfTheHost(): void
+    {
+        $name = static function (): string {
+            $db = new Mysqli(':memory:', 'nobody', 'nothing', 'fs');
+            $db->query('CREATE TABLE people (name VARCHAR(9) COLLATE utf8mb4_unicode_ci)');
+            self::assertSame(['fs', '8.4.0', '8.4.0'], [self::value($db, 'DATABASE()'), self::value($db, '@@version'), self::value($db, 'LEFT(VERSION(), 5)')]);
+
+            return Collations::columns($db->engine()->pdo(), 'people')['name'];
+        };
+
+        self::assertSame([], Mysqli::$options);
+        self::assertSame('NOCASE', $name());
+        // What the class sets is not for the host to change.
+        Mysqli::$options = ['mysql_collations' => true, 'database' => 'other', 'mysql_version' => 80036, 'variables' => ['version' => '5.7.1']];
+        self::assertSame('mysql_unicode_ci', $name());
+        Mysqli::$options = [];
+        self::assertSame('NOCASE', $name());
+    }
+
+    /** As with reporting off, the constructor does not throw. */
+    public function testAnOptionThatThisPhpCannotGiveIsAConnectionThatFails(): void
+    {
+        $usable = new \ReflectionProperty(Collations::class, 'usable');
+        $before = $usable->getValue();
+        $usable->setValue(null, false);
+        try {
+            self::assertSame([0, null], [($db = new Mysqli(':memory:'))->connect_errno, $db->connect_error]);
+            Mysqli::$options = ['mysql_collations' => true];
+            $db = new Mysqli(':memory:');
+            self::assertSame([2019, 'The collations of MySQL need the mbstring extension of PHP'], [$db->connect_errno, $db->connect_error]);
+        } finally {
+            $usable->setValue(null, $before);
+        }
+    }
+
+    /** A batch whose comparator fails is the statement that fails: see tests/BrokenCollationsTest.php. */
+    public function testALongInsertWhoseCollationCannotBeReadIsAnError(): void
+    {
+        Mysqli::$options = ['mysql_collations' => true];
+        $db = new Mysqli(':memory:', 'nobody', 'nothing', 'fs');
+        $db->query('CREATE TABLE people (a INTEGER NOT NULL AUTO_INCREMENT, b VARCHAR(50) COLLATE utf8mb4_unicode_ci, c DOUBLE, PRIMARY KEY (a), KEY (b))');
+        $pdo = $db->engine()->pdo();
+        $compare = (new \ReflectionMethod(Collations::class, 'exact'))->invoke(null, 'missing');
+        $pdo instanceof \Pdo\Sqlite ? $pdo->createCollation('mysql_unicode_ci', $compare) : $pdo->sqliteCreateCollation('mysql_unicode_ci', $compare);
+
+        foreach ([1, 2] as $time) {
+            self::assertFalse($db->multi_query('INSERT INTO people (a, b, c) VALUES ' . self::rows(4000)), (string) $time);
+            self::assertSame([2019, 'HY000', -1], [$db->errno, $db->sqlstate, $db->affected_rows]);
+        }
+        self::assertSame('0', self::value($db, 'COUNT(*)', 'FROM people'));
+        self::assertFalse($db->engine()->inTransaction());
     }
 
     /** How MysqlEngine::exec() of FacturaScripts runs a script. */

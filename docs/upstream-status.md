@@ -5,7 +5,7 @@ This library installs its release 3.2.1, and [stays on it for now](adr/0002-stay
 `bin/patch-translator.php` when a release has the fix and the library moves to it.
 
 Checked on 2026-12-27 against trunk `13cf432`: none of the 28 patches that there were is unnecessary there. Each one makes tests
-fail when it is left out, and so do the six of the column lengths, which came later.
+fail when it is left out, and so do the six that came later, the ones of the column lengths.
 
 ## Before moving to the release after 3.2.1
 

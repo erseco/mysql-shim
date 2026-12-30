@@ -11,12 +11,52 @@
   whose first query has `DISTINCT`, `GROUP BY`, `HAVING` or `LIMIT` compares the
   texts like that query, although another one has a `_bin` column. Older versions
   of SQLite, such as 3.46, ignore the `DISTINCT` of the other queries.
+- With the option `mysql_collations`, the text columns of the tables that are created with it compare as in MySQL
+  with `=`, `<>`, `IN`, joins, `GROUP BY`, `DISTINCT` and in a unique key: see
+  [the collations of MySQL](how-it-works.md#the-collations-of-mysql). What this list says about `=` and about
+  trailing spaces is then only true of:
+  - A column whose collation is not `utf8mb4_unicode_ci`, `utf8mb4_unicode_520_ci`, `utf8mb4_general_ci`,
+    `utf8mb4_spanish_ci`, `utf8mb4_0900_ai_ci` or one that ends in `_bin`. The ones of `utf8mb3` are not among
+    them, nor `uca1400_ai_ci` of MariaDB, which is also what MariaDB uses for `utf8mb4_0900_ai_ci`: here that
+    name is the collation of MySQL.
+  - A table that was created without the option and has not been migrated.
+  - What is computed from a column, as in `CONCAT(name, '') = 'jose'`, `TRIM(name)` or `COALESCE(name, '')`,
+    `STRCMP()`, `FIND_IN_SET()`, and `FIELD()` of a column with a `_bin` collation.
+  - A `UNION`, where each column compares as the one of the first query. `SELECT 'JOSE' UNION SELECT name FROM people`
+    also gives `José`, because its first query has a literal, and the two queries the other way round give one of
+    them.
+  - Two literals, as in `SELECT 'José' = 'jose'`, unless the statement names a collation. MySQL compares them
+    with the collation of the connection, which depends on how the application connects: PDO with
+    `charset=utf8mb4` gets `utf8mb4_general_ci` from MySQL 8.4, and `mysqli::set_charset()` gets
+    `utf8mb4_0900_ai_ci`.
+  - A column with a `_bin` collation and one without, compared with each other: the one on the left decides, and
+    MySQL compares both as the `_bin` one. With `name` in `utf8mb4_unicode_ci` and `code` in `utf8mb4_bin`,
+    `code = name` finds the rows of MySQL, where the two only differ in spaces at the end. `name = code` also finds
+    the ones with `José` and `jose`, which are two texts for MySQL, and which it does not find without the option;
+    and so does `name IN (SELECT code …)`. Write the `_bin` column on the left. A `UNION` of the two compares byte by
+    byte when `name` is in its first query.
+  - Two columns of different collations without `_bin`, which are compared as the one on the left. When both are
+    `utf8mb4`, MySQL refuses it with error 1267. When only one is, as in `old = name` with `old` in `latin1`, MySQL
+    compares with the collation of the `utf8mb4` one: here that is only so when it is on the left, and else fewer
+    rows are found.
+  - A `CHECK` that names a collation, as in `CHECK (name COLLATE utf8mb4_unicode_ci <> 'x')`. It compares as MySQL
+    for a connection with the option, and as the release for one without it, which can write a row that the other
+    refuses, as `'x '`. With such a row, a connection with the option cannot write the table again.
+
+  `LIKE` and `ORDER BY` do what they do without the option. `<`, `>`, `BETWEEN`, `MIN()` and `MAX()` on such a
+  column follow its keys, which put the letters from `a` to `z`, with or without accents, in the order of MySQL, and
+  not every other character. With any of them but `utf8mb4_general_ci`, a letter that is not another one with an
+  accent comes after `z`, as it does without the option, and MySQL puts most of them between two others: `name > 'z'`
+  finds them only here. Among them are `ı`, `ŋ`, `ŧ` and `ƒ`, with `utf8mb4_unicode_ci` and `utf8mb4_spanish_ci`
+  also `ø`, `đ`, `ł`, `æ` and `ð`, and the `ñ` with the second one. A key is made one character at a time: where a
+  collation gives two characters together a weight of their own, as `utf8mb4_0900_ai_ci` does in a few scripts, the
+  two are compared one by one.
 - `LIKE` and `ORDER BY` ignore the case of what is computed from a column with bytes, as in
   `CONCAT(raw, 'x') LIKE 'a%'`. `LIKE` also ignores the one of such a column when a text column of any table
   has the same name, and in a statement that reads from a subquery, or has `WITH` or `HAVING`.
 - `COLLATE x` counts, with the letters of their own that Spanish, Swedish and Danish have, such
   as the ñ. Those of other languages sort like `utf8mb4_0900_ai_ci`. The collation of a column
-  only counts if it ends in `_bin`.
+  only counts if it ends in `_bin`, or in a table that has the collations of MySQL.
 - What gives values of a `DATE` and a `DATETIME`, such as `UNION` or `COALESCE()`,
   shows the `DATE` without a time, and `DISTINCT` takes it for another value.
 - A date in a row, or next to `IN (SELECT …)`, is only equal to a value of its own
@@ -102,6 +142,10 @@
   `COMMIT` is committed. `SET autocommit = 0` does work.
 - After an `INSERT` where only some of the rows have an id of their own, `LAST_INSERT_ID()` may not be the first
   one that was generated.
+- A row that a unique key refuses with an error takes no `AUTO_INCREMENT` id: the next row gets the id that
+  MySQL skips. One that `INSERT IGNORE` leaves out does take it, as in MySQL. With the option `mysql_collations`
+  a unique key refuses rows that it took without it, so the ids that follow are no longer the ones of MySQL
+  there.
 - Affected rows count what the statement matched: an `UPDATE` that changes
   nothing gives 1 and not 0, and `REPLACE` or `ON DUPLICATE KEY UPDATE` give 1
   and not 2.

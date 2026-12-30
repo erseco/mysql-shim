@@ -1,0 +1,363 @@
+{
+    "facturascripts: the reference of a product is unique whatever its case and its accents [unique]": {
+        "5": {"id":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"id":{"both":{"is":3,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "8": {"rows":{"both":{"is":[["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "9": {"rows":{"both":{"is":[["1","CAMISETA-ÑU"],["2","CAFÉ-01"],["3","CAFE-02"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "facturascripts: a reference that is longer than its column": {
+        "8": {"id":{"both":{"is":3,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "9": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "10": {"id":{"both":{"is":4,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "12": {"rows":{"both":{"is":[["1","REF-0001","8","8"],["2","ÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑ","30","60"],["3","CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC","30","30"],["4","DDDDDDDDDDDDDDDDDDDDDDDDDDDDDD","30","30"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "facturascripts: what does not fit is cut when the mode is not strict": {
+        "2": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "5": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "facturascripts: the totals of an invoice": {
+        "10": {"rows":{"both":{"is":[["11.33","53.973"],["0.12","1.23457"],["-0.6","-15"],["0.02","0.1"],["0.04","0.2"]],"unlike":["mariadb-11.8"]}}}
+    },
+    "facturascripts: amounts in DECIMAL columns keep their scale": {
+        "2": {"types":{"both":{"is":["float","float","float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["53.97","1","0"],["1.23","1234.567891",null],["-15","7.5","2.5"],["0.1","0.1","0.1"],["100","1","10"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "3": {"types":{"both":{"is":["float","float","float","float","float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["140.3","28.06","-15","1234.567891","12.6"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "4": {"types":{"both":{"is":["float","float","float","float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["107.94","17.99","54.97","53.97"],["2.46","0.41","1235.797891","1518.51850593"],["-30","-5","-7.5","-112.5"],["0.2","0.0333333333333333","0.2","0.01"],["200","33.3333333333333","101","100"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "5": {"types":{"both":{"is":["float","float","int","int"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["53.97","17.99","54","54"],["1518.52","0.41","1","1.2"],["-112.5","-5","-15","-15"],["0.01","0.03","0","0.1"],["100","33.33","100","100"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "6": {"types":{"both":{"is":["float","float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["127.7","127.7"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"types":{"both":{"is":["string","string","float","float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["53.97 EUR","53.97","0","53.97"],["1.23 EUR","1.23","0","1.23"],["-15.0 EUR","-15.0","2.5","0"],["0.1 EUR","0.1","0.1","0.1"],["100.0 EUR","100.0","10","100"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "8": {"types":{"both":{"is":["float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["53.97"],["0.1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "9": {"types":{"both":{"is":["int","int","float","float","float","float","float","float","float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["3","-3","1.01","2.68","1.5","1.99","0.3","2.5","3.3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"types":{"both":{"is":["float","float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["1.01","1.000001"],["2.68","3"],["3.1","4.5"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "12": {"answer":{"both":{"is":{"affected":1,"id":9,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "13": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "14": {"types":{"both":{"is":["int","float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["9","12345679048.32"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "limits: spaces after the length are cut, and IGNORE cuts the rest": {
+        "2": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "10": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "limits: a text that is copied from a column into a shorter one": {
+        "2": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4"]}}},
+        "3": {"error":{"both":{"is":1406,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"22001","unlike":["mysql-8.4"]}}},
+        "4": {"error":{"both":{"is":1406,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"22001","unlike":["mysql-8.4"]}}},
+        "6": {"error":{"both":{"is":1406,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"22001","unlike":["mysql-8.4"]}}},
+        "7": {"rows":{"both":{"is":[["1","[abcde]"],["2",null]],"unlike":["mysql-8.4"]}}}
+    },
+    "limits: a text is cut to its column when the mode is not strict": {
+        "15": {"rows":{"both":{"is":[["longt","longtoolo"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "limits: a column is not made smaller than what it holds": {
+        "2": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "8": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "30": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "limits: a column that is made smaller cuts what it holds when the mode is not strict": {
+        "2": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "8": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "limits: what is not measured": {
+        "2": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "3": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "4": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "5": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "6": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "8": {"rows":{"both":{"is":[["1","128","0","255","255"],["2","128",null,null,null],["3",null,"-1",null,null],["4",null,null,null,null],["5",null,null,"256",null],["6",null,null,null,"256"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "9": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "10": {"rows":{"both":{"is":[["0","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "12": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "13": {"rows":{"both":{"is":[["1","61006263646566"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "limits: an ALTER TABLE looks at the rows only of a column that it makes smaller": {
+        "4": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "5": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "15": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "limits: an ALTER TABLE on a table with CHECK constraints of its own": {
+        "2": {"error":{"both":{"is":19,"unlike":["mysql-8.4","mariadb-11.8"]}},"state":{"both":{"is":"23000","unlike":["mysql-8.4"]}}},
+        "4": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "6": {"error":{"both":{"is":19,"unlike":["mysql-8.4","mariadb-11.8"]}},"state":{"both":{"is":"23000","unlike":["mysql-8.4"]}}},
+        "12": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "13": {"rows":{"both":{"is":[["1","ab","300"],["2","ab","3000"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "limits: a default that is longer than its column is refused": {
+        "12": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "13": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "14": {"answer":{"both":{"is":{"columns":["name"],"types":["string"],"rows":[["[abc]"]],"tx":false},"unlike":["mariadb-11.8"]}}}
+    },
+    "limits: a number that is written into a text column": {
+        "1": {"answer":{"both":{"is":{"error":1406,"state":"22001","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "2": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "5": {"rows":{"both":{"is":[["3","25.0"],["4","1.5"],["5","12345"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "moodle: change_field_precision() refuses to cut what a column holds": {
+        "3": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "4": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "8": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "9": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "moodle: the full-text search of the simple search engine": {
+        "9": {"rows":{"both":{"is":[["d1"],["d2"],["d3"],["d7"],["d8"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "10": {"rows":{"both":{"is":[["d1"],["d2"],["d3"],["d7"],["d8"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"rows":{"both":{"is":[["d1"],["d2"],["d3"],["d4"],["d7"],["d8"],["d9"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "13": {"rows":{"both":{"is":[["d1"],["d2"],["d3"],["d4"],["d7"],["d8"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "14": {"answer":{"both":{"is":{"columns":["docid"],"types":["null"],"rows":[],"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "15": {"answer":{"both":{"is":{"columns":["docid"],"types":["string"],"rows":[["d1"],["d2"],["d3"],["d7"],["d8"]],"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "16": {"answer":{"both":{"is":{"columns":["docid"],"types":["string"],"rows":[["d1"],["d2"],["d3"],["d7"],["d8"]],"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "17": {"answer":{"both":{"is":{"columns":["docid"],"types":["string"],"rows":[["d1"],["d2"],["d3"],["d7"],["d8"]],"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "18": {"answer":{"both":{"is":{"columns":["docid"],"types":["string"],"rows":[["d2"],["d3"],["d7"],["d8"]],"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB": [
+        {"rows":{"both":{"is":[["POLYGON","33"]],"unlike":["mariadb-11.8"]}}},
+        {"rows":{"both":{"is":[["0","1","0"]],"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3033,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}}
+    ],
+    "omeka: the full-text search and its order": {
+        "6": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"rows":{"both":{"is":[["5"],["1"],["2"],["3"],["4"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "shared: a unique key refuses what its collation takes for the same text": {
+        "5": {"id":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"id":{"both":{"is":4,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "8": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "9": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}},"id":{"both":{"is":6,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"rows":{"both":{"is":[["1","José","h"],["4","Pepe","f"],["6","JOSEFA","i"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "shared: two literals are equal under the collation of the connection": {
+        "0": {"rows":{"both":{"is":[["0","1","0","0","0","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "2": {"rows":{"direct":{"is":[["0","0","1","0"]],"unlike":["mysql-8.4","mariadb-11.8"]},"translated":{"is":[["1","0","1","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "shared: what a write tells its caller": {
+        "5": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"affected":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "8": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "14": {"id":{"both":{"is":199,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "15": {"rows":{"both":{"is":[["199"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "17": {"rows":{"both":{"is":[["199"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "18": {"id":{"both":{"is":202,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "19": {"rows":{"both":{"is":[["202"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "20": {"rows":{"both":{"is":[["1","a","2"],["2","b","2"],["3","c","1"],["100","h","1"],["101","i","1"],["200","j","1"],["201","l","1"],["202","aa","2"],["203","bb","2"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "shared: an upsert tells whether it inserted, changed or left the row": {
+        "2": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "4": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}},"id":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"affected":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}},"id":{"both":{"is":7,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "8": {"rows":{"both":{"is":[["7"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "9": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "12": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "15": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "18": {"id":{"both":{"is":14,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "19": {"rows":{"both":{"is":[["14"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "20": {"rows":{"both":{"is":[["2","b","1"],["5","z","9"],["7","y","9"],["10","a","8"],["11","new","8"],["14","w","3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "shared: an id that a transaction took is not given again": {
+        "5": {"id":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "6": {"rows":{"both":{"is":[["2"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "8": {"id":{"both":{"is":3,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "9": {"rows":{"both":{"is":[["1","a"],["2","c"],["3","d"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "shared: a write to a temporary table": {
+        "2": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "4": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "shared: the database is the same after it is opened again": {
+        "5": {"types":{"both":{"is":["int","string","string","float","string","string"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["1","José","a","12.5","x'00ff10'","POINT(1 2)"],["2","Pena","A","0.1",null,null]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "9": {"id":{"both":{"is":3,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "10": {"rows":{"both":{"is":[["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"rows":{"both":{"is":[["1"],["2"],["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "14": {"types":{"both":{"is":["int","string","float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["1","José","12.5"],["2","Pena","0.1"],["3","Zoë","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "shared: the names and the types of the columns of a result": {
+        "2": {"types":{"both":{"is":["int","string","float","float","int","string"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["1","a","1.5","2.5","1","2024-01-05 10:00:00"],["2","b","2","3","0","2024-02-29 23:59:59"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "3": {"types":{"both":{"is":["int","int","int","float","float","float","string","int","int","string","string","string","null","int","int"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["1","1","1","1","1.5","2.5","x","2","2","a","a","A",null,"1","1"],["1","2","2","2","2","3","x","2","4","b","b","B",null,"0","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "4": {"types":{"both":{"is":["int","string","string","int","string","string","float","int"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["1","2024-01-05 10:00:00","2024-01-05","2024","a1","1","0.5","0"],["1","2024-02-29 23:59:59","2024-02-29","2024","b2","2","1","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "6": {"types":{"both":{"is":["int","string","float","float","int","string","int"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["1","a","1.5","2.5","1","2024-01-05 10:00:00","1"],["2","b","2","3","0","2024-02-29 23:59:59","2"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "spatial: the polygon around a point has 32 corners in MySQL": [
+        {"rows":{"both":{"is":[["POLYGON((1 0,0.9807852804032312 0.19509032201612436,0.9238795325112882 0.3826834323650863,0.8314696123025472 0.5555702330195993,0.7071067811865499 0.7071067811865451,0.5555702330196048 0.8314696123025435,0.38268343236509245 0.9238795325112856,0.1950903220161309 0.9807852804032299,2.4808382392282726e-15 1,-0.19509032201612606 0.9807852804032309,-0.3826834323650879 0.9238795325112875,-0.5555702330196007 0.8314696123025462,-0.7071067811865464 0.7071067811865487,-0.8314696123025445 0.5555702330196034,-0.9238795325112863 0.3826834323650909,-0.9807852804032302 0.19509032201612922,-1 7.657137397853899e-16,-0.9807852804032305 -0.19509032201612772,-0.9238795325112868 -0.38268343236508945,-0.8314696123025453 -0.5555702330196022,-0.7071067811865475 -0.7071067811865476,-0.555570233019602 -0.8314696123025455,-0.3826834323650897 -0.9238795325112867,-0.1950903220161282 -0.9807852804032304,6.123233995736766e-17 -1,0.19509032201612833 -0.9807852804032304,0.38268343236508984 -0.9238795325112867,0.5555702330196023 -0.8314696123025452,0.7071067811865476 -0.7071067811865475,0.8314696123025452 -0.5555702330196022,0.9238795325112867 -0.3826834323650898,0.9807852804032304 -0.19509032201612825,1 0))"]],"unlike":["mariadb-11.8"]}}},
+        {"rows":{"both":{"is":[["01030000000100000021000000788C7B00351230C0236937FA98773C40D1445F3E171330C0AFD76A0C92803C40DEE94946B51530C031C72DD832893C4035BE8258F51930C05CBB817B26913C403FBBA9A4AD1F30C08E87ECBB1E983C40718714E5A52630C098841308D79D3C409C7B6888992E30C0EF584C1A17A23C401E6B2B543A3730C0FCFD3622B5A43C40AAD95E66334030C055B61A6097A53C40364892782C4930C0FCFD3622B5A43C40B8375544CD5130C0EF584C1A17A23C40E32BA9E7C05930C098841308D79D3C4015F81328B96030C08E87ECBB1E983C401FF53A74716630C05CBB817B26913C4076C97386B16A30C031C72DD832893C40836E5E8E4F6D30C0AFD76A0C92803C40DC2642CC316E30C0236937FA98773C40836E5E8E4F6D30C097FA03E89F6E3C4076C97386B16A30C0150B411CFF653C401FF53A74716630C0EA16ED780B5E3C4015F81328B96030C0B84A823813573C40E32BA9E7C05930C0AE4D5BEC5A513C40B8375544CD5130C0577922DA1A4D3C40364892782C4930C04AD437D27C4A3C40AAD95E66334030C0F11B54949A493C401E6B2B543A3730C04AD437D27C4A3C409C7B6888992E30C0577922DA1A4D3C40718714E5A52630C0AE4D5BEC5A513C403FBBA9A4AD1F30C0B84A823813573C4035BE8258F51930C0EA16ED780B5E3C40DEE94946B51530C0150B411CFF653C40D1445F3E171330C097FA03E89F6E3C40788C7B00351230C0236937FA98773C40"]],"unlike":["mariadb-11.8"]}}},
+        {"rows":{"both":{"is":[["POLYGON","33","0","545"]],"unlike":["mariadb-11.8"]}}},
+        {"rows":{"both":{"is":[["1","1","1","1","0","0","0"]],"unlike":["mariadb-11.8"]}}},
+        {"rows":{"both":{"is":[["1","0","1","1","0","0"]],"unlike":["mariadb-11.8"]}}}
+    ],
+    "spatial: the radius of a buffer": {
+        "0": {"rows":{"both":{"is":[["1","33"]],"unlike":["mariadb-11.8"]}}},
+        "3": {"rows":{"both":{"is":[["POINT(1 2)"]],"unlike":["mariadb-11.8"]}}},
+        "4": {"rows":{"both":{"is":[["POINT(1 2)"]],"unlike":["mariadb-11.8"]}}},
+        "5": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "6": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "8": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "10": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "12": {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "13": {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "16": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}}
+    },
+    "spatial: two numbers that differ in their last bit are the same for MySQL": {
+        "20": {"rows":{"both":{"is":[["1","1","1"],["2","0","0"],["3","1","1"],["4","0","0"],["5","1","1"],["6","0","0"],["7","1","1"],["8","0","0"],["9","1","1"],["10","0","0"],["11","1","1"],["12","0","0"],["13","1","1"],["14","0","0"],["15","1","1"],["16","0","0"],["17","1","1"],["18","0","0"],["19","1","1"]],"unlike":["mariadb-11.8"]}}}
+    },
+    "spatial: features and a place in two reference systems": {
+        "3": {"answer":{"both":{"is":{"error":3033,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "4": {"answer":{"both":{"is":{"error":3033,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "5": {"answer":{"both":{"is":{"error":3033,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "8": {"error":{"both":{"is":1235,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"42000","unlike":["mysql-8.4"]}},"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "9": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "10": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "12": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}}
+    },
+    "spatial: DataTypeGeometry gives its geographies the reference system 4326": {
+        "5": {"answer":{"both":{"is":{"affected":2,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "6": {"rows":{"both":{"is":[["0","1"],["4326","2"]],"unlike":["mariadb-11.8"]}}},
+        "7": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "8": {"rows":{"both":{"is":[["1","4326","POINT(28.4636 -16.2518)","0101000000F46C567DAE763C40FF21FDF6754030C0"],["2","4326","POLYGON((28.4 -16.4,28.4 -16.2,28.6 -16.2,28.6 -16.4,28.4 -16.4))","010300000001000000050000006666666666663C4066666666666630C06666666666663C4033333333333330C09A99999999993C4033333333333330C09A99999999993C4066666666666630C06666666666663C4066666666666630C0"],["3","0","LINESTRING(-16.32 28.48,-16.3 28.5)","01020000000200000052B81E85EB5130C07B14AE47E17A3C40CDCCCCCCCC4C30C00000000000803C40"]],"unlike":["mariadb-11.8"]}}},
+        "9": {"rows":{"both":{"is":[["28.4636","-16.2518"]],"unlike":["mariadb-11.8"]}}}
+    },
+    "spatial: DataTypeGeometry gives the reference system 4326 to a geography that is not on the globe": {
+        "5": {"error":{"both":{"is":3732,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22S03","unlike":["mariadb-11.8"]}}},
+        "6": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "7": {"error":{"both":{"is":3731,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22S02","unlike":["mariadb-11.8"]}}},
+        "8": {"rows":{"both":{"is":[["1","0","POINT(-16.2518 28.4636)"],["2","0","POINT(100 200)"],["3","4326","POINT(90 180)"],["4","0","LINESTRING(0 0,200 0)"]],"unlike":["mariadb-11.8"]}}},
+        "9": {"answer":{"both":{"is":{"columns":["the_last","the_west"],"types":["string","string"],"rows":[["E6100000010100000006000000008066400600000000805640","E6100000010100000000000000008066C000000000008056C0"]],"tx":false},"unlike":["mariadb-11.8"]}}},
+        "10": {"error":{"both":{"is":3731,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22S02","unlike":["mariadb-11.8"]}}},
+        "11": {"error":{"both":{"is":3731,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22S02","unlike":["mariadb-11.8"]}}},
+        "12": {"error":{"both":{"is":3732,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22S03","unlike":["mariadb-11.8"]}}},
+        "13": {"error":{"both":{"is":3732,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22S03","unlike":["mariadb-11.8"]}}},
+        "14": {"answer":{"both":{"is":{"columns":["of_the_plane"],"types":["string"],"rows":[["110F0000010100000000000000000059400000000000006940"]],"tx":false},"unlike":["mariadb-11.8"]}}}
+    },
+    "spatial: the reference system, the points of a line and the ring of a polygon": {
+        "3": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        "4": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        "5": {"answer":{"both":{"is":{"columns":["bytes","srid","latitude_first","taken_away"],"types":["string","int","string","int"],"rows":[["E61000000101000000000000000000F03F0000000000000040","3857","POINT(2 1)","0"]],"tx":false},"unlike":["mariadb-11.8"]}}},
+        "6": {"answer":{"both":{"is":{"columns":["as_a_text","rounded"],"types":["int","int"],"rows":[["4326","4326"]],"tx":false},"unlike":["mariadb-11.8"]}}},
+        "7": {"answer":{"both":{"is":{"columns":["of_nothing","to_nothing"],"types":["null","null"],"rows":[[null,null]],"tx":false},"unlike":["mariadb-11.8"]}}},
+        "8": {"error":{"both":{"is":1690,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22003","unlike":["mariadb-11.8"]}}},
+        "9": {"error":{"both":{"is":1690,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22003","unlike":["mariadb-11.8"]}}},
+        "10": {"error":{"both":{"is":1690,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22003","unlike":["mariadb-11.8"]}}},
+        "11": {"error":{"both":{"is":3037,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22023","unlike":["mariadb-11.8"]}}}
+    },
+    "spatial: the numbers of a geometry as a text, and a collection with nothing in it": {
+        "0": {"rows":{"both":{"is":[["POINT(0.000000000000001 1e-16)","POINT(0.00000000000000123456789 1.234567891e-15)","POINT(-1.23456789e-15 -0.0000000000000012345678)","POINT(1.2345678901234567e-8 0.00000012345678901234566)"]],"unlike":["mariadb-11.8"]}}},
+        "2": {"rows":{"both":{"is":[["POINT(0 -0)","POINT(0.1 100)","POINT(5e-324 1e100)"]],"unlike":["mariadb-11.8"]}}},
+        "4": {"rows":{"both":{"is":[["GEOMCOLLECTION"]],"unlike":["mariadb-11.8"]}}},
+        "5": {"rows":{"both":{"is":[["GEOMETRYCOLLECTION(GEOMETRYCOLLECTION EMPTY,POINT(1 2))"]],"unlike":["mariadb-11.8"]}}},
+        "6": {"rows":{"both":{"is":[["1"]],"unlike":["mariadb-11.8"]}}},
+        "7": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        "8": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        "9": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}}
+    },
+    "spatial: bytes with too few points are no geometry for MySQL": {
+        "0": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        "1": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        "2": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        "3": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        "4": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        "6": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        "7": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}}
+    },
+    "spatial: a ring that bytes leave open has its last side": {
+        "3": {"rows":{"both":{"is":[["square","1","1"],["slope","1","1"],["hole","1","1"]],"unlike":["mariadb-11.8"]}}},
+        "4": {"rows":{"both":{"is":[["square","1","1"],["slope","0","0"],["hole","1","1"]],"unlike":["mariadb-11.8"]}}},
+        "5": {"rows":{"both":{"is":[["square","1","1"],["slope","1","1"],["hole","1","1"]],"unlike":["mariadb-11.8"]}}},
+        "6": {"rows":{"both":{"is":[["square","1","1"],["slope","0","0"],["hole","1","1"]],"unlike":["mariadb-11.8"]}}},
+        "8": {"rows":{"both":{"is":[["square","0","0"],["slope","0","0"],["hole","0","0"]],"unlike":["mariadb-11.8"]}}},
+        "10": {"rows":{"both":{"is":[["square","0","0"],["slope","0","0"],["hole","0","0"]],"unlike":["mariadb-11.8"]}}}
+    },
+    "spatial: a multi-geometry with a member of another kind": [
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"error":{"both":{"is":3037,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22023","unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"error":{"both":{"is":3037,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22023","unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"error":{"both":{"is":3037,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22023","unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"error":{"both":{"is":3037,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22023","unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"error":{"both":{"is":3037,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22023","unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}}
+    ],
+    "spatial: the searches of DataTypeGeometry are refused": {
+        "3": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "5": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "7": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "9": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "10": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "12": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "13": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "14": {"error":{"both":{"is":1305,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"42000","unlike":["mysql-8.4"]}},"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "15": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "spatial: the groups of maps of Mapping, and what else measures, are refused": {
+        "5": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
+        "6": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
+        "7": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
+        "8": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "9": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "10": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "12": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "unicode: a table that changes keeps the collation of its columns": {
+        "18": {"affected":{"both":{"is":0,"unlike":["mysql-8.4"]}}},
+        "19": {"id":{"both":{"is":3,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "22": {"rows":{"both":{"is":[["1","Café","cafe"],["2","Té","te "],["3","cafe","again"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "unicode: a table without a text column gets one [a date]": {
+        "3": {"id":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "unicode: a table without a text column gets one [JSON]": {
+        "3": {"id":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "unicode: a table without a text column gets one [dates and a number]": {
+        "3": {"id":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "unicode: what is computed from a text column": {
+        "2": {"rows":{"both":{"is":[["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "3": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "4": {"rows":{"both":{"is":[["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"rows":{"both":{"is":[["1","1","2"],["2","1","2"],["3","0","2"],["4","1","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "12": {"rows":{"both":{"is":[["1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "13": {"rows":{"both":{"is":[["1","0"],["2","0"],["3","0"],["4","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "16": {"rows":{"both":{"is":[["1"],["3"],["2"],["4"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "unicode: a text column next to one of another collation": {
+        "2": {"rows":{"both":{"is":[["1"],["2"],["3"],["4"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "4": {"rows":{"both":{"is":[["1","1"],["1","2"],["1","3"],["1","4"],["2","1"],["2","2"],["2","3"],["2","4"],["3","1"],["3","2"],["3","3"],["3","4"],["4","1"],["4","2"],["4","3"],["4","4"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "6": {"rows":{"both":{"is":[["1"],["2"],["3"],["4"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"rows":{"both":{"is":[["4"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "9": {"rows":{"both":{"is":[["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"rows":{"both":{"is":[["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "unicode: which letter comes first": {
+        "2": {"rows":{"both":{"is":[["4"],["6"],["8"],["9"],["10"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "3": {"rows":{"both":{"is":[["1"],["3"],["7"],["11"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "4": {"rows":{"both":{"is":[["1"],["2"],["3"],["5"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "5": {"rows":{"both":{"is":[["2"],["3"],["5"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"rows":{"both":{"is":[["e","ł","æ","z"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "unicode: a row that a unique key refuses takes an id": {
+        "3": {"id":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "5": {"id":{"both":{"is":4,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "6": {"rows":{"both":{"is":[["1","a"],["2","b"],["4","c"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    }
+}

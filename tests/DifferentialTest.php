@@ -20,7 +20,8 @@ require_once __DIR__ . '/differential/report.php';
 /**
  * Compares the engine with what MySQL and MariaDB answered to the statements of the Playgrounds: see
  * differential/README.md. A difference that differential/baseline.json does not tell fails, and so does one
- * that it tells and is no longer there.
+ * that it tells and is no longer there. differential/collations.json is the same for an engine that was opened with
+ * "mysql_collations".
  */
 final class DifferentialTest extends TestCase
 {
@@ -44,10 +45,12 @@ final class DifferentialTest extends TestCase
             self::assertCount(count($scenario['steps']), $answers['scenarios'][$name], 'The scenario changed after ' . Differential\SERVERS[$server] . ' answered it: record it again.');
             $recorded[$server] = $answers['scenarios'][$name];
         }
-        // Through JSON, as the baseline is read.
-        $found = json_decode(json_encode(Differential\mismatches($scenario, $recorded), JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
+        foreach (Differential\BASELINES as $file => $options) {
+            // Through JSON, as the baseline is read.
+            $found = json_decode(json_encode(Differential\mismatches($scenario, $recorded, $options), JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
 
-        self::assertSame(self::baseline()[$name] ?? [], $found, self::HOW);
+            self::assertSame(self::baseline($file)[$name] ?? [], $found, $file . ': ' . self::HOW);
+        }
     }
 
     /**
@@ -102,7 +105,9 @@ final class DifferentialTest extends TestCase
         foreach (Differential\recorded() as $server => $answers) {
             self::assertSame(array_keys(Differential\scenarios()), array_keys($answers['scenarios']), 'Record ' . Differential\SERVERS[$server] . ' again with tests/differential/record.php.');
         }
-        self::assertSame([], array_diff_key(self::baseline(), Differential\scenarios()), 'baseline.json tells of scenarios that are gone. ' . self::HOW);
+        foreach (array_keys(Differential\BASELINES) as $file) {
+            self::assertSame([], array_diff_key(self::baseline($file), Differential\scenarios()), $file . ' tells of scenarios that are gone. ' . self::HOW);
+        }
     }
 
     public function testEveryDifferenceHasAReason(): void
@@ -120,7 +125,7 @@ final class DifferentialTest extends TestCase
 
     public function testTheReportIsTheOneOfTheBaseline(): void
     {
-        self::assertSame(Differential\report(self::baseline(), Differential\recorded()), file_get_contents(__DIR__ . '/differential/BASELINE.md'), self::HOW);
+        self::assertSame(Differential\report(self::baseline(), Differential\recorded(), self::baseline('collations.json')), file_get_contents(__DIR__ . '/differential/BASELINE.md'), self::HOW);
     }
 
     /**
@@ -147,8 +152,8 @@ final class DifferentialTest extends TestCase
     }
 
     /** @return array<string, array<int, array<string, array<string, array{is: mixed, unlike: list<string>}>>>> */
-    private static function baseline(): array
+    private static function baseline(string $file = 'baseline.json'): array
     {
-        return json_decode((string) file_get_contents(__DIR__ . '/differential/baseline.json'), true, 512, JSON_THROW_ON_ERROR);
+        return json_decode((string) file_get_contents(__DIR__ . '/differential/' . $file), true, 512, JSON_THROW_ON_ERROR);
     }
 }

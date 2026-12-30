@@ -1,13 +1,15 @@
 # 6. Give text columns the collation of MySQL, on request
 
-Date: 2026-12-29. Status: proposed. Nothing in `src/` has changed yet.
+Date: 2026-12-29. Status: accepted. The option is `mysql_collations` of `Engine::open()` and the migration is
+`Engine::migrateCollations()`: see [the collations of MySQL](../how-it-works.md#the-collations-of-mysql).
 
 ## Context
 
 A text column is `TEXT COLLATE NOCASE` in the SQLite file, and `NOCASE` only folds the 26 letters of ASCII. So
 `name = 'jose'` does not find `José`, `GROUP BY` and `DISTINCT` keep them apart, and a unique key takes both, where
-MySQL with `utf8mb4_unicode_ci` takes them for one text. The baseline of `tests/differential` has 77 statements that
-differ from MySQL 8.4 for this in the scenarios of Moodle, Omeka S, FacturaScripts and the shared ones.
+MySQL with `utf8mb4_unicode_ci` takes them for one text. When this was decided, the baseline of `tests/differential`
+had 77 statements that differ from MySQL 8.4 for this in the scenarios of Moodle, Omeka S, FacturaScripts and the
+shared ones.
 
 Two things make it more than a rewrite of statements:
 
@@ -30,16 +32,24 @@ expression. S4 is S3 where the key of a text of printable ASCII is the text itse
    `UNION`, `MIN()`, `MAX()` and every index.
 2. **The key of a text comes from a table that the library ships**, made from `WEIGHT_STRING()` of MySQL 8.4 for
    every code point, and never from mbstring. The comparator is `strcmp()` of two keys.
-3. **Opt-in.** An option of `Engine::open()` asks for these collations in the tables that are created from then on.
-   Without it the library writes what release 0.3.0 writes. The comparators are registered in every connection, with
-   or without the option, so a file that has such a column is read right by any process of this release or a later
-   one.
-4. **An existing database is never changed by opening it.** An explicit call migrates it, table by table. Before it
-   rebuilds anything it looks for the rows that a unique or primary key would now take for one text, without the
-   index, and if there is any it stops with an error of MySQL, 1062, that names the table, the key and the texts.
-   Each table is rebuilt in one transaction.
-5. **A name never changes its meaning.** The collations do not have the names of MySQL, which the release already
-   gives to comparators of its own. If a table of keys ever has to change, it gets a new name and the old one stays.
+3. **Opt-in.** The option `mysql_collations` of `Engine::open()` asks for these collations in the tables that the
+   connection creates. Without it the library writes what release 0.3.0 writes. A file that has such a column is read
+   right by any process of this version or a later one, with or without the option: SQLite says that it does not know
+   the collation before it runs a statement that needs it, and the engine gives the connection the five comparators
+   and runs the statement again, as it does for the collations that a statement names. A connection gets them at once
+   when it opens with the option, or when the application takes its PDO. One to a file without such tables never has
+   them.
+4. **An existing database is never changed by opening it.** An explicit call, `Engine::migrateCollations()`,
+   migrates it, table by table. Before it rebuilds anything it looks for the rows that a unique or primary key
+   would now take for one text, without the index, and if there is any it stops with an error of MySQL, 1062, that
+   names the table, the key and the texts. Each table is rebuilt in one transaction.
+5. **A name in a file never changes its meaning.** The collations of the columns do not have the names of MySQL,
+   which the release already gives to comparators of its own, for a collation that a statement names. If a table
+   of keys ever has to change, it gets a new name and the old one stays. The comparators with the names of MySQL
+   are the ones of MySQL in a connection with the option, and the ones of the release in any other. They are never
+   the collation of a column or of an index: the library writes neither with them, and it refuses the generated
+   columns, the indexes on an expression and the views where a statement could leave one. A `CHECK` can name one,
+   and it keeps no order.
 
 ## Evidence
 
@@ -57,9 +67,13 @@ All of it is in [the experiment](../experiments/unicode-comparison.md), with the
   8.1, 8.3 and 8.5. With mbstring there are three digests in those five, and a database written by 8.3 and read by
   8.4 has 28 problems in `integrity_check` and 54 lookups that find other rows through the index. With the table
   there are none, both ways.
-- **Loud for anyone else.** `sqlite3`, PDO alone and release 0.3.0 can count and read by id a table with
-  `COLLATE mysql_unicode_ci`, and `.dump` works. A lookup by the text, an `INSERT` and `integrity_check` fail with
-  `no such collation sequence: mysql_unicode_ci`. Nothing is read or written wrong in silence.
+- **Loud for anyone else, but for one thing.** `sqlite3`, PDO alone and release 0.3.0 can read by id a table
+  with `COLLATE mysql_unicode_ci`, and `.dump` works. A lookup by the text, a write of a text that has an index, a
+  `COUNT(*)` that SQLite does in that index and `integrity_check` fail with `no such collation sequence: mysql_unicode_ci`. A write of a text without an index
+  works, and is right. But `ALTER TABLE`, `OPTIMIZE TABLE` and `RENAME TABLE` of release 0.3.0 write the table again
+  from what its translator knows, with `NOCASE` and `BINARY`, and answer that all went well: the migration of that
+  table is undone in silence, with the foreign keys that only the collation of MySQL satisfies. The way to give a
+  file back to that release is `migrateCollations(false)`, which looks for them.
 - **Nothing is lost when a migration stops.** In a database of the release with 100,000 rows and three pairs that
   become one text, the query without the index finds exactly the three in 58 ms, 172 ms in PHP-WASM. The rebuild
   with the pairs in place fails with `UNIQUE constraint failed`, and the rows and the schema are the ones of
@@ -83,6 +97,23 @@ function around it. The table of a family is read once in a process: 0.7 ms and 
 PHP-WASM. The size of the database does not change. `ORDER BY` of such a column can come from the index with no call
 of PHP, where the release calls PHP for every row.
 
+A connection that never compares with them does not have the five comparators, and pays nothing for them. The change
+that added them also stopped reading what the names of the other sixteen collations say again for every connection:
+`Engine::open()` takes 25.6 µs where it took 27.3 in PHP 8.3, 24.0 for 25.9 in PHP 8.4 and 59.3 for 68.8 in
+PHP-WASM 8.3. Creating a table of twenty text columns, and fifty writes and reads of it, take what they took,
+within the 1% that five rounds differ by. `tests/unicode/connect.php` measures it in two checkouts.
+
+A connection with the option reads the five files when it opens, so that a missing one is an error there. The first one
+of a process takes 0.29 ms in PHP 8.3 and 8.4 and 1.1 ms in PHP-WASM 8.3, without OPcache. The next ones take 2 µs
+more than a connection without the option, and 6 µs in PHP-WASM. A web server that starts every request
+with nothing in memory pays for the first one in every request.
+
+A comparator is PHP, and PHP can end inside it. So a write that may ask one is between a savepoint and its release, or
+in the transaction that the translator has for each write, which five rounds of a write do not tell from the one
+without it: 0.13 ms for an `INSERT` and 0.10 ms for an `UPDATE` by the key, without waiting for the disk. A connection
+that has no comparator has no savepoint. One without the option that comes to such a table prepares its first
+statement there twice.
+
 This is why it is opt-in. The protocol flagged, in PHP-WASM with ASCII data, a common shape more than 1.5 times
 slower or with any call of PHP, and any other shape more than 3 times slower: S2 has 29 flags in 34 cells. The
 protocol also asked that a strategy for every database needs no action of the user, and every strategy has to
@@ -101,20 +132,35 @@ rebuild an existing database, which stops when two rows have become the same tex
 - When a unique key refuses a row, MySQL does not use its `AUTO_INCREMENT` id again and SQLite does. The release
   never refused those rows; now 8 statements of the scenarios get another id. It is another difference, which this
   one hid.
-- A collation that has no table, such as `uca1400_ai_ci` of MariaDB, whose `utf8mb4_0900_ai_ci` is that one too.
+- A collation that has no table, such as `uca1400_ai_ci` of MariaDB, whose `utf8mb4_0900_ai_ci` is that one too,
+  and the ones of `utf8mb3`. One family is never used for another.
 - A column that is not migrated compares as in release 0.3.0. A database can have both kinds.
+- What is computed from a column, as `CONCAT(name, '')`, and `STRCMP()`, compare as in release 0.3.0: the library
+  writes `COLLATE NOCASE` for them. A column with a `_bin` collation compared with one without follows the one on
+  the left, as in the release, where MySQL follows the `_bin` one. Both were found while building it, and
+  `tests/differential/cases/unicode.php` has the first.
 
 ## Existing databases
 
 - Opening one changes nothing, with or without the option: its columns say `COLLATE NOCASE` and are compared as
-  before. That definition is how an old table is known; no mark has to be stored.
+  before. That definition is how an old table is known; no mark has to be stored. `ALTER TABLE`, `OPTIMIZE TABLE`
+  and `RENAME TABLE` write a table again with the kind of collations that it had, whatever the connection asked.
+  Only a column that the option writes in another way tells the kind: a date and `JSON` are `COLLATE NOCASE` in
+  both, so a table of ids and dates is of neither, and a text column that is added to it follows the connection.
 - The migration rebuilds the table, because SQLite cannot change the collation of a column: a new table, the rows,
   the old one dropped, the name and the indexes again. A file of 4.55 MB was 6.69 MB afterwards, until `VACUUM`.
 - The rows that become one text are found first, with
-  `GROUP BY mysql_key_<family>(column) HAVING COUNT(*) > 1` and no index. The application or its owner decides
-  which one stays; the library does not.
-- Release 0.3.0 cannot use a migrated table, and says so: `no such collation sequence`. Going back needs the reverse
-  migration.
+  `GROUP BY column COLLATE mysql_<family> HAVING COUNT(*) > 1` and no index, for every table before any of them
+  changes. The application or its owner decides which one stays; the library does not.
+- Release 0.3.0 cannot compare the texts of a migrated table, and says so: `no such collation sequence`. It does
+  write the table again without its collations when it alters it, and says nothing. Going back is the reverse
+  migration, `migrateCollations(false)`. It needs no search for two rows that become one: the collations of the
+  release only do that to two texts that differ after a NUL, and the unique key then refuses the second one. It
+  can leave a row that references another one without it, because fewer texts are the same, so it stops at the
+  table that such a row references.
+- A migration, in either way, does not lose what the library does not know of: a table with a trigger or an index
+  that was made through the PDO, or with a `CHECK` or a foreign key of another program, stays as it was, with an
+  error that names it.
 
 ## Alternatives rejected
 
@@ -143,10 +189,18 @@ rebuild an existing database, which stops when two rows have become the same tex
 
 ## Consequences
 
-- The next change adds the tables of keys to the library, the option, the comparators, the migration and its error,
-  and the line of the translator that writes the collation. `Schema`, `Expressions` and `Calls` read or write
-  `COLLATE NOCASE` and `COLLATE BINARY` today and have to know the new names.
-- The package grows by the tables: 62 KB for `utf8mb4_unicode_ci`, 92 KB for `utf8mb4_unicode_520_ci`, 9 KB for
-  `utf8mb4_general_ci`, 441 KB for `utf8mb4_0900_ai_ci`.
-- `docs/known-differences.md` keeps its line about `=` for a database without the option, and gets the limits above
-  for one with it.
+- The library has the tables of keys in `src/collations`, the option, the comparators, the migration and its error,
+  and the translator asks `Collations` what to write for a text column. `Schema` takes a column with `RTRIM` for
+  one of bytes, as one with `BINARY`. `Expressions`, `Calls` and `Accents` did not change: they write
+  `COLLATE NOCASE` for what is computed and not for a column, which is the limit above.
+- The package grows by 91 KB, of which 75 KB are the tables: 35 KB for `utf8mb4_unicode_ci`, 22 KB for
+  `utf8mb4_unicode_520_ci`, 12 KB for `utf8mb4_0900_ai_ci`, 6 KB for `utf8mb4_general_ci` and 250 bytes for
+  `utf8mb4_spanish_ci`. A table has the characters of each key as one text, only where it differs from the table
+  it starts from, and the syllables of Hangul are computed. As the arrays of the experiment they were 62, 92, 441,
+  9 and 62 KB. The ZIP of what `bin/build-dist.sh` copies goes from 345 KB to 390 KB.
+- `utf8mb4_0900_ai_ci` is there because it is what a column gets when neither it nor its table names a collation.
+  Moodle and Omeka S create their tables with `utf8mb4_unicode_ci`, and FacturaScripts with
+  `utf8mb4_unicode_520_ci`.
+- `docs/known-differences.md` keeps its line about `=` for a database without the option, and has the limits above
+  for one with it. `tests/differential/collations.json` tells what an engine with the option still answers in
+  another way than the servers.

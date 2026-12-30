@@ -30,6 +30,12 @@ const RECONNECT = '-- reconnect';
 /** The servers whose answers are recorded in answers/, each on its own. */
 const SERVERS = ['mysql-8.4' => 'MySQL 8.4', 'mariadb-11.8' => 'MariaDB 11.8'];
 
+/**
+ * The files that tell where the engine differs from the servers, and the options of Engine::open() of each one: as
+ * an application gets it, and with the collations of MySQL in its tables.
+ */
+const BASELINES = ['baseline.json' => [], 'collations.json' => ['mysql_collations' => true]];
+
 /** What PDO gives as a number in PHP for each type of the server. Everything else is a string. */
 const NUMBERS = [
     'TINY' => 'int', 'SHORT' => 'int', 'INT24' => 'int', 'LONG' => 'int', 'LONGLONG' => 'int',
@@ -151,7 +157,7 @@ function fromServer(array $scenario, \Closure $connect): array
  *
  * @return list<array<string, mixed>>
  */
-function fromEngine(array $scenario, bool $passthrough): array
+function fromEngine(array $scenario, bool $passthrough, array $options = []): array
 {
     return onEngine($scenario, $passthrough, static fn (Engine $engine): Engine => $engine, static function (Engine $engine, string $sql, array $params): array {
         try {
@@ -159,7 +165,7 @@ function fromEngine(array $scenario, bool $passthrough): array
         } catch (QueryException $e) {
             return ['error' => $e->errno, 'state' => $e->sqlState, 'message' => $e->getMessage(), 'tx' => $engine->inTransaction()];
         }
-    });
+    }, $options);
 }
 
 /**
@@ -174,13 +180,13 @@ function fromEngine(array $scenario, bool $passthrough): array
  *
  * @return list<array<string, mixed>>
  */
-function onEngine(array $scenario, bool $passthrough, \Closure $wrap, \Closure $ask): array
+function onEngine(array $scenario, bool $passthrough, \Closure $wrap, \Closure $ask, array $options = []): array
 {
     $file = in_array(RECONNECT, $scenario['steps'], true) ? (string) tempnam(sys_get_temp_dir(), 'differential') : null;
     try {
         return answers(
             $scenario,
-            static fn (): object => $wrap(Engine::open($file ?? ':memory:', ['database' => DATABASE, 'passthrough' => $passthrough, 'sql_mode' => $scenario['mode']])),
+            static fn (): object => $wrap(Engine::open($file ?? ':memory:', ['database' => DATABASE, 'passthrough' => $passthrough, 'sql_mode' => $scenario['mode']] + $options)),
             $ask,
         );
     } finally {
@@ -278,11 +284,11 @@ function differences(array $server, array $engine): array
  *
  * @return array<int, array<string, array<string, array{is: mixed, unlike: list<string>}>>>
  */
-function mismatches(array $scenario, array $recorded): array
+function mismatches(array $scenario, array $recorded, array $options = []): array
 {
     $found = [];
     foreach (['direct' => true, 'translated' => false] as $path => $passthrough) {
-        foreach (fromEngine($scenario, $passthrough) as $i => $answer) {
+        foreach (fromEngine($scenario, $passthrough, $options) as $i => $answer) {
             foreach ($recorded as $server => $answers) {
                 foreach (differences($answers[$i], $answer) as $part) {
                     unset($answer['message']);
