@@ -85,8 +85,12 @@ final class SearchesTest extends TestCase
             "SELECT fulltext_match('it''s', 'BOOLEAN EXACT', '0 #', 'SELECT `label` FROM `f`', f.label) AS s FROM f",
         ];
         yield 'the names of the table, and not the ones of the query' => [
-            "SELECT x.i FROM (SELECT id AS i, Title AS heading, body FROM F) x WHERE x.i = 1 AND MATCH (x.body, x.heading) AGAINST ('a') < 1",
-            "SELECT x.i FROM (SELECT id AS i, Title AS heading, body FROM F) x WHERE x.i = 1 AND fulltext_match('a', 'NATURAL', '0 #', 'SELECT `body`, `title` FROM `F`', x.body, x.heading) < 1",
+            "SELECT x.i FROM (SELECT id AS i, Title AS Heading, body FROM F) X WHERE x.i = 1 AND MATCH (x.body, x.heading) AGAINST ('a') < 1",
+            "SELECT x.i FROM (SELECT id AS i, Title AS Heading, body FROM F) X WHERE x.i = 1 AND fulltext_match('a', 'NATURAL', '0 #', 'SELECT `body`, `title` FROM `F`', x.body, x.heading) < 1",
+        ];
+        yield 'the table of a database, which WITH does not hide' => [
+            "WITH f AS (SELECT id, n AS t FROM g) SELECT id FROM moodle.f WHERE id = 1 OR MATCH (moodle.f.t) AGAINST ('a')",
+            "WITH f AS (SELECT id, n AS t FROM g) SELECT id FROM moodle.f WHERE id = 1 OR fulltext_match('a', 'NATURAL', '0 #', 'SELECT `t` FROM `f`', moodle.f.t)",
         ];
         yield 'a binary number, whose literal has a number that is not binary' => [
             "SELECT MATCH (t) AGAINST ('a') AS s, 'b' AS b, 'c' AS c FROM f WHERE n = b'11'",
@@ -208,6 +212,8 @@ final class SearchesTest extends TestCase
             'SELECT id FROM f WHERE (<A>) > (0)' => 'SELECT id FROM f WHERE (<A>) > (0) ORDER BY <A> DESC',
             'SELECT id FROM f WHERE n IS NULL AND <A> AND n IS NOT TRUE' => 'SELECT id FROM f WHERE n IS NULL AND <A> AND n IS NOT TRUE ORDER BY <A> DESC',
             'SELECT id FROM f WHERE n = 1 && <A>' => 'SELECT id FROM f WHERE n = 1 AND <A> ORDER BY <A> DESC',
+            'SELECT id FROM f WHERE <A> > 1e-3' => 'SELECT id FROM f WHERE <A> > 1e-3 ORDER BY <A> DESC',
+            'SELECT SQL_CALC_FOUND_ROWS id FROM f WHERE <A> LIMIT 1' => 'SELECT SQL_CALC_FOUND_ROWS id FROM f WHERE <A> ORDER BY <A> DESC LIMIT 1',
             'SELECT id FROM (f) WHERE <A>' => 'SELECT id FROM (f) WHERE <A> ORDER BY <A> DESC',
             // The first search that is a condition is the one that sorts.
             'SELECT id FROM f WHERE <A> AND <B>' => 'SELECT id FROM f WHERE <A> AND <B> ORDER BY <A> DESC',
@@ -249,6 +255,7 @@ final class SearchesTest extends TestCase
             'SELECT id FROM f WHERE NOT <A>',
             'SELECT id FROM f WHERE <A> < 1',
             'SELECT id FROM f WHERE 1 > <A>',
+            'SELECT id FROM f WHERE <A> > n',
             'SELECT id FROM f WHERE <A> = 1',
             'SELECT id FROM f WHERE <A> + 0',
             // Not one of the conditions that AND joins.
@@ -299,6 +306,7 @@ final class SearchesTest extends TestCase
             'SELECT id FROM f WHERE <A> AND n = 1 EXCEPT SELECT 0',
             'SELECT id FROM f WHERE <A> AND n = 1 INTERSECT SELECT 0',
             'SELECT id FROM f WHERE NOT (NOT <A>)',
+            "SELECT id FROM f WHERE <A> > 'x'",
         ] as $sql) {
             yield $sql => [$sql];
         }

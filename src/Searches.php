@@ -95,7 +95,7 @@ final class Searches
             $selects = self::selects($node);
             $query = count($selects) === 1 ? $selects[0] : null;
             if ($query !== null) {
-                // Of several, the one that is next to the SELECT counts, which is the last: an order around it comes after its LIMIT.
+                // The one next to the SELECT is the last that sets it, and counts: an order around its parentheses comes after its LIMIT.
                 $this->isSorted[$query] = $node->has_child_node('orderClause');
             }
         } else {

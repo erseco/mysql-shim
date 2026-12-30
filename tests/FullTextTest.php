@@ -837,6 +837,11 @@ final class FullTextTest extends TestCase
             self::assertSame([], $engine->query('SELECT id FROM ft WHERE MATCH (title, body) AGAINST (123)')->rows);
             self::assertSame([[1], [2]], $engine->query("SELECT id FROM ft WHERE MATCH (title, body) AGAINST (CONCAT('app', 'le')) ORDER BY id")->rows);
             self::assertSame([[1], [2]], $engine->query('SELECT id FROM ft WHERE MATCH (title, body) AGAINST ((SELECT title FROM ft WHERE id = 2)) ORDER BY id')->rows);
+            // Asking for them does not count as another statement.
+            $engine->query("SET @w = 'apple'");
+            $before = array_sum($engine->stats());
+            self::assertSame([[2]], $engine->query('SELECT COUNT(*) FROM ft WHERE MATCH (title, body) AGAINST (@w)')->rows);
+            self::assertSame($before + 1, array_sum($engine->stats()));
             // Words that change from row to row.
             self::assertSame([1210, 'HY000', 'Incorrect arguments to AGAINST'], self::answer($engine, 'SELECT id FROM ft WHERE MATCH (title, body) AGAINST (title)'));
 
@@ -1204,6 +1209,9 @@ final class FullTextTest extends TestCase
                 "WITH c AS (SELECT id, title FROM pages), d AS (SELECT id, title AS t FROM c) SELECT id FROM d WHERE {$m('cherry', 't')}" => [[2]],
                 "WITH c AS (SELECT id FROM pages WHERE {$m('cherry')}) SELECT id FROM c" => [[2]],
                 "WITH RECURSIVE c AS (SELECT id, title FROM pages) SELECT id FROM c WHERE {$m('cherry')}" => [[2]],
+                // A query inside another one gives the name again, for itself.
+                "WITH c AS (SELECT id, title FROM posts) SELECT id FROM posts WHERE id IN (WITH c AS (SELECT id, title FROM pages) SELECT id FROM c WHERE {$m('cherry')})" => [[2]],
+                "SELECT `2024`.id FROM posts AS `2024` WHERE {$m('tart', '`2024`.title')}" => [[3]],
                 // The names that a list gives to the columns, and the ones that the query gives.
                 "WITH c (id, title) AS (SELECT id, title FROM posts) SELECT id FROM c WHERE {$m('tart')}" => [[3]],
                 "WITH c (i, t) AS (SELECT * FROM posts) SELECT i FROM c WHERE {$m('tart', 't')}" => [[3]],
@@ -1309,6 +1317,8 @@ final class FullTextTest extends TestCase
             ] as $sql) {
                 self::assertSame([1214, 'HY000', "The used table type doesn't support FULLTEXT indexes"], self::answer($engine, $sql), $sql);
             }
+            // More names than columns: SQLite tells it.
+            self::assertSame(1, self::answer($engine, "WITH c (id, title, more) AS (SELECT id, title FROM posts) SELECT id FROM c WHERE MATCH (title) AGAINST ('apple')")[0]);
             // A limit, a group or a total in a subquery of its own does not change the rows.
             self::assertSame([[3, 3]], $engine->query("SELECT id, n FROM (SELECT id, title, (SELECT COUNT(*) FROM posts LIMIT 1) AS n FROM posts) x WHERE MATCH (title) AGAINST ('tart')")->rows);
             self::assertSame([[1], [3]], $engine->query("SELECT id FROM (SELECT id, title AS t, title FROM posts) x WHERE MATCH (title) AGAINST ('apple') ORDER BY id")->rows);
@@ -1361,6 +1371,8 @@ final class FullTextTest extends TestCase
             foreach ($best as $sql => $expected) {
                 self::assertSame($expected, $ids($sql), $sql);
             }
+            // MariaDB answers this too, and MySQL 8.4 does not: it gives 1 and 2, the first rows that it indexed.
+            self::assertSame([2, 6], $ids("SELECT id FROM articles WHERE MATCH (title, body) AGAINST ('apple' IN BOOLEAN MODE) LIMIT 2"));
             self::assertSame($best["SELECT id FROM articles WHERE $m"], array_column(iterator_to_array($engine->cursor("SELECT id FROM articles WHERE $m")), 0));
             // What is written is what the servers write.
             $engine->query("INSERT INTO log SELECT id, 1 FROM articles WHERE $m LIMIT 2");
