@@ -16,7 +16,8 @@ replaces it. Four projects used it, all with the same owner.
 - `autoload.php` gives each class its old name too. Alpine Omeka S writes the name of the Doctrine driver in
   the `database.ini` of each site, which stays in the volume when the image changes. Composer's autoloader
   has no alias: until now the package did not work when another project installed it.
-- What is inside the SQLite files does not have the name, so they do not change.
+- The SQLite files do not change. The one name inside them stays: the mark `mysql_shim_pages`, which
+  `Statistics` leaves in `sqlite_stat1`.
 
 ## Consequences
 

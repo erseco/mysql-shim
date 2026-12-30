@@ -28,7 +28,10 @@ same answers as on 3.2.1. On 3.2.1 itself, steps 1 and 2 are wrong.
 
 - **Upstream**: an open pull request has the fix. The patch goes with the release that has it.
 - **Keep**: a fix for everybody that nobody has proposed yet.
-- **Adapter**: it calls a class of this library, or is about what only this library has. It stays.
+- **Adapter**: it is about what only this library has. It stays.
+
+A patch of the first two classes may call `Calls` too: `update-with-outer-join`, `delete-tables`,
+`having-without-group-by` and the two of the value counts do. Upstream, the fix carries that code.
 
 | Patch | Effect without it | Class | Upstream |
 |---|---|---|---|
@@ -72,4 +75,7 @@ removed. Each of the eight was tried on trunk without our patch: only #681 chang
 | `PassthroughPolicy`: speed | [#652](https://github.com/WordPress/sqlite-database-integration/issues/652), open |
 
 [This chart](ast-cache.svg) compares the direct path with a cache of syntax trees
-in the translator, a prototype that could make most of the direct path unnecessary.
+in the translator. It is from 26 December 2026, when the library was `mysql-shim` and
+the cache was a prototype that could make most of the direct path unnecessary. The
+translator here has a cache of that kind now, from `translator-speed.diff`. The chart
+was not measured again.
