@@ -1,0 +1,2082 @@
+{
+ "arm": "final2",
+ "checksum": "dbbece221373bb02949966aa84434eca7e765a58eba564f8db1c281298488b3a",
+ "commit": "441edfe",
+ "compared_with": "B0 in Chromium (results/b0) and native MySQL 8.4 (results/native-mysql)",
+ "browsers": {
+  "chromium": {
+   "counts": {
+    "as before": 244,
+    "fixed": 45,
+    "better, not whole": 3,
+    "not run": 7
+   },
+   "groups": {
+    "core": {
+     "as before": 84,
+     "fixed": 4
+    },
+    "spatial: Mapping": {
+     "as before": 14,
+     "fixed": 17,
+     "better, not whole": 1
+    },
+    "spatial: DataTypeGeometry": {
+     "as before": 16,
+     "fixed": 4,
+     "better, not whole": 1
+    },
+    "spatial: Cartography": {
+     "as before": 10,
+     "fixed": 4
+    },
+    "site: set": {
+     "as before": 6,
+     "fixed": 7
+    },
+    "site: mapping": {
+     "as before": 5,
+     "fixed": 1
+    },
+    "site: customvocab": {
+     "as before": 6
+    },
+    "site: limits": {
+     "as before": 5,
+     "fixed": 6
+    },
+    "modules": {
+     "as before": 98,
+     "fixed": 2,
+     "better, not whole": 1,
+     "not run": 7
+    }
+   },
+   "not_as_before": [
+    {
+     "group": "core",
+     "check": "fulltext/zanzibar lighthouse",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "fulltext/operators/+zanzibar +lighthouse",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "fulltext/operators/+(lighthouse harbor) -zanzibar",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "fulltext/operators/~lighthouse zanzibar",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "copy-coordinates/api/run-1",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "copy-coordinates/api/run-2",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "copy-coordinates/batch-edit/run-1",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "copy-coordinates/batch-edit/run-2",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/features/near-20km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/features/near-2km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/features/near-3miles",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/features/far-reykjavik-50km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/items/near-20km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/items/near-2km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/items/far-reykjavik-50km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "filter/has-features",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "pages/admin/browse-by-radius",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "pages/site/features-json",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "pages/site/features-json-by-radius",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "functions/each",
+     "outcome": "better, not whole",
+     "as_mysql": false,
+     "why": "some of the spatial functions answer now, others are still refused (1305)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "reload/tables",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "reload/read",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: DataTypeGeometry",
+     "check": "create/points",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: DataTypeGeometry",
+     "check": "create/shapes",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: DataTypeGeometry",
+     "check": "functions/each",
+     "outcome": "better, not whole",
+     "as_mysql": false,
+     "why": "some of the spatial functions answer now, others are still refused (1305)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: DataTypeGeometry",
+     "check": "srid/after-save",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: DataTypeGeometry",
+     "check": "update/api",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Cartography",
+     "check": "annotate/point",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Cartography",
+     "check": "annotate/polygon",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Cartography",
+     "check": "update/annotation",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Cartography",
+     "check": "delete/annotation",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "create/api",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "import/csv",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "searches",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "edit/form",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "tables",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "NUMERIC(32,16) with its scale and geographies with SRID 4326, as on MySQL",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "reopened/searches",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "reopened/write",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: mapping",
+     "check": "use/after",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "page-title-191",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "a text longer than its column is refused with 1406 and nothing of the request stays, as on MySQL; the id of what was rolled back is given again (documented)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "template-label-191",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "a text longer than its column is refused with 1406 and nothing of the request stays, as on MySQL; the id of what was rolled back is given again (documented)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "template-label-spaces",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "user-name-191",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "a text longer than its column is refused with 1406 and nothing of the request stays, as on MySQL; the id of what was rolled back is given again (documented)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "language-256",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "a text longer than its column is refused with 1406 and nothing of the request stays, as on MySQL; the id of what was rolled back is given again (documented)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "reload",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "a text longer than its column is refused with 1406 and nothing of the request stays, as on MySQL; the id of what was rolled back is given again (documented)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "modules",
+     "check": "NumericDataTypes",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": "verified pass",
+     "b0_label": "verified pass"
+    },
+    {
+     "group": "modules",
+     "check": "DataTypeGeometry",
+     "outcome": "better, not whole",
+     "as_mysql": true,
+     "why": "some of the spatial functions answer now, others are still refused (1305)",
+     "label": "SQL incompatibility",
+     "b0_label": "SQL incompatibility"
+    },
+    {
+     "group": "modules",
+     "check": "Cartography",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": "verified pass",
+     "b0_label": "SQL incompatibility"
+    }
+   ]
+  },
+  "firefox": {
+   "counts": {
+    "as before": 154,
+    "fixed": 45,
+    "better, not whole": 3,
+    "not run": 7
+   },
+   "groups": {
+    "core": {
+     "as before": 84,
+     "fixed": 4
+    },
+    "spatial: Mapping": {
+     "as before": 14,
+     "fixed": 17,
+     "better, not whole": 1
+    },
+    "spatial: DataTypeGeometry": {
+     "as before": 16,
+     "fixed": 4,
+     "better, not whole": 1
+    },
+    "spatial: Cartography": {
+     "as before": 10,
+     "fixed": 4
+    },
+    "site: set": {
+     "as before": 6,
+     "fixed": 7
+    },
+    "site: mapping": {
+     "as before": 5,
+     "fixed": 1
+    },
+    "site: customvocab": {
+     "as before": 6
+    },
+    "site: limits": {
+     "as before": 5,
+     "fixed": 6
+    },
+    "modules": {
+     "as before": 8,
+     "fixed": 2,
+     "better, not whole": 1,
+     "not run": 7
+    }
+   },
+   "not_as_before": [
+    {
+     "group": "core",
+     "check": "fulltext/zanzibar lighthouse",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "fulltext/operators/+zanzibar +lighthouse",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "fulltext/operators/+(lighthouse harbor) -zanzibar",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "fulltext/operators/~lighthouse zanzibar",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "copy-coordinates/api/run-1",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "copy-coordinates/api/run-2",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "copy-coordinates/batch-edit/run-1",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "copy-coordinates/batch-edit/run-2",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/features/near-20km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/features/near-2km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/features/near-3miles",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/features/far-reykjavik-50km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/items/near-20km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/items/near-2km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/items/far-reykjavik-50km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "filter/has-features",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "pages/admin/browse-by-radius",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "pages/site/features-json",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "pages/site/features-json-by-radius",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "functions/each",
+     "outcome": "better, not whole",
+     "as_mysql": false,
+     "why": "some of the spatial functions answer now, others are still refused (1305)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "reload/tables",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "reload/read",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: DataTypeGeometry",
+     "check": "create/points",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: DataTypeGeometry",
+     "check": "create/shapes",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: DataTypeGeometry",
+     "check": "functions/each",
+     "outcome": "better, not whole",
+     "as_mysql": false,
+     "why": "some of the spatial functions answer now, others are still refused (1305)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: DataTypeGeometry",
+     "check": "srid/after-save",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: DataTypeGeometry",
+     "check": "update/api",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Cartography",
+     "check": "annotate/point",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Cartography",
+     "check": "annotate/polygon",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Cartography",
+     "check": "update/annotation",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Cartography",
+     "check": "delete/annotation",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "create/api",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "import/csv",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "searches",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "edit/form",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "tables",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "NUMERIC(32,16) with its scale and geographies with SRID 4326, as on MySQL",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "reopened/searches",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "reopened/write",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: mapping",
+     "check": "use/after",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "page-title-191",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "a text longer than its column is refused with 1406 and nothing of the request stays, as on MySQL; the id of what was rolled back is given again (documented)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "template-label-191",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "a text longer than its column is refused with 1406 and nothing of the request stays, as on MySQL; the id of what was rolled back is given again (documented)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "template-label-spaces",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "user-name-191",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "a text longer than its column is refused with 1406 and nothing of the request stays, as on MySQL; the id of what was rolled back is given again (documented)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "language-256",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "a text longer than its column is refused with 1406 and nothing of the request stays, as on MySQL; the id of what was rolled back is given again (documented)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "reload",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "a text longer than its column is refused with 1406 and nothing of the request stays, as on MySQL; the id of what was rolled back is given again (documented)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "modules",
+     "check": "NumericDataTypes",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": "verified pass",
+     "b0_label": "verified pass"
+    },
+    {
+     "group": "modules",
+     "check": "DataTypeGeometry",
+     "outcome": "better, not whole",
+     "as_mysql": true,
+     "why": "some of the spatial functions answer now, others are still refused (1305)",
+     "label": "SQL incompatibility",
+     "b0_label": "SQL incompatibility"
+    },
+    {
+     "group": "modules",
+     "check": "Cartography",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": "verified pass",
+     "b0_label": "SQL incompatibility"
+    }
+   ]
+  },
+  "webkit": {
+   "counts": {
+    "as before": 154,
+    "fixed": 45,
+    "better, not whole": 3,
+    "not run": 7
+   },
+   "groups": {
+    "core": {
+     "as before": 84,
+     "fixed": 4
+    },
+    "spatial: Mapping": {
+     "as before": 14,
+     "fixed": 17,
+     "better, not whole": 1
+    },
+    "spatial: DataTypeGeometry": {
+     "as before": 16,
+     "fixed": 4,
+     "better, not whole": 1
+    },
+    "spatial: Cartography": {
+     "as before": 10,
+     "fixed": 4
+    },
+    "site: set": {
+     "as before": 6,
+     "fixed": 7
+    },
+    "site: mapping": {
+     "as before": 5,
+     "fixed": 1
+    },
+    "site: customvocab": {
+     "as before": 6
+    },
+    "site: limits": {
+     "as before": 5,
+     "fixed": 6
+    },
+    "modules": {
+     "as before": 8,
+     "fixed": 2,
+     "better, not whole": 1,
+     "not run": 7
+    }
+   },
+   "not_as_before": [
+    {
+     "group": "core",
+     "check": "fulltext/zanzibar lighthouse",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "fulltext/operators/+zanzibar +lighthouse",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "fulltext/operators/+(lighthouse harbor) -zanzibar",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "fulltext/operators/~lighthouse zanzibar",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "copy-coordinates/api/run-1",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "copy-coordinates/api/run-2",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "copy-coordinates/batch-edit/run-1",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "copy-coordinates/batch-edit/run-2",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/features/near-20km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/features/near-2km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/features/near-3miles",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/features/far-reykjavik-50km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/items/near-20km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/items/near-2km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "radius/items/far-reykjavik-50km",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "filter/has-features",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "pages/admin/browse-by-radius",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "pages/site/features-json",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "pages/site/features-json-by-radius",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "functions/each",
+     "outcome": "better, not whole",
+     "as_mysql": false,
+     "why": "some of the spatial functions answer now, others are still refused (1305)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "reload/tables",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Mapping",
+     "check": "reload/read",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: DataTypeGeometry",
+     "check": "create/points",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: DataTypeGeometry",
+     "check": "create/shapes",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: DataTypeGeometry",
+     "check": "functions/each",
+     "outcome": "better, not whole",
+     "as_mysql": false,
+     "why": "some of the spatial functions answer now, others are still refused (1305)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: DataTypeGeometry",
+     "check": "srid/after-save",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: DataTypeGeometry",
+     "check": "update/api",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Cartography",
+     "check": "annotate/point",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Cartography",
+     "check": "annotate/polygon",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Cartography",
+     "check": "update/annotation",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "spatial: Cartography",
+     "check": "delete/annotation",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "create/api",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "import/csv",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "searches",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "edit/form",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "tables",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "NUMERIC(32,16) with its scale and geographies with SRID 4326, as on MySQL",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "reopened/searches",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: set",
+     "check": "reopened/write",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: mapping",
+     "check": "use/after",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "page-title-191",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "a text longer than its column is refused with 1406 and nothing of the request stays, as on MySQL; the id of what was rolled back is given again (documented)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "template-label-191",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "a text longer than its column is refused with 1406 and nothing of the request stays, as on MySQL; the id of what was rolled back is given again (documented)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "template-label-spaces",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "user-name-191",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "a text longer than its column is refused with 1406 and nothing of the request stays, as on MySQL; the id of what was rolled back is given again (documented)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "language-256",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "a text longer than its column is refused with 1406 and nothing of the request stays, as on MySQL; the id of what was rolled back is given again (documented)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "site: limits",
+     "check": "reload",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "a text longer than its column is refused with 1406 and nothing of the request stays, as on MySQL; the id of what was rolled back is given again (documented)",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "modules",
+     "check": "NumericDataTypes",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": "verified pass",
+     "b0_label": "verified pass"
+    },
+    {
+     "group": "modules",
+     "check": "DataTypeGeometry",
+     "outcome": "better, not whole",
+     "as_mysql": true,
+     "why": "some of the spatial functions answer now, others are still refused (1305)",
+     "label": "SQL incompatibility",
+     "b0_label": "SQL incompatibility"
+    },
+    {
+     "group": "modules",
+     "check": "Cartography",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": "verified pass",
+     "b0_label": "SQL incompatibility"
+    }
+   ]
+  },
+  "collations (Chromium)": {
+   "counts": {
+    "as before": 68,
+    "fixed": 20
+   },
+   "groups": {
+    "core": {
+     "as before": 68,
+     "fixed": 20
+    }
+   },
+   "not_as_before": [
+    {
+     "group": "core",
+     "check": "property/eq/José",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "property/eq/Jose",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "property/eq/JOSÉ",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "property/eq/jose",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "property/eq/josé",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "property/eq/Straße",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "property/eq/strasse",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "property/eq/Ñandú",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "property/eq/nandu",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "property/neq/José",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "property/neq/Jose",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "property/neq/Straße",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "property/eq/any-property/José",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "property/eq-or/José|Straße",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "fulltext/zanzibar lighthouse",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "fulltext/operators/+zanzibar +lighthouse",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "fulltext/operators/+(lighthouse harbor) -zanzibar",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "fulltext/operators/~lighthouse zanzibar",
+     "outcome": "fixed",
+     "as_mysql": false,
+     "why": "the order follows the relevance of MySQL now (fulltext-relevance.json); rows with the same relevance keep the order of B0",
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "ui/admin/eq-José",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    },
+    {
+     "group": "core",
+     "check": "ui/admin/neq-José",
+     "outcome": "fixed",
+     "as_mysql": true,
+     "why": null,
+     "label": null,
+     "b0_label": null
+    }
+   ]
+  }
+ },
+ "identity": [
+  {
+   "browser": "chromium",
+   "version": "161.0.8219.4",
+   "ok": true,
+   "installed_sha256": "dbbece221373bb02949966aa84434eca7e765a58eba564f8db1c281298488b3a",
+   "php": "8.3.37",
+   "sqlite": "3.51.0"
+  },
+  {
+   "browser": "firefox",
+   "version": "162.0.1",
+   "ok": true,
+   "installed_sha256": "dbbece221373bb02949966aa84434eca7e765a58eba564f8db1c281298488b3a",
+   "php": "8.3.37",
+   "sqlite": "3.51.0"
+  },
+  {
+   "browser": "webkit",
+   "version": "27.2",
+   "ok": true,
+   "installed_sha256": "dbbece221373bb02949966aa84434eca7e765a58eba564f8db1c281298488b3a",
+   "php": "8.3.37",
+   "sqlite": "3.51.0"
+  }
+ ],
+ "host_suites": {
+  "unit": "895 of 895",
+  "specs": [
+   "mysql-shim",
+   "database",
+   "legacy-database"
+  ],
+  "with_the_two_expected_values_changed_in_the_copy": {
+   "chromium": {
+    "passed": 7,
+    "failed": 0
+   },
+   "firefox": {
+    "passed": 7,
+    "failed": 0
+   },
+   "webkit": {
+    "passed": 7,
+    "failed": 0
+   }
+  },
+  "other_specs (not run on B0)": {
+   "chromium": {
+    "passed": 31,
+    "failed": 1
+   },
+   "firefox": {
+    "passed": 31,
+    "failed": 1
+   },
+   "webkit": {
+    "passed": 31,
+    "failed": 1
+   }
+  },
+  "other_specs_failed": "shell.spec.mjs:71, the blueprint editor: its script comes from a public CDN, which the guard of these runs refuses; the same test fails on B0 with the guard"
+ },
+ "not_run": [
+  "timing",
+  "7 modules without a release for Omeka S 4.3.0",
+  "the modules outside the depth list in Firefox and WebKit",
+  "the collations in Firefox and WebKit, and the spatial, site and module flows with them (the first candidate ran those)"
+ ],
+ "against_final": {
+  "chromium": {
+   "counts": {
+    "as before": 299
+   },
+   "missing": {},
+   "different": []
+  },
+  "firefox": {
+   "counts": {
+    "as before": 209
+   },
+   "missing": {},
+   "different": []
+  },
+  "webkit": {
+   "counts": {
+    "as before": 209
+   },
+   "missing": {},
+   "different": []
+  },
+  "collations (Chromium)": {
+   "counts": {
+    "as before": 88
+   },
+   "missing": {},
+   "different": []
+  }
+ },
+ "modules": {
+  "denominator": 108,
+  "counts": {
+   "verified pass": 80,
+   "unverified": 14,
+   "SQL incompatibility": 2,
+   "baseline failure": 1,
+   "external-service dependency": 1,
+   "unsupported PHP-WASM extension": 3,
+   "incompatible host version": 7
+  },
+  "b0_counts": {
+   "verified pass": 79,
+   "unverified": 14,
+   "SQL incompatibility": 3,
+   "baseline failure": 1,
+   "external-service dependency": 1,
+   "unsupported PHP-WASM extension": 3,
+   "incompatible host version": 7
+  },
+  "not_verified_pass": [
+   {
+    "module": "Common",
+    "version": "3.4.98",
+    "rank": 3,
+    "classification": "unverified",
+    "reason": "every stage passed with the module active and no statement failed, but it adds no page, API resource, form, block, data type or asset of its own that could be asked for"
+   },
+   {
+    "module": "BulkEdit",
+    "version": "3.4.42",
+    "rank": 6,
+    "classification": "unverified",
+    "reason": "every stage passed with the module active and no statement failed, but it adds no page, API resource, form, block, data type or asset of its own that could be asked for"
+   },
+   {
+    "module": "Mapping",
+    "version": "2.4.2",
+    "rank": 9,
+    "classification": "SQL incompatibility",
+    "reason": "every stage passed; 1 statement(s) failed and the module went on"
+   },
+   {
+    "module": "AdvancedSearch",
+    "version": "3.4.71",
+    "rank": 14,
+    "classification": "baseline failure",
+    "reason": "stage operate: api resource search_engines: HTTP 500 — Call to undefined method AdvancedSearch\\Entity\\SearchEngine::getEngineAdapter()"
+   },
+   {
+    "module": "CSSEditor",
+    "version": "1.3.2",
+    "rank": 15,
+    "classification": "unverified",
+    "reason": "every stage passed with the module active and no statement failed, but it adds no page, API resource, form, block, data type or asset of its own that could be asked for"
+   },
+   {
+    "module": "NdeTermennetwerk",
+    "version": "1.4.0",
+    "rank": 23,
+    "classification": "unverified",
+    "reason": "every stage passed with the module active and no statement failed, but it adds no page, API resource, form, block, data type or asset of its own that could be asked for"
+   },
+   {
+    "module": "PdfEmbed",
+    "version": "1.3.1",
+    "rank": 26,
+    "classification": "unverified",
+    "reason": "every stage passed with the module active and no statement failed, but it adds no page, API resource, form, block, data type or asset of its own that could be asked for"
+   },
+   {
+    "module": "Scripto",
+    "version": "1.5.3",
+    "rank": 45,
+    "classification": "external-service dependency",
+    "reason": "stage operate: Missing MediaWiki API URL"
+   },
+   {
+    "module": "AnalyticsSnippet",
+    "version": "3.4.9",
+    "rank": 61,
+    "classification": "unverified",
+    "reason": "every stage passed with the module active and no statement failed, but it adds no page, API resource, form, block, data type or asset of its own that could be asked for"
+   },
+   {
+    "module": "IiifPresentation",
+    "version": "1.1.2",
+    "rank": 62,
+    "classification": "unverified",
+    "reason": "every stage passed with the module active and no statement failed, but it adds no page, API resource, form, block, data type or asset of its own that could be asked for"
+   },
+   {
+    "module": "Adminer",
+    "version": "3.4.18-p6.3.2",
+    "rank": 64,
+    "classification": "unsupported PHP-WASM extension",
+    "reason": "stage operate: Undefined constant PDO::MYSQL_ATTR_SSL_CA"
+   },
+   {
+    "module": "SearchSolr",
+    "version": "3.5.79",
+    "rank": 65,
+    "classification": "unsupported PHP-WASM extension",
+    "reason": "stage operate: Undefined constant  Common Stdlib SODIUM_CRYPTO_SECRETBOX_KEYBYTES"
+   },
+   {
+    "module": "DataTypeGeometry",
+    "version": "3.4.10",
+    "rank": 66,
+    "classification": "SQL incompatibility",
+    "reason": "every stage passed; 2 statement(s) failed and the module went on"
+   },
+   {
+    "module": "Sitemaps",
+    "version": "1.1",
+    "rank": 77,
+    "classification": "unverified",
+    "reason": "every stage passed with the module active and no statement failed, but it adds no page, API resource, form, block, data type or asset of its own that could be asked for"
+   },
+   {
+    "module": "Coins",
+    "version": "3.1.0",
+    "rank": 80,
+    "classification": "unverified",
+    "reason": "every stage passed with the module active and no statement failed, but it adds no page, API resource, form, block, data type or asset of its own that could be asked for"
+   },
+   {
+    "module": "jQueryUI",
+    "version": "1.12.1",
+    "rank": 83,
+    "classification": "unverified",
+    "reason": "every stage passed with the module active and no statement failed, but it adds no page, API resource, form, block, data type or asset of its own that could be asked for"
+   },
+   {
+    "module": "Shortcode",
+    "version": "3.4.17",
+    "rank": 87,
+    "classification": "unverified",
+    "reason": "every stage passed with the module active and no statement failed, but it adds no page, API resource, form, block, data type or asset of its own that could be asked for"
+   },
+   {
+    "module": "SimplePdf",
+    "version": "1.0.2",
+    "rank": 89,
+    "classification": "unverified",
+    "reason": "every stage passed with the module active and no statement failed, but it adds no page, API resource, form, block, data type or asset of its own that could be asked for"
+   },
+   {
+    "module": "UnApi",
+    "version": "1.3.0",
+    "rank": 93,
+    "classification": "unverified",
+    "reason": "every stage passed with the module active and no statement failed, but it adds no page, API resource, form, block, data type or asset of its own that could be asked for"
+   },
+   {
+    "module": "Ldap",
+    "version": "0.7.0",
+    "rank": 105,
+    "classification": "unsupported PHP-WASM extension",
+    "reason": "stage install: requires PHP ldap extension"
+   },
+   {
+    "module": "CopyResources",
+    "version": "1.0.2",
+    "rank": 107,
+    "classification": "unverified",
+    "reason": "every stage passed with the module active and no statement failed, but it adds no page, API resource, form, block, data type or asset of its own that could be asked for"
+   },
+   {
+    "module": "Export",
+    "version": null,
+    "rank": 38,
+    "classification": "incompatible host version",
+    "reason": "incompatible host version: no release in the catalog accepts Omeka S 4.3.0 (latest asks for ^1.0.0 || ^2.0.0 || ^3.0.0)"
+   },
+   {
+    "module": "EasyInstall",
+    "version": null,
+    "rank": 44,
+    "classification": "incompatible host version",
+    "reason": "incompatible host version: no release in the catalog accepts Omeka S 4.3.0 (latest asks for ^3.1.0)"
+   },
+   {
+    "module": "AdvancedSearchPlus",
+    "version": null,
+    "rank": 46,
+    "classification": "incompatible host version",
+    "reason": "incompatible host version: no release in the catalog accepts Omeka S 4.3.0 (latest asks for ^3.0.0)"
+   },
+   {
+    "module": "SimpleCarousel",
+    "version": null,
+    "rank": 63,
+    "classification": "incompatible host version",
+    "reason": "incompatible host version: no release in the catalog accepts Omeka S 4.3.0 (latest asks for ^1.1.0)"
+   },
+   {
+    "module": "AltText",
+    "version": null,
+    "rank": 68,
+    "classification": "incompatible host version",
+    "reason": "incompatible host version: no release in the catalog accepts Omeka S 4.3.0 (latest asks for ^3.1.0)"
+   },
+   {
+    "module": "DerivativeImages",
+    "version": null,
+    "rank": 78,
+    "classification": "incompatible host version",
+    "reason": "incompatible host version: no release in the catalog accepts Omeka S 4.3.0 (latest asks for ^3.0.0)"
+   },
+   {
+    "module": "RdfDatatype",
+    "version": null,
+    "rank": 98,
+    "classification": "incompatible host version",
+    "reason": "incompatible host version: no release in the catalog accepts Omeka S 4.3.0 (latest asks for ^1.1.0 || ^2.0.0)"
+   }
+  ]
+ },
+ "minimized-lines": {
+  "b0": {
+   "same": 41,
+   "refused by the bridge": 39,
+   "answered differently": 2
+  },
+  "final": {
+   "same": 57,
+   "refused by the bridge": 24,
+   "answered differently": 1
+  },
+  "final_collations": {
+   "same": 57,
+   "refused by the bridge": 24,
+   "answered differently": 1
+  }
+ },
+ "fulltext-relevance": {
+  "same_rows_final": 24,
+  "same_relevance_final": 24,
+  "same_rows_b0": 24,
+  "same_relevance_b0": 6,
+  "searches": 24
+ },
+ "collations_against_arm_1": {
+  "core_differ_from_expectation": {
+   "arm 1": 14,
+   "collations": []
+  },
+  "core_failed": [],
+  "core_changed": [
+   {
+    "check": "property/eq/José",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   },
+   {
+    "check": "property/eq/Jose",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   },
+   {
+    "check": "property/eq/JOSÉ",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   },
+   {
+    "check": "property/eq/jose",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   },
+   {
+    "check": "property/eq/josé",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   },
+   {
+    "check": "property/eq/Straße",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   },
+   {
+    "check": "property/eq/strasse",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   },
+   {
+    "check": "property/eq/Ñandú",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   },
+   {
+    "check": "property/eq/nandu",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   },
+   {
+    "check": "property/neq/José",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   },
+   {
+    "check": "property/neq/Jose",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   },
+   {
+    "check": "property/neq/Straße",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   },
+   {
+    "check": "property/eq/any-property/José",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   },
+   {
+    "check": "property/eq-or/José|Straße",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   },
+   {
+    "check": "ui/admin/eq-José",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   },
+   {
+    "check": "ui/admin/neq-José",
+    "arm 1 as mysql": false,
+    "collations as mysql": true
+   }
+  ]
+ }
+}

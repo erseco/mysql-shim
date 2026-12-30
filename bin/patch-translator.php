@@ -16,17 +16,20 @@ declare(strict_types=1);
 const TRANSLATOR_VERSION = '3.2.1';
 
 /** Section 2a of the GPL asks for a notice, with the date, in every file that changes. Move the date when a fix does. */
-const TRANSLATOR_NOTICE = "<?php\n// Changed by the authors of MySQL SQLite Bridge on 2026-12-29. See README.txt.\n";
+const TRANSLATOR_NOTICE = "<?php\n// Changed by the authors of MySQL SQLite Bridge on 2026-12-30. See README.txt.\n";
 
 const TRANSLATOR_PATCHES = [
     // Upstream creates every text column case-insensitive ("@TODO: Respect the actual
     // column and index collation"). A column declared with a binary collation must
-    // compare, and be unique, byte by byte.
+    // compare, and be unique, byte by byte; and a connection may ask for the collations
+    // of MySQL in its tables. Collations::column() says what each column gets, and
+    // Collations::mysql(), once for a table, whether it has them.
     'binary-column-collation' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\tif ( 'TEXT' === \$type ) {\n\t\t\t\t\$query .= ' COLLATE NOCASE';\n\t\t\t}\n",
         'to' => "\t\t\tif ( 'TEXT' === \$type ) {\n\t\t\t\t// mysql-sqlite-bridge: binary-column-collation.\n"
-            . "\t\t\t\t\$query .= '_bin' === substr( (string) ( \$column['COLLATION_NAME'] ?? '' ), -4 ) ? ' COLLATE BINARY' : ' COLLATE NOCASE';\n\t\t\t}\n",
+            . "\t\t\t\t\$mysql_collations ??= \\MysqlSqliteBridge\\Collations::mysql( \$this->connection->get_pdo(), \$table_is_temporary, null === \$new_table_name ? null : \$table_name, fn () => array_column( \$column_info, 'COLLATION_NAME', 'COLUMN_NAME' ) );\n"
+            . "\t\t\t\t\$query .= \\MysqlSqliteBridge\\Collations::column( \$mysql_collations, (string) ( \$column['COLLATION_NAME'] ?? '' ) );\n\t\t\t}\n",
     ],
     // Upstream forgets the foreign keys and the checks of a table it drops ("@TODO: RESTRICT
     // vs. CASCADE"). Their names stay taken, so the same table cannot be created again.
@@ -107,6 +110,13 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t\$nodes = \$node->get_child_nodes();\n\t\t\t\treturn \$this->translate_interval_arithmetic(\n"
             . "\t\t\t\t\t\$this->translate( \$nodes[0] ),\n"
             . "\t\t\t\t\tarray( array( in_array( \$child->id, array( WP_MySQL_Lexer::DATE_SUB_SYMBOL, WP_MySQL_Lexer::SUBDATE_SYMBOL ), true ), \$nodes[1], \$nodes[2] ) )\n",
+    ],
+    // CURRENT_DATE and CURRENT_TIME are reserved words, which MySQL reads without parentheses too. Upstream takes them
+    // for a name unless a parenthesis follows, which is right for CURDATE and CURTIME only. See Calls for what they give.
+    'current-date-keyword' => [
+        'file' => 'mysql/class-wp-mysql-lexer.php',
+        'from' => "\t\tself::CURDATE_SYMBOL      => true,\n\t\tself::CURRENT_DATE_SYMBOL => true,\n\t\tself::CURRENT_TIME_SYMBOL => true,\n",
+        'to' => "\t\tself::CURDATE_SYMBOL      => true,\n\t\t// mysql-sqlite-bridge: current-date-keyword.\n",
     ],
     // TRIM(LEADING 'x' FROM y), which upstream passes on to SQLite as it is.
     'trim-function' => [
@@ -215,7 +225,7 @@ const TRANSLATOR_PATCHES = [
     'update-list-source' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\tprivate function translate_update_list( string \$table_name, WP_Parser_Node \$parent_node, ?string \$table_alias = null ): string {\n",
-        'to' => "\tprivate function translate_update_list( string \$table_name, WP_Parser_Node \$parent_node, ?string \$table_alias = null, ?string \$shim_source = null ): string {\n",
+        'to' => "\tprivate function translate_update_list( string \$table_name, WP_Parser_Node \$parent_node, ?string \$table_alias = null, ?string \$shim_source = null, ?array &\$shim_values = null ): string {\n",
     ],
     'update-list-value' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
@@ -223,6 +233,59 @@ const TRANSLATOR_PATCHES = [
         'to' => "\t\t\t// mysql-sqlite-bridge: update-list-value.\n"
             . "\t\t\tif ( null !== \$shim_source ) {\n\t\t\t\t\$value = '(SELECT ' . \$value . ' ' . \$shim_source . ')';\n\t\t\t}\n\n"
             . "\t\t\t// Compose the UPDATE list item.\n",
+    ],
+    // MySQL counts the rows that change. What tells them apart needs the new values, and here they are already in SQLite's
+    // words: in the statement they would be read and translated twice. See MysqlSqliteBridge\ChangedRows.
+    'changed-rows' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\tprivate \$last_insert_id = '0';\n",
+        'to' => "\tprivate \$last_insert_id = '0';\n\n"
+            . "\t/**\n\t * mysql-sqlite-bridge: changed-rows. A condition for each row of the next UPDATE or upsert.\n\t *\n"
+            . "\t * @var (Closure(list<array{string, string}>): string)|null It gets each column that is assigned and its value for SQLite.\n\t */\n"
+            . "\tpublic \$shim_condition = null;\n",
+    ],
+    'update-list-values' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\$value = \$this->translate( \$expr );\n\t\t\t}\n\n\t\t\t// Apply type casting.\n",
+        'to' => "\t\t\t\t\$value = \$this->translate( \$expr );\n\t\t\t}\n"
+            . "\t\t\t// mysql-sqlite-bridge: update-list-values.\n"
+            . "\t\t\t\$shim_values[] = array( \$column_name, \$value );\n\n\t\t\t// Apply type casting.\n",
+    ],
+    'update-changed-rows' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\$update_list = \$this->translate_update_list( \$update_target_table, \$node, \$update_target );\n",
+        'to' => "\t\t\$update_list = \$this->translate_update_list( \$update_target_table, \$node, \$update_target, null, \$shim_values );\n",
+    ],
+    'update-changed-rows-condition' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t// Compose the UPDATE query.\n",
+        'to' => "\t\t// mysql-sqlite-bridge: update-changed-rows-condition.\n"
+            . "\t\tif ( null !== \$this->shim_condition ) {\n"
+            . "\t\t\t\$shim_where   = \$where_clause ? '(' . substr( ltrim( \$where_clause ), strlen( 'WHERE ' ) ) . ') AND ' : '';\n"
+            . "\t\t\t\$where_clause = 'WHERE ' . \$shim_where . ( \$this->shim_condition )( \$shim_values );\n"
+            . "\t\t}\n\n\t\t// Compose the UPDATE query.\n",
+    ],
+    'upsert-changed-rows' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\$sqlite_version = \$this->get_sqlite_version();\n"
+            . "\t\t\t\tif ( version_compare( \$sqlite_version, '3.35.0', '<' ) ) {\n"
+            . "\t\t\t\t\t\$on_conflict_update_list = \$this->translate_update_list( \$table_name, \$child );\n"
+            . "\t\t\t\t} else {\n"
+            . "\t\t\t\t\t\$parts[] = 'ON CONFLICT DO UPDATE SET ';\n"
+            . "\t\t\t\t\t\$parts[] = \$this->translate_update_list( \$table_name, \$child );\n"
+            . "\t\t\t\t}\n",
+        'to' => "\t\t\t\t\$sqlite_version = \$this->get_sqlite_version();\n"
+            . "\t\t\t\t// mysql-sqlite-bridge: upsert-changed-rows.\n"
+            . "\t\t\t\t\$shim_list = \$this->translate_update_list( \$table_name, \$child, null, null, \$shim_values );\n"
+            . "\t\t\t\tif ( null !== \$this->shim_condition ) {\n"
+            . "\t\t\t\t\t\$shim_list .= ' WHERE ' . ( \$this->shim_condition )( \$shim_values );\n"
+            . "\t\t\t\t}\n"
+            . "\t\t\t\tif ( version_compare( \$sqlite_version, '3.35.0', '<' ) ) {\n"
+            . "\t\t\t\t\t\$on_conflict_update_list = \$shim_list;\n"
+            . "\t\t\t\t} else {\n"
+            . "\t\t\t\t\t\$parts[] = 'ON CONFLICT DO UPDATE SET ';\n"
+            . "\t\t\t\t\t\$parts[] = \$shim_list;\n"
+            . "\t\t\t\t}\n",
     ],
     // Upstream reads "AS a" as the alias, so it does not find the table that DELETE a FROM t AS a names.
     'delete-with-alias' => [
@@ -404,6 +467,44 @@ const TRANSLATOR_PATCHES = [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\tcase WP_MySQL_Lexer::AUTO_INCREMENT_SYMBOL:\n\t\t\t\treturn 'AUTOINCREMENT';\n",
         'to' => "\t\t\t// mysql-sqlite-bridge: auto-increment-name.\n",
+    ],
+    // Upstream leaves the lengths for later ("TODO: This is also a good place to implement checks for maximum column
+    // lengths"). A column gets the CHECK constraint that refuses a text that is too long where its table is written
+    // for SQLite, so every way of making the table again keeps it. And when the mode is not strict MySQL cuts the
+    // text to its column: see MysqlSqliteBridge\ColumnLimits.
+    'column-limit-check' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$rows[] = \$query;\n\t\t}\n\n\t\t// 6. Generate CREATE TABLE statement constraints, collect indexes.\n",
+        'to' => "\t\t\t// mysql-sqlite-bridge: column-limit-check.\n"
+            . "\t\t\t\$rows[] = \$query . \\MysqlSqliteBridge\\ColumnLimits::check( \$column );\n\t\t}\n\n\t\t// 6. Generate CREATE TABLE statement constraints, collect indexes.\n",
+    ],
+    'column-default-length' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\t\$query .= ' DEFAULT ' . \$this->format_sqlite_column_default( \$column );\n",
+        'to' => "\t\t\t\t\t// mysql-sqlite-bridge: column-default-length.\n"
+            . "\t\t\t\t\t\$query .= ' DEFAULT ' . \$this->format_sqlite_column_default( \\MysqlSqliteBridge\\ColumnLimits::defined( \$column ) );\n",
+    ],
+    'insert-column-length' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "is_nullable, column_default, data_type, extra\n",
+        'to' => "is_nullable, column_default, data_type, extra, character_maximum_length\n",
+    ],
+    'insert-column-limit' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\$value             = \$this->cast_value_for_saving( \$column['DATA_TYPE'], \$identifier );\n",
+        'to' => "\t\t\t\t// mysql-sqlite-bridge: insert-column-limit.\n"
+            . "\t\t\t\t\$value             = \\MysqlSqliteBridge\\ColumnLimits::cut( \$this->cast_value_for_saving( \$column['DATA_TYPE'], \$identifier ), \$column, \$is_strict_mode );\n",
+    ],
+    'update-column-length' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "is_nullable, data_type, column_default, extra\n",
+        'to' => "is_nullable, data_type, column_default, extra, character_maximum_length\n",
+    ],
+    'update-column-limit' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$value         = \$this->cast_value_for_saving( \$data_type, \$value, \$target_column );\n",
+        'to' => "\t\t\t// mysql-sqlite-bridge: update-column-limit.\n"
+            . "\t\t\t\$value         = \\MysqlSqliteBridge\\ColumnLimits::cut( \$this->cast_value_for_saving( \$data_type, \$value, \$target_column ), \$column_info, \$is_strict_mode );\n",
     ],
 ];
 

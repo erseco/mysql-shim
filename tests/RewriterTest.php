@@ -157,26 +157,6 @@ final class RewriterTest extends TestCase
             "UPDATE t SET a = 1 WHERE COALESCE(b, 0) = '5'",
             "UPDATE t SET a = 1 WHERE COALESCE(b, 0) IN ('5', 5)",
         ];
-        yield 'full-text search' => [
-            "SELECT id FROM f WHERE MATCH (f.title, f.text) AGAINST ('whales') > 0 ORDER BY MATCH(f.title, f.text) AGAINST ('whales') DESC",
-            "SELECT id FROM f WHERE fulltext_match('whales', 'NATURAL', f.title, f.text) > 0 ORDER BY fulltext_match('whales', 'NATURAL', f.title, f.text) DESC",
-        ];
-        yield 'full-text search in boolean mode' => [
-            "SELECT match (title) against ('+a -b' in boolean mode) FROM f",
-            "SELECT fulltext_match('+a -b', 'BOOLEAN', title) AS `match (title) against ('+a -b' in boolean mode)` FROM f",
-        ];
-        yield 'full-text search with explicit natural mode and expansion' => [
-            "SELECT MATCH (title) AGAINST (CONCAT('a', 'b') IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION), MATCH (t) AGAINST ('x' WITH QUERY EXPANSION) FROM f",
-            "SELECT fulltext_match(CONCAT('a', 'b'), 'NATURAL', title) AS `MATCH (title) AGAINST (CONCAT('a', 'b') IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION)`, fulltext_match('x', 'NATURAL', t) AS `MATCH (t) AGAINST ('x' WITH QUERY EXPANSION)` FROM f",
-        ];
-        yield 'full-text boolean mode is read from the modifier only' => [
-            "SELECT MATCH (t) AGAINST (CONCAT(boolean, 'x')) FROM f",
-            "SELECT fulltext_match(CONCAT(boolean, 'x'), 'NATURAL', t) AS `MATCH (t) AGAINST (CONCAT(boolean, 'x'))` FROM f",
-        ];
-        yield 'a match without against before a real one' => [
-            "SELECT MATCH (a), MATCH (b AGAINST, MATCH (t) AGAINST ('x') FROM f",
-            "SELECT MATCH (a), MATCH (b AGAINST, fulltext_match('x', 'NATURAL', t) FROM f",
-        ];
         yield 'comparison with text, then with a number in a string' => [
             "SELECT 1 FROM t WHERE LENGTH(a) = 'x' AND LENGTH(b) = '5' AND (c + d) = 'y'",
             "SELECT 1 FROM t WHERE LENGTH(a) = 'x' AND LENGTH(b) = 5 AND (c + d) = 'y'",
@@ -418,9 +398,6 @@ final class RewriterTest extends TestCase
         yield 'table definition' => ["CREATE TABLE t (a INT, CHECK (LENGTH(a) > '5'))"];
         yield 'end without a case' => ["SELECT * FROM t WHERE END = '5'"];
         yield 'parenthesis without an opening' => ["SELECT 1 WHERE a) = '5'"];
-        yield 'match without against' => ['SELECT MATCH (a) FROM t WHERE against = 1'];
-        yield 'match never closed' => ["SELECT MATCH (a AGAINST ('x')"];
-        yield 'against never closed' => ["SELECT MATCH (a) AGAINST ('x'"];
         yield 'comparison with a number that has a line break' => ["SELECT 1 FROM t WHERE LENGTH(a) = '5\n'"];
         yield 'comparison in a table definition in lower case' => ["create table t (a int, check (length(a) > '5'))"];
         yield 'comparison in a statement that only mentions select' => ["SET @x = (SELECT COUNT(*) = '1')"];

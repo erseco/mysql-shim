@@ -13,7 +13,8 @@ use MysqlSqliteBridge\Engine;
  *
  * Use it with the "driverClass" connection parameter. "path" names the SQLite
  * file; "dbname" is the name MySQL statements will see. "driverOptions" are
- * passed to Engine::open().
+ * passed to Engine::open(), and PDO::MYSQL_ATTR_FOUND_ROWS among them is its
+ * "found_rows".
  */
 final class Driver extends AbstractMySQLDriver
 {
@@ -28,6 +29,8 @@ final class Driver extends AbstractMySQLDriver
         if (isset($params['dbname'])) {
             $driverOptions += ['database' => (string) $params['dbname']];
         }
+        // 1005 is PDO::MYSQL_ATTR_FOUND_ROWS, which an application that counts the rows that match sets for pdo_mysql.
+        $driverOptions += ['found_rows' => $driverOptions[1005] ?? false];
 
         return new Connection(Engine::open($params['path'], $driverOptions));
     }

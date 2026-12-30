@@ -1057,10 +1057,10 @@ final class EngineTest extends TestCase
         $schema = (fn () => $this->schema)->call($engine);
         $engine->query("INSERT INTO mdl_user (name, age) VALUES ('ana', 1), ('eva', 2)");
         self::assertSame([[1]], $engine->query("SELECT id FROM mdl_user WHERE name = 'ana'")->rows);
-        self::assertSame(['1SELECT id FROM mdl_user WHERE name = ?' => 'SELECT'], array_slice($schema->plain, 1));
+        self::assertSame(['1SELECT id FROM mdl_user WHERE name = ?' => ['SELECT', [], []]], array_slice($schema->plain, 1));
 
         // It goes where that says.
-        $schema->plain = ['1SELECT id FROM mdl_user WHERE name = ?' => ''];
+        $schema->plain = ['1SELECT id FROM mdl_user WHERE name = ?' => ['', [], []]];
         $before = $engine->stats();
         self::assertEquals([[2]], $engine->query("SELECT id FROM mdl_user WHERE name = 'eva'")->rows);
         self::assertSame([$before['direct'], $before['translated'] + 1], [$engine->stats()['direct'], $engine->stats()['translated']]);
@@ -1079,11 +1079,56 @@ final class EngineTest extends TestCase
         $empty->query('SELECT 1 AS name ORDER BY name');
         self::assertSame([], (fn () => $this->schema)->call($empty)->plain);
 
-        $schema->plain = array_fill(0, 999, '');
+        $schema->plain = array_fill(0, 999, ['', [], []]);
         $engine->query('SELECT id FROM mdl_user');
         self::assertCount(1000, $schema->plain);
         $engine->query('SELECT age FROM mdl_user');
-        self::assertSame(['0SELECT age FROM mdl_user' => 'SELECT'], $schema->plain);
+        self::assertSame(['0SELECT age FROM mdl_user' => ['SELECT', [], []]], $schema->plain);
+    }
+
+    /**
+     * The scales of what a statement reads, and its doubles, are found once for all the statements with its shape: the
+     * second one costs what a statement that reads no DECIMAL costs.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testWhatAStatementReadsFromADecimalIsKeptWithItsShape(array $options): void
+    {
+        $engine = self::amounts($options);
+        $schema = (fn () => $this->schema)->call($engine);
+        $kind = ($options['passthrough'] ?? true) ? 'SELECT' : '';
+        $shape = '0SELECT price, id, COALESCE(ratio, 0) FROM amounts WHERE id = 1';
+        $schema->plain = [];
+        self::assertSame([['1.00', 2, 2.0]], $engine->query('SELECT price, id, COALESCE(ratio, 0) FROM amounts WHERE id = 2')->rows);
+        self::assertSame([$shape => [$kind, [false, false, true], [2, 0, -1]]], $schema->plain);
+
+        // Another value: the same shape, and nothing new.
+        $again = $engine->query('SELECT price, id, COALESCE(ratio, 0) FROM amounts WHERE id = 3');
+        self::assertSame([['-15.00', 3, 2.25]], $again->rows);
+        self::assertSame([false, false, false], $again->computed);
+        self::assertSame([['-15.00', 3, 2.25]], iterator_to_array($engine->cursor('SELECT price, id, COALESCE(ratio, 0) FROM amounts WHERE id = 3')));
+        self::assertSame([$shape => [$kind, [false, false, true], [2, 0, -1]]], $schema->plain);
+
+        // It is what was kept that tells.
+        $schema->plain = [$shape => [$kind, [], [null, 3, null]]];
+        $kept = $engine->query('SELECT price, id, COALESCE(ratio, 0) FROM amounts WHERE id = 3');
+        self::assertSame([[-15.0, '3.000', 2.25]], $kept->rows);
+        self::assertSame([false, false, true], $kept->computed);
+
+        // All the columns of a table, and a number with decimals.
+        $schema->plain = [];
+        self::assertSame([[4, '0.10', '0.100000', '0.125', 6, 0.1, 'b']], $engine->query('SELECT * FROM amounts WHERE id = 4')->rows);
+        self::assertSame([[2, '1.00', '1234.567891', '2.500', 4, 2.0, 'b']], $engine->query('SELECT * FROM amounts WHERE id = 2')->rows);
+        self::assertSame([[3, '0.50']], $engine->query('SELECT units, 0.50 FROM amounts WHERE id = 1')->rows);
+        self::assertSame([
+            '0SELECT * FROM amounts WHERE id = 1' => [$kind, [], [0, 2, 6, 3, 0, -1, null]],
+            '0SELECT units, 0.50 FROM amounts WHERE id = 1' => [$kind, [false, false], [0, 2]],
+        ], $schema->plain);
+
+        // Another scale for the column: what was kept is of the tables that were.
+        $engine->query('ALTER TABLE amounts MODIFY price DECIMAL(12,4)');
+        self::assertSame([[4, '0.1000', '0.100000', '0.125', 6, 0.1, 'b']], $engine->query('SELECT * FROM amounts WHERE id = 4')->rows);
     }
 
     /** The translator does not know them, or not all of them. */
@@ -1991,14 +2036,6 @@ final class EngineTest extends TestCase
             "SELECT COUNT(*) FROM mdl_user WHERE COALESCE(note, '007') = '7' OR CONCAT(age, '') = '30'",
             [[1]],
         ];
-        yield 'full-text search' => [
-            "SELECT name FROM mdl_user WHERE MATCH (name, note) AGAINST ('ÖNE zzz') > 0 ORDER BY MATCH (name, note) AGAINST ('ÖNE zzz') DESC, id",
-            [['one'], ['öne'], ['ÖNE']],
-        ];
-        yield 'full-text search in boolean mode' => [
-            "SELECT name FROM mdl_user WHERE MATCH (name) AGAINST ('+tw* -one' IN BOOLEAN MODE)",
-            [['Two']],
-        ];
         yield 'distinct group concat' => [
             "SELECT GROUP_CONCAT(DISTINCT LOWER(name) ORDER BY LOWER(name) DESC SEPARATOR '<,>') FROM mdl_user",
             [['öne<,>two<,>one']],
@@ -2114,6 +2151,35 @@ final class EngineTest extends TestCase
         }
     }
 
+    /** MySQL reads these words with and without parentheses. SQLite has three of them, and only without. */
+    public function testTheTimeNowUnderEachOfItsNames(): void
+    {
+        $words = ['CURRENT_DATE', 'current_date()', 'UTC_DATE', 'UTC_DATE()', 'CURRENT_TIME', 'CURRENT_TIME()', 'CURTIME()', 'UTC_TIME', 'UTC_TIME()', 'UTC_TIMESTAMP', 'UTC_TIMESTAMP()', 'SYSDATE()'];
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine(['passthrough' => $passthrough]);
+            // A column may be called like one of them, and then it has its quotes.
+            $engine->query('CREATE TABLE t (id INT PRIMARY KEY, made DATE, at TIME, stamp DATETIME, `CURRENT_DATE` INT, `utc_date` INT)');
+            $before = gmdate('Y-m-d H:i:s');
+            $engine->query('INSERT INTO t (id, made, at, stamp, `CURRENT_DATE`, `utc_date`) VALUES (1, CURRENT_DATE, CURRENT_TIME, UTC_TIMESTAMP, 7, 8)');
+            $engine->query('INSERT INTO t (id, made, at, stamp) SELECT 2, UTC_DATE, UTC_TIME, SYSDATE()');
+            $engine->query("INSERT INTO t (id, made, at, stamp) VALUES (3, '2000-01-01', '00:00:00', '2000-01-01 00:00:00'), (4, '2000-01-01', '00:00:00', NULL)");
+            $engine->query('UPDATE t SET `CURRENT_DATE` = 9, made = current_date, at = CURTIME(), stamp = UTC_TIMESTAMP() WHERE id < 4 AND made < CURRENT_DATE /* UTC_DATE */');
+            $stored = $engine->query("SELECT id, made, at, stamp, `CURRENT_DATE`, `utc_date`, 'UTC_DATE' FROM t WHERE made = CURRENT_DATE AND made = UTC_DATE ORDER BY id")->rows;
+            $now = $engine->query('SELECT ' . implode(', ', $words) . ' FROM t WHERE id = 4 AND made <> UTC_DATE');
+            $after = gmdate('Y-m-d H:i:s');
+
+            $path = $passthrough ? 'direct' : 'translated';
+            self::assertSame([[1, 7, 8, 'UTC_DATE'], [2, null, null, 'UTC_DATE'], [3, 9, null, 'UTC_DATE']], array_map(static fn (array $row): array => [$row[0], ...array_slice($row, 4)], $stored), $path);
+            self::assertSame($words, $now->columns, $path);
+            [$day, $time, $stamp] = [$now->rows[0][0], $now->rows[0][4], $now->rows[0][9]];
+            self::assertSame([$day, $day, $day, $day, $time, $time, $time, $time, $time, $stamp, $stamp, $stamp], $now->rows[0], $path);
+            foreach ([...$stored, [0, $day, $time, $stamp]] as [$id, $made, $at, $written]) {
+                self::assertTrue($before <= $written && $written <= $after, "$path $id: $written");
+                self::assertTrue($before <= "$made $at" && "$made $at" <= $after, "$path $id: $made $at");
+            }
+        }
+    }
+
     public function testCodeInACommentIsLeftToTheTranslator(): void
     {
         $engine = self::withUsers();
@@ -2203,18 +2269,32 @@ final class EngineTest extends TestCase
         }
     }
 
-    /** MySQL reports the id of the row. Here it is not known when it changes, but it is never the one of another row. */
-    public function testAnUpsertThatCannotReportItsRow(): void
+    /** MySQL reports the id that the row is left with, also in a temporary table. The values were recorded on MySQL 8.4 and MariaDB 11.8. */
+    public function testAnUpsertThatChangesTheIdOfItsRow(): void
     {
         $engine = self::engine();
         $engine->query('CREATE TABLE b (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(99) UNIQUE, n INT)');
         $engine->query('CREATE TEMPORARY TABLE c (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(99) UNIQUE, n INT)');
         foreach (['b', 'c'] as $table) {
             $engine->query("INSERT INTO $table (k, n) VALUES ('x', 1), ('y', 2)");
+            foreach ([
+                // Statement, affected rows, id.
+                ["INSERT INTO $table (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE id = id + 100, n = 9", 2, 101],
+                ["INSERT INTO $table (k, n) VALUES ('y', 2) ON DUPLICATE KEY UPDATE id = id", 0, 0],
+                ["INSERT INTO $table (k, n) VALUES ('y', 3) ON DUPLICATE KEY UPDATE n = VALUES(n), id = id", 2, 2],
+                ["INSERT INTO $table (k, n) VALUES ('y', 4) ON DUPLICATE KEY UPDATE n = 4", 2, 2],
+                ["INSERT INTO $table (k, n) VALUES ('y', 4) ON DUPLICATE KEY UPDATE n = 4", 0, 0],
+                ["INSERT INTO $table (k, n) VALUES ('y', 4) ON DUPLICATE KEY UPDATE n = 4, id = LAST_INSERT_ID(id)", 0, 2],
+            ] as [$sql, $rows, $id]) {
+                $result = $engine->query($sql);
+                self::assertSame([$rows, $id], [$result->affectedRows, $result->insertId], $sql);
+            }
+            self::assertSame([[2, 'y', 4], [101, 'x', 9]], $engine->query("SELECT * FROM $table ORDER BY id")->rows);
         }
-        self::assertSame(0, $engine->query("INSERT INTO b (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE id = id + 100, n = 9")->insertId);
-        self::assertSame(1, $engine->query("INSERT INTO c (k, n) VALUES ('x', 9) ON DUPLICATE KEY UPDATE n = 9")->insertId);
-        self::assertSame([[2, 'y', 2], [101, 'x', 9]], $engine->query('SELECT * FROM b ORDER BY id')->rows);
+        // The value of a column that has just changed is not a plain one, so the id is not known. MySQL gives 8.
+        $result = $engine->query("INSERT INTO b (k, n) VALUES ('y', 3) ON DUPLICATE KEY UPDATE n = n + 2, id = id + n");
+        self::assertSame([2, 0], [$result->affectedRows, $result->insertId]);
+        self::assertSame([[8, 'y', 6], [101, 'x', 9]], $engine->query('SELECT * FROM b ORDER BY id')->rows);
     }
 
     public function testStatementsForLaterVersionsAreNotRun(): void
@@ -2467,5 +2547,812 @@ final class EngineTest extends TestCase
             self::assertSame(1235, $e->errno);
         }
         self::assertSame([['1'], ['2']], $engine->query('SELECT b FROM t ORDER BY b')->rows);
+    }
+
+    /** @return iterable<string, array{array<string, mixed>}> */
+    private const AMOUNTS = 'CREATE TABLE amounts (id INT AUTO_INCREMENT PRIMARY KEY, price DECIMAL(10,2), rate DECIMAL(15,6), qty DECIMAL(10,3), units INT, ratio DOUBLE, code VARCHAR(9))';
+    private const PRICED = "INSERT INTO amounts (price, rate, qty, units, ratio, code) VALUES (1.5, 1, 1, 3, 1.5, 'a'), (1, 1234.567891, 2.5, 4, 2, 'b'), (-15, 7.5, 0, 5, 2.25, 'a'), (0.10, 0.1, 0.125, 6, 0.1, 'b'),"
+        . " (53.97, 1, NULL, 7, NULL, 'c'), (NULL, NULL, NULL, NULL, NULL, 'c')";
+
+    private static function amounts(array $options): Engine
+    {
+        $engine = self::engine($options);
+        $engine->query(self::AMOUNTS);
+        $engine->query(self::PRICED);
+
+        return $engine;
+    }
+
+    /** @param array<string, list<list<mixed>>> $answers The rows of each statement, which a cursor gives too. */
+    private static function assertAnswers(Engine $engine, array $answers): void
+    {
+        foreach ($answers as $sql => $rows) {
+            self::assertSame($rows, $engine->query($sql)->rows, $sql);
+            // A cursor is for a SELECT.
+            self::assertSame($rows, str_starts_with($sql, 'WITH') ? $rows : iterator_to_array($engine->cursor($sql)), $sql);
+        }
+    }
+
+    /** Every text is what MySQL 8.4 and MariaDB 11.8 give: tests/differential/cases/writes.php has these statements. */
+    #[DataProvider('pathProvider')]
+    public function testADecimalColumnIsReadWithTheDigitsOfItsScale(array $options): void
+    {
+        $engine = self::amounts($options);
+        self::assertAnswers($engine, [
+            'SELECT price, rate, qty FROM amounts ORDER BY id' => [['1.50', '1.000000', '1.000'], ['1.00', '1234.567891', '2.500'], ['-15.00', '7.500000', '0.000'], ['0.10', '0.100000', '0.125'],
+                ['53.97', '1.000000', null], [null, null, null]],
+            'SELECT * FROM amounts WHERE id IN (2, 5, 6) ORDER BY id' => [[2, '1.00', '1234.567891', '2.500', 4, 2.0, 'b'], [5, '53.97', '1.000000', null, 7, null, 'c'], [6, null, null, null, null, null, 'c']],
+            'SELECT a.price AS p, a.rate r, a.qty AS price FROM amounts a WHERE id < 3 ORDER BY id' => [['1.50', '1.000000', '1.000'], ['1.00', '1234.567891', '2.500']],
+            'SELECT a.*, price AS again FROM amounts a WHERE id = 3' => [[3, '-15.00', '7.500000', '0.000', 5, 2.25, 'a', '-15.00']],
+            'SELECT b.code, a.* FROM amounts a JOIN amounts b ON b.id = a.id WHERE a.id = 4' => [['b', 4, '0.10', '0.100000', '0.125', 6, 0.1, 'b']],
+            'SELECT DISTINCT price FROM amounts ORDER BY price' => [[null], ['-15.00'], ['0.10'], ['1.00'], ['1.50'], ['53.97']],
+            'SELECT price, COUNT(*) FROM amounts GROUP BY price ORDER BY price DESC LIMIT 2' => [['53.97', 1], ['1.50', 1]],
+            "SELECT price FROM amounts WHERE price = 1.5 OR price = '0.1' OR price > 50 ORDER BY id" => [['1.50'], ['0.10'], ['53.97']],
+            'SELECT id, price FROM amounts WHERE price BETWEEN 0.1 AND 1.5 ORDER BY price DESC, id' => [[1, '1.50'], [2, '1.00'], [4, '0.10']],
+            // A DOUBLE and an integer are the numbers that they were.
+            'SELECT ratio, units FROM amounts WHERE id < 3 ORDER BY id' => [[1.5, 3], [2.0, 4]],
+        ]);
+
+        // More digits than the column has are rounded when they are written, and a text is a number there.
+        $engine->query("INSERT INTO amounts (price, rate) VALUES (1.005, 1.0000005), (2.675, 2.9999995), ('3.10', '4.50')");
+        $engine->query('UPDATE amounts SET price = price * 1.21 WHERE id = 1');
+        $engine->query('CREATE TEMPORARY TABLE drafts (id INT, price DECIMAL(8,3))');
+        $engine->query('INSERT INTO drafts VALUES (1, 1.5), (2, 2)');
+        self::assertAnswers($engine, [
+            'SELECT price, rate FROM amounts WHERE id > 6 ORDER BY id' => [['1.01', '1.000001'], ['2.68', '3.000000'], ['3.10', '4.500000']],
+            'SELECT price FROM amounts WHERE id = 1' => [['1.82']],
+            'SELECT price FROM drafts ORDER BY id' => [['1.500'], ['2.000']],
+            'SELECT * FROM drafts ORDER BY id' => [[1, '1.500'], [2, '2.000']],
+        ]);
+
+        // The scale is the one that the column has now.
+        $engine->query('ALTER TABLE amounts MODIFY price DECIMAL(12,4)');
+        self::assertAnswers($engine, [
+            'SELECT price FROM amounts WHERE id < 3 ORDER BY id' => [['1.8200'], ['1.0000']],
+            'SELECT * FROM amounts WHERE id = 2' => [[2, '1.0000', '1234.567891', '2.500', 4, 2.0, 'b']],
+        ]);
+    }
+
+    /** The scale of a sum, a product and a quotient, as "Precision Math" of the MySQL manual tells it. */
+    #[DataProvider('pathProvider')]
+    public function testWhatIsComputedFromADecimalHasTheScaleThatMysqlGivesIt(array $options): void
+    {
+        self::assertAnswers(self::amounts($options), [
+            'SELECT SUM(price), AVG(price), MIN(price), MAX(rate), SUM(price * qty), SUM(units * 0.5) FROM amounts' => [['41.57', '8.314000', '-15.00', '1234.567891', '4.01250', '12.5']],
+            'SELECT code, SUM(price) AS total, MAX(qty) FROM amounts GROUP BY code HAVING total > -20 ORDER BY total DESC' => [['c', '53.97', null], ['b', '1.10', '2.500'], ['a', '-13.50', '1.000']],
+            'SELECT MOD(price, 2), price MOD 2, MOD(qty, 0.5), MOD(price, 4), MOD(price, 0.125) + 1 FROM amounts WHERE id > 2 ORDER BY id' => [
+                ['-1.00', '-1.00', '0.000', '-3.00', '1.000'], ['0.10', '0.10', '0.125', '0.10', '1.100'], ['1.97', '1.97', null, '1.97', '1.095'], [null, null, null, null, null],
+            ],
+            // Seventeen digits after the point, of numbers that are short ones.
+            'SELECT price * rate * rate * 1.000 FROM amounts WHERE id IN (3, 5) ORDER BY id' => [['-843.75000000000000000'], ['53.97000000000000000']],
+            // A window gives the value of another row, and LAG() and LEAD() the longest scale of the value and of what there is without one.
+            'SELECT LAG(price) OVER (ORDER BY id), LEAD(price, 1) OVER (ORDER BY id), FIRST_VALUE(price) OVER w, LAST_VALUE(price) OVER w, NTH_VALUE(price, 2) OVER w FROM amounts WHERE id IN (1, 3, 5) WINDOW w AS (ORDER BY id) ORDER BY id' => [
+                [null, '-15.00', '1.50', '1.50', null], ['1.50', '53.97', '1.50', '-15.00', '-15.00'], ['-15.00', null, '1.50', '53.97', '-15.00'],
+            ],
+            'SELECT LAG(price, 1, 0) OVER (ORDER BY id), LAG(price, 1, 0.125) OVER (ORDER BY id), LEAD(price, 1, rate) OVER (ORDER BY id), LAG(units, 1, 0.5) OVER (ORDER BY id), LAG(price, 1, NULL) OVER (ORDER BY id) FROM amounts WHERE id IN (1, 3) ORDER BY id' => [
+                ['0.00', '0.125', '-15.000000', '0.5', null], ['1.50', '1.500', '7.500000', '3.0', '1.50'],
+            ],
+            'SELECT LAG(units) OVER (ORDER BY id), LAG(ratio) OVER (ORDER BY id), LAG(code) OVER (ORDER BY id), price - LAG(price) OVER (ORDER BY id), ROUND(LAG(price) OVER (ORDER BY id), 1) FROM amounts WHERE id IN (1, 3) ORDER BY id' => [
+                [null, null, null, null, null], [3, 1.5, 'a', '-16.50', '1.5'],
+            ],
+            'SELECT price * 2, price / 3, price + rate, price - qty, price * rate, -price, price % 2, price + 1, price * units, units / 4, units * 1.10 FROM amounts WHERE id IN (2, 3, 4, 6) ORDER BY id' => [
+                ['2.00', '0.333333', '1235.567891', '-1.500', '1234.56789100', '-1.00', '1.00', '2.00', '4.00', '1.0000', '4.40'],
+                ['-30.00', '-5.000000', '-7.500000', '-15.000', '-112.50000000', '15.00', '-1.00', '-14.00', '-75.00', '1.2500', '5.50'],
+                ['0.20', '0.033333', '0.200000', '-0.025', '0.01000000', '-0.10', '0.10', '1.10', '0.60', '1.5000', '6.60'],
+                [null, null, null, null, null, null, null, null, null, null, null],
+            ],
+            // With a DOUBLE it is a DOUBLE.
+            'SELECT price * ratio, price + ratio FROM amounts WHERE id < 3 ORDER BY id' => [[2.25, 3.0], [2.0, 3.0]],
+            'SELECT ROUND(price * rate, 2), ROUND(price / 3, 2), ROUND(price, 1), ROUND(rate, 2), TRUNCATE(rate, 3), TRUNCATE(price, 1), ROUND(units / 4, 1) FROM amounts WHERE id IN (2, 3, 5) ORDER BY id' => [
+                ['1234.57', '0.33', '1.0', '1234.57', '1234.567', '1.0', '1.0'],
+                ['-112.50', '-5.00', '-15.0', '7.50', '7.500', '-15.0', '1.3'],
+                ['53.97', '17.99', '54.0', '1.00', '1.000', '53.9', '1.8'],
+            ],
+            'SELECT ABS(price), COALESCE(qty, 0), COALESCE(qty, price), IFNULL(qty, 0), NULLIF(price, 1), GREATEST(price, 0), LEAST(price, rate) FROM amounts WHERE id IN (2, 3, 5) ORDER BY id' => [
+                ['1.00', '2.500', '2.500', '2.500', null, '1.00', '1.000000'],
+                ['15.00', '0.000', '0.000', '0.000', '-15.00', '0.00', '-15.000000'],
+                ['53.97', '0.000', '53.970', '0.000', '53.97', '53.97', '1.000000'],
+            ],
+            "SELECT CAST(price AS DECIMAL(10,4)), CAST(units AS DECIMAL(10,2)), CAST('1.5' AS DECIMAL(10,3)), CAST(1.999 AS DECIMAL(10,2)), CAST(ratio AS DECIMAL(5,1)) FROM amounts WHERE id = 3" => [['-15.0000', '5.00', '1.500', '2.00', '2.3']],
+            'SELECT SUM(price) - SUM(COALESCE(qty, 0)) AS balance, SUM(price - COALESCE(qty, 0)) AS net, SUM(price) * 1.21, ROUND(SUM(price) * 0.21, 2), SUM(price) / 3 FROM amounts' => [['37.945', '37.945', '50.2997', '8.73', '13.856667']],
+            'SELECT (SELECT SUM(price) FROM amounts) AS total, (SELECT rate FROM amounts WHERE id = 2) AS one, t.s, t.m FROM (SELECT SUM(price) AS s, MAX(rate) AS m FROM amounts) t' => [['41.57', '1234.567891', '41.57', '1234.567891']],
+            'SELECT * FROM (SELECT code, SUM(price) AS total, price * 2 AS twice FROM amounts GROUP BY code, price) t ORDER BY code, twice' => [['a', '-15.00', '-30.00'], ['a', '1.50', '3.00'], ['b', '0.10', '0.20'], ['b', '1.00', '2.00'],
+                ['c', null, null], ['c', '53.97', '107.94']],
+            // The name of another DECIMAL column does not give its scale.
+            'SELECT t.* FROM (SELECT qty AS price, price * 2 AS twice FROM amounts WHERE id < 3) t ORDER BY twice' => [['2.500', '2.00'], ['1.000', '3.00']],
+            'WITH w AS (SELECT price AS p, qty FROM amounts WHERE id < 4) SELECT p, qty * 2 FROM w ORDER BY p' => [['-15.00', '0.000'], ['1.00', '5.000'], ['1.50', '2.000']],
+            'WITH w AS (SELECT price AS p, qty FROM amounts WHERE id < 4) SELECT * FROM w ORDER BY p' => [['-15.00', '0.000'], ['1.00', '2.500'], ['1.50', '1.000']],
+            // A UNION has the longest scale of its queries.
+            'SELECT price FROM amounts WHERE id = 1 UNION ALL SELECT qty FROM amounts WHERE id = 2' => [['1.500'], ['2.500']],
+            'SELECT price FROM amounts WHERE id = 1 UNION ALL SELECT units FROM amounts WHERE id = 2' => [['1.50'], ['4.00']],
+            'SELECT id, price, qty FROM amounts WHERE id = 1 UNION ALL SELECT id, qty, price FROM amounts WHERE id = 2' => [[1, '1.500', '1.000'], [2, '2.500', '1.000']],
+            'SELECT * FROM amounts WHERE id = 1 UNION ALL SELECT id, qty, price, rate, units, ratio, code FROM amounts WHERE id = 2' => [[1, '1.500', '1.000000', '1.000000', 3, 1.5, 'a'], [2, '2.500', '1.000000', '1234.567891', 4, 2.0, 'b']],
+            'SELECT 1.50, -0.50, 0.1 + 0.2, 10 / 4, 3 * 1.10, 2.5 * 2, 7 / 2 * 2, 1.5 + 1, 5.5 % 2, -(0.50), (0.50) / 3' => [['1.50', '-0.50', '0.3', '2.5000', '3.30', '5.0', '7.0000', '2.5', '1.5', '-0.50', '0.166667']],
+            'SELECT 1.50' => [['1.50']],
+            'SELECT price, .5 AS half FROM amounts WHERE id = 1' => [['1.50', '0.5']],
+            // Half goes away from zero, and a zero has no sign.
+            'SELECT ROUND(1.005, 2), ROUND(2.675, 2), ROUND(-1.25, 1), TRUNCATE(1.999, 2), ROUND(-0.001, 2), 0 * -1.5, CAST(-0.001 AS DECIMAL(5,2))' => [['1.01', '2.68', '-1.3', '1.99', '0.00', '0.0', '0.00']],
+            // The ";" that ends a statement is not a piece of its last value.
+            'SELECT 3 * 1.10;' => [['3.30']],
+            'SELECT 3 * 1.10, 0.1e0 + 0.2e0 ;' => [['3.30', 0.30000000000000004]],
+        ]);
+    }
+
+    /** What docs/known-differences.md tells about a DECIMAL: each answer here is not the one of MySQL. */
+    #[DataProvider('pathProvider')]
+    public function testWhereADecimalIsNotShownAsMysqlShowsIt(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE amounts (id INT AUTO_INCREMENT PRIMARY KEY, price DECIMAL(10,2), rate DECIMAL(15,6), units INT, whole DECIMAL(10,0), big DECIMAL(30,10))');
+        $engine->query('INSERT INTO amounts (price, rate, units, whole, big) VALUES (53.97, 1, 3, 7, 1.5), (-15, 7.5, 5, -9, 12345678901234567890.1234567891), (0.10, 0.1, 6, 0, 123456.5)');
+        self::assertAnswers($engine, [
+            // MySQL: "-15.00 EUR", "-15.00", 6, "-30.00x", "-15.0x".
+            "SELECT CONCAT(price, ' EUR'), CAST(price AS CHAR), LENGTH(price), CONCAT(price * 2, 'x'), CONCAT(ROUND(price, 1), 'x') FROM amounts WHERE id = 2" => [['-15.0 EUR', '-15.0', 5, '-30.0x', '-15x']],
+            // MySQL: "53.97,-15.00,0.10".
+            'SELECT GROUP_CONCAT(price) FROM amounts' => [['53.97,-15.0,0.1']],
+            // MySQL gives a text for each one.
+            'SELECT whole, ROUND(price), ROUND(price, -1), SUM(units), SUM(whole), TRUNCATE(price, 0) FROM amounts WHERE id = 1 GROUP BY id' => [[7.0, 54, 50, 3, 7.0, 53]],
+            // MySQL: "12345678901234567890.1234567891" in the second row, which is more than the 15 digits of a REAL.
+            'SELECT big FROM amounts ORDER BY id' => [['1.5000000000'], [1.2345678901234567e19], ['123456.5000000000']],
+            // MySQL: "-843.75000000000000000" and "0.00100000000000000". The second product is 0.0010000000000000002 for SQLite.
+            'SELECT price * rate * rate * 1.000 FROM amounts WHERE id > 1 ORDER BY id' => [['-843.75000000000000000'], [0.0010000000000000002]],
+            // MySQL gives a text for each one: "53.97", "-15.00" and "54.97", "2.000000".
+            "SELECT IFNULL(price, 'n/a'), IF(id = 1, price, 'x'), CASE WHEN id = 1 THEN price ELSE 'none' END FROM amounts WHERE id = 1" => [[53.97, 53.97, 53.97]],
+            'SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT NULL' => [[-15.0], [null]],
+            "SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT 'x'" => [[-15.0], ['x']],
+            'SELECT (SELECT MAX(price) FROM amounts) + 1, (SELECT rate FROM amounts WHERE id = 1) * 2' => [[54.97, 2.0]],
+            // MySQL: "0", "7.500000" and "0" in the second row, "53.97" three times in the first one. MariaDB gives these.
+            'SELECT IF(price > 0, price, 0), IF(price > 0, price, rate), CASE WHEN price > 0 THEN price ELSE 0 END FROM amounts WHERE id < 3 ORDER BY id' => [['53.97', '53.970000', '53.97'], ['0.00', '7.500000', '0.00']],
+        ]);
+        // These are the ones of MySQL, and MariaDB gives "53.9700", "53.9700" and "1.200".
+        self::assertAnswers($engine, ['SELECT ROUND(price, 4), TRUNCATE(price, 4), ROUND(1.2, 3), ROUND(price, 2), ROUND(rate, 4) FROM amounts WHERE id = 1' => [['53.97', '53.97', '1.2', '53.97', '1.0000']]]);
+
+        // A value that was written behind the engine with more digits is rounded wherever it is read.
+        $engine->pdo()->exec('UPDATE amounts SET price = 1.239 WHERE id = 3');
+        self::assertAnswers($engine, [
+            'SELECT * FROM amounts WHERE id = 3' => [[3, '1.24', '0.100000', 6, 0.0, '123456.5000000000']],
+            'SELECT price, id FROM amounts WHERE id = 3' => [['1.24', 3]],
+        ]);
+
+        // The tables are not read when a name may be in double quotes.
+        $engine->query("SET SESSION sql_mode = 'ANSI_QUOTES'");
+        self::assertAnswers($engine, [
+            'SELECT price, price * 2 FROM amounts WHERE id = 1' => [[53.97, 107.94]],
+            'SELECT * FROM amounts WHERE id = 1' => [[1, 53.97, 1.0, 3, 7.0, 1.5]],
+        ]);
+        $engine->query("SET SESSION sql_mode = ''");
+        self::assertAnswers($engine, ['SELECT price, price * 2 FROM amounts WHERE id = 1' => [['53.97', '107.94']]]);
+    }
+
+    /**
+     * Expressions does not read a statement with an executable comment, so nothing tells the scale of what it selects.
+     * A DECIMAL is then the number that SQLite keeps, and no column takes the scale of another one that has its name.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAScaleIsNeverTakenByTheNameOfAColumn(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE items (id INT PRIMARY KEY, qty INT, price DECIMAL(10,2), cost DECIMAL(12,4), w DOUBLE, name VARCHAR(20))');
+        $engine->query("INSERT INTO items VALUES (1, 3, 9.99, 0.1, 2.5, 'a'), (2, 4, -15, 1.5, 0.5, 'b')");
+        self::assertAnswers($engine, [
+            // As MySQL: an integer and a DOUBLE.
+            'SELECT qty AS price, w AS cost FROM items /*!40100 FORCE INDEX (PRIMARY) */ ORDER BY 1' => [[3, 2.5], [4, 0.5]],
+            // MySQL: "0.1000" and "1.5000".
+            'SELECT cost AS price FROM items /*!40100 FORCE INDEX (PRIMARY) */ ORDER BY 1' => [[0.1], [1.5]],
+            // MySQL: "3.330000" and "-5.01".
+            'SELECT price / 3 AS q, SUM(price) AS s FROM items /*!40100 FORCE INDEX (PRIMARY) */' => [[3.33, -5.01]],
+            // MySQL: "9.99" and "0.1000".
+            'SELECT * FROM items /*!40100 FORCE INDEX (PRIMARY) */ WHERE id = 1' => [[1, 3, 9.99, 0.1, 2.5, 'a']],
+            // Without the comment they are read, each with its own scale.
+            'SELECT qty AS price, w AS cost FROM items ORDER BY 1' => [[3, 2.5], [4, 0.5]],
+            'SELECT cost AS price, price AS cost FROM items ORDER BY 1' => [['0.1000', '9.99'], ['1.5000', '-15.00']],
+            // A query in FROM gives a column the name of another one.
+            'SELECT x.* FROM (SELECT qty AS price, cost AS qty, id FROM items) x ORDER BY id' => [[3, '0.1000', 1], [4, '1.5000', 2]],
+            'SELECT * FROM (SELECT qty AS price, price AS cost FROM items WHERE id = 1) x' => [[3, '9.99']],
+        ]);
+    }
+
+    /**
+     * A column with more digits than a REAL holds shows the zeros of its scale when its number is a short one. The
+     * answers of MySQL 8.4 and MariaDB 11.8: Omeka S keeps the numbers of NumericDataTypes in a NUMERIC(32,16).
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAWideDecimalShowsTheZerosOfItsScale(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE numeric_value (id INT PRIMARY KEY, value NUMERIC(32, 16), small DECIMAL(10, 2))');
+        $engine->query('INSERT INTO numeric_value VALUES (1, 42, 1.5), (2, 9007199254740993, 2), (3, -0.5, 0), (4, 1234567890123456.1234567890123456, 99999999.99), (5, 1234567890.5, 1), (6, 0.1, 2)');
+        self::assertAnswers($engine, [
+            'SELECT id, value, small FROM numeric_value WHERE id IN (1, 3, 5, 6) ORDER BY id' => [[1, '42.0000000000000000', '1.50'], [3, '-0.5000000000000000', '0.00'], [5, '1234567890.5000000000000000', '1.00'],
+                [6, '0.1000000000000000', '2.00']],
+            'SELECT * FROM numeric_value WHERE id = 1' => [[1, '42.0000000000000000', '1.50']],
+            'SELECT value * 2, value + small, value / 4, -value, ABS(value), ROUND(value, 2), COALESCE(value, 0) FROM numeric_value WHERE id IN (1, 3) ORDER BY id' => [
+                ['84.0000000000000000', '43.5000000000000000', '10.50000000000000000000', '-42.0000000000000000', '42.0000000000000000', '42.00', '42.0000000000000000'],
+                ['-1.0000000000000000', '-0.5000000000000000', '-0.12500000000000000000', '0.5000000000000000', '0.5000000000000000', '-0.50', '-0.5000000000000000'],
+            ],
+            'SELECT SUM(value), MAX(value), MIN(small) FROM numeric_value WHERE id IN (1, 3)' => [['41.5000000000000000', '42.0000000000000000', '0.00']],
+            // More digits than a REAL holds: MySQL gives "9007199254740993.0000000000000000" and "1234567890123456.1234567890123456".
+            'SELECT value FROM numeric_value WHERE id IN (2, 4) ORDER BY id' => [[9007199254740992.0], [1234567890123456.0]],
+        ]);
+        // SQLite rounds this one to a short number when it stores it, so it looks exact. MySQL gives "99999999999999.999999".
+        $engine->query('CREATE TABLE near (price DECIMAL(20, 6))');
+        $engine->query('INSERT INTO near VALUES (99999999999999.999999)');
+        self::assertAnswers($engine, ['SELECT price FROM near' => [['100000000000000.000000']]]);
+    }
+
+    public static function pathProvider(): iterable
+    {
+        yield 'direct' => [[]];
+        yield 'translated' => [['passthrough' => false]];
+    }
+
+    private const COUNTERS = 'CREATE TABLE c (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(20) NOT NULL UNIQUE, v INT NOT NULL DEFAULT 0, note VARCHAR(20), amount DECIMAL(10,2), made DATETIME, f DOUBLE)';
+    private const COUNTED = "INSERT INTO c (k, v, note, amount, made, f) VALUES ('a', 1, 'x', 1.50, '2024-01-05 10:00:00', 0.5), ('b', 1, NULL, NULL, NULL, NULL), ('c', 2, 'X', 2.00, '2024-01-06 00:00:00', 1)";
+
+    /**
+     * The rows that each statement changes, as MySQL 8.4 and MariaDB 11.8 count them with their default flags.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAnUpdateCountsTheRowsThatItChanges(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query(self::COUNTERS);
+        $engine->query(self::COUNTED);
+        foreach ([
+            ["UPDATE c SET v = 1 WHERE k = 'a'", 0],
+            ['UPDATE c SET v = 1', 1],
+            ['UPDATE c SET v = v', 0],
+            ['UPDATE c SET v = v + 0, note = note WHERE id < 3', 0],
+            ["UPDATE c SET v = c.v, note = CONCAT(`c`.`note`, '')", 0],
+            ['UPDATE c SET v = v + 1, amount = c.v + 0 WHERE id = 2', 1],
+            ['UPDATE c SET v = c.v - 1, amount = NULL WHERE id = 2', 1],
+            ["UPDATE c SET note = 'x' WHERE k = 'a'", 0],
+            // Only the case changes: it is another text.
+            ["UPDATE c SET note = 'X' WHERE k = 'a'", 1],
+            ["UPDATE c SET note = 'X' WHERE k = 'a'", 0],
+            ["UPDATE c SET note = NULL WHERE k = 'b'", 0],
+            ["UPDATE c SET note = '' WHERE k = 'b'", 1],
+            ["UPDATE c SET note = NULL WHERE k = 'b'", 1],
+            // What the column makes of the value is what counts.
+            ["UPDATE c SET amount = 1.5 WHERE k = 'a'", 0],
+            ["UPDATE c SET amount = '1.50' WHERE k = 'a'", 0],
+            ["UPDATE c SET amount = 1.504 WHERE k = 'a'", 0],
+            ["UPDATE c SET amount = 1.505 WHERE k = 'a'", 1],
+            ["UPDATE c SET made = '2024-01-05 10:00:00' WHERE k = 'a'", 0],
+            ["UPDATE c SET made = '2024-01-05T10:00:00' WHERE k = 'a'", 0],
+            ["UPDATE c SET f = 0.5 WHERE k = 'a'", 0],
+            ["UPDATE c SET f = 1 WHERE k = 'c'", 0],
+            ["UPDATE c SET v = '1' WHERE k = 'a'", 0],
+            ["UPDATE c SET v = 1.2 WHERE k = 'a'", 0],
+            ["UPDATE c SET v = v + 1 WHERE k = 'a'", 1],
+            // One of the two has the note already, and both get another number.
+            ["UPDATE c SET v = v + 1, note = 'X' WHERE k IN ('a', 'b')", 2],
+            ["UPDATE c SET v = 3, note = 'X' WHERE k IN ('a', 'b')", 1],
+            ["UPDATE c SET note = CONCAT(UPPER(note), '') WHERE k = 'a' OR k = 'c'", 0],
+            ["UPDATE c SET k = 'A' WHERE k = 'a'", 1],
+            ["UPDATE c SET k = 'A ' WHERE id = 1", 1],
+            ['UPDATE c SET id = id WHERE id = 1', 0],
+            ['UPDATE `c` SET `c`.`id` = 1 WHERE `id` = 1;', 0],
+            ["UPDATE c SET v = 3 WHERE k = \"A \" -- It's the same.", 0],
+            ["UPDATE c SET k = 'it''s' WHERE k = 'b'", 1],
+            ["UPDATE c SET k = 'it\\'s' WHERE id = 2", 0],
+        ] as [$sql, $rows]) {
+            self::assertSame($rows, $engine->query($sql)->affectedRows, $sql);
+        }
+        self::assertSame(
+            [[1, 'A ', 3, 'X', '1.51', '2024-01-05 10:00:00', 0.5], [2, "it's", 3, 'X', null, null, null], [3, 'c', 1, 'X', '2.00', '2024-01-06 00:00:00', 1.0]],
+            $engine->query('SELECT id, k, v, note, amount, made, f FROM c ORDER BY id')->rows,
+        );
+    }
+
+    /**
+     * The rows that are left out are only the ones that would stay as they are: a text is not the number that it
+     * reads as, and TRUE is 1. Every count and every row is what MySQL 8.4 and MariaDB 11.8 give.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAnUpdateWritesEveryRowThatItChanges(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE f (id INT PRIMARY KEY, i INT, t VARCHAR(20), d DECIMAL(10,2), dt DATE, tb VARCHAR(20) COLLATE utf8mb4_bin, t2 VARCHAR(20), flag TINYINT, note VARCHAR(20))');
+        $engine->query("INSERT INTO f VALUES (1, 5, '05', 5, '2024-01-05', '5 ', '5', 2, ''), (6, 10, '1e1', 10, '2024-01-05', '10', '10.0', 0, 'abc'), (7, 2, 'TRUE', 0.5, '2024-02-29', '2 ', '+2', NULL, NULL),"
+            . " (8, 3, '3', 3, NULL, '3', '3', 1, '1')");
+        foreach ([
+            // A text column that is given a column of numbers: '05' and '1e1' are not what 5 and 10 are stored as.
+            ['UPDATE f SET t = i', 3, 'SELECT id, t FROM f ORDER BY id', [[1, '5'], [6, '10'], [7, '2'], [8, '3']]],
+            ['UPDATE f SET t = i', 0, 'SELECT COUNT(*) FROM f', [[4]]],
+            ['UPDATE f SET t2 = (i) WHERE id > 1', 2, 'SELECT id, t2 FROM f ORDER BY id', [[1, '5'], [6, '10'], [7, '2'], [8, '3']]],
+            ['UPDATE f SET tb = i', 2, 'SELECT id, tb FROM f ORDER BY id', [[1, '5'], [6, '10'], [7, '2'], [8, '3']]],
+            ["UPDATE f SET t = '05' WHERE id = 1", 1, 'SELECT t FROM f WHERE id = 1', [['05']]],
+            ['UPDATE f SET t = ROUND(i) WHERE id = 1', 1, 'SELECT t FROM f WHERE id = 1', [['5']]],
+            ['UPDATE f SET t = ABS(i), t2 = i + 0, tb = COALESCE(i, 0)', 0, 'SELECT id, t, t2, tb FROM f WHERE id > 6 ORDER BY id', [[7, '2', '2', '2'], [8, '3', '3', '3']]],
+            // A column of numbers that is given a text keeps the number that the text reads as.
+            ["UPDATE f SET t = '5.0', t2 = ' 5', tb = '5e0' WHERE id = 1", 1, 'SELECT t, t2, tb FROM f WHERE id = 1', [['5.0', ' 5', '5e0']]],
+            ['UPDATE f SET i = t WHERE id = 1', 0, 'SELECT i FROM f WHERE id = 1', [[5]]],
+            ['UPDATE f SET i = t2 WHERE id = 1', 0, 'SELECT i FROM f WHERE id = 1', [[5]]],
+            ["UPDATE f SET i = '5.0' WHERE id = 1", 0, 'SELECT i FROM f WHERE id = 1', [[5]]],
+            ["UPDATE f SET i = ' 5' WHERE id = 1", 0, 'SELECT i FROM f WHERE id = 1', [[5]]],
+            ["UPDATE f SET d = '5.00', dt = 20240105 WHERE id = 1", 0, 'SELECT d, dt FROM f WHERE id = 1', [['5.00', '2024-01-05']]],
+            ['UPDATE f SET d = t WHERE id = 1', 0, 'SELECT d FROM f WHERE id = 1', [['5.00']]],
+            ["UPDATE f SET dt = '2024-1-5' WHERE id = 1", 0, 'SELECT dt FROM f WHERE id = 1', [['2024-01-05']]],
+            // Each value is the one that the row had: the second one does not see the first.
+            ['UPDATE f SET t = tb, tb = t2 WHERE id = 1', 1, 'SELECT * FROM f WHERE id = 1', [[1, 5, '5e0', '5.00', '2024-01-05', ' 5', ' 5', 2, '']]],
+            // Two collations: the letters are compared byte by byte.
+            ["UPDATE f SET t = 'a', tb = 'A' WHERE id = 6", 1, 'SELECT t, tb FROM f WHERE id = 6', [['a', 'A']]],
+            ['UPDATE f SET t = tb WHERE id = 6', 1, 'SELECT t, tb FROM f WHERE id = 6', [['A', 'A']]],
+            ['UPDATE f SET t = tb WHERE id = 6', 0, 'SELECT t, tb FROM f WHERE id = 6', [['A', 'A']]],
+            ['UPDATE f SET tb = LOWER(t) WHERE id = 6', 1, 'SELECT t, tb FROM f WHERE id = 6', [['A', 'a']]],
+            // TRUE is the number 1, and 2 is not it.
+            ['UPDATE f SET flag = TRUE', 3, 'SELECT id, flag FROM f ORDER BY id', [[1, 1], [6, 1], [7, 1], [8, 1]]],
+            ['UPDATE f SET flag = TRUE', 0, 'SELECT COUNT(*) FROM f WHERE flag = 1', [[4]]],
+            ['UPDATE f SET i = TRUE WHERE id <> 6', 3, 'SELECT id, i FROM f ORDER BY id', [[1, 1], [6, 10], [7, 1], [8, 1]]],
+            ['UPDATE f SET note = FALSE, t2 = false', 4, 'SELECT id, note, t2 FROM f ORDER BY id', [[1, '0', '0'], [6, '0', '0'], [7, '0', '0'], [8, '0', '0']]],
+            ['UPDATE f SET note = FALSE, flag = true', 0, 'SELECT COUNT(*) FROM f', [[4]]],
+            ['UPDATE f SET flag = FALSE WHERE id > 6', 2, 'SELECT id, flag FROM f ORDER BY id', [[1, 1], [6, 1], [7, 0], [8, 0]]],
+        ] as [$sql, $count, $read, $rows]) {
+            self::assertSame($count, $engine->query($sql)->affectedRows, $sql);
+            self::assertSame($rows, $engine->query($read)->rows, $sql);
+        }
+
+        // The bytes of a BLOB are not compared with a text: every row that matches is written, and counted.
+        $engine->query('CREATE TABLE h (id INT PRIMARY KEY, i INT, t VARCHAR(20), bl BLOB)');
+        $engine->query("INSERT INTO h VALUES (1, 5, '5', '5'), (2, 7, 'x', 'X')");
+        foreach ([
+            ['UPDATE h SET bl = t', [[1, '5', '5'], [2, 'x', 'x']]],
+            ["UPDATE h SET bl = '5' WHERE id = 1", [[1, '5', '5'], [2, 'x', 'x']]],
+            ['UPDATE h SET bl = i', [[1, '5', '5'], [2, 'x', '7']]],
+            ['UPDATE h SET t = bl', [[1, '5', '5'], [2, '7', '7']]],
+        ] as [$sql, $rows]) {
+            self::assertSame(substr_count($sql, 'WHERE') === 1 ? 1 : 2, $engine->query($sql)->affectedRows, $sql);
+            self::assertSame($rows, $engine->query('SELECT id, t, bl FROM h ORDER BY id')->rows, $sql);
+        }
+    }
+
+    /**
+     * ALTER TABLE leaves the text of a date as it was, so a column can hold one that is not in the form of its type. The
+     * servers convert it then, and here the next UPDATE does, also one that gives the column to itself.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAnUpdateWritesADateInTheFormOfItsType(array $options): void
+    {
+        $engine = self::engine($options);
+        foreach ([
+            'CREATE TABLE a (id INT PRIMARY KEY, x DATETIME)', "INSERT INTO a VALUES (1, '2026-01-05 10:20:30')", 'ALTER TABLE a MODIFY x DATE',
+            'CREATE TABLE b (id INT PRIMARY KEY, x DATE)', "INSERT INTO b VALUES (1, '2026-01-05')", 'ALTER TABLE b MODIFY x DATETIME',
+            'CREATE TABLE y (id INT PRIMARY KEY, x INT)', 'INSERT INTO y VALUES (1, 24)', 'ALTER TABLE y MODIFY x YEAR',
+            'CREATE TABLE d (id INT PRIMARY KEY)', 'INSERT INTO d VALUES (1)', "ALTER TABLE d ADD tm TIME DEFAULT '10:00'", 'ALTER TABLE d ADD y YEAR DEFAULT 24',
+            "ALTER TABLE d ADD ts TIMESTAMP NULL DEFAULT '2026-01-05'", "ALTER TABLE d ADD tm2 TIME DEFAULT '10:00'",
+        ] as $sql) {
+            $engine->query($sql);
+        }
+        foreach ([
+            ['UPDATE a SET x = x', "SELECT x FROM a WHERE x = '2026-01-05'", [['2026-01-05']]],
+            ['UPDATE b SET x = COALESCE(x, NULL)', "SELECT x FROM b WHERE x = '2026-01-05 00:00:00'", [['2026-01-05 00:00:00']]],
+            ['UPDATE y SET x = y.x', 'SELECT x FROM y WHERE x = 2024', [['2024']]],
+            ["UPDATE d SET tm = '10:00', y = 24", 'SELECT tm, y FROM d', [['10:00:00', '2024']]],
+            ['UPDATE d SET ts = ts, tm2 = tm2', 'SELECT ts, tm2 FROM d', [['2026-01-05 00:00:00', '10:00:00']]],
+        ] as [$sql, $read, $rows]) {
+            self::assertSame(1, $engine->query($sql)->affectedRows, $sql);
+            self::assertSame($rows, $engine->query($read)->rows, $sql);
+        }
+        // A value that is written as the column keeps it is compared.
+        foreach (["UPDATE a SET x = '2026-1-5'", "UPDATE b SET x = '2026-01-05'", 'UPDATE y SET x = 2024', "UPDATE d SET tm = '10:00:00', y = '2024', ts = '2026-01-05 00:00:00'"] as $sql) {
+            self::assertSame(0, $engine->query($sql)->affectedRows, $sql);
+        }
+        // So is the date of zeros, where the mode takes it.
+        $engine->query("SET sql_mode = ''");
+        self::assertSame(1, $engine->query("UPDATE b SET x = '0000-00-00 00:00:00'")->affectedRows);
+        self::assertSame(0, $engine->query("UPDATE b SET x = '0000-00-00'")->affectedRows);
+        self::assertSame([['0000-00-00 00:00:00']], $engine->query('SELECT x FROM b')->rows);
+    }
+
+    /**
+     * Counting the rows that change must not change what is written: after each of some hundreds of statements, an
+     * engine that counts them stores what one that counts the rows it finds stores, and never counts more.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAnUpdateStoresTheSameRowsWhateverItCounts(array $options): void
+    {
+        $columns = ['i', 't', 'r', 'd', 'dt', 'b', 'c', 'tb', 'n', 't2', 'bl', 'tx', 'dm', 'tm', 'y'];
+        $literals = ['0', '1', '2', '5', '10', '-1', '1.5', '0.5', '5.0', "'5'", "'05'", "'5.0'", "''", "'a'", "'A'", "'abc'", "'1e1'", "' 5'", "'5abc'", "'10'", 'NULL', 'TRUE', 'FALSE', 'true', 'false',
+            "'x'", "'x '", "'2024-01-05'", '20240105', "'1.50'", "'2024-01-05 10:20:30'", "'10:00'", "'10:00:00'", '24', '2024'];
+        mt_srand(12345);
+        $pick = static fn (array $from): string => $from[mt_rand(0, count($from) - 1)];
+        $value = static fn (): string => match (mt_rand(0, 12)) {
+            0, 1, 2 => $pick($literals),
+            3, 4, 5 => $pick($columns),
+            6 => $pick($columns) . ' + ' . $pick(['0', '1', $pick($columns)]),
+            7 => '-' . $pick($columns),
+            8 => $pick(['ABS', 'LOWER', 'UPPER', 'TRIM', 'ROUND']) . '(' . $pick($columns) . ')',
+            9 => $pick(['COALESCE', 'IFNULL', 'NULLIF', 'GREATEST', 'LEAST']) . '(' . $pick($columns) . ', ' . $pick([...$literals, ...$columns]) . ')',
+            10 => 'CONCAT(' . $pick($columns) . ', ' . $pick(["''", $pick($columns), "'x'"]) . ')',
+            11 => 'f.' . $pick($columns),
+            default => '(' . $pick($columns) . ')',
+        };
+        // One in five gives a column to itself, which is not always what it already has.
+        $assignment = static function () use ($columns, $pick, $value): string {
+            $column = $pick($columns);
+
+            return $column . ' = ' . (mt_rand(0, 4) === 0 ? $column : $value());
+        };
+        // The type that SQLite keeps and the value as it is. serialize() tells the sign of a zero, which hex(), quote() and "===" do not.
+        $stored = 'SELECT id, ' . implode(', ', array_map(static fn (string $column): string => "typeof(`$column`), `$column`", $columns)) . ' FROM f ORDER BY id';
+        $engines = [self::engine($options), self::engine($options + ['found_rows' => true])];
+        foreach ($engines as $engine) {
+            $engine->query('CREATE TABLE f (id INT PRIMARY KEY, i INT, t VARCHAR(20), r DOUBLE, d DECIMAL(10,2), dt DATE, b TINYINT, c CHAR(5), tb VARCHAR(20) COLLATE utf8mb4_bin, n BIGINT, t2 VARCHAR(20), bl BLOB, tx TEXT,'
+                . ' dm DATETIME, tm TIME, y YEAR)');
+            $engine->query("INSERT INTO f (id, i, t, r, d, dt, b, c, tb, n, t2, bl, tx) VALUES (1, 5, '05', 5, 5, '2024-01-05', 2, 'a', 'A', 5, '5', '5', '5.0'), (2, 0, '', 0, 0, NULL, 0, '', '', 0, '0', '', '0'),"
+                . ' (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),'
+                . " (4, 1, '1.0', 1.5, 1.5, '2024-12-31', 1, 'A', 'a', 1, 'a', 'a', '1.50'), (5, -1, 'abc', -0.0, -1.5, '2000-01-01', -1, 'x ', 'x', 10, ' 5', ' 5', '5abc'),"
+                . " (6, 10, '1e1', 10, 10, '2024-01-05', 10, '10', '10', 10, '10.0', '10', '20240105'), (7, 2, 'TRUE', 0.5, 0.5, '2024-02-29', 3, '+2', '2 ', 2, '+2', '2', '2024-02-29')");
+            $engine->query("UPDATE f SET dm = '2024-01-05 10:20:30', tm = '10:00:00', y = 2024 WHERE id IN (1, 4, 6)");
+            // Dates that are not in the form of their type, as ALTER TABLE leaves them.
+            $engine->pdo()->exec("UPDATE f SET dt = '2024-01-05 10:20:30', dm = '2024-01-05', tm = '10:00', y = '24' WHERE id IN (2, 5, 6)");
+        }
+        $fewer = 0;
+        $signs = [];
+        for ($i = 0; $i <= 250; ++$i) {
+            // The last one is a zero for a row that has -0.0.
+            $sql = $i === 250 ? 'UPDATE f SET r = 0 WHERE id = 5' : 'UPDATE f SET ' . $assignment() . (mt_rand(0, 3) === 0 ? ', ' . $assignment() : '')
+                . $pick(['', '', ' WHERE id > 0', ' WHERE id = 1 OR id = 4 OR id = 6', ' WHERE id <> 3']);
+            $answers = [];
+            foreach ($engines as $engine) {
+                // Each statement starts from the same rows.
+                $engine->query('START TRANSACTION');
+                try {
+                    $answers[] = [$engine->query($sql)->affectedRows, serialize($engine->pdo()->query($stored)->fetchAll(\PDO::FETCH_NUM))];
+                } catch (QueryException $error) {
+                    $answers[] = [$error->errno, ''];
+                }
+                $engine->query('ROLLBACK');
+            }
+            if ($answers[0][1] !== $answers[1][1]) {
+                $signs[] = $sql;
+                $answers[1][1] = str_replace('d:-0;', 'd:0;', $answers[1][1]);
+                $answers[0][1] = str_replace('d:-0;', 'd:0;', $answers[0][1]);
+            }
+            self::assertSame($answers[1][1], $answers[0][1], $sql);
+            self::assertLessThanOrEqual($answers[1][0], $answers[0][0], $sql);
+            $fewer += (int) ($answers[0][0] < $answers[1][0]);
+        }
+        // 0 and -0.0 are the same number for the condition, as for MariaDB: see docs/known-differences.md.
+        // SQLite 3.37 keeps no sign when it reads -0.0.
+        $keepsTheSign = str_contains(serialize($engines[0]->pdo()->query('SELECT r FROM f WHERE id = 5')->fetchColumn()), '-');
+        self::assertSame($keepsTheSign ? ['UPDATE f SET r = 0 WHERE id = 5'] : [], $signs);
+        // And the statements that leave rows out are many of them.
+        self::assertGreaterThan(80, $fewer);
+    }
+
+    /**
+     * Where the new value may not be the same if it is worked out twice, the rows that match are counted, as before.
+     * MySQL gives 0 for each of these, which leave the row as it was.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAnUpdateThatCannotBeComparedCountsTheRowsThatItMatches(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query(self::COUNTERS);
+        $engine->query(self::COUNTED);
+        foreach ([
+            ["UPDATE c SET v = (SELECT 1) WHERE k = 'a'", 1],
+            ["UPDATE c SET v = 1 WHERE k IN ('a', 'b', 'c') ORDER BY id LIMIT 2", 2],
+            ["UPDATE c SET v = IF(v = 1, 1, v) WHERE k IN ('a', 'b', 'c')", 3],
+            // IGNORE, and a table with another name.
+            ['UPDATE IGNORE c SET v = v', 3],
+            ['UPDATE c x SET x.v = x.v', 3],
+            // None matches.
+            ["UPDATE c SET v = (SELECT 2) WHERE k = 'none'", 0],
+        ] as [$sql, $rows]) {
+            self::assertSame($rows, $engine->query($sql)->affectedRows, $sql);
+        }
+        // A value that changes with the time, or with each row, is worked out once for each row.
+        $engine->query('UPDATE c SET note = LEFT(UUID(), 8)');
+        self::assertSame([[3]], $engine->query('SELECT COUNT(DISTINCT note) FROM c')->rows);
+    }
+
+    /**
+     * With the option that mirrors CLIENT_FOUND_ROWS, the rows that match count: the answers of MySQL 8.4 and MariaDB 11.8
+     * with PDO::MYSQL_ATTR_FOUND_ROWS.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testFoundRowsCountsTheRowsThatMatch(array $options): void
+    {
+        foreach ([true, 1, '1', 'true', 'On', 'yes'] as $on) {
+            $engine = self::engine($options + ['found_rows' => $on]);
+            $engine->query(self::COUNTERS);
+            $engine->query(self::COUNTED);
+            foreach ([
+                ["UPDATE c SET v = 1 WHERE k = 'a'", 1, 0],
+                ['UPDATE c SET v = v', 3, 0],
+                ["UPDATE c SET v = 5 WHERE k = 'none'", 0, 0],
+                // An upsert: a new row, one that changes, one that stays as it was, and the three at once.
+                ["INSERT INTO c (k, v) VALUES ('d', 1) ON DUPLICATE KEY UPDATE v = VALUES(v)", 1, 4],
+                ["INSERT INTO c (k, v) VALUES ('d', 2) ON DUPLICATE KEY UPDATE v = VALUES(v)", 2, 4],
+                ["INSERT INTO c (k, v) VALUES ('d', 2) ON DUPLICATE KEY UPDATE v = VALUES(v)", 1, 0],
+            ] as [$sql, $rows, $id]) {
+                $result = $engine->query($sql);
+                self::assertSame([$rows, $id], [$result->affectedRows, $result->insertId], $sql);
+            }
+            $three = $engine->query("INSERT INTO c (k, v) VALUES ('d', 2), ('a', 7), ('e', 1) ON DUPLICATE KEY UPDATE v = VALUES(v)");
+            self::assertSame(4, $three->affectedRows);
+            self::assertSame([[4]], $engine->query('SELECT ROW_COUNT()')->rows);
+            // The upserts that added no row took ids, as they do in MySQL, so the number is not the next one.
+            self::assertSame([['e', $three->insertId]], $engine->query('SELECT k, id FROM c WHERE id = LAST_INSERT_ID()')->rows);
+            // The servers count 1 for this row, which stays as it was: that is not known of a subquery.
+            self::assertSame(2, $engine->query("INSERT INTO c (k, v) VALUES ('d', 2) ON DUPLICATE KEY UPDATE v = (SELECT 2)")->affectedRows);
+        }
+        foreach ([false, 0, '', null, '0', 'false', 'OFF', 'no'] as $off) {
+            $engine = self::engine($options + ['found_rows' => $off]);
+            $engine->query(self::COUNTERS);
+            $engine->query(self::COUNTED);
+            self::assertSame(0, $engine->query("UPDATE c SET v = 1 WHERE k = 'a'")->affectedRows);
+        }
+    }
+
+    /**
+     * ROW_COUNT() after each kind of statement, as MySQL 8.4 and MariaDB 11.8 give it.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testRowCountIsWhatTheLastStatementChanged(array $options): void
+    {
+        $engine = self::engine($options);
+        $count = static fn (): array => $engine->query('SELECT ROW_COUNT() AS n')->rows;
+        self::assertSame([[0]], $count());
+        $engine->query(self::COUNTERS);
+        self::assertSame([[0]], $count());
+        // After rows there is no count, and its own answer has rows.
+        self::assertSame([[-1]], $count());
+        foreach ([
+            [self::COUNTED, 3],
+            ["UPDATE c SET v = 1 WHERE k = 'a'", 0],
+            ["UPDATE c SET v = 5 WHERE k <> 'c'", 2],
+            ["DELETE FROM c WHERE k = 'none'", 0],
+            ["DELETE FROM c WHERE k = 'c'", 1],
+            ['START TRANSACTION', 0],
+            ["INSERT INTO c (k, v) VALUES ('a', 6), ('z', 1) ON DUPLICATE KEY UPDATE v = VALUES(v)", 3],
+            ['COMMIT', 0],
+            ['SET @x = 1', 0],
+            ['SELECT 1', -1],
+            ['SHOW TABLES', -1],
+            ["UPDATE IGNORE c SET k = 'b' WHERE id = 1", 0],
+        ] as [$sql, $rows]) {
+            $engine->query($sql);
+            self::assertSame([[$rows]], $count(), $sql);
+        }
+        $engine->query("DELETE FROM c WHERE k = 'z'");
+        self::assertSame([[1, 2, 'n']], $engine->query("SELECT ROW_COUNT(), row_count() + 1, CASE WHEN ROW_COUNT() = 1 THEN 'n' END")->rows);
+        // After an error, of the direct path or of the translator, and after a cursor.
+        foreach (["UPDATE c SET k = 'b' WHERE id = 1", 'SELECT nothing FROM nowhere', 'not a statement'] as $sql) {
+            $engine->query("DELETE FROM c WHERE k = 'none'");
+            try {
+                $engine->query($sql);
+                self::fail($sql);
+            } catch (QueryException) {
+            }
+            self::assertSame([[-1]], $count(), $sql);
+        }
+        $engine->query("DELETE FROM c WHERE k = 'none'");
+        iterator_to_array($engine->cursor('SELECT id FROM c'));
+        self::assertSame([[-1]], $count());
+        $engine->query("DELETE FROM c WHERE k = 'none'");
+        try {
+            $engine->select('SELECT nothing FROM nowhere');
+            self::fail('The cursor should fail.');
+        } catch (QueryException) {
+        }
+        self::assertSame([[-1]], $count());
+    }
+
+    /**
+     * An upsert counts 1 for a row that it adds, 2 for one that it changes and none for one that it leaves as it was, and
+     * its id is the first one that was generated or, when it adds no row, the one of the last row that it updated.
+     * The values were recorded on MySQL 8.4 and MariaDB 11.8.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAnUpsertCountsTwoForARowThatItChangesAndNoneForOneThatItLeaves(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE b (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(20) NOT NULL UNIQUE, v INT NOT NULL DEFAULT 0, made DATETIME, day DATE)');
+        $engine->query('CREATE TABLE nk (code VARCHAR(10) PRIMARY KEY, v INT, w VARCHAR(10))');
+        $engine->query("INSERT INTO b (k) VALUES ('a'), ('b'), ('c'), ('d')");
+        $engine->query("INSERT INTO nk VALUES ('a', 1, 'x'), ('b', 1, 'x')");
+        foreach ([
+            // Statement, affected rows, id.
+            ["INSERT INTO b (k, v) VALUES ('c', 6), ('a', 6) ON DUPLICATE KEY UPDATE v = VALUES(v)", 4, 1],
+            ["INSERT INTO b (k, v) VALUES ('a', 7), ('c', 6) ON DUPLICATE KEY UPDATE v = VALUES(v)", 2, 3],
+            ["INSERT INTO b (k, v) VALUES ('c', 6), ('a', 7) ON DUPLICATE KEY UPDATE v = VALUES(v)", 0, 0],
+            ["INSERT INTO b (k, v) VALUES ('b', 6), ('d', 0) ON DUPLICATE KEY UPDATE v = VALUES(v)", 2, 4],
+            ["INSERT INTO b (k, v) VALUES ('d', 0), ('b', 9) ON DUPLICATE KEY UPDATE v = VALUES(v)", 2, 2],
+            ["INSERT INTO b (k, v) VALUES ('c', 1) ON DUPLICATE KEY UPDATE v = v + 1", 2, 3],
+            ["INSERT INTO b (k, v) VALUES ('c', 1) ON DUPLICATE KEY UPDATE v = v", 0, 0],
+            ["INSERT INTO b (k, v) VALUES ('c', 1) ON DUPLICATE KEY UPDATE k = 'C'", 2, 3],
+            ["INSERT INTO b (k, v) VALUES ('c', 1) ON DUPLICATE KEY UPDATE k = 'C'", 0, 0],
+            ["INSERT INTO b (k, v) VALUES ('C', 1) ON DUPLICATE KEY UPDATE v = '8'", 2, 3],
+            ["INSERT INTO b (k, v) VALUES ('C', 1) ON DUPLICATE KEY UPDATE v = 8.2", 0, 0],
+            ["INSERT INTO b (k, v) VALUES ('C', 1) ON DUPLICATE KEY UPDATE v = 8, id = LAST_INSERT_ID(id)", 0, 3],
+            ["INSERT INTO b (k, v) VALUES ('C', 1) ON DUPLICATE KEY UPDATE v = 9, id = LAST_INSERT_ID(id)", 2, 3],
+            ["INSERT INTO b (k, v) VALUES ('C', 1) ON DUPLICATE KEY UPDATE id = id, v = 10", 2, 3],
+            ["INSERT INTO b (k, v) VALUES ('C', 1) ON DUPLICATE KEY UPDATE id = id, v = 10", 0, 0],
+            ["INSERT INTO b (id, k, v) VALUES (2, 'q', 1) ON DUPLICATE KEY UPDATE v = 12", 2, 2],
+            ["INSERT INTO b (id, k, v) VALUES (2, 'q', 1) ON DUPLICATE KEY UPDATE v = 12", 0, 0],
+            ["INSERT INTO b SET k = 'C', v = 1 ON DUPLICATE KEY UPDATE v = 13", 2, 3],
+            // The rows of a SELECT give no id when none is added.
+            ['INSERT INTO b (k, v) SELECT k, 15 FROM b WHERE id < 3 ON DUPLICATE KEY UPDATE v = VALUES(v)', 4, 0],
+            ['insert into b (k, v) select k, 14 from b where id < 3 on duplicate key update v = values(v)', 4, 0],
+            ['INSERT INTO b (k, v) SELECT k, 14 FROM b WHERE id < 3 ON DUPLICATE KEY UPDATE v = VALUES(v)', 0, 0],
+            // A query that is only one of the values is not the source of the rows.
+            ["INSERT INTO b (k, v) VALUES ('C', (SELECT 13)) ON DUPLICATE KEY UPDATE v = v", 0, 0],
+            ["INSERT INTO b (k, v) VALUES ('C', (SELECT 12)) ON DUPLICATE KEY UPDATE v = VALUES(v)", 2, 3],
+            ["INSERT INTO b (k, v) VALUES ('C', (SELECT 13)) ON DUPLICATE KEY UPDATE v = VALUES(v)", 2, 3],
+            // Only a date is assigned, and then a date and a number that is given twice.
+            ["INSERT INTO b (k) VALUES ('a') ON DUPLICATE KEY UPDATE made = '2024-01-05 10:00:00'", 2, 1],
+            ["INSERT INTO b (k) VALUES ('a') ON DUPLICATE KEY UPDATE made = '2024-01-05 10:00:00'", 0, 0],
+            ["INSERT INTO b (k) VALUES ('a'), ('b') ON DUPLICATE KEY UPDATE made = '2024-01-05 10:00:00', day = '2024-01-05'", 4, 2],
+            ["INSERT INTO b (k) VALUES ('a') ON DUPLICATE KEY UPDATE day = '2024-01-06', v = 3, v = 4, made = NULL", 2, 1],
+            // A table without an id.
+            ["INSERT INTO nk VALUES ('a', 2, 'x'), ('c', 2, 'x') ON DUPLICATE KEY UPDATE v = VALUES(v)", 3, 0],
+            ["INSERT INTO nk VALUES ('a', 2, 'x'), ('c', 2, 'x') ON DUPLICATE KEY UPDATE v = VALUES(v)", 0, 0],
+            ["INSERT INTO nk VALUES ('a', 2, 'X') ON DUPLICATE KEY UPDATE v = VALUES(v), w = VALUES(w)", 2, 0],
+            ["INSERT INTO nk VALUES ('a', 2, NULL) ON DUPLICATE KEY UPDATE w = VALUES(w)", 2, 0],
+            ["INSERT INTO nk VALUES ('a', 2, NULL) ON DUPLICATE KEY UPDATE w = VALUES(w)", 0, 0],
+            ["INSERT INTO nk (code, v) VALUES ('a', 5) ON DUPLICATE KEY UPDATE v = v + VALUES(v), w = CONCAT('n', v)", 2, 0],
+        ] as [$sql, $rows, $id]) {
+            $result = $engine->query($sql);
+            self::assertSame([$rows, $id], [$result->affectedRows, $result->insertId], $sql);
+        }
+        self::assertSame([[1, 'a', 4, null, '2024-01-06'], [2, 'b', 14, '2024-01-05 10:00:00', '2024-01-05'], [3, 'C', 13, null, null], [4, 'd', 0, null, null]], $engine->query('SELECT * FROM b ORDER BY id')->rows);
+        self::assertSame([['a', 7, 'n7'], ['b', 1, 'x'], ['c', 2, 'x']], $engine->query('SELECT * FROM nk ORDER BY code')->rows);
+        // It is one statement for SQLite, and the tracking leaves nothing behind.
+        self::assertSame([['b'], ['nk']], $engine->query('SHOW TABLES')->rows);
+    }
+
+    /**
+     * To count the rows that change, the translator adds a condition to what it has already translated. Written in the
+     * statement, it would read every value twice, which took as long as the rest.
+     */
+    public function testTheTranslatorReadsEachValueOnce(): void
+    {
+        $engine = self::engine(['passthrough' => false]);
+        $engine->query(self::COUNTERS);
+        $engine->query(self::COUNTED);
+        $translator = (fn (): \WP_MySQL_On_SQLite => $this->translator())->call($engine);
+        foreach ([
+            "UPDATE c SET v = 5, note = 'once', made = '2024-01-05 10:00:00' WHERE k = 'a'",
+            "INSERT INTO c (k, v) VALUES ('a', 6) ON DUPLICATE KEY UPDATE v = VALUES(v), note = 'twice'",
+        ] as $sql) {
+            self::assertSame([$rows = str_starts_with($sql, 'UPDATE') ? 1 : 2, 0], [$engine->query($sql)->affectedRows, $engine->query($sql)->affectedRows], $sql);
+            self::assertSame($sql, $translator->get_last_mysql_query());
+            // SQLite works out the condition with the values of the statement.
+            self::assertStringContainsString("`note` IS (+('" . ($rows === 1 ? 'once' : 'twice') . "')) COLLATE `BINARY`", implode('', array_column($translator->get_last_sqlite_queries(), 'sql')));
+        }
+        // And only the statement that asks for it gets one.
+        $translator->query('UPDATE c SET v = v');
+        self::assertStringNotContainsString(' IS ', implode('', array_column($translator->get_last_sqlite_queries(), 'sql')));
+    }
+
+    /**
+     * Where it is not known that a row stays as it was, it counts as changed.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAnUpsertThatCannotTellItsRowsApart(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE b (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(20) NOT NULL UNIQUE, v INT NOT NULL DEFAULT 0)');
+        $engine->query('CREATE TABLE days (day DATE PRIMARY KEY, seen DATETIME)');
+        $engine->query("INSERT INTO b (k, v) VALUES ('a', 1)");
+        $engine->query("INSERT INTO days VALUES ('2024-01-05', NULL)");
+        // A value that may change: the row counts as changed. MySQL gives 0 and no id.
+        $same = $engine->query("INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = (SELECT 1)");
+        self::assertSame([2, 1], [$same->affectedRows, $same->insertId]);
+        // Nothing but dates.
+        foreach (["('2024-01-05', NULL)" => 2, "('2024-01-05',  NULL)" => 0, "('2024-01-05', NULL), ('2024-01-06', NULL)" => 1] as $values => $rows) {
+            self::assertSame($rows, $engine->query("INSERT INTO days VALUES $values ON DUPLICATE KEY UPDATE seen = '2024-01-05 10:00:00'")->affectedRows, $values);
+        }
+        // With ANSI_QUOTES a column to write in double quotes is not read. MySQL gives 0 and no id the second time.
+        $engine->query("SET SESSION sql_mode = 'ANSI_QUOTES'");
+        foreach ([1, 2] as $time) {
+            $quoted = $engine->query('INSERT INTO b ("k", "v") VALUES (\'a\', 1) ON DUPLICATE KEY UPDATE "v" = 5');
+            self::assertSame([2, 1], [$quoted->affectedRows, $quoted->insertId], "Time $time");
+        }
+        self::assertSame(1, $engine->query('UPDATE b SET "v" = 5')->affectedRows);
+        // What is written there is read, and it is the column.
+        self::assertSame(0, $engine->query('UPDATE b SET v = "v" WHERE "k" = \'a\'')->affectedRows);
+        self::assertSame(0, $engine->query('INSERT INTO b (k, v) VALUES (\'a\', 1) ON DUPLICATE KEY UPDATE v = "v"')->affectedRows);
+        self::assertSame(1, $engine->query('UPDATE b SET v = "id" WHERE "k" = \'a\'')->affectedRows);
+        self::assertSame([[1, 'a', 1]], $engine->query('SELECT * FROM b')->rows);
+        // Without the quotes it is read, in that mode too.
+        $plain = $engine->query("INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = 6");
+        self::assertSame([2, 1], [$plain->affectedRows, $plain->insertId]);
+        self::assertSame(0, $engine->query('UPDATE b SET v = 6')->affectedRows);
+        self::assertSame([[1, 'a', 6]], $engine->query('SELECT * FROM b')->rows);
+    }
+
+    /**
+     * The id is the first one that the statement generated, also when some of its rows bring their own. The rows that
+     * LAST_INSERT_ID() points at are the ones of MySQL 8.4 and MariaDB 11.8, where the numbers are higher: they take ids
+     * that they do not use.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testTheFirstGeneratedIdOfRowsOfWhichSomeBringTheirOwn(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE a (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(10), v INT)');
+        $engine->query("INSERT INTO a (id, k) VALUES (100, 'h')");
+        $last = static fn (): array => $engine->query('SELECT id, k FROM a WHERE id = LAST_INSERT_ID()')->rows;
+        self::assertSame([], $last());
+        foreach ([
+            // Statement, the id for the driver, and the row of LAST_INSERT_ID().
+            ["INSERT INTO a (id, k) VALUES (NULL, 'i'), (200, 'j'), (NULL, 'l')", 101, 'i'],
+            ["INSERT INTO a (id, k) VALUES (300, 'm'), (NULL, 'n'), (NULL, 'o')", 301, 'n'],
+            ["INSERT INTO a (id, k) VALUES (0, 'p'), (400, 'q'), (0, 'r')", 303, 'p'],
+            // No row gets one: the id of the last row, and the function keeps what it had.
+            ["INSERT INTO a (id, k) VALUES (500, 's'), (501, 't')", 501, 'p'],
+            ["INSERT INTO a (k, id) VALUES ('u', 600), ('v', NULL)", 601, 'v'],
+            ["INSERT INTO a VALUES (NULL, 'w', 1), (700, 'x', 1), (null, 'y', 1)", 602, 'w'],
+            // An id that is lower than the ones there are, and values with parentheses and commas.
+            ["INSERT INTO a (id, k, v) VALUES (NULL, CONCAT('a', 'a'), (1)), (50, 'ab', ABS(-1)), (0, 'ac', 1)", 702, 'aa'],
+            ["INSERT INTO a (`id`, k) VALUES (60, 'ad'), (NULL, 'ae');", 704, 'ae'],
+            ["REPLACE INTO a (id, k) VALUES (NULL, 'af'), (60, 'ag'), (NULL, 'ah')", 705, 'af'],
+            ["INSERT INTO a (id, k) VALUES (61, 'ai'), (62, 'aj'), (NULL, 'ak'), (63, 'al')", 707, 'ak'],
+            // All of them get one, and only one row.
+            ["INSERT INTO a (id, k) VALUES (NULL, 'am'), (0, 'an')", 708, 'am'],
+            ["INSERT INTO a (k) VALUES ('ao'), ('ap')", 710, 'ao'],
+            ["INSERT INTO a (id, k) VALUES (NULL, 'aq')", 712, 'aq'],
+            ["INSERT INTO a (id, k) VALUES (64, 'ar')", 64, 'aq'],
+            // An id below zero is one that the row brings too.
+            ["INSERT INTO a (id, k) VALUES (NULL, 'as'), (-5, 'at')", 713, 'as'],
+        ] as [$sql, $id, $k]) {
+            self::assertSame([$id, $k], [$engine->query($sql)->insertId, $last()[0][1]], $sql);
+        }
+        self::assertSame([[713, 'as']], $last());
+    }
+
+    /**
+     * Where the ids of the rows cannot be read in the statement, or some rows may not go in, the id is worked out as
+     * before: from the last one, as if every row had got its own.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testTheIdOfRowsWhoseIdsAreNotPlain(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE a (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(10) UNIQUE)');
+        $engine->query("INSERT INTO a (id, k) VALUES (100, 'h')");
+        $last = static fn (): int => (int) $engine->query('SELECT LAST_INSERT_ID()')->rows[0][0];
+        foreach ([
+            // Statement, the id for the driver, LAST_INSERT_ID(). In MySQL the function gives 202 and 302 after the first two.
+            ["INSERT INTO a (id, k) VALUES (200 + 1, 'i'), (NULL, 'j')", 202, 0],
+            ["INSERT INTO a (id, k) VALUES ('301', 'l'), (NULL, 'm')", 302, 0],
+            // Rows that are not added: the first of the ones that are, as in MySQL.
+            ["INSERT IGNORE INTO a (id, k) VALUES (NULL, 'p'), (400, 'q'), (NULL, 'h'), (NULL, 'r')", 303, 303],
+            ["INSERT IGNORE INTO a (id, k) VALUES (NULL, 's'), (100, 'again'), (NULL, 'u')", 403, 403],
+        ] as [$sql, $id, $function]) {
+            self::assertSame([$id, $function], [$engine->query($sql)->insertId, $last()], $sql);
+        }
+        self::assertSame([['s']], $engine->query('SELECT k FROM a WHERE id = LAST_INSERT_ID()')->rows);
     }
 }

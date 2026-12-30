@@ -46,9 +46,16 @@ final class Schema
     private array $lists = [];
     /** @var array<string, array<string, true>>|null The columns of all the tables, by kind: see has(). */
     private ?array $names = null;
+    /** @var array<string, array<string, true>> The columns of each FULLTEXT index of a table: see isIndexed(). */
+    private array $fulltext = [];
+    /** @var array<string, array{string, string, string}|null> The searches of the statement that runs: see Searches. For one that writes, the mode, the SELECT of the rows and the words: see FullText::read(). */
+    public array $searches = [];
     /** Whether has() could read them for the last statement. */
     public bool $isKnown = true;
-    /** @var array<string, string> What the engine knows of the statements that it does not have to rewrite: see Rewriter::shape(). */
+    /**
+     * @var array<string, array{string, list<bool>, list<int|string|null>}> What the engine knows of the statements that it
+     *                                                                       does not have to rewrite, by their Rewriter::shape(): where each goes, and the doubles and the scales of what it reads.
+     */
     public array $plain = [];
     /** Whether translated cursors already know the collations used in this schema. */
     public bool $collationsKnown = false;
@@ -64,8 +71,15 @@ final class Schema
     /**
      * @param \Closure(string): list<array{0: mixed, 1: mixed, 2: mixed, 3: mixed}> $describe
      *        Gives the name, MySQL type, scale and extra attributes of each column of a table.
+     * @param (\Closure(string): ?\WP_Parser_Node)|null $parse Gives the tree of a statement. Without it no MATCH is rewritten: see Searches.
+     * @param (\Closure(string): mixed)|null             $ask   Gives the value of a SELECT that has one.
      */
-    public function __construct(private readonly \PDO $pdo, private readonly \Closure $describe) {}
+    public function __construct(
+        private readonly \PDO $pdo,
+        private readonly \Closure $describe,
+        public readonly ?\Closure $parse = null,
+        public readonly ?\Closure $ask = null,
+    ) {}
 
     /** How SQLite stores a column: TEXT, INTEGER, REAL or BLOB. Null when there is no such column. */
     public function storage(string $table, string $column): ?string
@@ -144,8 +158,9 @@ final class Schema
      * It is all the tables, and not the ones of the statement: a view, or a table that others made, is often a copy of one.
      * refresh() comes first, once for each statement.
      *
-     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'list' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE; an ENUM or a SET.
-     * @param list<string>                            $names In lower case.
+     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'decimal'|'list'|'priced' $kind A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE;
+     *                                                                                           a DECIMAL; an ENUM or a SET. And "priced" is for the names of the tables that have a DECIMAL.
+     * @param list<string>                                                      $names In lower case.
      */
     public function has(string $kind, array $names): bool
     {
@@ -163,24 +178,30 @@ final class Schema
 
     /**
      * There may be thousands of columns, and each request reads them. LOWER() and LIKE are functions in PHP, which take
-     * most of the time when SQLite calls them for each one, so the work is done here.
+     * most of the time when SQLite calls them for each one, so the work is done here. Many tables have the same
+     * columns, and each one is looked at once; only the ones that are a DECIMAL need the name of their table.
      *
      * @return array<string, array<string, true>>
      */
     private function named(): array
     {
-        $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'list' => []];
+        $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'decimal' => [], 'list' => [], 'priced' => []];
         foreach ([self::SAVED, ...($this->isTemporary(substr(self::SAVED_TEMPORARY, 5) . 'columns') ? [self::SAVED_TEMPORARY] : [])] as $from) {
-            foreach ($this->pdo->query("SELECT column_name, data_type, collation_name FROM {$from}columns")->fetchAll(\PDO::FETCH_NUM) as [$name, $type, $collation]) {
-                $name = strtolower($name);
+            // One text for each column: SQLite gives it to PHP in less time than four values, and the equal ones are one key.
+            $columns = $this->pdo->query("SELECT data_type || '\x01' || COALESCE(SUBSTR(collation_name, -4), '') || '\x01' || CASE data_type WHEN 'decimal' THEN table_name ELSE '' END || '\x01' || column_name FROM {$from}columns");
+            foreach (array_flip($columns->fetchAll(\PDO::FETCH_COLUMN)) as $column => $_) {
+                [$type, $collation, $table, $name] = explode("\x01", strtolower($column), 4);
                 $found[self::KINDS[$type] ?? 'text'][$name] = true;
                 if ($type === 'double' || $type === 'float') {
                     $found['double'][$name] = true;
                 }
+                if ($type === 'decimal') {
+                    $found['decimal'][$name] = $found['priced'][$table] = true;
+                }
                 if ($type === 'enum' || $type === 'set') {
                     $found['list'][$name] = true;
                 }
-                if (strcasecmp(substr((string) $collation, -4), '_bin') === 0) {
+                if ($collation === '_bin') {
                     $found['binary'][$name] = true;
                 }
             }
@@ -225,7 +246,41 @@ final class Schema
     }
 
     /**
-     * Whether a column tells "a" from "A": one with bytes, or a text that was declared with a binary collation.
+     * Whether a table has a FULLTEXT index on exactly these columns, in any order.
+     *
+     * @param list<string> $columns In lower case.
+     */
+    public function isIndexed(string $table, array $columns): bool
+    {
+        $table = strtolower($table);
+        if (!isset($this->fulltext[$table])) {
+            $this->fulltext[$table] = $indexes = [];
+            try {
+                // A temporary table hides the one with its name, and has its indexes apart.
+                $parts = $this->pdo->query(
+                    'SELECT index_name, column_name FROM ' . ($this->isTemporary($table) ? self::SAVED_TEMPORARY : self::SAVED)
+                    . "statistics WHERE index_type = 'FULLTEXT' AND table_name = " . $this->pdo->quote($table) . ' COLLATE NOCASE',
+                )->fetchAll(\PDO::FETCH_NUM);
+            } catch (\PDOException) {
+                // The translator has not made its tables yet: there is no index.
+                $parts = [];
+            }
+            foreach ($parts as [$index, $column]) {
+                $indexes[$index][] = strtolower($column);
+            }
+            foreach ($indexes as $indexed) {
+                sort($indexed);
+                $this->fulltext[$table][implode("\0", $indexed)] = true;
+            }
+        }
+        sort($columns);
+
+        return isset($this->fulltext[$table][implode("\0", $columns)]);
+    }
+
+    /**
+     * Whether a column tells "a" from "A": one with bytes, or a text that was declared with a binary collation,
+     * which is BINARY, or RTRIM when the table has the collations of MySQL.
      * It is in the definition that SQLite keeps.
      */
     public function isBinary(string $table, string $column): bool
@@ -235,7 +290,7 @@ final class Schema
                 'SELECT sql FROM (SELECT sql, name, type, 0 AS n FROM sqlite_temp_master UNION ALL SELECT sql, name, type, 1 FROM sqlite_master)'
                 . " WHERE type = 'table' AND name = " . $this->pdo->quote($table) . ' COLLATE NOCASE ORDER BY n LIMIT 1',
             )->fetchColumn();
-            preg_match_all('~^\s*[`"]([^`"]+)[`"]\s+(?:BLOB\b|TEXT\b[^\n]*?\sCOLLATE\s+BINARY\b)~mi', (string) $definition, $columns);
+            preg_match_all('~^\s*[`"]([^`"]+)[`"]\s+(?:BLOB\b|TEXT\b[^\n]*?\sCOLLATE\s+(?:BINARY|RTRIM)\b)~mi', (string) $definition, $columns);
             $this->binary[$table] = array_change_key_case(array_fill_keys($columns[1], true));
         }
 
@@ -326,6 +381,7 @@ final class Schema
         $this->binary = [];
         $this->lists = [];
         $this->names = null;
+        $this->fulltext = [];
         $this->plain = [];
         $this->collationsKnown = false;
         $this->answers = [];

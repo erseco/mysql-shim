@@ -63,6 +63,8 @@ final class Statistics
         // An error when there is a transaction, of the application or of whoever has the PDO.
         $pdo->exec('BEGIN');
         try {
+            // An index may be in the order of one.
+            Collations::give($pdo);
             $pdo->exec('PRAGMA analysis_limit = 400');
             $pdo->exec('ANALYZE main');
             $write = $pdo->prepare('UPDATE sqlite_stat1 SET stat = ? WHERE rowid = ?');
@@ -73,8 +75,8 @@ final class Statistics
             $pdo->exec('DELETE FROM sqlite_stat1 WHERE CAST(stat AS INTEGER) <> ' . self::SUPPOSED[0]);
             $pdo->exec("INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES ('" . self::MARK . "', NULL, '$pages')");
             $pdo->exec('COMMIT');
-        } catch (\PDOException) {
-            // Another connection uses the file, or it cannot be written. The next one will do it.
+        } catch (\Throwable) {
+            // Another connection uses the file, it cannot be written, or a collation cannot compare. The next one will do it.
             $pdo->exec('ROLLBACK');
         }
     }

@@ -30,6 +30,10 @@ final class Engine
 
     private readonly \Closure $translatorFactory;
     private readonly bool $passthrough;
+    /** Whether a write counts the rows that it finds, and not only the ones that it changes: CLIENT_FOUND_ROWS. */
+    private readonly bool $foundRows;
+    /** What ROW_COUNT() gives: the rows that the last statement changed. SQLite reads it, so it holds nothing else. */
+    private readonly \ArrayObject $counted;
     private readonly ?string $sqlMode;
     private readonly CannedAnswers $canned;
     private ?\WP_MySQL_On_SQLite $translator = null;
@@ -46,6 +50,8 @@ final class Engine
     private bool $informationSchema = false;
     /** Whether SQLite has the functions of Geometry, which few applications use. */
     private bool $hasGeometry = false;
+    /** Whether a write is running. It stays when PHP does not come back from it: see guarded(). */
+    private bool $writing = false;
     /** @var array<string, true> The collations that SQLite has asked for. */
     private array $collations = [];
     /** @var array{direct: int, translated: int, canned: int} */
@@ -53,19 +59,23 @@ final class Engine
 
     /**
      * @param callable(\PDO): \WP_MySQL_On_SQLite $translatorFactory Builds the translator on the given connection.
-     * @param array{passthrough?: bool, sql_mode?: string|null, variables?: array<string, string|int>} $options
+     * @param array{passthrough?: bool, found_rows?: bool, sql_mode?: string|null, variables?: array<string, string|int>} $options
      */
     public function __construct(private readonly \PDO $pdo, callable $translatorFactory, array $options = [])
     {
         $this->translatorFactory = $translatorFactory(...);
         // An application may read its options from an INI file, where everything is a text.
         $this->passthrough = (bool) ($options['passthrough'] ?? true);
+        // There "false", "off" and "no" are not true.
+        $this->foundRows = filter_var($options['found_rows'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $this->counted = $counted = new \ArrayObject(['rows' => 0]);
+        Functions::define($pdo, 'row_count', static fn (): int => $counted['rows'], 0, false);
         $this->sqlMode = $options['sql_mode'] ?? null;
         $this->canned = new CannedAnswers($options['variables'] ?? []);
         $this->schema = new Schema($pdo, fn (string $table): array => $this->translator()->query(
             'SELECT COLUMN_NAME, DATA_TYPE, NUMERIC_SCALE, EXTRA FROM information_schema.columns'
             . ' WHERE table_schema = DATABASE() AND table_name = ' . $this->pdo->quote($table) . ' ORDER BY ORDINAL_POSITION',
-        )->fetchAll(\PDO::FETCH_NUM));
+        )->fetchAll(\PDO::FETCH_NUM), $this->parse(...), $this->value(...));
         // Until the translator is loaded and tells.
         $this->schema->zeroInDate = $this->sqlMode !== null && preg_match('~\b(?:NO_ZERO_IN_DATE|TRADITIONAL|DEFAULT)\b~i', $this->sqlMode) !== 1;
         $this->lexical = $this->sqlMode === null || preg_match('~\b(?:ANSI_QUOTES|PIPES_AS_CONCAT|ANSI)\b~i', $this->sqlMode) !== 1;
@@ -80,10 +90,14 @@ final class Engine
     /**
      * Open a SQLite database file and prepare it for MySQL statements.
      *
-     * @param array{translator?: string, database?: string, mysql_version?: int, pragmas?: list<string>,
-     *              passthrough?: bool, sql_mode?: string|null, variables?: array<string, string|int>} $options
+     * @param array{translator?: string, database?: string, mysql_version?: int, pragmas?: list<string>, mysql_collations?: bool,
+     *              passthrough?: bool, found_rows?: bool, sql_mode?: string|null, variables?: array<string, string|int>} $options
      *        "translator" is the path of the translator's load.php; by default, translator/load.php next to src/.
      *        "mysql_version" is the version to emulate, as an integer (80400 is 8.4.0).
+     *        "mysql_collations" gives the text columns of the tables that this connection creates the collation that
+     *        they have in MySQL, and not NOCASE: see Collations::mysql() and migrateCollations().
+     *        "found_rows" makes a write count the rows that it finds, as CLIENT_FOUND_ROWS and PDO::MYSQL_ATTR_FOUND_ROWS
+     *        do, and not only the ones that it changes.
      */
     public static function open(string $path, array $options = []): self
     {
@@ -105,7 +119,9 @@ final class Engine
         }
         // The translator turns this on when it starts; statements that run before that need it too.
         $pdo->exec('PRAGMA foreign_keys = ON');
-        Collations::register($pdo);
+        // An application may read its options from an INI file, where everything is a text.
+        // There "false", "off" and "no" are not true.
+        Collations::register($pdo, filter_var($options['mysql_collations'] ?? false, FILTER_VALIDATE_BOOLEAN));
         Functions::register($pdo);
 
         $factory = static function (\PDO $pdo) use ($loader, $path, $database, $version): \WP_MySQL_On_SQLite {
@@ -145,10 +161,18 @@ final class Engine
      */
     public function query(string $sql): Result
     {
+        // What ROW_COUNT() gives after rows, and after an error.
+        $counted = -1;
         try {
-            return $this->answer($sql);
+            $result = $this->answer($sql);
+            $counted = $result->hasRows ? -1 : $result->affectedRows;
+
+            return $result;
         } catch (\PDOException $e) {
             throw QueryException::from($e);
+        } finally {
+            $this->counted['rows'] = $counted;
+            $this->endSearches();
         }
     }
 
@@ -173,14 +197,44 @@ final class Engine
             throw new QueryException('A cursor requires one SELECT statement', '42000', 1235);
         }
         try {
-            return $this->answer($sql, true);
+            $answer = $this->answer($sql, true);
+            if ($answer instanceof Cursor) {
+                // It is read while other statements run: what its searches find lives as long as it.
+                $this->endSearches($answer);
+            }
+
+            return $answer;
         } catch (\PDOException $error) {
             throw QueryException::from($error);
+        } finally {
+            $this->counted['rows'] = -1;
+            $this->endSearches();
+        }
+    }
+
+    /** What the searches of a statement found is not kept when it ends, or when its cursor does. */
+    private function endSearches(?Cursor $cursor = null): void
+    {
+        [$searches, $this->schema->searches] = [$this->schema->searches, []];
+        if ($searches === []) {
+            // Most statements have none, and then the class is not loaded.
+            return;
+        }
+        if ($cursor === null) {
+            FullText::forget($this->pdo, $searches);
+        } else {
+            $pdo = $this->pdo;
+            $cursor->atEnd = static fn () => FullText::forget($pdo, $searches);
         }
     }
 
     private function answer(string $sql, bool $stream = false): Result|Cursor
     {
+        if ($this->writing) {
+            // PHP did not come back from a write, and this is what runs at shutdown. What the write left is not whole.
+            $this->writing = false;
+            $this->endLostTransaction();
+        }
         $this->ids->start();
         $sql = self::withoutVersion($sql);
         // SQLite substitutes NULL for an unbound marker, even in a DELETE.
@@ -225,13 +279,13 @@ final class Engine
 
     private function run(string $sql, ScannedSql $scan, bool $stream = false): Result|Cursor
     {
-        [$original, $originalScan, $doubles, $isPlain, $kind] = [$sql, $scan, [], false, ''];
+        [$original, $originalScan, $doubles, $isPlain, $kind, $scales] = [$sql, $scan, [], false, '', []];
         if ($this->lexical) {
             // An application sends a few statements again and again, with other values.
             $shape = $this->schema->refresh() ? Rewriter::shape($scan) : null;
-            $kind = $this->schema->plain[$shape ?? ''] ?? null;
+            [$kind, $doubles, $scales] = $this->schema->plain[$shape ?? ''] ?? [null, [], []];
             if ($kind === null) {
-                $sql = Rewriter::rewrite($original, $scan, $this->schema, false, $doubles, $isPlain);
+                $sql = $this->rewrite($original, $scan, false, $doubles, $isPlain, $scales);
                 if ($sql !== $original) {
                     $scan = SqlScanner::scan($sql);
                 }
@@ -241,14 +295,14 @@ final class Engine
                         // The ones of an import, which do not come back, must not keep the others out.
                         $this->schema->plain = [];
                     }
-                    $this->schema->plain[$shape] = $kind;
+                    $this->schema->plain[$shape] = [$kind, $doubles, $scales];
                 }
             }
         }
 
         if ($kind !== '' && !$this->informationSchema && $this->mayRunDirectly($kind, $scan)) {
             try {
-                $result = $this->runDirectly($kind, $sql, $scan, $doubles, $stream);
+                $result = $this->runDirectly($kind, $sql, $scan, $doubles, $stream, $scales);
                 if ($result !== null) {
                     ++$this->stats['direct'];
 
@@ -275,11 +329,12 @@ final class Engine
             }
             Collations::learnNames($this->pdo, $scan, $this->collations);
 
-            return $this->translate($sql, $scan, $doubles, true);
+            return $this->translate($sql, $scan, $doubles, true, $scales);
         }
 
+        ColumnLimits::$forgiven = stripos($scan->skeleton, 'IGNORE') !== false && $this->ignores($scan->skeleton) ? ColumnLimits::EVERYTHING : null;
         try {
-            return $this->translate($sql, $scan, $doubles, false);
+            return $this->translate($sql, $scan, $doubles, false, $scales);
         } catch (QueryException $e) {
             if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
                 // The first time does not count.
@@ -288,14 +343,61 @@ final class Engine
 
                 return $this->run($original, $originalScan);
             }
+            if ($e->errno === 1406 && preg_match('~^\s*(?:INSERT|REPLACE|UPDATE|WITH)\b~i', $scan->skeleton) === 1) {
+                // A column refused a text that is too long. MySQL takes it when only the spaces at its end are too
+                // many: the translator cuts them this time. The first time does not count.
+                --$this->stats['translated'];
+                $this->ids->start();
+                ColumnLimits::$forgiven = ColumnLimits::SPACES;
+
+                return $this->translate($sql, $scan, $doubles, false);
+            }
             if (!$this->lexical || !str_contains($e->getMessage(), 'cannot store REAL value in INTEGER column')) {
                 throw $e;
             }
             // MySQL rounds what does not fit an integer column. Few statements need it, so they pay for it.
             $this->ids->start();
-            $rounded = Rewriter::rewrite($original, $originalScan, $this->schema, true);
+            $rounded = $this->rewrite($original, $originalScan, true);
 
             return $this->translate($rounded, SqlScanner::scan($rounded), [], false);
+        } finally {
+            ColumnLimits::$forgiven = null;
+        }
+    }
+
+    /**
+     * Rewrites a statement. One that writes has the rows of its full-text searches read first: SQLite may change a row
+     * before it asks for the relevance of another one.
+     *
+     * @param list<bool> $doubles See Rewriter::rewrite().
+     */
+    private function rewrite(string $sql, ScannedSql $scan, bool $roundIntegers, array &$doubles = [], bool &$isPlain = false, array &$scales = []): string
+    {
+        $rewritten = Rewriter::rewrite($sql, $scan, $this->schema, $roundIntegers, $doubles, $isPlain, $scales);
+        if ($this->schema->searches !== []) {
+            FullText::read($this->pdo, $this->schema->searches);
+        }
+
+        return $rewritten;
+    }
+
+    /** The tree of a statement, or null when the translator cannot read it. */
+    private function parse(string $sql): ?\WP_Parser_Node
+    {
+        $parser = $this->translator()->create_parser($sql);
+        $parser->next_query();
+
+        return $parser->get_query_ast();
+    }
+
+    /** What a SELECT of one value gives. It is a part of the statement that runs, and does not count as another one. */
+    private function value(string $sql): mixed
+    {
+        $stats = $this->stats;
+        try {
+            return $this->run($sql, SqlScanner::scan($sql))->rows[0][0];
+        } finally {
+            $this->stats = $stats;
         }
     }
 
@@ -303,8 +405,35 @@ final class Engine
     private function fill(string $sql): Result
     {
         $this->schema->forget();
+        // This is a write inside another one, which has come back so far.
+        $this->writing = false;
 
         return $this->query($sql);
+    }
+
+    /**
+     * Whether a statement has the IGNORE with which MySQL cuts to its column the text that it writes. SQLite
+     * would leave the row out. The lexer of the translator knows what is a name, and which comments with a
+     * version are part of the statement.
+     *
+     * @param string $skeleton The statement without its string literals.
+     */
+    private function ignores(string $skeleton): bool
+    {
+        // Nearly every one is written like this, and an import has thousands of rows after it.
+        if (preg_match('~^\s*(?:INSERT|UPDATE)\s+(?:LOW_PRIORITY\s+)?IGNORE\s~i', $skeleton) === 1) {
+            return true;
+        }
+        $before = null;
+        foreach ($this->translator()->create_parser($skeleton)->get_tokens() as $token) {
+            // Other clauses have the word: IGNORE INDEX, IGNORE 1 LINES.
+            if ($token->id === \WP_MySQL_Lexer::IGNORE_SYMBOL && in_array($before, [\WP_MySQL_Lexer::INSERT_SYMBOL, \WP_MySQL_Lexer::UPDATE_SYMBOL, \WP_MySQL_Lexer::LOW_PRIORITY_SYMBOL], true)) {
+                return true;
+            }
+            $before = $token->id;
+        }
+
+        return false;
     }
 
     private function markersAreQuoted(string $sql): bool
@@ -331,7 +460,104 @@ final class Engine
 
     public function pdo(): \PDO
     {
+        // What the application runs there does not come through run(), which gives them when they are asked for.
+        Collations::give($this->pdo);
+
         return $this->pdo;
+    }
+
+    /**
+     * Writes again the tables whose text columns do not have the collations that "mysql_collations" gives to a new
+     * table, so that they have them; or, with false, the ones of release 0.3.0 again, which that release can read.
+     * Nothing else changes the collations of a table that exists: not opening the database, nor ALTER TABLE.
+     *
+     * The collations of MySQL take for one text what NOCASE and BINARY take for two, such as "José" and "jose", or
+     * "a" and "a ". So the rows that a unique or primary key would refuse are looked for first, without the index.
+     * Each table is then written again in a transaction of its own. One that fails stays as it was, and so does one
+     * that would lose something that was not made with a statement of MySQL, or a row that references it.
+     *
+     * @return list<string> The tables that changed.
+     *
+     * @throws QueryException With number 1062, the table, the key and the two texts, when two rows would be one for
+     *                        a key, and with number 1192 inside a transaction. No table has changed then, nor when
+     *                        a temporary table hides one of them.
+     */
+    public function migrateCollations(bool $mysql = true): array
+    {
+        try {
+            // SQLite knows of every transaction. Before PHP 8.4, PDO only knows of the ones that it began.
+            $this->pdo->exec('BEGIN');
+            $this->pdo->exec('COMMIT');
+        } catch (\PDOException $e) {
+            throw new QueryException('migrateCollations() does not run inside a transaction: commit it or roll it back first. No table has changed.', 'HY000', 1192, $e);
+        }
+        $this->writing = true;
+        Collations::give($this->pdo);
+        try {
+            return $this->migrateTables($this->translator(), $mysql);
+        } catch (\PDOException $e) {
+            throw QueryException::from($e);
+        } finally {
+            $this->writing = false;
+        }
+    }
+
+    /** @return list<string> The tables that changed. */
+    private function migrateTables(\WP_MySQL_On_SQLite $translator, bool $mysql): array
+    {
+        // Not query(), which opens a transaction for a statement when autocommit is off.
+        $rows = static fn (string $sql): array => $translator->query($sql)->fetchAll(\PDO::FETCH_NUM);
+        $tables = $collations = $keys = [];
+        // The database of the file, also after USE information_schema.
+        $database = '';
+        $columns = "SELECT TABLE_NAME, COLUMN_NAME, COLLATION_NAME, TABLE_SCHEMA FROM information_schema.columns WHERE TABLE_SCHEMA <> 'information_schema' AND COLLATION_NAME IS NOT NULL ORDER BY TABLE_NAME";
+        foreach ($rows($columns) as [$table, $column, $collation, $database]) {
+            $collations[$table] ??= Collations::columns($this->pdo, $table);
+            $wanted = Collations::column($mysql, $collation);
+            if (isset($collations[$table][$column]) && ' COLLATE ' . $collations[$table][$column] !== $wanted) {
+                $tables[$table][$column] = $wanted;
+            }
+        }
+        // The collations of the release only take for one text what the ones of MySQL take for two after a NUL.
+        $unique = "SELECT TABLE_NAME, INDEX_NAME, COLUMN_NAME FROM information_schema.statistics WHERE TABLE_SCHEMA <> 'information_schema' AND NON_UNIQUE = 0 ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX";
+        foreach ($mysql ? $rows($unique) : [] as [$table, $key, $column]) {
+            $keys[$table][$key][] = $column;
+        }
+        // PHP makes a number of a table that is called 2024.
+        $names = array_map(strval(...), array_keys($tables));
+        foreach ($names as $table) {
+            if ($this->changes->exists($table, true)) {
+                throw new QueryException("A temporary table hides the table '" . $table . "': drop it, or migrate from another connection. No table has changed.");
+            }
+            $changed = $tables[$table];
+            foreach ($keys[$table] ?? [] as $key => $columns) {
+                $quoted = array_map(self::name(...), $columns);
+                $compared = array_map(static fn (string $name, string $column): string => $name . ($changed[$column] ?? ''), $quoted, $columns);
+                // A key with a NULL refuses no row.
+                $pair = $compared === $quoted ? false : $this->pdo->query(
+                    'SELECT MIN(rowid), MAX(rowid) FROM ' . self::name($table) . ' WHERE ' . implode(' IS NOT NULL AND ', $quoted) . ' IS NOT NULL'
+                    . ' GROUP BY ' . implode(', ', $compared) . ' HAVING COUNT(*) > 1 LIMIT 1',
+                )->fetch(\PDO::FETCH_NUM);
+                if ($pair !== false) {
+                    [$one, $other] = array_map(fn (int $row): string => "'" . implode('-', $this->pdo->query(
+                        'SELECT ' . implode(', ', $quoted) . ' FROM ' . self::name($table) . ' WHERE rowid = ' . $row,
+                    )->fetch(\PDO::FETCH_NUM)) . "'", $pair);
+
+                    throw new QueryException('Duplicate entry ' . $one . " for key '" . $table . '.' . $key . "': with the collations of MySQL it is the same text as "
+                        . $other . '. Change one of the two rows and migrate again. No table has changed.', '23000', 1062);
+                }
+            }
+        }
+        // The definition of a table may name a collation that SQLite has not asked for yet.
+        Collations::learnAll($this->pdo, $this->collations);
+        $this->changes->writeAgain($translator, $database, $names, $mysql);
+
+        return $names;
+    }
+
+    private static function name(string $name): string
+    {
+        return '`' . str_replace('`', '``', $name) . '`';
     }
 
     public function inTransaction(): bool
@@ -379,11 +605,12 @@ final class Engine
     }
 
     /**
-     * @param list<bool> $doubles See Result::read().
+     * @param list<bool>            $doubles See Result::read().
+     * @param list<int|string|null> $scales  See Result::read().
      *
      * @return Result|Cursor|null Null when the translator has to answer.
      */
-    private function runDirectly(string $kind, string $sql, ScannedSql $scan, array $doubles, bool $stream): Result|Cursor|null
+    private function runDirectly(string $kind, string $sql, ScannedSql $scan, array $doubles, bool $stream, array $scales = []): Result|Cursor|null
     {
         // Checking the names below can send a statement back to the translator after SQLite
         // has already evaluated its first row. Decide before execution for a one-shot cursor.
@@ -391,7 +618,9 @@ final class Engine
             return null;
         }
         $names = [];
-        $sqlite = PassthroughPolicy::concatenated((string) $scan->sqlite, $names);
+        // MySQL does not count the rows that an UPDATE leaves as they were: see ChangedRows.
+        $changing = $kind === PassthroughPolicy::UPDATE && !$this->foundRows ? ChangedRows::update($scan, $this->schema) : null;
+        $sqlite = PassthroughPolicy::concatenated($changing ?? (string) $scan->sqlite, $names);
         if ($sqlite === null) {
             return null;
         }
@@ -402,22 +631,58 @@ final class Engine
             try {
                 $statement->execute();
 
-                return Result::read($statement, $doubles, $names, true);
+                return Result::read($statement, $doubles, $names, true, $scales);
             } catch (\PDOException $error) {
                 throw QueryException::from($error);
             }
         }
-        $statement = $this->pdo->query($sqlite);
+        // A statement may also name a collation.
+        if ($kind !== PassthroughPolicy::SELECT && (Collations::areGiven($this->pdo) || ($kind !== PassthroughPolicy::INSERT && stripos($scan->skeleton, 'COLLATE') !== false))) {
+            $statement = $this->guarded($sqlite);
+        } else {
+            $statement = $this->pdo->query($sqlite);
+        }
         if ($kind === PassthroughPolicy::SELECT) {
             if ($scan->sqlite !== $sql && !self::hasItsNames($statement, $names, $sql)) {
                 return null;
             }
 
-            return Result::read($statement, $doubles, $names);
+            return Result::read($statement, $doubles, $names, false, $scales);
         }
         $rows = $statement->rowCount();
 
         return Result::done($rows, $kind === PassthroughPolicy::INSERT ? $this->ids->after($scan->skeleton, $rows) : $this->ids->given());
+    }
+
+    /**
+     * Runs a write that may compare two texts in PHP: see Collations::exact(). If PHP does not come back from there,
+     * SQLite ends the statement with a wrong answer, and nobody has said yet that it is to be committed. A savepoint is a
+     * transaction when there is none.
+     *
+     * After exit() and the limits of PHP nothing here runs, and the connection undoes the write when it closes. What runs
+     * at shutdown may use it before: answer() looks at $writing. The translator has a transaction for each write.
+     */
+    private function guarded(string $sqlite): \PDOStatement
+    {
+        $this->writing = true;
+        try {
+            $this->pdo->exec('SAVEPOINT bridge_write');
+            $written = $this->pdo->query($sqlite);
+            $this->pdo->exec('RELEASE bridge_write');
+
+            return $written;
+        } catch (\Throwable $e) {
+            try {
+                $this->pdo->exec('ROLLBACK TO bridge_write');
+                $this->pdo->exec('RELEASE bridge_write');
+            } catch (\PDOException) {
+                // SQLite has undone the whole transaction, or cannot end this one because another connection reads.
+                $this->endLostTransaction();
+            }
+            throw $e;
+        } finally {
+            $this->writing = false;
+        }
     }
 
     /**
@@ -440,12 +705,14 @@ final class Engine
 
     /**
      * The translator would run the statement again outside the transaction that SQLite has undone. Undoing it here
-     * does no harm if it was, and tells the translator, which only asks SQLite from PHP 8.4.
+     * does no harm if it was, and tells the translator, which only asks SQLite from PHP 8.4. Before, it does not know of
+     * a transaction that it did not begin.
      */
     private function endLostTransaction(): void
     {
         try {
             $this->translator?->query('ROLLBACK');
+            $this->pdo->exec('ROLLBACK');
         } catch (\PDOException) {
         }
     }
@@ -471,8 +738,11 @@ final class Engine
         }
     }
 
-    /** @param list<bool> $doubles See Result::read(). */
-    private function translate(string $sql, ScannedSql $scan, array $doubles, bool $stream): Result|Cursor
+    /**
+     * @param list<bool>            $doubles See Result::read().
+     * @param list<int|string|null> $scales  See Result::read().
+     */
+    private function translate(string $sql, ScannedSql $scan, array $doubles, bool $stream, array $scales = []): Result|Cursor
     {
         $translator = $this->translator();
         $skeleton = $scan->skeleton;
@@ -489,8 +759,9 @@ final class Engine
         }
 
         ++$this->stats['translated'];
+        $this->writing = $verb !== 'SELECT';
         try {
-            if (in_array($verb, ['CHECK', 'OPTIMIZE', 'REPAIR'], true) || (SchemaChanges::handles($verb) && preg_match('~\bRENAME\b~i', $skeleton) === 1)) {
+            if (in_array($verb, ['ANALYZE', 'CHECK', 'OPTIMIZE', 'REPAIR'], true) || (SchemaChanges::handles($verb) && preg_match('~\bRENAME\b~i', $skeleton) === 1)) {
                 // The first ones give the error as a row. With RENAME, half of it may be done when a table needs a collation.
                 Collations::learnAll($this->pdo, $this->collations);
             }
@@ -505,10 +776,18 @@ final class Engine
             if (self::changesTransaction($translator, $skeleton)) {
                 return Result::done();
             }
-            $statement = $translator->query($verb === 'INSERT' ? $this->ids->track($sql, $skeleton) : $sql);
+            // The rows that change, for the count and the id.
+            $translator->shim_condition = match ($verb) {
+                'INSERT' => $this->ids->track($scan),
+                'UPDATE' => $this->foundRows ? null : ChangedRows::condition($scan, $this->schema),
+                default => null,
+            };
+            $statement = $translator->query($sql);
         } catch (\PDOException $e) {
             throw QueryException::from($e, $verb);
         } finally {
+            $translator->shim_condition = null;
+            $this->writing = false;
             if (SchemaChanges::handles($verb) || $verb === 'ROLLBACK') {
                 // SQLite undoes a temporary table too.
                 $this->schema->forget();
@@ -529,12 +808,12 @@ final class Engine
         }
 
         if ($statement->columnCount() > 0) {
-            return Result::read($statement, $doubles, [], $stream);
+            return Result::read($statement, $doubles, [], $stream, $scales);
         }
 
         $rows = $statement->rowCount();
 
-        return Result::done($rows, $verb === 'INSERT' || $verb === 'REPLACE' ? $this->ids->after($skeleton, $rows) : $this->ids->given());
+        return Result::done($this->ids->counted($rows, $this->foundRows), $verb === 'INSERT' || $verb === 'REPLACE' ? $this->ids->after($skeleton, $rows) : $this->ids->given());
     }
 
     /** Starts or ends a transaction, for which the translator does not need to read the statement. */

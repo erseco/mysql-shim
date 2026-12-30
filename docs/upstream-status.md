@@ -4,8 +4,9 @@ Upstream is [WordPress/sqlite-database-integration](https://github.com/WordPress
 This library installs its release 3.2.1, and [stays on it for now](adr/0002-stay-on-the-pinned-translator.md). A patch leaves
 `bin/patch-translator.php` when a release has the fix and the library moves to it.
 
-Checked on 2026-12-27 against trunk `13cf432`: none of the 28 patches is unnecessary there. Each one makes tests fail when it is
-left out.
+Checked on 2026-12-27 against trunk `13cf432`: none of the 28 patches that there were is unnecessary there. Each one makes tests
+fail when it is left out, and so do the twelve that came later: the six of the column lengths, the five of the rows that change, and `current-date-keyword`. That trunk has the two lines that `current-date-keyword` removes, and it was not
+tried there.
 
 ## Before moving to the release after 3.2.1
 
@@ -44,14 +45,17 @@ same answers as on 3.2.1. On 3.2.1 itself, steps 1 and 2 are wrong.
 | `column-key` | The first column of a unique key with several columns has the `COLUMN_KEY` `UNI`, and not `MUL` | Keep | Not reported yet |
 | `add-date-function` | `ADDDATE()` and `SUBDATE()` with an `INTERVAL` are syntax errors | Keep | Not reported yet |
 | `add-column-implicit-default` | `ALTER TABLE t ADD x INT NOT NULL` fails when the table has rows. The servers give them 0 | Keep | Not reported yet |
+| `current-date-keyword` | `CURRENT_DATE` and `CURRENT_TIME` without parentheses are unknown columns | Keep | Not reported yet |
 | `function-calls`, `keyword-function-calls` | Hooks for `Calls`, the functions that upstream lacks or gets wrong | Adapter | Partly in open pull requests, such as [#583](https://github.com/WordPress/sqlite-database-integration/pull/583) |
 | `trim-function` | `TRIM(LEADING 'x' FROM y)` fails | Adapter | [#588](https://github.com/WordPress/sqlite-database-integration/pull/588), conflicts with trunk |
 | `substring-function` | Position 0 and some negative positions give other text | Adapter | Not reported yet |
 | `geometry-types` | Two different points are equal, as in a text column | Adapter | No geometry functions there |
 | `empty-information-schema-tables` | Tables such as `VIEWS` do not exist | Adapter | Not reported yet |
+| `column-limit-check`, `column-default-length`, `insert-column-length`, `insert-column-limit`, `update-column-length`, `update-column-limit` | A text that is longer than its `VARCHAR` is stored whole, and so is a `DEFAULT`. Hooks for `ColumnLimits` | Adapter | Not reported yet. Trunk has it as a `TODO` in `cast_value_for_saving()` |
+| `changed-rows`, `update-list-values`, `update-changed-rows`, `update-changed-rows-condition`, `upsert-changed-rows` | Hooks for `ChangedRows`: the affected rows are the ones that the statement finds, and an upsert does not tell which rows it updated | Adapter | Not reported yet |
 | `translator-speed.diff`, 15 pieces | The same answers, more slowly: parsing takes most of the time of a simple statement | Speed | [#667](https://github.com/WordPress/sqlite-database-integration/pull/667), merged after 3.2.1, and three drafts in our fork: [4](https://github.com/erseco/sqlite-database-integration/pull/4), [5](https://github.com/erseco/sqlite-database-integration/pull/5) and [6](https://github.com/erseco/sqlite-database-integration/pull/6) |
 
-**17 of the 28 go** when a release has the eight open pull requests, and 11 stay: 6 adapters and 5 fixes, 82 lines added and 15
+**17 of the 40 go** when a release has the eight open pull requests, and 23 stay: 17 adapters and 6 fixes, 116 lines added and 26
 removed. Each of the eight was tried on trunk without our patch: only #681 changes a result.
 
 ## Outside the patches

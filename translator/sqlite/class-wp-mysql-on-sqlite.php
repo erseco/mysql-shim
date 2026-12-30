@@ -1,5 +1,5 @@
 <?php
-// Changed by the authors of MySQL SQLite Bridge on 2026-12-29. See README.txt.
+// Changed by the authors of MySQL SQLite Bridge on 2026-12-30. See README.txt.
 
 /*
  * The SQLite driver uses PDO. Enable PDO function calls:
@@ -638,6 +638,13 @@ class WP_MySQL_On_SQLite extends PDO {
 	 * @var string
 	 */
 	private $last_insert_id = '0';
+
+	/**
+	 * mysql-sqlite-bridge: changed-rows. A condition for each row of the next UPDATE or upsert.
+	 *
+	 * @var (Closure(list<array{string, string}>): string)|null It gets each column that is assigned and its value for SQLite.
+	 */
+	public $shim_condition = null;
 
 	/**
 	 * User-defined functions registered on the SQLite connection.
@@ -2588,11 +2595,16 @@ class WP_MySQL_On_SQLite extends PDO {
 				 * See below at "Handle ON CONFLICT clause for SQLite < 3.35.0".
 				 */
 				$sqlite_version = $this->get_sqlite_version();
+				// mysql-sqlite-bridge: upsert-changed-rows.
+				$shim_list = $this->translate_update_list( $table_name, $child, null, null, $shim_values );
+				if ( null !== $this->shim_condition ) {
+					$shim_list .= ' WHERE ' . ( $this->shim_condition )( $shim_values );
+				}
 				if ( version_compare( $sqlite_version, '3.35.0', '<' ) ) {
-					$on_conflict_update_list = $this->translate_update_list( $table_name, $child );
+					$on_conflict_update_list = $shim_list;
 				} else {
 					$parts[] = 'ON CONFLICT DO UPDATE SET ';
-					$parts[] = $this->translate_update_list( $table_name, $child );
+					$parts[] = $shim_list;
 				}
 			} else {
 				$parts[] = $this->translate( $child );
@@ -2901,7 +2913,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		}
 
 		// Translate UPDATE list, applying relevant type casting and IMPLICIT DEFAULT values.
-		$update_list = $this->translate_update_list( $update_target_table, $node, $update_target );
+		$update_list = $this->translate_update_list( $update_target_table, $node, $update_target, null, $shim_values );
 
 		// Translate WHERE, ORDER BY, and LIMIT clauses.
 		if ( $where_subquery ) {
@@ -2921,6 +2933,12 @@ class WP_MySQL_On_SQLite extends PDO {
 			// mysql-sqlite-bridge: update-join-condition.
 			$shim_where   = $where_clause ? array( substr( ltrim( $where_clause ), strlen( 'WHERE ' ) ) ) : array();
 			$where_clause = ' WHERE (' . implode( ') AND (', array_merge( $shim_where, array_values( $join_exprs ) ) ) . ')';
+		}
+
+		// mysql-sqlite-bridge: update-changed-rows-condition.
+		if ( null !== $this->shim_condition ) {
+			$shim_where   = $where_clause ? '(' . substr( ltrim( $where_clause ), strlen( 'WHERE ' ) ) . ') AND ' : '';
+			$where_clause = 'WHERE ' . $shim_where . ( $this->shim_condition )( $shim_values );
 		}
 
 		// Compose the UPDATE query.
@@ -6443,7 +6461,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		$columns_table = $this->information_schema_builder->get_table_name( $is_temporary, 'columns' );
 		$columns       = $this->execute_sqlite_query(
 			'
-				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, column_default, data_type, extra
+				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, column_default, data_type, extra, character_maximum_length
 				FROM ' . $this->quote_sqlite_identifier( $columns_table ) . '
 				WHERE table_schema = ?
 				AND table_name = ?
@@ -6606,7 +6624,8 @@ class WP_MySQL_On_SQLite extends PDO {
 				// When a column value is included, we need to apply type casting.
 				$position          = array_search( $column['COLUMN_NAME'], $insert_list, true );
 				$identifier        = $this->quote_sqlite_identifier( $select_list[ $position ] );
-				$value             = $this->cast_value_for_saving( $column['DATA_TYPE'], $identifier );
+				// mysql-sqlite-bridge: insert-column-limit.
+				$value             = \MysqlSqliteBridge\ColumnLimits::cut( $this->cast_value_for_saving( $column['DATA_TYPE'], $identifier ), $column, $is_strict_mode );
 				$is_auto_increment = str_contains( $column['EXTRA'], 'auto_increment' );
 
 				/*
@@ -6750,7 +6769,7 @@ class WP_MySQL_On_SQLite extends PDO {
 	 * @param  string|null    $table_alias Optional. The target table alias. Defaults to the table name.
 	 * @return string                      The translated UPDATE list.
 	 */
-	private function translate_update_list( string $table_name, WP_Parser_Node $parent_node, ?string $table_alias = null, ?string $shim_source = null ): string {
+	private function translate_update_list( string $table_name, WP_Parser_Node $parent_node, ?string $table_alias = null, ?string $shim_source = null, ?array &$shim_values = null ): string {
 		$node = $parent_node->get_first_child_node( 'updateList' );
 
 		// This method is always used with the main database.
@@ -6767,7 +6786,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		$columns_table = $this->information_schema_builder->get_table_name( $is_temporary, 'columns' );
 		$columns       = $this->execute_sqlite_query(
 			'
-				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, data_type, column_default, extra
+				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, data_type, column_default, extra, character_maximum_length
 				FROM ' . $this->quote_sqlite_identifier( $columns_table ) . '
 				WHERE table_schema = ?
 				AND table_name = ?
@@ -6814,10 +6833,13 @@ class WP_MySQL_On_SQLite extends PDO {
 			} else {
 				$value = $this->translate( $expr );
 			}
+			// mysql-sqlite-bridge: update-list-values.
+			$shim_values[] = array( $column_name, $value );
 
 			// Apply type casting.
 			$target_column = $this->quote_sqlite_identifier( $table_alias ?? $table_name ) . '.' . $this->translate( end( $column_ref_parts ) );
-			$value         = $this->cast_value_for_saving( $data_type, $value, $target_column );
+			// mysql-sqlite-bridge: update-column-limit.
+			$value         = \MysqlSqliteBridge\ColumnLimits::cut( $this->cast_value_for_saving( $data_type, $value, $target_column ), $column_info, $is_strict_mode );
 
 			/*
 			 * In MySQL non-STRICT mode, when a column is declared as NOT NULL,
@@ -7793,7 +7815,8 @@ class WP_MySQL_On_SQLite extends PDO {
 			// @TODO: Respect the actual column and index collation.
 			if ( 'TEXT' === $type ) {
 				// mysql-sqlite-bridge: binary-column-collation.
-				$query .= '_bin' === substr( (string) ( $column['COLLATION_NAME'] ?? '' ), -4 ) ? ' COLLATE BINARY' : ' COLLATE NOCASE';
+				$mysql_collations ??= \MysqlSqliteBridge\Collations::mysql( $this->connection->get_pdo(), $table_is_temporary, null === $new_table_name ? null : $table_name, fn () => array_column( $column_info, 'COLLATION_NAME', 'COLUMN_NAME' ) );
+				$query .= \MysqlSqliteBridge\Collations::column( $mysql_collations, (string) ( $column['COLLATION_NAME'] ?? '' ) );
 			}
 			if ( 'NO' === $column['IS_NULLABLE'] ) {
 				$query .= ' NOT NULL';
@@ -7822,10 +7845,12 @@ class WP_MySQL_On_SQLite extends PDO {
 					}
 					$query .= sprintf( ' DEFAULT (%s)', $default_clause );
 				} else {
-					$query .= ' DEFAULT ' . $this->format_sqlite_column_default( $column );
+					// mysql-sqlite-bridge: column-default-length.
+					$query .= ' DEFAULT ' . $this->format_sqlite_column_default( \MysqlSqliteBridge\ColumnLimits::defined( $column ) );
 				}
 			}
-			$rows[] = $query;
+			// mysql-sqlite-bridge: column-limit-check.
+			$rows[] = $query . \MysqlSqliteBridge\ColumnLimits::check( $column );
 		}
 
 		// 6. Generate CREATE TABLE statement constraints, collect indexes.
