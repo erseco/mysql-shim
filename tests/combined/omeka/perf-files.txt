@@ -1,0 +1,41 @@
+# The files of a built arm that one performance round needs, relative to the
+# arm's directory: what the three browsers ask its server for, the server
+# itself, the ICU data that the harness serves in place of the public copy, and
+# the library that packs the observer module. Usable as a list for tar or rsync.
+favicon.ico
+index.html
+logo.png
+playground.config.json
+remote.html
+sw.bundle.js
+assets/manifests/4.3.0.json
+assets/manifests/latest.json
+assets/omeka/4.3.0/omeka-core-4.3.0.tar.zst
+dist/blueprint-schema.bundle.js
+dist/intl-RG73DHLM.so
+dist/local-inputs/Mapping-2.4.2.zip
+dist/php-worker.bundle.js
+dist/php_8_3-JEJT4WEZ.wasm
+node_modules/@php-wasm/web/shared/icu.dat
+node_modules/fflate/lib/node.cjs
+node_modules/fflate/package.json
+scripts/dev-server.mjs
+src/generated/build-version.js
+src/remote/main.js
+src/runtime/opcache.js
+src/shared/blueprint-imports.js
+src/shared/blueprint.js
+src/shared/config.js
+src/shared/monitoring.js
+src/shared/omeka-versions.js
+src/shared/paths.js
+src/shared/protocol.js
+src/shared/scope-ownership.js
+src/shared/service-worker-support.js
+src/shared/storage.js
+src/shell/blueprint-editor-core.js
+src/shell/blueprint-editor.js
+src/shell/blueprint-schema-loader.js
+src/shell/main.js
+src/styles/app.css
+src/styles/blueprint-editor.css

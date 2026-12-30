@@ -38,6 +38,12 @@ final class Calls
         'CRC32' => [1, 1], 'FIND_IN_SET' => [2, 2], 'LOCATE' => [2, 3], 'WEEK' => [1, 2],
     ];
 
+    /** The functions that tell the time, and the word of SQLite for each: it takes no parentheses, and is in UTC as NOW() is here. */
+    private const NOW = [
+        'CURRENT_DATE' => 'CURRENT_DATE', 'UTC_DATE' => 'CURRENT_DATE', 'CURRENT_TIME' => 'CURRENT_TIME', 'CURTIME' => 'CURRENT_TIME',
+        'UTC_TIME' => 'CURRENT_TIME', 'UTC_TIMESTAMP' => 'CURRENT_TIMESTAMP', 'SYSDATE' => 'CURRENT_TIMESTAMP',
+    ];
+
     /**
      * @param list<string|null> $arguments In SQLite's syntax.
      *
@@ -81,6 +87,7 @@ final class Calls
             $name === 'FROM_UNIXTIME' && $count === 1 => 'DATETIME(' . $arguments[0] . " + 0, 'unixepoch')",
             $name === 'FROM_UNIXTIME' && $count === 2 => self::dateFormat('DATETIME(' . $arguments[0] . " + 0, 'unixepoch')", $arguments[1]),
             $name === 'UNIX_TIMESTAMP' && $count < 2 => self::datePart('%s', $arguments[0] ?? "'now'"),
+            isset(self::NOW[$name]) => self::NOW[$name],
             $name === 'DATEDIFF' && $count === 2 => 'CAST(JULIANDAY(DATE(' . $arguments[0] . ')) - JULIANDAY(DATE(' . $arguments[1] . ')) AS INTEGER)',
             $name === 'TIMESTAMPDIFF' && $count === 3 => self::timestampDiff($arguments),
             $name === 'ADDDATE' && $count === 2 => self::addDays($arguments[0], '', $arguments[1]),

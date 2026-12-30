@@ -126,4 +126,49 @@ return [
         'title' => '`SHOW WARNINGS` never has rows',
         'documented' => null,
     ],
+    'drop-missing' => [
+        'title' => '`ALTER TABLE … DROP COLUMN` of a column that the table does not have is not an error',
+        'documented' => '`ADD COLUMN … AFTER` and `FIRST` put the column at the end',
+    ],
+    'current-user' => [
+        'title' => '`CURRENT_USER` is an error, with and without parentheses: the engine has no users',
+        'documented' => '`GROUP BY … WITH ROLLUP` is refused',
+    ],
+    'time-precision' => [
+        'title' => 'The time now has no fraction of a second, also when one is asked for, as in `NOW(3)`',
+        'documented' => '`DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second',
+    ],
+    'missing-parent-table' => [
+        'title' => 'A foreign key to a table that does not exist is taken, in `CREATE TABLE` and in `ALTER TABLE`. Until that table is there, a row for the table with the key is error 1146,'
+            . ' also when the key is `NULL`',
+        'documented' => 'A foreign key to a table that does not exist',
+    ],
+    'session-variables' => [
+        'title' => 'A system variable that the engine does not keep is `NULL` until a `SET` gives it a value, as `@@autocommit`, `@@time_zone` and `@@collation_connection` are,'
+            . ' and so is one that no server has, which is error 1193 there, also in a `SET`',
+        'documented' => 'A system variable that the library does not keep',
+    ],
+    'show-create-table' => [
+        'title' => '`SHOW CREATE TABLE` writes a `SPATIAL KEY` with a length, and before the keys that were declared before it. Like MariaDB, and unlike MySQL, it leaves out the collation of'
+            . ' a text column that has the one of its table',
+        'documented' => '`SHOW CREATE TABLE` writes a `SPATIAL KEY`',
+    ],
+    'decimal-digits' => [
+        'title' => 'A `DECIMAL` is a `REAL` of SQLite, which has 15 digits: a longer number is read, compared and added as the nearest one that fits',
+        'documented' => 'A `DECIMAL` is read with the digits of its scale',
+    ],
+    'letters-order' => [
+        'title' => '`ORDER BY` puts a letter that is not another one with an accent, such as `ß`, `œ`, `æ`, `đ`, `ł` and `ø`, after the `z`, and `utf8mb4_unicode_ci` puts it with `ss`, `oe`,'
+            . ' `ae`, `d`, `l` and `o`',
+        'documented' => 'A letter that is not another one with an accent',
+    ],
+    'accents-by-name' => [
+        'title' => '`ORDER BY` minds the accents when its name is also an alias of the statement, or comes after an operator that is a word, such as `BINARY`; `LIKE` ignores them with any'
+            . ' `COLLATE` but a `_bin` one, and shows `mysql_fold()` in the name of its column',
+        'documented' => '`ORDER BY` minds the accents when the name that it sorts by is also an alias',
+    ],
+    'autocommit-transaction' => [
+        'title' => 'With `SET autocommit = 0` a transaction is open after the next statement, whatever it does. For the servers it opens with the first one that reads or writes a table',
+        'documented' => '`autocommit(false)` of the global `mysqli` class does nothing',
+    ],
 ];

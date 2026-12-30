@@ -115,13 +115,13 @@ jobs:
           path: build/infection*.log
           if-no-files-found: ignore
 
-  # The whole code, after each merge. It takes more than an hour.
+  # The whole code, after each merge. It takes some hours, in parts that run at the same time.
   mutation:
     name: Mutation testing (${{ matrix.part }})
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    # The part of Expressions takes about an hour.
-    timeout-minutes: 100
+    # A mutant that no test finds runs every test that reaches its line, and the recorded scenarios reach most of them.
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
@@ -133,6 +133,14 @@ jobs:
             files: src/Functions.php src/Calls.php src/SqlScanner.php
           - part: engine
             files: src/Engine.php src/InsertIds.php src/PassthroughPolicy.php src/Rewriter.php
+          - part: schema
+            files: src/Schema.php src/SchemaChanges.php src/ColumnLimits.php src/ChangedRows.php
+          - part: search
+            files: src/FullText.php src/Searches.php
+          - part: geometry
+            files: src/Geometry.php
+          - part: collations
+            files: src/Collations.php src/Accents.php
           - part: rest
             files: ""
     steps:
@@ -239,3 +247,5 @@ jobs:
       # The oldest and the newest PHP that a Playground runs, each with its own SQLite and PCRE.
       - run: node tests/differential/wasm.mjs 8.1
       - run: node tests/differential/wasm.mjs 8.5
+      # The statistics of tests/combined, which need no browser.
+      - run: node --test tests/combined/report.test.mjs

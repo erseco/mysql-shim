@@ -1,4 +1,68 @@
 {
+    "audit: what the audit found and is as it was": {
+        "2": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "4": {"answer":{"both":{"is":{"error":1054,"state":"42S22","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "5": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "6": {"rows":{"both":{"is":[["19","19","8","8","8","19","19","19"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"rows":{"both":{"is":[["19","19"]],"unlike":["mariadb-11.8"]}}},
+        "8": {"answer":{"both":{"is":{"error":1064,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}}
+    },
+    "audit: a foreign key to a table that is made later": {
+        "0": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "1": {"rows":{"both":{"is":[["1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "10": {"answer":{"both":{"is":{"error":1146,"state":"42S02","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"error":{"both":{"is":1146,"unlike":["mysql-8.4","mariadb-11.8"]}},"state":{"both":{"is":"42S02","unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "14": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "audit: what a session answers about its variables": {
+        "0": {"rows":{"both":{"is":[[null]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "1": {"rows":{"both":{"is":[[null]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "2": {"rows":{"both":{"is":[[null]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "3": {"rows":{"both":{"is":[[null]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"answer":{"both":{"is":{"columns":["@@nosuch_variable"],"types":["null"],"rows":[[null]],"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "8": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "audit: how SHOW CREATE TABLE writes a spatial index and a text column": {
+        "1": {"rows":{"both":{"is":[["shapes","CREATE TABLE `shapes` (\n  `id` int NOT NULL AUTO_INCREMENT,\n  `owner_id` int NOT NULL,\n  `shape` geometry NOT NULL,\n  PRIMARY KEY (`id`),\n  SPATIAL KEY `shapes_shape` (`shape`(32)),\n  KEY `shapes_owner` (`owner_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "3": {"rows":{"both":{"is":[["labels","CREATE TABLE `labels` (\n  `code` varchar(20) NOT NULL,\n  `label` varchar(255) DEFAULT NULL,\n  `exact` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL,\n  PRIMARY KEY (`code`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"]],"unlike":["mysql-8.4"]}}}
+    },
+    "audit: what measures a geometry or builds one, asked one by one": {
+        "2": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "3": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "4": {"error":{"both":{"is":1305,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"42000","unlike":["mysql-8.4"]}},"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "5": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "6": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "8": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "audit: a number of more than 15 digits in a DECIMAL column": {
+        "2": {"types":{"both":{"is":["int","float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["1","9007199254740992"],["2","1234567890123456"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "3": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "4": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "5": {"types":{"both":{"is":["float","int"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["9007199254740992","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "audit: letters that are not another one with an accent, in the order of a list": {
+        "2": {"rows":{"both":{"is":[["7","cod"],["6","coeur"],["8","cof"],["5","cœur"],["3","Strasa"],["2","Strasse"],["4","Strast"],["1","Straße"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "3": {"rows":{"both":{"is":[["1","Straße"],["4","Strast"],["2","Strasse"],["3","Strasa"],["5","cœur"],["8","cof"],["6","coeur"],["7","cod"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "4": {"rows":{"both":{"is":[["5","cœur"],["3","Strasa"],["2","Strasse"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"rows":{"both":{"is":[["b"],["e"],["é"],["f"],["m"],["n"],["ñ"],["p"],["z"],["æ"],["ø"],["đ"],["ł"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "audit: a distance and a box on the globe, with the latitude first and the longitude first": {
+        "2": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "3": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "4": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "5": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "6": {"error":{"both":{"is":1305,"unlike":["mysql-8.4","mariadb-11.8"]}},"state":{"both":{"is":"42000","unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "audit: a write that nobody commits with autocommit off": {
+        "2": {"tx":{"both":{"is":true,"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "audit: a name that is an alias too, and what comes after an operator that is a word": {
+        "3": {"rows":{"both":{"is":[["alba,Zoe,Álvaro"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "5": {"rows":{"both":{"is":[["3","alba"],["1","Zoe"],["2","Álvaro"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "8": {"rows":{"both":{"is":[["1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"columns":{"both":{"is":["mysql_fold('José') LIKE 'jose'"],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
     "facturascripts: the reference of a product is unique whatever its case and its accents [unique]": {
         "3": {"answer":{"both":{"is":{"affected":1,"id":2,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "4": {"answer":{"both":{"is":{"affected":1,"id":3,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},

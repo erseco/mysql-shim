@@ -28,6 +28,14 @@ final class CallsTest extends TestCase
         yield 'part of a date' => ['DAYOFYEAR', ['a'], "CAST(STRFTIME('%j', a) AS INTEGER)"];
         yield 'unix time now' => ['UNIX_TIMESTAMP', [], "CAST(STRFTIME('%s', 'now') AS INTEGER)"];
         yield 'unix time in a format' => ['FROM_UNIXTIME', ['a', "'%Y-%m'"], "STRFTIME('%Y-%m', DATETIME(a + 0, 'unixepoch'))"];
+        yield 'the day, as a word' => ['CURRENT_DATE', [], 'CURRENT_DATE'];
+        yield 'the day, as a call' => ['CURRENT_DATE', ['( )'], 'CURRENT_DATE'];
+        yield 'the day in UTC' => ['UTC_DATE', [], 'CURRENT_DATE'];
+        yield 'the time, as a word' => ['CURRENT_TIME', [], 'CURRENT_TIME'];
+        yield 'the time, as a call' => ['CURTIME', ['( )'], 'CURRENT_TIME'];
+        yield 'the time in UTC' => ['UTC_TIME', [], 'CURRENT_TIME'];
+        yield 'the day and the time in UTC' => ['UTC_TIMESTAMP', [], 'CURRENT_TIMESTAMP'];
+        yield 'the day and the time when the function runs' => ['SYSDATE', ['( )'], 'CURRENT_TIMESTAMP'];
         yield 'date format that SQLite has' => ['DATE_FORMAT', ['a', "'%Y-%m-%d %H:%i:%s %%'"], "STRFTIME('%Y-%m-%d %H:%M:%S %%', a)"];
         yield 'date format that SQLite lacks' => ['DATE_FORMAT', ['a', "'%d %b'"], "mysql_date_format(CAST(a AS TEXT), CAST('%d %b' AS TEXT))"];
         yield 'date format with a quote' => ['DATE_FORMAT', ['a', "'%Y''%m'"], "mysql_date_format(CAST(a AS TEXT), CAST('%Y''%m' AS TEXT))"];

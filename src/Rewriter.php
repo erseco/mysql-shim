@@ -44,6 +44,8 @@ final class Rewriter
         '~\bBINARY\b~i', '~_bin\s+(?:NOT|LIKE|REGEXP|RLIKE)\b~i', '~\b(?:[xb]|_\w+)\s*\?~i', '~\b\d+\.?\d*[eE][+-]?\d~',
         '~\b(?:CAST|CONVERT|ROUND|FORMAT|LOWER|UPPER|LCASE|UCASE|JSON_EXTRACT|GREATEST|LEAST|FIELD|STRCMP)\s*\(~i', '~\b(?:DATE|TIME|TIMESTAMP)\s*\?~i',
         '~\bCOUNT\s*\(\s*DISTINCT\b[^()]*,~i',
+        // The time now as a word, which is a date like the call that gives one.
+        '~\b(?:(?:CURRENT|UTC)_(?:DATE|TIME)|LOCALTIME)~i',
     ];
 
     /** How many rows a query has: nothing uses its columns. */
