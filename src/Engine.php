@@ -153,6 +153,7 @@ final class Engine
         } catch (\PDOException $e) {
             throw QueryException::from($e);
         } finally {
+            FullText::forget($this->pdo);
             // Whatever the statement answered, when it is the one that found out.
             if (Collations::$hasFailed) {
                 $this->refuseAfterABrokenCollation();
@@ -203,10 +204,16 @@ final class Engine
             throw new QueryException('A cursor requires one SELECT statement', '42000', 1235);
         }
         try {
-            return $this->answer($sql, true);
+            $answer = $this->answer($sql, true);
+            if ($answer instanceof Cursor) {
+                FullText::keep($answer, $this->schema->searches);
+            }
+
+            return $answer;
         } catch (\PDOException $error) {
             throw QueryException::from($error);
         } finally {
+            FullText::forget($this->pdo);
             if (Collations::$hasFailed) {
                 $this->refuseAfterABrokenCollation();
             }
@@ -219,7 +226,6 @@ final class Engine
             $this->refuseAfterABrokenCollation();
         }
         $this->ids->start();
-        FullText::forget($this->pdo);
         $sql = self::withoutVersion($sql);
         // SQLite substitutes NULL for an unbound marker, even in a DELETE.
         if (str_contains($sql, '?') && !$this->markersAreQuoted($sql)) {
@@ -264,12 +270,13 @@ final class Engine
     private function run(string $sql, ScannedSql $scan, bool $stream = false): Result|Cursor
     {
         [$original, $originalScan, $doubles, $isPlain, $kind] = [$sql, $scan, [], false, ''];
+        $this->schema->searches = [];
         if ($this->lexical) {
             // An application sends a few statements again and again, with other values.
             $shape = $this->schema->refresh() ? Rewriter::shape($scan) : null;
             $kind = $this->schema->plain[$shape ?? ''] ?? null;
             if ($kind === null) {
-                $sql = Rewriter::rewrite($original, $scan, $this->schema, false, $doubles, $isPlain);
+                $sql = $this->rewrite($original, $scan, false, $doubles, $isPlain);
                 if ($sql !== $original) {
                     $scan = SqlScanner::scan($sql);
                 }
@@ -341,12 +348,29 @@ final class Engine
             }
             // MySQL rounds what does not fit an integer column. Few statements need it, so they pay for it.
             $this->ids->start();
-            $rounded = Rewriter::rewrite($original, $originalScan, $this->schema, true);
+            $this->schema->searches = [];
+            $rounded = $this->rewrite($original, $originalScan, true);
 
             return $this->translate($rounded, SqlScanner::scan($rounded), [], false);
         } finally {
             ColumnLimits::$forgiven = null;
         }
+    }
+
+    /**
+     * Rewrites a statement. One that writes has the rows of its full-text searches read first: SQLite may change a row
+     * before it asks for the relevance of another one.
+     *
+     * @param list<bool> $doubles See Rewriter::rewrite().
+     */
+    private function rewrite(string $sql, ScannedSql $scan, bool $roundIntegers, array &$doubles = [], bool &$isPlain = false): string
+    {
+        $rewritten = Rewriter::rewrite($sql, $scan, $this->schema, $roundIntegers, $doubles, $isPlain);
+        if ($this->schema->searches !== [] && preg_match('~^[\s(]*SELECT\b~i', $scan->skeleton) !== 1) {
+            FullText::read($this->pdo, $this->schema->searches);
+        }
+
+        return $rewritten;
     }
 
     /** Writes the rows of a table that has just been made, and may hide another one. */

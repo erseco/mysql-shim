@@ -91,6 +91,9 @@ final class Rewriter
     /** A string literal in the numbered skeleton: NUL, its index, NUL. */
     private const LITERAL = '\x00\d+\x00';
 
+    /** The statements with a full-text search that have been rewritten: see fulltext(). */
+    private static int $runs = 0;
+
     /** What trim() may take away: by default it takes the NUL of a literal too. */
     private const BLANKS = " \t\r\n";
 
@@ -375,10 +378,8 @@ final class Rewriter
     {
         $offset = 0;
         $searches = [];
-        $statement = null;
+        $run = null;
         while (preg_match('~\bMATCH\s*\(~i', $outline = self::outline($sql), $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
-            // What was found is kept for a search of this statement: a cursor of another one may be read meanwhile.
-            $statement ??= hash('xxh64', self::spelled($sql, $literals));
             $start = $match[0][1];
             $open = $start + strlen($match[0][0]);
             $offset = $open;
@@ -407,16 +408,23 @@ final class Rewriter
             if ($schema !== null) {
                 [$table, $indexed] = self::searched($sql, $outline, $start, $columns, $schema);
                 $mode .= $schema->isBinary($table, $indexed[0]) ? ' EXACT' : '';
-                $literals[] = 'SELECT `' . implode('`, `', $indexed) . '` FROM `' . str_replace('`', '``', $table) . '`';
+                $literals[] = $read = 'SELECT `' . implode('`, `', $indexed) . '` FROM `' . str_replace('`', '``', $table) . '`';
                 $corpus = "\0" . array_key_last($literals) . "\0";
             }
-            if (preg_match('~^\s*\x00(\d+)\x00\s*$~D', $query, $literal) === 1) {
+            $words = preg_match('~^\s*\x00(\d+)\x00\s*$~D', $query, $literal) === 1 ? $literals[(int) $literal[1]] : null;
+            if ($words !== null) {
                 // The servers tell a mistake in the words even when no row is searched.
-                FullText::parse($literals[(int) $literal[1]], $mode);
+                FullText::parse($words, $mode);
             }
+            // What a statement finds is its own, each time it runs: the cursor of another one may be read meanwhile.
+            $run ??= ++self::$runs;
             // The same search twice, as in a column and in the ORDER BY, is one: the table is read once for both.
-            $search = $searches[strtolower((string) preg_replace('~\s+~', '', $columns)) . $mode . self::spelled(trim($query, self::BLANKS), $literals)] ??= count($searches);
-            $replacement = 'fulltext_match(' . $query . ", '" . $mode . "', '" . $search . ' ' . $statement . "', " . $corpus . ', ' . $columns . ')';
+            $search = ($searches[strtolower((string) preg_replace('~\s+~', '', $columns)) . $mode . self::spelled(trim($query, self::BLANKS), $literals)] ??= count($searches)) . ' ' . $run;
+            if (isset($read)) {
+                // The engine reads the rows before a statement that writes: see FullText::read().
+                $schema->searches[$search] = [$mode, $read, $words];
+            }
+            $replacement = 'fulltext_match(' . $query . ", '" . $mode . "', '" . $search . "', " . $corpus . ', ' . $columns . ')';
             $names[$replacement] = substr($sql, $start, $end + 1 - $start);
             $sql = substr($sql, 0, $start) . $replacement . substr($sql, $end + 1);
             $offset = $start + strlen($replacement);

@@ -48,6 +48,8 @@ final class Schema
     private ?array $names = null;
     /** @var array<string, array<string, true>> The columns of each FULLTEXT index of a table: see isIndexed(). */
     private array $fulltext = [];
+    /** @var array<string, array{string, string, string|null}> The mode, the SELECT of the rows and the words of each search of the statement that was rewritten last: see FullText::read(). */
+    public array $searches = [];
     /** Whether has() could read them for the last statement. */
     public bool $isKnown = true;
     /** @var array<string, string> What the engine knows of the statements that it does not have to rewrite: see Rewriter::shape(). */

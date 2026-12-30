@@ -55,8 +55,10 @@ final class FullText
     /** @var array<string, array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool}> The last searches, parsed: a statement has few of them. */
     private static array $parsed = [];
 
-    /** @var \WeakMap<\PDO, array<string, array<string, mixed>>>|null What each MATCH found, by its statement and its number in it, until another statement begins. */
+    /** @var \WeakMap<\PDO, array<string, array<string, mixed>>>|null What each MATCH found, by the number that the rewriter gave it, until its statement ends. */
     private static ?\WeakMap $found = null;
+    /** @var \WeakMap<Cursor, array<string, mixed>>|null The searches of the cursors that are still read, by the number of each one. */
+    private static ?\WeakMap $kept = null;
 
     /** @var array<int, int> The rows that the search has so far, and what the operators add to their relevance: -1, 0 or 1. */
     private array $rank = [];
@@ -96,10 +98,45 @@ final class FullText
         Functions::define($pdo, 'fulltext_match', static fn (mixed ...$arguments): float => self::match($connection->get(), ...$arguments), -1);
     }
 
-    /** A statement begins: what the last one found may be out of date. */
+    /**
+     * A statement that writes is about to run: its searches rank the rows as they are now.
+     *
+     * @param array<string, array{string, string, string|null}> $searches The mode, the SELECT of the rows and the words of each one: see Rewriter::fulltext().
+     */
+    public static function read(\PDO $pdo, array $searches): void
+    {
+        self::$found ??= new \WeakMap();
+        foreach ($searches as $site => [$mode, $corpus, $query]) {
+            $rows = $pdo->query($corpus, \PDO::FETCH_NUM);
+            // Words that are not a literal are known at the first row: the rows wait for them as they are.
+            $found = $query === null ? ['rows' => $rows->fetchAll()] : self::search($rows, self::parse($query, $mode)) + ['query' => $query];
+            self::$found[$pdo] = [$site => $found] + (self::$found[$pdo] ?? []);
+        }
+    }
+
+    /**
+     * A cursor is read while other statements run: what its searches find lives as long as it.
+     *
+     * @param array<string, mixed> $searches
+     */
+    public static function keep(Cursor $cursor, array $searches): void
+    {
+        if ($searches !== []) {
+            self::$kept ??= new \WeakMap();
+            self::$kept[$cursor] = $searches;
+        }
+    }
+
+    /** A statement ends: what its searches found is not kept, but for the cursors that are still read. */
     public static function forget(\PDO $pdo): void
     {
-        unset(self::$found[$pdo]);
+        if (isset(self::$found[$pdo])) {
+            $kept = [];
+            foreach (self::$kept ?? [] as $searches) {
+                $kept += $searches;
+            }
+            self::$found[$pdo] = array_intersect_key(self::$found[$pdo], $kept);
+        }
     }
 
     /**
@@ -117,9 +154,9 @@ final class FullText
         }
         self::$found ??= new \WeakMap();
         $query = (string) $query;
-        $found = self::$found[$pdo][$site] ?? null;
-        if ($found === null) {
-            $found = self::search($pdo, (string) $corpus, self::parse($query, (string) $mode)) + ['query' => $query];
+        $found = self::$found[$pdo][$site] ?? [];
+        if (!isset($found['query'])) {
+            $found = self::search($found['rows'] ?? $pdo->query((string) $corpus, \PDO::FETCH_NUM), self::parse($query, (string) $mode)) + ['query' => $query];
             self::$found[$pdo] = [$site => $found] + (self::$found[$pdo] ?? []);
         } elseif ($found['query'] !== $query) {
             // One search for each row would read the table each time. The servers do not take it either.
@@ -133,14 +170,15 @@ final class FullText
     /**
      * Reads the rows once and ranks them all.
      *
+     * @param iterable<list<mixed>> $table
      * @param array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool} $parsed
      *
      * @return array<string, mixed>
      */
-    private static function search(\PDO $pdo, string $corpus, array $parsed): array
+    private static function search(iterable $table, array $parsed): array
     {
         $rows = $hashes = [];
-        foreach ($pdo->query($corpus, \PDO::FETCH_NUM) as $row) {
+        foreach ($table as $row) {
             $text = implode("\0", $row);
             foreach (self::patterns($parsed, $text) as $pattern => $times) {
                 $rows[$pattern][count($hashes)] = $times;

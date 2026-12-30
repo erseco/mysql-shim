@@ -831,6 +831,112 @@ final class FullTextTest extends TestCase
         }
     }
 
+    public function testAStatementThatWritesRanksTheRowsAsTheyWereWhenItBegan(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR, 'passthrough' => $passthrough]);
+            $table = static function (string $name, string ...$bodies) use ($engine): void {
+                $engine->query('CREATE TABLE ' . $name . ' (id INT PRIMARY KEY, body TEXT, n INT, FULLTEXT KEY ft (body))');
+                foreach ($bodies as $i => $body) {
+                    $engine->query(ParameterBinder::bind('INSERT INTO ' . $name . ' VALUES (?, ?, 0)', [$i + 1, $body]));
+                }
+            };
+            $rows = static fn (string $name): array => $engine->query('SELECT id, body, n FROM ' . $name . ' ORDER BY id')->rows;
+            // SQLite deletes two rows before it asks for the relevance of the third: 0.049 with them, 0.228 without.
+            $table('d1', 'apple', 'apple', 'apple', 'pear', 'pear');
+            self::assertSame(2, $engine->query("DELETE FROM d1 WHERE id <= 2 OR MATCH (body) AGAINST ('apple') > 0.1")->affectedRows);
+            self::assertSame([[3, 'apple', 0], [4, 'pear', 0], [5, 'pear', 0]], $rows('d1'));
+            // And 0.489 with them, 0.228 without.
+            $table('d2', 'pear', 'pear', 'apple', 'pear', 'pear');
+            self::assertSame(3, $engine->query("DELETE FROM d2 WHERE id <= 2 OR MATCH (body) AGAINST ('apple') > 0.3")->affectedRows);
+            self::assertSame([[4, 'pear', 0], [5, 'pear', 0]], $rows('d2'));
+            $table('d3', 'apple', 'apple', 'apple', 'pear', 'pear');
+            self::assertSame(2, $engine->query("UPDATE d3 SET body = 'pear' WHERE id <= 2 OR MATCH (body) AGAINST ('apple') > 0.1")->affectedRows);
+            self::assertSame([[1, 'pear', 0], [2, 'pear', 0], [3, 'apple', 0], [4, 'pear', 0], [5, 'pear', 0]], $rows('d3'));
+            // Words that are not a literal are known at the first row that asks: the rows wait for them as they were.
+            $engine->query("SET @q = 'apple'");
+            $table('d4', 'apple', 'apple', 'apple', 'pear', 'pear');
+            self::assertSame(2, $engine->query('DELETE FROM d4 WHERE id <= 2 OR MATCH (body) AGAINST (@q) > 0.1')->affectedRows);
+            $table('d5', 'apple', 'apple', 'apple', 'pear', 'pear');
+            self::assertSame(2, $engine->query("DELETE FROM d5 WHERE id <= 2 OR MATCH (body) AGAINST (CONCAT('app', 'le')) > 0.1")->affectedRows);
+            self::assertSame([$rows('d1'), $rows('d1')], [$rows('d4'), $rows('d5')]);
+            // A statement that runs again, to round a number for a column of integers, reads the rows again.
+            $table('d6', 'apple', 'apple', 'apple', 'pear', 'pear');
+            self::assertSame(2, $engine->query("UPDATE d6 SET body = 'pear', n = 7.5 WHERE id <= 2 OR MATCH (body) AGAINST ('apple') > 0.1")->affectedRows);
+            self::assertSame([[1, 'pear', 8], [2, 'pear', 8], [3, 'apple', 0], [4, 'pear', 0], [5, 'pear', 0]], $rows('d6'));
+            self::assertSame(2, $engine->query("UPDATE d6 SET n = MATCH (body) AGAINST ('apple') * 100 WHERE id = 1 OR MATCH (body) AGAINST ('apple')")->affectedRows);
+            self::assertSame([[1, 'pear', 0], [2, 'pear', 8], [3, 'apple', 49], [4, 'pear', 0], [5, 'pear', 0]], $rows('d6'));
+            // The words with a quote and a backslash are the ones that the function gets.
+            $table('d7', 'it\'s "an" apple', 'apple', 'apple', 'pear', 'pear');
+            self::assertSame(2, $engine->query("DELETE FROM d7 WHERE id <= 2 OR MATCH (body) AGAINST ('it\'\'s \\\\ \"apple\"') > 0.1")->affectedRows);
+            // The rows that a statement adds to the table that it searches do not count for it.
+            self::assertSame(1, $engine->query("REPLACE INTO d7 SELECT id + 10, body, n FROM d7 WHERE id = 4 OR MATCH (body) AGAINST ('apple') > 0.3")->affectedRows);
+            self::assertSame(1, $engine->query("INSERT INTO d7 SELECT id + 20, body, n FROM d7 WHERE id = 4 OR MATCH (body) AGAINST ('pear') > 0.05")->affectedRows);
+            self::assertSame([3, 4, 5, 14, 24], array_column($rows('d7'), 0));
+        }
+    }
+
+    public function testWhatACursorFindsLivesAsLongAsItIsRead(): void
+    {
+        $found = new \ReflectionProperty(FullText::class, 'found');
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine($passthrough);
+            for ($i = 1; $i <= 40; ++$i) {
+                $engine->query(ParameterBinder::bind('INSERT INTO ft VALUES (?, ?, ?)', [$i, $i % 2 === 1 ? 'apple' : 'pear', 'w' . $i]));
+            }
+            $kept = static fn (): int => count($found->getValue()[$engine->pdo()] ?? []);
+            $sql = "SELECT id, MATCH (title, body) AGAINST ('apple') FROM ft WHERE MATCH (title, body) AGAINST ('apple')";
+            $half = $engine->query($sql)->rows[0][1];
+            self::assertSame(0.0906190574169159, $half);
+            // A statement that has given all its rows keeps nothing.
+            self::assertSame(0, $kept());
+
+            // Other statements run for each row that is fetched, and one of them changes what the word is worth.
+            $relevances = [];
+            $cursor = $engine->cursor($sql);
+            for ($pear = 2; ($row = $cursor->fetch()) !== false; $pear += 2) {
+                $relevances[$row[0]] = $row[1];
+                self::assertSame(1, $engine->query('DELETE FROM ft WHERE id = ' . $pear)->affectedRows);
+                self::assertSame([[1]], $engine->query('SELECT 1')->rows);
+                // The search is twice in the statement, and is one.
+                self::assertSame(1, $kept());
+            }
+            // Had the table been read again for a row, the word would be worth less in it.
+            self::assertSame(array_fill_keys(range(1, 39, 2), $half), $relevances);
+            unset($cursor);
+            self::assertSame([[20]], $engine->query('SELECT COUNT(*) FROM ft')->rows);
+            self::assertSame(0, $kept());
+
+            // The same statement again, while its cursor is read: each one ranks the rows as they were for it.
+            $engine->query("INSERT INTO ft VALUES (2, 'pear', 'w2'), (4, 'pear', 'w4')");
+            $before = 0.0017133543733507395;
+            $cursor = $engine->cursor($sql);
+            self::assertSame([1, $before], $cursor->fetch());
+            $engine->query('DELETE FROM ft WHERE id = 2');
+            $after = 0.00044898639316670597;
+            self::assertSame(array_fill(0, 20, $after), array_column($engine->query($sql)->rows, 1));
+            $other = $engine->cursor($sql);
+            self::assertSame([1, $after], $other->fetch());
+            self::assertSame(2, $kept());
+            // A statement with other words is the last one before the first cursor goes on.
+            self::assertSame([[4]], $engine->query("SELECT id FROM ft WHERE MATCH (title, body) AGAINST ('pear')")->rows);
+            self::assertSame([3, $before], $cursor->fetch());
+            self::assertSame([3, $after], $other->fetch());
+            $cursor->close();
+            unset($cursor);
+            $engine->query('SELECT 1');
+            self::assertSame(1, $kept());
+            self::assertSame([5, $after], $other->fetch());
+            unset($other);
+            $engine->query('SELECT 1');
+            self::assertSame(0, $kept());
+            // The cursor of a statement without a search keeps nothing of the last one.
+            $plain = $engine->cursor('SELECT id FROM ft');
+            self::assertSame(0, $kept());
+            unset($plain);
+        }
+    }
+
     public function testWhatASearchCannotDoIsRefused(): void
     {
         foreach ([true, false] as $passthrough) {

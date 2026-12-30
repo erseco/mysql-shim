@@ -158,8 +158,8 @@ final class RewriterTest extends TestCase
             "UPDATE t SET a = 1 WHERE COALESCE(b, 0) = '5'",
             "UPDATE t SET a = 1 WHERE COALESCE(b, 0) IN ('5', 5)",
         ];
-        // Without the tables there is no index to read: the search has its number and its statement, and no rows.
-        $search = static fn (string $sql, int $number = 0): string => "'" . $number . ' ' . hash('xxh64', $sql) . "', NULL";
+        // Without the tables there is no index to read: the search has its number and the one of this run, and no rows.
+        $search = static fn (string $sql, int $number = 0): string => "'" . $number . " #', NULL";
         $sql = "SELECT id FROM f WHERE MATCH (f.title, f.text) AGAINST ('whales') > 0 ORDER BY MATCH(F.Title,  f.text) AGAINST ( 'whales' IN NATURAL LANGUAGE MODE) DESC";
         yield 'full-text search, twice the same one' => [
             $sql,
@@ -369,7 +369,8 @@ final class RewriterTest extends TestCase
     #[DataProvider('rewriteProvider')]
     public function testRewrites(string $sql, ?string $expected): void
     {
-        $rewritten = Rewriter::rewrite($sql, SqlScanner::scan($sql));
+        // Each time a statement with a full-text search is rewritten, it gets another number.
+        $rewritten = (string) preg_replace("~'(\\d+) \\d+', NULL~", "'$1 #', NULL", Rewriter::rewrite($sql, SqlScanner::scan($sql)));
         if ($expected === null) {
             // The two copies of the expression hold different literals; they must not be mixed up.
             self::assertSame(
