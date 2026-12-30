@@ -27,6 +27,7 @@ final class CallsTest extends TestCase
         yield 'elt' => ['ELT', ['a', "'x'", 'b'], "CASE CAST(a AS INTEGER) WHEN 1 THEN 'x' WHEN 2 THEN b END"];
         yield 'part of a date' => ['DAYOFYEAR', ['a'], "CAST(STRFTIME('%j', a) AS INTEGER)"];
         yield 'unix time now' => ['UNIX_TIMESTAMP', [], "CAST(STRFTIME('%s', 'now') AS INTEGER)"];
+        yield 'unix time in a format' => ['FROM_UNIXTIME', ['a', "'%Y-%m'"], "STRFTIME('%Y-%m', DATETIME(a + 0, 'unixepoch'))"];
         yield 'date format that SQLite has' => ['DATE_FORMAT', ['a', "'%Y-%m-%d %H:%i:%s %%'"], "STRFTIME('%Y-%m-%d %H:%M:%S %%', a)"];
         yield 'date format that SQLite lacks' => ['DATE_FORMAT', ['a', "'%d %b'"], "mysql_date_format(CAST(a AS TEXT), CAST('%d %b' AS TEXT))"];
         yield 'date format with a quote' => ['DATE_FORMAT', ['a', "'%Y''%m'"], "mysql_date_format(CAST(a AS TEXT), CAST('%Y''%m' AS TEXT))"];
@@ -38,6 +39,11 @@ final class CallsTest extends TestCase
         yield 'a last insert id that is given' => ['LAST_INSERT_ID', ['a'], 'CAST(mysql_give_insert_id(a) AS INTEGER)'];
         yield 'any value' => ['ANY_VALUE', ['a + 1'], '(a + 1)'];
         yield 'length in bytes' => ['LENGTH', ['a'], 'LENGTH(CAST(a AS BLOB))'];
+        yield 'a geometry is bytes' => ['ST_GEOMFROMTEXT', ['a', 'b'], 'CAST(ST_GEOMFROMTEXT(a, b) AS BLOB)'];
+        yield 'the ring of a polygon is bytes' => ['ST_EXTERIORRING', ['a'], 'CAST(ST_EXTERIORRING(a) AS BLOB)'];
+        yield 'a buffer, whose radius is not an integer for PHP' => ['ST_BUFFER', ['a', 'b + 1'], "CAST(ST_BUFFER(a, CASE TYPEOF(b + 1) WHEN 'integer' THEN (b + 1) * 1.0 ELSE b + 1 END) AS BLOB)"];
+        yield 'another reference system, whose number is not an integer for PHP' => ['ST_SRID', ['a', 'b'], "CAST(ST_SRID(a, CASE TYPEOF(b) WHEN 'integer' THEN (b) * 1.0 ELSE b END) AS BLOB)"];
+        yield 'the reference system is a number' => ['ST_SRID', ['a'], 'CAST(ST_SRID(a) AS INTEGER)'];
     }
 
     /** @param list<string|null> $arguments */
@@ -62,7 +68,8 @@ final class CallsTest extends TestCase
         foreach (['MD5' => 0, 'SHA2' => 1, 'LPAD' => 2, 'WEEK' => 3, 'LOCATE' => 1, 'GREATEST' => 1, 'LEAST' => 1, 'FIELD' => 1, 'ELT' => 1, 'STRCMP' => 1,
             'TRUNCATE' => 1, 'FROM_UNIXTIME' => 3, 'UNIX_TIMESTAMP' => 2, 'DATEDIFF' => 1, 'TIMESTAMPDIFF' => 2, 'LAST_DAY' => 0, 'DATE_FORMAT' => 1,
             'WEEKOFYEAR' => 0, 'QUARTER' => 0, 'DAYOFWEEK' => 0, 'WEEKDAY' => 0, 'INSTR' => 1, 'ISNULL' => 0, 'LCASE' => 0, 'UCASE' => 0, 'LENGTH' => 0,
-            'SPACE' => 0, 'UUID' => 1, 'ANY_VALUE' => 2, 'SOUNDEX' => 2, 'FORMAT' => 3, 'JSON_UNQUOTE' => 2, 'LAST_INSERT_ID' => 2, 'YEAR' => 0, 'SUBSTRING_INDEX' => 4, 'CRC32' => 2, 'ADDDATE' => 1, 'SUBDATE' => 3] as $name => $count) {
+            'SPACE' => 0, 'UUID' => 1, 'ANY_VALUE' => 2, 'SOUNDEX' => 2, 'FORMAT' => 3, 'JSON_UNQUOTE' => 2, 'LAST_INSERT_ID' => 2, 'YEAR' => 0, 'SUBSTRING_INDEX' => 4, 'CRC32' => 2, 'ADDDATE' => 1, 'SUBDATE' => 3,
+            'ST_SRID' => 3, 'ST_BUFFER' => 3, 'ST_INTERSECTS' => 2, 'ST_NUMPOINTS' => 1, 'ST_ASTEXT' => 1] as $name => $count) {
             yield $name . ' with ' . $count . ' arguments' => [$name, array_fill(0, $count, 'a')];
         }
     }

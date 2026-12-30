@@ -800,6 +800,11 @@ final class ExpressionsTest extends TestCase
             "SELECT 1 FROM b WHERE raw LIKE 'a%' AND b.raw NOT LIKE name AND name LIKE raw AND raw REGEXP 'a' AND raw = name",
             "SELECT 1 FROM b WHERE CAST(raw AS CHAR) LIKE BINARY 'a%' AND CAST(b.raw AS CHAR) NOT LIKE BINARY name AND name LIKE BINARY raw AND raw REGEXP BINARY 'a' AND CAST(raw AS CHAR) COLLATE `BINARY` = name",
         ];
+        yield 'the bytes of a geometry, and what is not' => [
+            'SELECT 1 FROM b WHERE ST_BUFFER(raw, 1) = name AND ST_EXTERIORRING(raw) = name AND ST_SRID(raw, 0) = name AND ST_SRID(raw) = name AND ST_SRID(raw, 0, 1) = name AND X_ST_ASWKB(raw) = name AND ST_ASWKBS(raw) = name',
+            // A text is never equal to bytes for SQLite. The last two are no functions of the library: only their argument is bytes.
+            'SELECT 1 FROM b WHERE CAST(ST_BUFFER(raw, 1) AS CHAR) = name AND CAST(ST_EXTERIORRING(raw) AS CHAR) = name AND CAST(ST_SRID(raw, 0) AS CHAR) = name AND ST_SRID(raw) = name AND ST_SRID(raw, 0, 1) = name AND X_ST_ASWKB(raw) COLLATE `BINARY` = name AND ST_ASWKBS(raw) COLLATE `BINARY` = name',
+        ];
         yield 'binary column by another name' => [
             "SELECT CONCAT(bin, '') k, CONCAT(t, '') l FROM c HAVING k = 'a' AND l = 'a'",
             "SELECT CONCAT(bin, '') k, CONCAT(t, '') l FROM c HAVING k = 'a' AND l COLLATE NOCASE = 'a'",
