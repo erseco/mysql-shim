@@ -66,3 +66,8 @@ a column may be. Only what MariaDB and MySQL answer alike counts, so it needs bo
 docker run --rm -d --name shim-reference-mysql -e MYSQL_ROOT_PASSWORD=x -p 127.0.0.1:33998:3306 mysql:8.4
 php tests/reference/record-dates.php 'mysql:host=127.0.0.1;port=33999' 'mysql:host=127.0.0.1;port=33998' root x
 ```
+
+`tests/differential/` holds statements that Moodle, Omeka S and FacturaScripts send, with what MySQL 8.4 and
+MariaDB 11.8 answer to each one, and the list of the ones that the library answers in another way. A change
+that fixes one of them takes it out of that list, and one that adds a difference has to write it there.
+[How to add a scenario and record it](tests/differential/README.md).

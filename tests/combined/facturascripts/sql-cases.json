@@ -1,0 +1,110 @@
+[
+ {
+  "id": "current-date-keyword",
+  "found_in": "fsRepublicaDominicana 1.4, on install: the plugin fills rd_impuestosadicionales",
+  "statements": [
+   "DROP TABLE IF EXISTS bridge_case_cd",
+   "CREATE TABLE bridge_case_cd (id INT AUTO_INCREMENT PRIMARY KEY, flag BOOLEAN, who VARCHAR(10), d DATE)",
+   "SELECT CURRENT_DATE = CURDATE()",
+   "INSERT INTO bridge_case_cd (who, d) VALUES ('one', CURRENT_DATE)",
+   "INSERT INTO bridge_case_cd (flag, who, d) VALUES (false, 'flag', CURRENT_DATE)",
+   "INSERT INTO bridge_case_cd (flag, who, d) VALUES (false, 'semi', CURRENT_DATE);",
+   "INSERT INTO bridge_case_cd (who, d) VALUES ('two-a', CURRENT_DATE), ('two-b', CURRENT_DATE)",
+   "INSERT INTO bridge_case_cd (who, d) VALUES ('call', CURRENT_DATE())",
+   "INSERT INTO bridge_case_cd (who, d) VALUES ('curdate', CURDATE())",
+   "SELECT who, d = CURDATE() FROM bridge_case_cd ORDER BY id",
+   "SELECT CURRENT_TIME IS NOT NULL, CURRENT_TIMESTAMP IS NOT NULL, CURRENT_USER IS NOT NULL",
+   "SELECT CURRENT_DATE IS NOT NULL",
+   "SELECT CURRENT_TIME IS NOT NULL",
+   "SELECT CURRENT_TIMESTAMP IS NOT NULL",
+   "SELECT CURRENT_USER IS NOT NULL",
+   "SELECT LOCALTIME IS NOT NULL",
+   "SELECT LOCALTIMESTAMP IS NOT NULL",
+   "SELECT UTC_DATE IS NOT NULL",
+   "SELECT UTC_TIME IS NOT NULL",
+   "SELECT UTC_TIMESTAMP IS NOT NULL",
+   "SELECT CURRENT_DATE IS NOT NULL, CURDATE() IS NOT NULL",
+   "SELECT CURRENT_TIME IS NOT NULL, CURDATE() IS NOT NULL",
+   "SELECT CURRENT_TIMESTAMP IS NOT NULL, CURDATE() IS NOT NULL",
+   "SELECT CURRENT_USER IS NOT NULL, CURDATE() IS NOT NULL",
+   "SELECT LOCALTIME IS NOT NULL, CURDATE() IS NOT NULL",
+   "SELECT LOCALTIMESTAMP IS NOT NULL, CURDATE() IS NOT NULL",
+   "SELECT UTC_DATE IS NOT NULL, CURDATE() IS NOT NULL",
+   "SELECT UTC_TIME IS NOT NULL, CURDATE() IS NOT NULL",
+   "SELECT UTC_TIMESTAMP IS NOT NULL, CURDATE() IS NOT NULL"
+  ]
+ },
+ {
+  "id": "unknown-column-errors",
+  "found_in": "Verifactu 1.52, on install: two of its migrations name columns that a new table does not have",
+  "statements": [
+   "DROP TABLE IF EXISTS bridge_case_uc",
+   "CREATE TABLE bridge_case_uc (id INT AUTO_INCREMENT PRIMARY KEY, who VARCHAR(40), start_date DATE)",
+   "SELECT missing FROM bridge_case_uc",
+   "UPDATE bridge_case_uc SET who = SUBSTRING(who, LOCATE('MyFiles', missing)) WHERE who LIKE '%MyFiles%'",
+   "SELECT * FROM `bridge_case_uc` WHERE `missing_a` IS NOT NULL AND `missing_b` IS NOT NULL AND `start_date` IS NULL",
+   "ALTER TABLE bridge_case_uc DROP COLUMN missing"
+  ]
+ },
+ {
+  "id": "row-count",
+  "found_in": "the probe of the core flows; FacturaScripts 2026.85 does not call it",
+  "statements": [
+   "DROP TABLE IF EXISTS bridge_case_rc",
+   "CREATE TABLE bridge_case_rc (id INT AUTO_INCREMENT PRIMARY KEY, v VARCHAR(10))",
+   "INSERT INTO bridge_case_rc (v) VALUES ('a'), ('b')",
+   "SELECT ROW_COUNT()",
+   "UPDATE bridge_case_rc SET v = 'c' WHERE id = 1",
+   "SELECT ROW_COUNT()"
+  ]
+ },
+ {
+  "id": "upsert-affected-rows",
+  "found_in": "core 2026.85, CSVImport::importFileSQL($table, $file, true): the statement it writes, on a table with a unique key",
+  "statements": [
+   "DROP TABLE IF EXISTS bridge_case_up",
+   "CREATE TABLE bridge_case_up (id INT AUTO_INCREMENT PRIMARY KEY, ref VARCHAR(20) NOT NULL UNIQUE, price DECIMAL(10,2), name VARCHAR(30))",
+   "INSERT INTO bridge_case_up (`name`,`price`,`ref`) VALUES ('x','1.5','A'),('y','2.75','B'),('z','0.25','C') ON DUPLICATE KEY UPDATE name = VALUES(name), price = VALUES(price), ref = VALUES(ref)",
+   "SELECT LAST_INSERT_ID()",
+   "INSERT INTO bridge_case_up (`name`,`price`,`ref`) VALUES ('x','1.5','A'),('y','2.75','B'),('z','0.25','C') ON DUPLICATE KEY UPDATE name = VALUES(name), price = VALUES(price), ref = VALUES(ref)",
+   "SELECT LAST_INSERT_ID()",
+   "INSERT INTO bridge_case_up (`name`,`price`,`ref`) VALUES ('x','1.5','A'),('y','9.99','B'),('z','0.25','C') ON DUPLICATE KEY UPDATE name = VALUES(name), price = VALUES(price), ref = VALUES(ref)",
+   "SELECT LAST_INSERT_ID()",
+   "INSERT INTO bridge_case_up (name, price, ref) VALUES ('n', 1, 'D')",
+   "SELECT id, ref, price FROM bridge_case_up ORDER BY id"
+  ]
+ },
+ {
+  "id": "multi-query-counters",
+  "found_in": "core 2026.85, DataBase::exec() -> MysqlEngine::exec(): mysqli::multi_query(); the core does not read the counters after it",
+  "statements": [
+   "DROP TABLE IF EXISTS bridge_case_mq",
+   "CREATE TABLE bridge_case_mq (id INT AUTO_INCREMENT PRIMARY KEY, v VARCHAR(10))",
+   {
+    "multi": "INSERT INTO bridge_case_mq (v) VALUES ('a'), ('b');"
+   },
+   "SELECT COUNT(*) FROM bridge_case_mq"
+  ]
+ },
+ {
+  "id": "multi-statement-error",
+  "found_in": "fsRepublicaDominicana 1.4: the core creates the table of a model and runs the model's install() statement in one DataBase::exec() (ModelClass.php:149); that plugin's install() is an INSERT of 22 rows with CURRENT_DATE, the table stays empty and nothing is logged",
+  "statements": [
+   "DROP TABLE IF EXISTS bridge_case_me",
+   "DROP TABLE IF EXISTS bridge_case_me2",
+   "CREATE TABLE bridge_case_me (id INT AUTO_INCREMENT PRIMARY KEY, v VARCHAR(10), d DATE)",
+   {
+    "multi": "INSERT INTO bridge_case_me (v) VALUES ('a'); INSERT INTO bridge_case_me (missing) VALUES ('b'); INSERT INTO bridge_case_me (v) VALUES ('c');"
+   },
+   "SELECT v FROM bridge_case_me ORDER BY id",
+   {
+    "multi": "CREATE TABLE bridge_case_me2 (id INT AUTO_INCREMENT PRIMARY KEY, v VARCHAR(10), d DATE); INSERT INTO bridge_case_me2 (v, d) VALUES ('x', CURRENT_DATE), ('y', CURRENT_DATE);"
+   },
+   "SELECT COUNT(*) FROM bridge_case_me2",
+   {
+    "multi": "INSERT INTO bridge_case_me (missing) VALUES ('first');"
+   },
+   "SELECT v FROM bridge_case_me ORDER BY id"
+  ]
+ }
+]

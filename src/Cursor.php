@@ -7,10 +7,15 @@ namespace MysqlSqliteBridge;
 /** One SQLite statement, consumed once without retaining earlier rows. */
 final class Cursor implements \IteratorAggregate
 {
+    /** Runs when no row will be read: at the end, or when the cursor is closed or gone. */
+    public ?\Closure $atEnd = null;
+
     public function __construct(
         private ?\PDOStatement $statement,
         public readonly array $columns,
         public readonly array $computed,
+        /** @var array<int, int> See Result::withDecimals(). */
+        private readonly array $decimals = [],
     ) {}
 
     public function fetch(): array|false
@@ -25,7 +30,7 @@ final class Cursor implements \IteratorAggregate
             throw $error instanceof \PDOException ? QueryException::from($error) : $error;
         }
         if ($row !== false) {
-            return $row;
+            return $this->decimals === [] ? $row : Result::withDecimals($row, $this->decimals);
         }
         // Before PHP 8.5 a failed SQLite step can look like the end of the result.
         $error = $this->statement->errorInfo();
@@ -42,6 +47,10 @@ final class Cursor implements \IteratorAggregate
         $statement = $this->statement;
         $this->statement = null;
         $statement?->closeCursor();
+        [$atEnd, $this->atEnd] = [$this->atEnd, null];
+        if ($atEnd !== null) {
+            $atEnd();
+        }
     }
 
     public function getIterator(): \Traversable

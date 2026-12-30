@@ -43,6 +43,9 @@ final class CannedAnswers
         '(?:WARNINGS|ERRORS)' => ['Level', 'Code', 'Message'],
     ];
 
+    /** What FullText does, for an application that leaves out of a search what the index does not have, as Moodle. */
+    private const SEARCH = ['innodb_ft_min_token_size' => 3, 'innodb_ft_max_token_size' => 84, 'innodb_ft_enable_stopword' => 1];
+
     /** @var array<string, string> */
     private array $variables = [];
 
@@ -75,11 +78,9 @@ final class CannedAnswers
             preg_match('~^\s*SHOW\s+(?:(?:SESSION|GLOBAL)\s+)?VARIABLES\s+LIKE\s*\?\s*;?\s*$~i', $skeleton) === 1
         ) {
             $name = strtolower(str_replace('\\', '', $scan->literals[0]));
-            if (isset($this->variables[$name])) {
-                return Result::rows(['Variable_name', 'Value'], [[$name, $this->variables[$name]]]);
-            }
+            $value = $this->variables[$name] ?? self::SEARCH[$name] ?? null;
 
-            return null;
+            return $value === null ? null : Result::rows(['Variable_name', 'Value'], [[$name, $value === 1 ? 'ON' : (string) $value]]);
         }
 
         foreach (self::EMPTY_LISTS as $what => $columns) {
@@ -89,11 +90,12 @@ final class CannedAnswers
         }
 
         $variable = '~^\s*SELECT\s+(@@(?:(?:SESSION|GLOBAL)\.)?([A-Za-z0-9_]+))(?:\s+(?:AS\s+)?`?([A-Za-z0-9_]+)`?)?\s*;?\s*$~i';
-        if (preg_match($variable, $skeleton, $match) === 1 && isset($this->variables[strtolower($match[2])])) {
-            return Result::rows([$match[3] ?? $match[1]], [[$this->variables[strtolower($match[2])]]]);
+        if (preg_match($variable, $skeleton, $match) !== 1) {
+            return null;
         }
+        $value = $this->variables[strtolower($match[2])] ?? self::SEARCH[strtolower($match[2])] ?? null;
 
-        return null;
+        return $value === null ? null : Result::rows([$match[3] ?? $match[1]], [[$value]]);
     }
 
     /**

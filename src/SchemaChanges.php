@@ -32,6 +32,9 @@ final class SchemaChanges
     /** The translator fails at this one. */
     private const RENAME_COLUMN = '~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')\s+RENAME\s+COLUMN\s+(`(?:[^`]|``)+`|[A-Za-z0-9_$]+)\s+TO\s+(`(?:[^`]|``)+`|[A-Za-z0-9_$]+)\s*;?\s*$~i';
 
+    /** An ALTER TABLE that may give a column another type, to which the translator copies the rows as they are. */
+    private const RESIZES = '~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')\s.*\b(?:MODIFY|CHANGE)\b~is';
+
     /** A foreign key in the output of SHOW CREATE TABLE, with the comma that precedes its line. */
     private const FOREIGN_KEY = '~,\s*\n\s*(CONSTRAINT `((?:[^`]|``)+)` FOREIGN KEY [^\n]*?)(?=,?\n)~';
 
@@ -66,6 +69,31 @@ final class SchemaChanges
      */
     public function run(\WP_MySQL_On_SQLite $translator, string $verb, string $sql, string $skeleton): Result
     {
+        return Collations::writing($this->collationsBefore($translator, $verb, $skeleton), fn (): Result => $this->runWithForeignKeysOff($translator, $verb, $sql, $skeleton));
+    }
+
+    /**
+     * Whether a table that ALTER TABLE writes again has the collations of MySQL: see Collations::mysql(). The
+     * translator first changes what it knows of the columns, so what they were has to be asked before. Null for
+     * any other statement, and for a connection without the option, which never needs to ask.
+     */
+    private function collationsBefore(\WP_MySQL_On_SQLite $translator, string $verb, string $skeleton): ?bool
+    {
+        if ($verb !== 'ALTER' || !Collations::mysql($this->pdo, false) || preg_match('~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')~i', $skeleton, $match) !== 1) {
+            return null;
+        }
+        $table = self::name($match[1]);
+
+        // The collation is the third column, after the name and the type.
+        return Collations::mysql($this->pdo, $this->exists($table, true), $table, static fn (): array => array_column(
+            $translator->query('SHOW FULL COLUMNS FROM ' . self::quote($table))->fetchAll(\PDO::FETCH_NUM),
+            2,
+            0,
+        ));
+    }
+
+    private function runWithForeignKeysOff(\WP_MySQL_On_SQLite $translator, string $verb, string $sql, string $skeleton): Result
+    {
         if (!self::commits($skeleton) || !$this->foreignKeysAreOn()) {
             return $this->change($translator, $verb, $sql, $skeleton);
         }
@@ -89,12 +117,13 @@ final class SchemaChanges
         if (preg_match(self::RENAME, $skeleton, $match) === 1) {
             preg_match_all('~(' . self::NAME . ')\s+TO\s+(' . self::NAME . ')~i', $match[1], $pairs, PREG_SET_ORDER);
 
-            return $this->renameTables($translator, $pairs);
+            // A table with another name has the rows that it had, also the ones of an earlier version.
+            return $this->unchecked(fn (): Result => $this->renameTables($translator, $pairs));
         }
         if (preg_match(self::ALTER_RENAME, $skeleton, $match) === 1) {
-            return $this->exists(self::name($match[1]), true)
+            return $this->unchecked(fn (): Result => $this->exists(self::name($match[1]), true)
                 ? $this->renameTemporaryTable($translator, self::name($match[1]), self::name($match[2]))
-                : $this->renameTables($translator, [$match]);
+                : $this->renameTables($translator, [$match]));
         }
         if (preg_match(self::RENAME_COLUMN, $skeleton, $match) === 1) {
             return $this->renameColumn($translator, $match[1], self::name($match[2]), self::name($match[3]));
@@ -113,9 +142,109 @@ final class SchemaChanges
                 return $result;
             }
         }
+        if (preg_match(self::RESIZES, $skeleton, $match) === 1) {
+            self::atomically($translator, fn () => $this->resize($translator, $sql, self::name($match[1])));
+
+            return Result::done();
+        }
+        // MySQL does not look at the CHECK constraints when it checks a table.
+        return $verb === 'CHECK' ? $this->unchecked(static fn (): Result => self::answer($translator, $sql)) : $this->rebuild($translator, $sql);
+    }
+
+    private static function answer(\WP_MySQL_On_SQLite $translator, string $sql): Result
+    {
         $statement = $translator->query($sql);
 
         return $statement->columnCount() > 0 ? Result::read($statement) : Result::done();
+    }
+
+    /**
+     * Asks the translator for a change, which may make a table again. SQLite looks at the rows that it copies,
+     * as MySQL does with the CHECK constraints of the application. When one of them has a text that is longer
+     * than its column, of an earlier version or one that the change itself is about to cut, they are copied
+     * once more as they are: ColumnLimits::fit() looks at the columns that the change made smaller.
+     */
+    private function rebuild(\WP_MySQL_On_SQLite $translator, string $sql): Result
+    {
+        try {
+            $result = self::answer($translator, $sql);
+            // The translator tells the error of an OPTIMIZE TABLE or a REPAIR TABLE in a row of its answer.
+            if (array_filter(array_column($result->rows, 3), static fn (mixed $text): bool => ColumnLimits::refused((string) $text) !== null) === []) {
+                return $result;
+            }
+        } catch (\PDOException $e) {
+            if (ColumnLimits::refused($e->getMessage()) === null) {
+                throw $e;
+            }
+        }
+
+        return $this->unchecked(static fn (): Result => self::answer($translator, $sql));
+    }
+
+    /**
+     * Does something while SQLite does not look at the CHECK constraints, and leaves that as it was.
+     *
+     * @template T
+     *
+     * @param \Closure(): T $work
+     *
+     * @return T
+     */
+    private function unchecked(\Closure $work): mixed
+    {
+        $was = (int) $this->pdo->query('PRAGMA ignore_check_constraints')->fetchColumn();
+        $this->pdo->exec('PRAGMA ignore_check_constraints = ON');
+        try {
+            return $work();
+        } finally {
+            $this->pdo->exec('PRAGMA ignore_check_constraints = ' . $was);
+        }
+    }
+
+    /**
+     * Runs an ALTER TABLE and sees that the rows fit the columns that it made smaller: the translator copies
+     * them as they are. When they do not, the caller undoes it.
+     */
+    private function resize(\WP_MySQL_On_SQLite $translator, string $sql, string $table): void
+    {
+        $temporary = $this->exists($table, true);
+        $before = array_change_key_case(ColumnLimits::of($this->pdo, $temporary, $table));
+        $this->rebuild($translator, $sql);
+        $smaller = ColumnLimits::smaller($before, ColumnLimits::of($this->pdo, $temporary, $table), self::renamed($translator, $sql));
+        $strict = $translator->is_sql_mode_active('STRICT_TRANS_TABLES') || $translator->is_sql_mode_active('STRICT_ALL_TABLES');
+        ColumnLimits::fit($this->pdo, ($temporary ? 'temp.' : 'main.') . self::quote($table), $smaller, $strict);
+    }
+
+    /** @return array<string, string> The name that each column had before a CHANGE clause gave it another, by the new one, both in lower case. */
+    private static function renamed(\WP_MySQL_On_SQLite $translator, string $sql): array
+    {
+        $parser = $translator->create_parser($sql);
+        $parser->next_query();
+        $renamed = [];
+        foreach ($parser->get_query_ast()?->get_descendant_nodes('alterListItem') ?? [] as $item) {
+            if ($item->has_child_token(\WP_MySQL_Lexer::CHANGE_SYMBOL)) {
+                [$old, $new] = array_map(
+                    static fn (\WP_Parser_Node $node): string => strtolower(self::name(substr($sql, $node->get_start(), $node->get_length()))),
+                    [$item->get_first_child_node('fieldIdentifier'), $item->get_first_child_node('identifier')],
+                );
+                $renamed[$new] = $old;
+            }
+        }
+
+        return $renamed;
+    }
+
+    /** Runs some statements, and undoes them all when one fails. */
+    private static function atomically(\WP_MySQL_On_SQLite $translator, \Closure $work): void
+    {
+        $translator->query('START TRANSACTION');
+        try {
+            $work();
+        } catch (\Throwable $e) {
+            $translator->query('ROLLBACK');
+            throw $e;
+        }
+        $translator->query('COMMIT');
     }
 
     private static function hasGeneratedColumn(\WP_MySQL_On_SQLite $translator, string $sql): bool
@@ -207,19 +336,106 @@ final class SchemaChanges
         )->fetchColumn();
 
         $before = $orphans();
-        $translator->query('START TRANSACTION');
-        try {
-            $translator->query($sql);
+        self::atomically($translator, function () use ($translator, $sql, $table, $orphans, $before): void {
+            $this->resize($translator, $sql, $table);
             if ($orphans() > $before) {
                 throw new QueryException('Cannot add or update a child row: a foreign key constraint fails', '23000', 1452);
             }
-        } catch (\Throwable $e) {
-            $translator->query('ROLLBACK');
-            throw $e;
-        }
-        $translator->query('COMMIT');
+        });
 
         return Result::done();
+    }
+
+    /**
+     * Writes tables again with the collations of MySQL, or with the ones of the release, each one in a transaction of
+     * its own: see Engine::migrateCollations().
+     *
+     * The translator writes a table from what it knows of it. What was made through the PDO or by another program
+     * would go without a word, so what the table had is looked for before its transaction ends. So are the rows that
+     * reference it, because a foreign key compares with the collation of the table it points at.
+     *
+     * @param list<string> $tables
+     *
+     * @throws QueryException When a table would lose something, or cannot be written. It is as it was then.
+     */
+    public function writeAgain(\WP_MySQL_On_SQLite $translator, string $database, array $tables, bool $mysql): void
+    {
+        $foreignKeys = (int) $this->foreignKeysAreOn();
+        $children = [];
+        foreach ($this->pdo->query("SELECT DISTINCT k.\"table\", m.name FROM sqlite_master m, pragma_foreign_key_list(m.name, 'main') k WHERE m.type = 'table'")->fetchAll(\PDO::FETCH_NUM) as [$parent, $child]) {
+            $children[strtolower($parent)][] = $child;
+        }
+        $this->pdo->exec('PRAGMA foreign_keys = OFF');
+        try {
+            foreach ($tables as $table) {
+                self::atomically($translator, fn () => Collations::writing($mysql, fn () => $this->writeOneAgain($translator, $database, $table, $children[strtolower($table)] ?? [])));
+            }
+        } finally {
+            $this->pdo->exec('PRAGMA foreign_keys = ' . $foreignKeys);
+        }
+    }
+
+    /** @param list<string> $children The tables that reference it. */
+    private function writeOneAgain(\WP_MySQL_On_SQLite $translator, string $database, string $table, array $children): void
+    {
+        $asItWas = "Table '" . $table . "' is as it was, with its collations: ";
+        [$parts, $orphans] = [$this->parts($table), $this->orphans($children)];
+        foreach ($translator->query('OPTIMIZE TABLE ' . self::quote($database) . '.' . self::quote($table))->fetchAll(\PDO::FETCH_NUM) as [, , $type, $text]) {
+            if ($type === 'Error') {
+                throw new QueryException($asItWas . $text);
+            }
+        }
+        $lost = array_keys(array_diff_assoc($parts, $this->parts($table)));
+        if ($lost !== []) {
+            throw new QueryException($asItWas . 'it has something that no statement of MySQL made here, and would lose it: ' . implode(', ', $lost));
+        }
+        $lost = array_values(array_diff($this->orphans($children), $orphans));
+        if ($lost !== []) {
+            throw new QueryException($asItWas . $lost[0] . '. Write the text as it is there and migrate again.', '23000', 1452);
+        }
+    }
+
+    /**
+     * The rows of some tables that reference a row that is not there, each one with its foreign key.
+     *
+     * @param list<string> $tables
+     *
+     * @return list<string>
+     */
+    private function orphans(array $tables): array
+    {
+        $orphans = [];
+        foreach ($tables as $table) {
+            $name = $this->pdo->quote($table);
+            try {
+                array_push($orphans, ...$this->pdo->query("SELECT 'the row of ''' || o.\"table\" || ''' with rowid ' || o.rowid || ' would not find what it references in ''' || o.parent"
+                    . " || ''' with (' || (SELECT group_concat(\"from\", ', ') FROM pragma_foreign_key_list($name, 'main') WHERE id = o.fkid) || ')' FROM pragma_foreign_key_check($name, 'main') o")->fetchAll(\PDO::FETCH_COLUMN));
+            } catch (\PDOException $e) {
+                // A key whose parent is not unique. SQLite refuses every write to the table for it, so it reaches no row.
+                if (!str_contains($e->getMessage(), 'foreign key mismatch')) {
+                    throw $e;
+                }
+            }
+        }
+
+        return $orphans;
+    }
+
+    /**
+     * How many a table has of each thing that only is there afterwards if the translator knows of it: its indexes and
+     * its triggers, by name, and its checks and foreign keys. An index with no definition is a key inside the one of
+     * the table, which the translator writes as an index with a name.
+     *
+     * @return array<string, int>
+     */
+    private function parts(string $table): array
+    {
+        $name = $this->pdo->quote($table) . ' COLLATE NOCASE';
+        $objects = $this->pdo->query("SELECT type || ' ' || name FROM sqlite_master WHERE type IN ('index', 'trigger') AND sql IS NOT NULL AND tbl_name = " . $name . ' ORDER BY 1')->fetchAll(\PDO::FETCH_COLUMN);
+        $definition = (string) $this->pdo->query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = " . $name)->fetchColumn();
+        preg_match_all('~`[^`]*`(*SKIP)(*F)|\b(?:CHECK|REFERENCES)\b~i', SqlScanner::scan($definition)->skeleton, $constraints);
+
+        return array_count_values([...$objects, ...array_map(strtoupper(...), $constraints[0])]);
     }
 
     /**
@@ -242,9 +458,11 @@ final class SchemaChanges
             }
             $tables[strtolower($to)] = true;
         }
-        foreach ($pairs as [, $from, $to]) {
-            $this->renameTable($translator, self::name($from), self::name($to));
-        }
+        self::atomically($translator, function () use ($translator, $pairs): void {
+            foreach ($pairs as [, $from, $to]) {
+                $this->renameTable($translator, self::name($from), self::name($to));
+            }
+        });
 
         return Result::done();
     }
@@ -261,13 +479,9 @@ final class SchemaChanges
         $definition = self::definition($translator, $from);
         $own = self::foreignKeys($definition, $from, $to);
 
-        $translator->query('CREATE TABLE `' . $to . '`' . self::body($definition));
-        try {
-            $this->pdo->exec('INSERT INTO `' . $to . '` SELECT * FROM `' . $from . '`');
-        } catch (\PDOException $e) {
-            $translator->query('DROP TABLE IF EXISTS `' . $to . '`');
-            throw $e;
-        }
+        // With the collations that it has, and not the ones that this connection gives to a new table.
+        Collations::writing(Collations::isMysql($this->pdo, $from), static fn () => $translator->query('CREATE TABLE `' . $to . '`' . self::body($definition)));
+        $this->pdo->exec('INSERT INTO `' . $to . '` SELECT * FROM `' . $from . '`');
         $children = array_diff(array_unique(array_column($this->references($translator, $from), 1)), [$from]);
         foreach ($children as $table) {
             foreach (self::foreignKeys(self::definition($translator, $table), $from, $to) as $name => $constraint) {
@@ -287,9 +501,12 @@ final class SchemaChanges
         if ($this->exists($to, true)) {
             throw new QueryException("Table '" . $to . "' already exists", '42S01', 1050);
         }
-        $translator->query('CREATE TEMPORARY TABLE ' . self::quote($to) . self::body(self::definition($translator, $from)));
-        $this->pdo->exec('INSERT INTO temp.' . self::quote($to) . ' SELECT * FROM temp.' . self::quote($from));
-        $translator->query('DROP TEMPORARY TABLE ' . self::quote($from));
+        $create = 'CREATE TEMPORARY TABLE ' . self::quote($to) . self::body(self::definition($translator, $from));
+        self::atomically($translator, function () use ($translator, $create, $from, $to): void {
+            Collations::writing(Collations::isMysql($this->pdo, $from, true), static fn () => $translator->query($create));
+            $this->pdo->exec('INSERT INTO temp.' . self::quote($to) . ' SELECT * FROM temp.' . self::quote($from));
+            $translator->query('DROP TEMPORARY TABLE ' . self::quote($from));
+        });
 
         return Result::done();
     }
@@ -499,7 +716,7 @@ final class SchemaChanges
         return $type ?? 'LONGTEXT';
     }
 
-    private function exists(string $table, bool $temporary): bool
+    public function exists(string $table, bool $temporary): bool
     {
         return $this->pdo->query(
             'SELECT 1 FROM ' . ($temporary ? 'sqlite_temp_master' : 'sqlite_master')
@@ -561,7 +778,7 @@ final class SchemaChanges
         return $name[0] === '`' ? str_replace('``', '`', substr($name, 1, -1)) : $name;
     }
 
-    private static function quote(string $name): string
+    public static function quote(string $name): string
     {
         return '`' . str_replace('`', '``', $name) . '`';
     }

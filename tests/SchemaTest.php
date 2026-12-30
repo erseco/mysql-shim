@@ -27,6 +27,47 @@ final class SchemaTest extends TestCase
         self::assertSame('REAL', $schema->storage('od"d', 'nope'));
     }
 
+    public function testWhetherATableHasAFullTextIndexOnSomeColumns(): void
+    {
+        $describe = static fn (string $table): array => throw new \LogicException('Not needed.');
+        // Before the translator has made its tables, no table has an index.
+        self::assertFalse((new Schema(mysql_shim_test_pdo(), $describe))->isIndexed('a', ['title']));
+
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE a (id INT PRIMARY KEY, Title VARCHAR(50), body TEXT, note TEXT, FULLTEXT KEY a_ft (Title, body), FULLTEXT KEY a_note (note), FULLTEXT KEY a_more (note), KEY a_title (Title))');
+        $engine->query('CREATE TABLE b (id INT PRIMARY KEY, body TEXT, title VARCHAR(50), FULLTEXT KEY b_ft (body, title))');
+        $schema = new Schema($engine->pdo(), $describe);
+        // Whatever the order of the columns, in the index and in the question, and the case of the table.
+        self::assertTrue($schema->isIndexed('a', ['title', 'body']));
+        self::assertTrue($schema->isIndexed('A', ['body', 'title']));
+        self::assertTrue($schema->isIndexed('b', ['title', 'body']));
+        // Each table has its own indexes, and two of them may have the same columns.
+        self::assertTrue($schema->isIndexed('a', ['note']));
+        self::assertFalse($schema->isIndexed('b', ['note']));
+        self::assertFalse($schema->isIndexed('c', ['note']));
+        // An index of another kind is not one, nor one with more columns or with fewer.
+        self::assertFalse($schema->isIndexed('a', ['title']));
+        self::assertFalse($schema->isIndexed('a', ['body']));
+        self::assertFalse($schema->isIndexed('a', ['body', 'note', 'title']));
+
+        $engine->query('CREATE FULLTEXT INDEX b_body ON b (body)');
+        self::assertFalse($schema->isIndexed('b', ['body']));
+        $schema->forget();
+        self::assertTrue($schema->isIndexed('b', ['body']));
+        self::assertTrue($schema->isIndexed('b', ['body', 'title']));
+
+        // A temporary table hides the one with its name, with the indexes that it has itself.
+        $engine->query('CREATE TEMPORARY TABLE b (id INT PRIMARY KEY, body TEXT, note TEXT, FULLTEXT KEY t_note (note)) ENGINE=MyISAM');
+        $schema->forget();
+        self::assertFalse($schema->isIndexed('b', ['body']));
+        self::assertTrue($schema->isIndexed('b', ['note']));
+        self::assertTrue($schema->isIndexed('a', ['note']));
+        $engine->query('DROP TEMPORARY TABLE b');
+        $schema->forget();
+        self::assertTrue($schema->isIndexed('b', ['body']));
+        self::assertFalse($schema->isIndexed('b', ['note']));
+    }
+
     public function testColumnsAreDescribedOnceInTheirOrder(): void
     {
         $asked = [];
@@ -146,6 +187,24 @@ final class SchemaTest extends TestCase
             unset($here, $there);
             array_map(unlink(...), glob($path . '*') ?: []);
         }
+    }
+
+    public function testTheColumnsThatAreADecimalAndTheTablesThatHaveOne(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE Sold (id INT, Price DECIMAL(10,2), whole DECIMAL(9,0), d DOUBLE(8,2), n INT)');
+        $engine->query('CREATE TABLE u (id INT, price INT, other VARCHAR(9))');
+        $engine->query('CREATE TEMPORARY TABLE v (rate DECIMAL(8,3))');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
+
+        self::assertTrue($schema->has('decimal', ['price']));
+        self::assertTrue($schema->has('decimal', ['rate']));
+        self::assertTrue($schema->has('priced', ['u', 'sold']));
+        self::assertTrue($schema->has('priced', ['v']));
+        // The name of a column of it is not the name of a table, and a table with that column as a number has none.
+        self::assertFalse($schema->has('priced', ['u', 'price', 'whole', 'id', 'nope']));
+        self::assertTrue($schema->has('decimal', ['id', 'whole']));
+        self::assertFalse($schema->has('decimal', ['id', 'd', 'n', 'other']));
     }
 
     public function testTheColumnsOfATemporaryTable(): void

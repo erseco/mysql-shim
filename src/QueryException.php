@@ -33,11 +33,22 @@ final class QueryException extends \RuntimeException
         'cannot store' => [1366, 'HY000'],
         'database or disk is full' => [1114, 'HY000'],
         'database is locked' => [1205, 'HY000'],
+        "Can't initialize the collation" => [2019, 'HY000'],
         'Invalid GIS data' => [3037, '22023'],
+        'Unknown GIS error' => [3035, 'HY000'],
+        'geometries of different srids' => [3033, 'HY000'],
+        'SRID value is out of range' => [1690, '22003'],
+        'contains a geometry with longitude' => [3731, '22S02'],
+        'contains a geometry with latitude' => [3732, '22S03'],
+        'Incorrect arguments to' => [1210, 'HY000'],
+        "doesn't yet support" => [1235, '42000'],
+        'wrong number of arguments' => [1582, '42000'],
         'readonly database' => [1290, 'HY000'],
         'Incorrect date value' => [1292, '22007'],
         'Incorrect datetime value' => [1292, '22007'],
         'Incorrect time value' => [1292, '22007'],
+        // What ColumnLimits::refused() says.
+        'Data too long for column' => [1406, '22001'],
     ];
 
     public function __construct(
@@ -55,8 +66,15 @@ final class QueryException extends \RuntimeException
      */
     public static function from(\PDOException $e, string $verb = 'DELETE'): self
     {
+        for ($cause = $e->getPrevious(); $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof self) {
+                // A function of the engine threw it while the translator ran the statement, and the translator wrapped it.
+                return $cause;
+            }
+        }
         $info = $e->errorInfo;
         $message = isset($info[2]) ? (string) $info[2] : $e->getMessage();
+        $message = ColumnLimits::refused($message) ?? $message;
         $errno = isset($info[1]) ? (int) $info[1] : 1105;
 
         // SQLite reports every broken constraint as error 19. Give the MySQL number,

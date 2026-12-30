@@ -1,0 +1,674 @@
+{
+ "written_at": "2026-12-30T09:34:17.427Z",
+ "checks": 325,
+ "totals": {
+  "chromium": {
+   "as before": 141,
+   "fixed": 30
+  },
+  "firefox": {
+   "as before": 73,
+   "fixed": 4
+  },
+  "webkit": {
+   "as before": 73,
+   "fixed": 3,
+   "other": 1
+  }
+ },
+ "by_group": {
+  "chromium": {
+   "the host's own tests": {
+    "as before": 4
+   },
+   "identity": {
+    "as before": 1
+   },
+   "core flows": {
+    "as before": 12,
+    "fixed": 1
+   },
+   "kept SQL cases": {
+    "as before": 42,
+    "fixed": 22
+   },
+   "connection cases": {
+    "as before": 4
+   },
+   "a reference of 31 characters": {
+    "as before": 3,
+    "fixed": 4
+   },
+   "plugins": {
+    "as before": 29,
+    "fixed": 1
+   },
+   "nine plugins in one site, closed and opened again": {
+    "as before": 11
+   },
+   "ServiceRenewals 1.6 to 1.7 with data": {
+    "as before": 7
+   },
+   "a tax return of Modelo303 with amounts": {
+    "fixed": 1,
+    "as before": 4
+   },
+   "letters with and without an accent": {
+    "as before": 24,
+    "fixed": 1
+   }
+  },
+  "firefox": {
+   "the host's own tests": {
+    "as before": 4
+   },
+   "identity": {
+    "as before": 1
+   },
+   "core flows": {
+    "as before": 12,
+    "fixed": 1
+   },
+   "plugins": {
+    "as before": 10,
+    "fixed": 1
+   },
+   "nine plugins in one site, closed and opened again": {
+    "as before": 11
+   },
+   "ServiceRenewals 1.6 to 1.7 with data": {
+    "as before": 7
+   },
+   "a tax return of Modelo303 with amounts": {
+    "fixed": 1,
+    "as before": 4
+   },
+   "letters with and without an accent": {
+    "as before": 24,
+    "fixed": 1
+   }
+  },
+  "webkit": {
+   "the host's own tests": {
+    "as before": 4
+   },
+   "identity": {
+    "as before": 1
+   },
+   "core flows": {
+    "as before": 12,
+    "fixed": 1
+   },
+   "plugins": {
+    "as before": 10,
+    "other": 1
+   },
+   "nine plugins in one site, closed and opened again": {
+    "as before": 11
+   },
+   "ServiceRenewals 1.6 to 1.7 with data": {
+    "as before": 7
+   },
+   "a tax return of Modelo303 with amounts": {
+    "fixed": 1,
+    "as before": 4
+   },
+   "letters with and without an accent": {
+    "as before": 24,
+    "fixed": 1
+   }
+  }
+ },
+ "plugins_by_label": {
+  "chromium": {
+   "verified pass": 22,
+   "unavailable dependency": 1,
+   "unverified": 3,
+   "external-service dependency": 2,
+   "unsupported PHP-WASM extension": 1,
+   "baseline failure": 1
+  },
+  "firefox": {
+   "verified pass": 9,
+   "unverified": 1,
+   "timeout": 1
+  },
+  "webkit": {
+   "verified pass": 9,
+   "unverified": 1,
+   "timeout": 1
+  }
+ },
+ "not_run": [
+  {
+   "check": "core flows in Firefox with the outside network open (arm.sh firefox)",
+   "reason": "the round allows loopback only; the blank page after a save is seen in the host's own database.spec.mjs"
+  },
+  {
+   "check": "19 of the 30 plugins in Firefox and WebKit",
+   "reason": "only the depth list runs there: the five first by rank, the targeted ones and the one whose label changed"
+  },
+  {
+   "check": "Tickets after its install",
+   "reason": "it needs the PHP extension intl, which PHP-WASM of the Playground does not have"
+  },
+  {
+   "check": "the main function of Verifactu and Shopeame",
+   "reason": "it needs a service that is not on loopback"
+  },
+  {
+   "check": "the migration of FS2017Migrator",
+   "reason": "it needs a database of FacturaScripts 2017"
+  },
+  {
+   "check": "Modelo111 and ModelosIGIC with amounts",
+   "reason": "the seeded data has no withholdings and no IGIC, as at the baseline"
+  },
+  {
+   "check": "list and update of a record of fsRepublicaDominicana",
+   "reason": "its record is not created: the plugin leaves a required field empty, on MySQL too"
+  },
+  {
+   "check": "the arm with the MySQL collations in Firefox and WebKit, and its plugins one by one",
+   "reason": "the task asks for Chromium, the core flows and the SQL cases; nine plugins ran together there"
+  },
+  {
+   "check": "timing",
+   "reason": "only when the lead says so"
+  }
+ ],
+ "not_as_before": [
+  {
+   "group": "core flows",
+   "check": "the upsert probe of the CSV flow (counts and ROW_COUNT())",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "core flows",
+   "check": "the upsert probe of the CSV flow (counts and ROW_COUNT())",
+   "browser": "firefox",
+   "outcome": "fixed"
+  },
+  {
+   "group": "core flows",
+   "check": "the upsert probe of the CSV flow (counts and ROW_COUNT())",
+   "browser": "webkit",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 3: \"SELECT CURRENT_DATE = CURDATE()\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 4: \"INSERT INTO bridge_case_cd (who, d) VALUES ('one', CURRENT_DATE)\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 5: \"INSERT INTO bridge_case_cd (flag, who, d) VALUES (false, 'flag', CURRENT_DATE)\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 6: \"INSERT INTO bridge_case_cd (flag, who, d) VALUES (false, 'semi', CURRENT_DATE);\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 7: \"INSERT INTO bridge_case_cd (who, d) VALUES ('two-a', CURRENT_DATE), ('two-b', CURRENT_DATE)\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 8: \"INSERT INTO bridge_case_cd (who, d) VALUES ('call', CURRENT_DATE())\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 10: \"SELECT who, d = CURDATE() FROM bridge_case_cd ORDER BY id\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 18: \"SELECT UTC_DATE IS NOT NULL\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 19: \"SELECT UTC_TIME IS NOT NULL\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 20: \"SELECT UTC_TIMESTAMP IS NOT NULL\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 21: \"SELECT CURRENT_DATE IS NOT NULL, CURDATE() IS NOT NULL\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 22: \"SELECT CURRENT_TIME IS NOT NULL, CURDATE() IS NOT NULL\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 27: \"SELECT UTC_DATE IS NOT NULL, CURDATE() IS NOT NULL\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 28: \"SELECT UTC_TIME IS NOT NULL, CURDATE() IS NOT NULL\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 29: \"SELECT UTC_TIMESTAMP IS NOT NULL, CURDATE() IS NOT NULL\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "row-count 4: \"SELECT ROW_COUNT()\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "row-count 6: \"SELECT ROW_COUNT()\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "upsert-affected-rows 5: \"INSERT INTO bridge_case_up (`name`,`price`,`ref`) VALUES ('x','1.5','A'),('y','2.75','B'),('z','0.25','C') ON DUPLICATE KEY UPDATE name = V",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "upsert-affected-rows 7: \"INSERT INTO bridge_case_up (`name`,`price`,`ref`) VALUES ('x','1.5','A'),('y','9.99','B'),('z','0.25','C') ON DUPLICATE KEY UPDATE name = V",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "upsert-affected-rows 10: \"SELECT id, ref, price FROM bridge_case_up ORDER BY id\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "multi-statement-error 6: {\"multi\":\"CREATE TABLE bridge_case_me2 (id INT AUTO_INCREMENT PRIMARY KEY, v VARCHAR(10), d DATE); INSERT INTO bridge_case_me2 (v, d) VALUES",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "multi-statement-error 7: \"SELECT COUNT(*) FROM bridge_case_me2\"",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "a reference of 31 characters",
+   "check": "INSERT INTO productos (referencia, descripcion) VALUES ('D234567890123456789012345678901',",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "a reference of 31 characters",
+   "check": "SELECT referencia, CHAR_LENGTH(referencia) FROM productos WHERE descripcion = 'direct'",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "a reference of 31 characters",
+   "check": "SELECT referencia, CHAR_LENGTH(referencia) FROM productos WHERE descripcion = 'ignore'",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "a reference of 31 characters",
+   "check": "DELETE FROM productos WHERE descripcion IN ('direct', 'ignore')",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "plugins",
+   "check": "fsRepublicaDominicana 1.4",
+   "browser": "chromium",
+   "outcome": "fixed",
+   "note": "baseline failure (the baseline: SQL incompatibility); database errors 0 (the baseline: 34); stages {\"install\":\"pass\",\"enable\":\"pass\",\"schema\":\"pass\",\"pages\":\"pass\",\"invoice\":\"fail\",\"create\":\"fail\",\"list\":\"skipped\",\"update\":\"skipped\",\"reload\":\"pass\",\"disable\":\"pass\",\"uninstall\":\"pass\"} (the baseline: {\"install\":\"pass\",\"enable\":\"pass\",\"schema\":\"pass\",\"pages\":\"pass\",\"invoice\":\"fail\",\"create\":\"fail\",\"list\":\"skipped\",\"update\":\"skipped\",\"reload\":\"pass\",\"disable\":\"pass\",\"uninstall\":\"pass\"})"
+  },
+  {
+   "group": "plugins",
+   "check": "fsRepublicaDominicana 1.4",
+   "browser": "firefox",
+   "outcome": "fixed",
+   "note": "timeout (the baseline: SQL incompatibility); database errors 0 (the baseline: 34); stages {\"install\":\"pass\",\"enable\":\"pass\",\"schema\":\"pass\",\"pages\":\"pass\",\"invoice\":\"timeout\",\"create\":\"fail\",\"list\":\"skipped\",\"update\":\"skipped\",\"reload\":\"pass\",\"disable\":\"pass\",\"uninstall\":\"pass\"} (the baseline: {\"install\":\"pass\",\"enable\":\"pass\",\"schema\":\"pass\",\"pages\":\"pass\",\"invoice\":\"timeout\",\"create\":\"fail\",\"list\":\"skipped\",\"update\":\"skipped\",\"reload\":\"pass\",\"disable\":\"pass\",\"uninstall\":\"pass\"})"
+  },
+  {
+   "group": "plugins",
+   "check": "fsRepublicaDominicana 1.4",
+   "browser": "webkit",
+   "outcome": "other",
+   "note": "timeout (the baseline: SQL incompatibility); database errors 0 (the baseline: 34); stages {\"install\":\"pass\",\"enable\":\"pass\",\"schema\":\"pass\",\"pages\":\"pass\",\"invoice\":\"timeout\",\"create\":\"fail\",\"list\":\"skipped\",\"update\":\"skipped\",\"reload\":\"pass\",\"disable\":\"pass\",\"uninstall\":\"pass\"} (the baseline: {\"install\":\"pass\",\"enable\":\"pass\",\"schema\":\"pass\",\"pages\":\"pass\",\"invoice\":\"fail\",\"create\":\"fail\",\"list\":\"skipped\",\"update\":\"skipped\",\"reload\":\"pass\",\"disable\":\"pass\",\"uninstall\":\"pass\"})"
+  },
+  {
+   "group": "a tax return of Modelo303 with amounts",
+   "check": "the sums as DECIMAL, with their scale",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "a tax return of Modelo303 with amounts",
+   "check": "the sums as DECIMAL, with their scale",
+   "browser": "firefox",
+   "outcome": "fixed"
+  },
+  {
+   "group": "a tax return of Modelo303 with amounts",
+   "check": "the sums as DECIMAL, with their scale",
+   "browser": "webkit",
+   "outcome": "fixed"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "INSERT INTO variantes (idproducto, referencia, precio) SELECT idproducto, 'cafe-01', 7 FROM productos ORDER BY idproducto LIMIT 1 ON DUPLICA",
+   "browser": "chromium",
+   "outcome": "fixed"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "INSERT INTO variantes (idproducto, referencia, precio) SELECT idproducto, 'cafe-01', 7 FROM productos ORDER BY idproducto LIMIT 1 ON DUPLICA",
+   "browser": "firefox",
+   "outcome": "fixed"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "INSERT INTO variantes (idproducto, referencia, precio) SELECT idproducto, 'cafe-01', 7 FROM productos ORDER BY idproducto LIMIT 1 ON DUPLICA",
+   "browser": "webkit",
+   "outcome": "fixed"
+  }
+ ],
+ "as_before_and_not_as_mysql": [
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 11: \"SELECT CURRENT_TIME IS NOT NULL, CURRENT_TIMESTAMP IS NOT NULL, CURRENT_USER IS NOT NULL\"",
+   "browser": "chromium",
+   "outcome": "as before",
+   "note": "not as MySQL: {\"error\":1054,\"message\":\"no such column: CURRENT_USER\"}, MySQL [[\"1\",\"1\",\"1\"]]"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 15: \"SELECT CURRENT_USER IS NOT NULL\"",
+   "browser": "chromium",
+   "outcome": "as before",
+   "note": "not as MySQL: {\"error\":1054,\"message\":\"no such column: CURRENT_USER\"}, MySQL [[\"1\"]]"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "current-date-keyword 24: \"SELECT CURRENT_USER IS NOT NULL, CURDATE() IS NOT NULL\"",
+   "browser": "chromium",
+   "outcome": "as before",
+   "note": "not as MySQL: {\"error\":1054,\"message\":\"no such column: CURRENT_USER\"}, MySQL [[\"1\",\"1\"]]"
+  },
+  {
+   "group": "kept SQL cases",
+   "check": "unknown-column-errors 6: \"ALTER TABLE bridge_case_uc DROP COLUMN missing\"",
+   "browser": "chromium",
+   "outcome": "as before",
+   "note": "not as MySQL: 0, MySQL {\"error\":1091,\"message\":\"Can't DROP 'missing'; check that column/key exists\"}"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "the form saves cafe-01",
+   "browser": "chromium",
+   "outcome": "as before",
+   "note": "pass; MySQL: fail"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "search cafe in ListProducto",
+   "browser": "chromium",
+   "outcome": "as before",
+   "note": "[\"CAFÉ-01\",\"cafe-01\"]; MySQL: [\"CAFÉ-01\"]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "search CAFÉ in ListProducto",
+   "browser": "chromium",
+   "outcome": "as before",
+   "note": "[\"CAFÉ-01\",\"cafe-01\"]; MySQL: [\"CAFÉ-01\"]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT referencia FROM variantes WHERE referencia = 'cafe-01' ORDER BY idvariante",
+   "browser": "chromium",
+   "outcome": "as before",
+   "note": "[[\"cafe-01\"]]; MySQL: [[\"CAFÉ-01\"]]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT referencia FROM variantes WHERE referencia IN ('CAFE-01', 'x') ORDER BY idvariante",
+   "browser": "chromium",
+   "outcome": "as before",
+   "note": "[[\"cafe-01\"]]; MySQL: [[\"CAFÉ-01\"]]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT COUNT(*) FROM clientes WHERE nombre = 'jose munoz'",
+   "browser": "chromium",
+   "outcome": "as before",
+   "note": "[[\"1\"]]; MySQL: [[\"2\"]]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT COUNT(DISTINCT nombre) FROM clientes",
+   "browser": "chromium",
+   "outcome": "as before",
+   "note": "[[\"7\"]]; MySQL: [[\"6\"]]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT MIN(codcliente), COUNT(*) FROM clientes GROUP BY nombre ORDER BY MIN(codcliente)",
+   "browser": "chromium",
+   "outcome": "as before",
+   "note": "[[\"000001\",\"1\"],[\"000002\",\"1\"],[\"000003\",\"1\"],[\"000004\",\"1\"],[\"000005\",\"1\"],[\"000006\",\"1\"],[\"000007\",\"1\"]]; MySQL: [[\"000001\",\"1\"],[\"000002\",\"1\"],[\"000003\",\"1\"],[\"000004\",\"1\"],[\"000005\",\"1\"],[\"000006\",\"2\"]]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT p.referencia, v.referencia FROM productos p JOIN variantes v ON v.referencia = p.referencia ORDER BY p.idproducto, v.idvariante",
+   "browser": "chromium",
+   "outcome": "as before",
+   "note": "[[\"CONTA628\",\"CONTA628\"],[\"CONTA629\",\"CONTA629\"],[\"CONTA621\",\"CONTA621\"],[\"CONTA622\",\"CONTA622\"],[\"CONTA623\",\"CONTA623\"],[\"CONTA624\",\"CONTA624\"],[\"CONTA626\",\"CO; MySQL: [[\"CONTA628\",\"CONTA628\"],[\"CONTA629\",\"CONTA629\"],[\"CONTA621\",\"CONTA621\"],[\"CONTA622\",\"CONTA622\"],[\"CONTA623\",\"CONTA623\"],[\"CONTA624\",\"CONTA624\"],[\"CONTA626\",\"CO"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT referencia, precio FROM variantes ORDER BY idvariante",
+   "browser": "chromium",
+   "outcome": "as before",
+   "note": "[[\"CONTA628\",\"0\"],[\"CONTA629\",\"0\"],[\"CONTA621\",\"0\"],[\"CONTA622\",\"0\"],[\"CONTA623\",\"0\"],[\"CONTA624\",\"0\"],[\"CONTA626\",\"0\"],[\"CONTA627\",\"0\"],[\"CONTA625\",\"0\"],[\"CAFÉ; MySQL: [[\"CONTA628\",\"0\"],[\"CONTA629\",\"0\"],[\"CONTA621\",\"0\"],[\"CONTA622\",\"0\"],[\"CONTA623\",\"0\"],[\"CONTA624\",\"0\"],[\"CONTA626\",\"0\"],[\"CONTA627\",\"0\"],[\"CONTA625\",\"0\"],[\"CAFÉ"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "UPDATE clientes SET observaciones = 'x' WHERE nombre = 'ALVAREZ'",
+   "browser": "chromium",
+   "outcome": "as before",
+   "note": "0; MySQL: 1"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "the form saves cafe-01",
+   "browser": "firefox",
+   "outcome": "as before",
+   "note": "pass; MySQL: fail"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "search cafe in ListProducto",
+   "browser": "firefox",
+   "outcome": "as before",
+   "note": "[\"CAFÉ-01\",\"cafe-01\"]; MySQL: [\"CAFÉ-01\"]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "search CAFÉ in ListProducto",
+   "browser": "firefox",
+   "outcome": "as before",
+   "note": "[\"CAFÉ-01\",\"cafe-01\"]; MySQL: [\"CAFÉ-01\"]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT referencia FROM variantes WHERE referencia = 'cafe-01' ORDER BY idvariante",
+   "browser": "firefox",
+   "outcome": "as before",
+   "note": "[[\"cafe-01\"]]; MySQL: [[\"CAFÉ-01\"]]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT referencia FROM variantes WHERE referencia IN ('CAFE-01', 'x') ORDER BY idvariante",
+   "browser": "firefox",
+   "outcome": "as before",
+   "note": "[[\"cafe-01\"]]; MySQL: [[\"CAFÉ-01\"]]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT COUNT(*) FROM clientes WHERE nombre = 'jose munoz'",
+   "browser": "firefox",
+   "outcome": "as before",
+   "note": "[[\"1\"]]; MySQL: [[\"2\"]]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT COUNT(DISTINCT nombre) FROM clientes",
+   "browser": "firefox",
+   "outcome": "as before",
+   "note": "[[\"7\"]]; MySQL: [[\"6\"]]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT MIN(codcliente), COUNT(*) FROM clientes GROUP BY nombre ORDER BY MIN(codcliente)",
+   "browser": "firefox",
+   "outcome": "as before",
+   "note": "[[\"000001\",\"1\"],[\"000002\",\"1\"],[\"000003\",\"1\"],[\"000004\",\"1\"],[\"000005\",\"1\"],[\"000006\",\"1\"],[\"000007\",\"1\"]]; MySQL: [[\"000001\",\"1\"],[\"000002\",\"1\"],[\"000003\",\"1\"],[\"000004\",\"1\"],[\"000005\",\"1\"],[\"000006\",\"2\"]]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT p.referencia, v.referencia FROM productos p JOIN variantes v ON v.referencia = p.referencia ORDER BY p.idproducto, v.idvariante",
+   "browser": "firefox",
+   "outcome": "as before",
+   "note": "[[\"CONTA628\",\"CONTA628\"],[\"CONTA629\",\"CONTA629\"],[\"CONTA621\",\"CONTA621\"],[\"CONTA622\",\"CONTA622\"],[\"CONTA623\",\"CONTA623\"],[\"CONTA624\",\"CONTA624\"],[\"CONTA626\",\"CO; MySQL: [[\"CONTA628\",\"CONTA628\"],[\"CONTA629\",\"CONTA629\"],[\"CONTA621\",\"CONTA621\"],[\"CONTA622\",\"CONTA622\"],[\"CONTA623\",\"CONTA623\"],[\"CONTA624\",\"CONTA624\"],[\"CONTA626\",\"CO"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT referencia, precio FROM variantes ORDER BY idvariante",
+   "browser": "firefox",
+   "outcome": "as before",
+   "note": "[[\"CONTA628\",\"0\"],[\"CONTA629\",\"0\"],[\"CONTA621\",\"0\"],[\"CONTA622\",\"0\"],[\"CONTA623\",\"0\"],[\"CONTA624\",\"0\"],[\"CONTA626\",\"0\"],[\"CONTA627\",\"0\"],[\"CONTA625\",\"0\"],[\"CAFÉ; MySQL: [[\"CONTA628\",\"0\"],[\"CONTA629\",\"0\"],[\"CONTA621\",\"0\"],[\"CONTA622\",\"0\"],[\"CONTA623\",\"0\"],[\"CONTA624\",\"0\"],[\"CONTA626\",\"0\"],[\"CONTA627\",\"0\"],[\"CONTA625\",\"0\"],[\"CAFÉ"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "UPDATE clientes SET observaciones = 'x' WHERE nombre = 'ALVAREZ'",
+   "browser": "firefox",
+   "outcome": "as before",
+   "note": "0; MySQL: 1"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "the form saves cafe-01",
+   "browser": "webkit",
+   "outcome": "as before",
+   "note": "pass; MySQL: fail"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "search cafe in ListProducto",
+   "browser": "webkit",
+   "outcome": "as before",
+   "note": "[\"CAFÉ-01\",\"cafe-01\"]; MySQL: [\"CAFÉ-01\"]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "search CAFÉ in ListProducto",
+   "browser": "webkit",
+   "outcome": "as before",
+   "note": "[\"CAFÉ-01\",\"cafe-01\"]; MySQL: [\"CAFÉ-01\"]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT referencia FROM variantes WHERE referencia = 'cafe-01' ORDER BY idvariante",
+   "browser": "webkit",
+   "outcome": "as before",
+   "note": "[[\"cafe-01\"]]; MySQL: [[\"CAFÉ-01\"]]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT referencia FROM variantes WHERE referencia IN ('CAFE-01', 'x') ORDER BY idvariante",
+   "browser": "webkit",
+   "outcome": "as before",
+   "note": "[[\"cafe-01\"]]; MySQL: [[\"CAFÉ-01\"]]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT COUNT(*) FROM clientes WHERE nombre = 'jose munoz'",
+   "browser": "webkit",
+   "outcome": "as before",
+   "note": "[[\"1\"]]; MySQL: [[\"2\"]]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT COUNT(DISTINCT nombre) FROM clientes",
+   "browser": "webkit",
+   "outcome": "as before",
+   "note": "[[\"7\"]]; MySQL: [[\"6\"]]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT MIN(codcliente), COUNT(*) FROM clientes GROUP BY nombre ORDER BY MIN(codcliente)",
+   "browser": "webkit",
+   "outcome": "as before",
+   "note": "[[\"000001\",\"1\"],[\"000002\",\"1\"],[\"000003\",\"1\"],[\"000004\",\"1\"],[\"000005\",\"1\"],[\"000006\",\"1\"],[\"000007\",\"1\"]]; MySQL: [[\"000001\",\"1\"],[\"000002\",\"1\"],[\"000003\",\"1\"],[\"000004\",\"1\"],[\"000005\",\"1\"],[\"000006\",\"2\"]]"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT p.referencia, v.referencia FROM productos p JOIN variantes v ON v.referencia = p.referencia ORDER BY p.idproducto, v.idvariante",
+   "browser": "webkit",
+   "outcome": "as before",
+   "note": "[[\"CONTA628\",\"CONTA628\"],[\"CONTA629\",\"CONTA629\"],[\"CONTA621\",\"CONTA621\"],[\"CONTA622\",\"CONTA622\"],[\"CONTA623\",\"CONTA623\"],[\"CONTA624\",\"CONTA624\"],[\"CONTA626\",\"CO; MySQL: [[\"CONTA628\",\"CONTA628\"],[\"CONTA629\",\"CONTA629\"],[\"CONTA621\",\"CONTA621\"],[\"CONTA622\",\"CONTA622\"],[\"CONTA623\",\"CONTA623\"],[\"CONTA624\",\"CONTA624\"],[\"CONTA626\",\"CO"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "SELECT referencia, precio FROM variantes ORDER BY idvariante",
+   "browser": "webkit",
+   "outcome": "as before",
+   "note": "[[\"CONTA628\",\"0\"],[\"CONTA629\",\"0\"],[\"CONTA621\",\"0\"],[\"CONTA622\",\"0\"],[\"CONTA623\",\"0\"],[\"CONTA624\",\"0\"],[\"CONTA626\",\"0\"],[\"CONTA627\",\"0\"],[\"CONTA625\",\"0\"],[\"CAFÉ; MySQL: [[\"CONTA628\",\"0\"],[\"CONTA629\",\"0\"],[\"CONTA621\",\"0\"],[\"CONTA622\",\"0\"],[\"CONTA623\",\"0\"],[\"CONTA624\",\"0\"],[\"CONTA626\",\"0\"],[\"CONTA627\",\"0\"],[\"CONTA625\",\"0\"],[\"CAFÉ"
+  },
+  {
+   "group": "letters with and without an accent",
+   "check": "UPDATE clientes SET observaciones = 'x' WHERE nombre = 'ALVAREZ'",
+   "browser": "webkit",
+   "outcome": "as before",
+   "note": "0; MySQL: 1"
+  }
+ ]
+}
