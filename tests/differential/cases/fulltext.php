@@ -443,6 +443,17 @@ return [
             ['SELECT id FROM picked WHERE MATCH (body) AGAINST (?) LIMIT 1', ['apple']],
         ],
     ],
+    'what the server says that its index leaves out' => [
+        'origin' => 'Moodle 5.3, search/engine/simpledb/classes/engine.php: a word that the index does not have, with a "+", finds nothing, so it is left out of the search',
+        'steps' => [
+            'SELECT @@innodb_ft_min_token_size',
+            'SELECT @@innodb_ft_enable_stopword',
+            'SELECT @@innodb_ft_server_stopword_table',
+            'SELECT @@innodb_ft_max_token_size AS longest',
+            "SHOW VARIABLES LIKE 'innodb_ft_min_token_size'",
+            "SHOW VARIABLES LIKE 'innodb_ft_enable_stopword'",
+        ],
+    ],
     'what a search cannot do yet' => [
         'origin' => 'Shared: the words that a search adds on its own, and the words that only have to be near each other',
         'gaps' => ['fulltext-unsupported'],

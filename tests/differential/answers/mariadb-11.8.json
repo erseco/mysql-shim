@@ -985,6 +985,14 @@
             {"columns":["id"],"types":["int"],"rows":[["8"]],"tx":false},
             {"columns":["id"],"types":["int"],"rows":[["8"]],"tx":false}
         ],
+        "fulltext: what the server says that its index leaves out": [
+            {"columns":["@@innodb_ft_min_token_size"],"types":["int"],"rows":[["3"]],"tx":false},
+            {"columns":["@@innodb_ft_enable_stopword"],"types":["int"],"rows":[["1"]],"tx":false},
+            {"columns":["@@innodb_ft_server_stopword_table"],"types":["string"],"rows":[[null]],"tx":false},
+            {"columns":["longest"],"types":["int"],"rows":[["84"]],"tx":false},
+            {"columns":["Variable_name","Value"],"types":["string","string"],"rows":[["innodb_ft_min_token_size","3"]],"tx":false},
+            {"columns":["Variable_name","Value"],"types":["string","string"],"rows":[["innodb_ft_enable_stopword","ON"]],"tx":false}
+        ],
         "fulltext: what a search cannot do yet": [
             {"affected":0,"id":0,"tx":false},
             {"affected":1,"id":0,"tx":false},
