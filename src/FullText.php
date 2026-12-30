@@ -51,6 +51,8 @@ final class FullText
 
     /** FTS_MAX_NESTED_EXP of InnoDB, which counts every group of a search and not how deep they are. */
     private const GROUPS = 32;
+    /** MAX_PROXIMITY_ITEM of InnoDB: the words of a phrase that the index has. */
+    private const PHRASE = 128;
 
     /** @var array<string, array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool}> The last searches, parsed: a statement has few of them. */
     private static array $parsed = [];
@@ -337,6 +339,12 @@ final class FullText
             throw new QueryException("This version of MySQL on SQLite doesn't yet support 'a distance after a phrase of MATCH'", '42000', 1235);
         }
         unset($parsed['distance']);
+        foreach ($parsed['patterns'] as $pattern => $is) {
+            if (@preg_match($pattern, '') === false) {
+                // A phrase with thousands of stop words between its words: PCRE cannot hold its pattern, and would only warn.
+                throw new QueryException("This version of MySQL on SQLite doesn't yet support 'a phrase of MATCH with so many words'", '42000', 1235);
+            }
+        }
         $parsed['marks'] = str_contains(implode(array_keys($parsed['patterns'])), self::NOT_STOP);
         // Each pattern, the same one for a text of ASCII, whether it is the start of a word, and a text that a row with it has.
         $parsed['patterns'] = array_map(static fn (string $pattern, array $is): array => [$pattern, substr($pattern, 0, (int) strrpos($pattern, '~') + 1), ...$is], array_keys($parsed['patterns']), $parsed['patterns']);
@@ -488,6 +496,9 @@ final class FullText
         $counted = [];
         foreach (array_filter($words, self::isIndexed(...)) as $word) {
             $counted[] = [self::fold($word, $parsed['exact']), self::pattern($parsed, self::whole($word, $parsed['exact']), self::fold($word, $parsed['exact']))];
+        }
+        if (count($counted) > self::PHRASE) {
+            throw new QueryException('Too many words in a FTS phrase or proximity search', 'HY000', 191);
         }
         $isStopWord = static fn (string $word): bool => in_array(strtolower($word), self::STOP_WORDS, true);
         $parts = array_map(static fn (string $word): string => (!$isStopWord($word) && self::isLikeStopWord(self::fold($word, $parsed['exact']), false) ? self::NOT_STOP : '')

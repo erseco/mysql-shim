@@ -590,6 +590,13 @@ final class FullTextTest extends TestCase
         $distance = "This version of MySQL on SQLite doesn't yet support 'a distance after a phrase of MATCH'";
         yield 'a distance' => ['BOOLEAN', '"apple banana"@2', 1235, '42000', $distance];
         yield 'a distance after spaces, with a word after it' => ['BOOLEAN EXACT', '+"apple banana" @ 3 pie', 1235, '42000', $distance];
+        $phrase = static fn (int $words, string $word = 'apple'): string => '"' . implode(' ', array_fill(0, $words, $word)) . '"';
+        $words = 'Too many words in a FTS phrase or proximity search';
+        yield 'a phrase with more words than InnoDB takes' => ['BOOLEAN', $phrase(129), 191, 'HY000', $words];
+        yield 'such a phrase in natural language mode' => ['NATURAL', $phrase(129), 191, 'HY000', $words];
+        yield 'such a phrase after an operator' => ['BOOLEAN', '+' . $phrase(129) . ' -pear', 191, 'HY000', $words];
+        yield 'a phrase with too many words, which other signs part' => ['BOOLEAN', $phrase(65, 'apple-pie'), 191, 'HY000', $words];
+        yield 'a phrase whose pattern is too large' => ['BOOLEAN', '"apple ' . implode(' ', array_fill(0, 3000, 'the')) . ' pear"', 1235, '42000', "This version of MySQL on SQLite doesn't yet support 'a phrase of MATCH with so many words'"];
         yield 'too many groups, and a distance' => ['BOOLEAN', implode(' ', array_fill(0, 33, '(a)')) . ' "a b"@2', 209, 'HY000', $groups];
     }
 
@@ -866,6 +873,10 @@ final class FullTextTest extends TestCase
             self::assertSame([[1, 'pear', 8], [2, 'pear', 8], [3, 'apple', 0], [4, 'pear', 0], [5, 'pear', 0]], $rows('d6'));
             self::assertSame(2, $engine->query("UPDATE d6 SET n = MATCH (body) AGAINST ('apple') * 100 WHERE id = 1 OR MATCH (body) AGAINST ('apple')")->affectedRows);
             self::assertSame([[1, 'pear', 0], [2, 'pear', 8], [3, 'apple', 49], [4, 'pear', 0], [5, 'pear', 0]], $rows('d6'));
+            // The relevance that a statement assigns is the one of the row as the index has it, whatever it assigns before.
+            self::assertSame(2, $engine->query("UPDATE d6 SET body = 'gone', n = MATCH (body) AGAINST ('pear') * 1000 WHERE id > 3")->affectedRows);
+            self::assertSame(1, $engine->query("UPDATE d6 SET n = MATCH (body) AGAINST ('apple') * 1000, body = 'gone' WHERE id = 3")->affectedRows);
+            self::assertSame([[1, 'pear', 0], [2, 'pear', 8], [3, 'gone', 489], [4, 'gone', 9], [5, 'gone', 9]], $rows('d6'));
             // The words with a quote and a backslash are the ones that the function gets.
             $table('d7', 'it\'s "an" apple', 'apple', 'apple', 'pear', 'pear');
             self::assertSame(2, $engine->query("DELETE FROM d7 WHERE id <= 2 OR MATCH (body) AGAINST ('it\'\'s \\\\ \"apple\"') > 0.1")->affectedRows);
@@ -954,6 +965,7 @@ final class FullTextTest extends TestCase
                 "MATCH (body) AGAINST (CONCAT('" . $groups . "', '') IN BOOLEAN MODE)" => [209, 'HY000', 'Too many nested sub-expressions in a full-text search'],
                 "MATCH (body) AGAINST (CONCAT('\"apple pie\"', ' @3') IN BOOLEAN MODE)" => [1235, '42000', "This version of MySQL on SQLite doesn't yet support 'a distance after a phrase of MATCH'"],
                 "MATCH (body) AGAINST (CONCAT('+', '') IN BOOLEAN MODE)" => [1064, '42000', 'syntax error, unexpected $end'],
+                "MATCH (body) AGAINST (CONCAT('\"', REPEAT('apple ', 129), '\"') IN BOOLEAN MODE)" => [191, 'HY000', 'Too many words in a FTS phrase or proximity search'],
             ] as $search => $error) {
                 foreach ([
                     'SELECT id FROM notes WHERE %s',
