@@ -33,9 +33,12 @@ expression. S4 is S3 where the key of a text of printable ASCII is the text itse
 2. **The key of a text comes from a table that the library ships**, made from `WEIGHT_STRING()` of MySQL 8.4 for
    every code point, and never from mbstring. The comparator is `strcmp()` of two keys.
 3. **Opt-in.** The option `mysql_collations` of `Engine::open()` asks for these collations in the tables that the
-   connection creates. Without it the library writes what release 0.3.0 writes. The comparators are registered in
-   every connection, with or without the option, so a file that has such a column is read right by any process of
-   this version or a later one.
+   connection creates. Without it the library writes what release 0.3.0 writes. A file that has such a column is read
+   right by any process of this version or a later one, with or without the option: SQLite says that it does not know
+   the collation before it runs a statement that needs it, and the engine gives the connection the five comparators
+   and runs the statement again, as it does for the collations that a statement names. A connection gets them at once
+   when it opens with the option, or when the application takes its PDO. One to a file without such tables never has
+   them.
 4. **An existing database is never changed by opening it.** An explicit call, `Engine::migrateCollations()`,
    migrates it, table by table. Before it rebuilds anything it looks for the rows that a unique or primary key
    would now take for one text, without the index, and if there is any it stops with an error of MySQL, 1062, that
