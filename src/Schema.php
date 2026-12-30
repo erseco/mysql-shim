@@ -179,7 +179,7 @@ final class Schema
     /**
      * There may be thousands of columns, and each request reads them. LOWER() and LIKE are functions in PHP, which take
      * most of the time when SQLite calls them for each one, so the work is done here. Many tables have the same
-     * columns, and DISTINCT gives each one once; only the ones that are a DECIMAL need the name of their table.
+     * columns, and each one is looked at once; only the ones that are a DECIMAL need the name of their table.
      *
      * @return array<string, array<string, true>>
      */
@@ -187,19 +187,21 @@ final class Schema
     {
         $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'decimal' => [], 'list' => [], 'priced' => []];
         foreach ([self::SAVED, ...($this->isTemporary(substr(self::SAVED_TEMPORARY, 5) . 'columns') ? [self::SAVED_TEMPORARY] : [])] as $from) {
-            foreach ($this->pdo->query("SELECT DISTINCT column_name, data_type, collation_name, CASE data_type WHEN 'decimal' THEN table_name END FROM {$from}columns")->fetchAll(\PDO::FETCH_NUM) as [$name, $type, $collation, $table]) {
-                $name = strtolower($name);
+            // One text for each column: SQLite gives it to PHP in less time than four values, and the equal ones are one key.
+            $columns = $this->pdo->query("SELECT data_type || '\x01' || COALESCE(SUBSTR(collation_name, -4), '') || '\x01' || CASE data_type WHEN 'decimal' THEN table_name ELSE '' END || '\x01' || column_name FROM {$from}columns");
+            foreach (array_flip($columns->fetchAll(\PDO::FETCH_COLUMN)) as $column => $_) {
+                [$type, $collation, $table, $name] = explode("\x01", strtolower($column), 4);
                 $found[self::KINDS[$type] ?? 'text'][$name] = true;
                 if ($type === 'double' || $type === 'float') {
                     $found['double'][$name] = true;
                 }
                 if ($type === 'decimal') {
-                    $found['decimal'][$name] = $found['priced'][strtolower($table)] = true;
+                    $found['decimal'][$name] = $found['priced'][$table] = true;
                 }
                 if ($type === 'enum' || $type === 'set') {
                     $found['list'][$name] = true;
                 }
-                if (strcasecmp(substr((string) $collation, -4), '_bin') === 0) {
+                if ($collation === '_bin') {
                     $found['binary'][$name] = true;
                 }
             }
