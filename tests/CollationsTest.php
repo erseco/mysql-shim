@@ -7,7 +7,9 @@ namespace MysqlSqliteBridge\Tests;
 use MysqlSqliteBridge\Collations;
 use MysqlSqliteBridge\Engine;
 use MysqlSqliteBridge\QueryException;
+use MysqlSqliteBridge\SqlScanner;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresPhp;
 use PHPUnit\Framework\TestCase;
 
 final class CollationsTest extends TestCase
@@ -112,6 +114,55 @@ final class CollationsTest extends TestCase
         self::assertSame([['ñu'], ['nz'], ['na'], ['Ná']], $engine->query('SELECT name FROM t ORDER BY name collate UTF8MB4_SPANISH_CI DESC, name COLLATE utf8mb4_0900_as_ci')->rows);
     }
 
+    /** The capital is on the right, and "cs" is Czech in one name and minds the case in the other. The servers say the same. */
+    public function testTheCaseOfTheTextOnTheRight(): void
+    {
+        self::assertSame([[1, 1, 0]], Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR])
+            ->query("SELECT 'ñ' = 'Ñ' COLLATE utf8mb4_0900_as_ci, 'a' = 'Á' COLLATE utf8mb4_cs_0900_ai_ci, 'a' = 'A' COLLATE utf8mb4_cs_0900_as_cs")->rows);
+    }
+
+    public function testWhatTheNameOfACollationSays(): void
+    {
+        foreach ([
+            'utf8mb4_unicode_ci' => [false, true],
+            'UTF8MB4_GENERAL_CI' => [false, true],
+            'utf8mb4_0900_as_ci' => [true, false],
+            'LATIN1_GENERAL_CI' => [true, false],
+            // The ñ is a letter of its own.
+            'utf8mb4_spanish_ci' => [false, false],
+            'utf8mb4_bin' => [false, false],
+        ] as $name => $expected) {
+            self::assertSame($expected, [Collations::mindsAccents($name), Collations::isFolded($name)], $name);
+        }
+    }
+
+    /** An error that comes back after a collation is learned is an error, however its name is written. */
+    public function testEachCollationIsLearnedOnce(): void
+    {
+        Collations::register($pdo = mysql_shim_test_pdo());
+        $known = [];
+        self::assertTrue(Collations::learn($pdo, 'no such collation sequence: UTF8MB4_DANISH_CI', $known));
+        self::assertSame(['utf8mb4_danish_ci' => true], $known);
+        self::assertFalse(Collations::learn($pdo, 'no such collation sequence: UTF8MB4_DANISH_CI', $known));
+
+        // Of the names in a statement, only the ones of MySQL. What the application has for one of them stays.
+        $equal = static fn (string $a, string $b): int => 0;
+        method_exists($pdo, 'createCollation') ? $pdo->createCollation('utf8mb4_polish_ci', $equal) : $pdo->sqliteCreateCollation('utf8mb4_polish_ci', $equal);
+        $known = [];
+        Collations::learnNames($pdo, SqlScanner::scan("SELECT a COLLATE NOCASE, b COLLATE utf8mb4_klingon_ci, c COLLATE `utf8mb4_polish_ci`, d COLLATE 'UTF8MB4_CZECH_CI'"), $known);
+        self::assertSame(['utf8mb4_polish_ci' => true, 'utf8mb4_czech_ci' => true], $known);
+        self::assertSame([1, 0, 1], $pdo->query("SELECT 'a' = 'b' COLLATE utf8mb4_polish_ci, 'a' = 'b' COLLATE utf8mb4_czech_ci, 'á' = 'A' COLLATE utf8mb4_czech_ci")->fetch(\PDO::FETCH_NUM));
+    }
+
+    /** One of "new PDO", whose method is another one. PHP 8.5 deprecates it. */
+    #[RequiresPhp('< 8.5')]
+    public function testAConnectionWithoutTheClassOfSqlite(): void
+    {
+        Collations::register($pdo = new \PDO('sqlite::memory:'));
+
+        self::assertSame(1, $pdo->query("SELECT 'á' = 'A' COLLATE utf8mb4_unicode_ci")->fetchColumn());
+    }
+
     /** More texts than a collation remembers, and some that are too long. */
     public function testManyTexts(): void
     {
@@ -154,6 +205,7 @@ final class CollationsTest extends TestCase
         yield 'Spanish' => ['utf8mb4_es_0900_ai_ci', 'ano Ano año ch cz llano luz Nz nz ñu oca'];
         yield 'traditional Spanish' => ['utf8mb4_spanish2_ci', 'ano Ano año cz ch luz llano Nz nz ñu oca'];
         yield 'with accents' => ['utf8mb4_0900_as_ci', 'ano Ano año ch cz llano luz ñu Nz nz oca'];
+        yield 'with accents, in capitals' => ['UTF8MB4_0900_AS_CI', 'ano Ano año ch cz llano luz ñu Nz nz oca'];
         yield 'with accents and case' => ['utf8mb4_0900_as_cs', 'ano Ano año ch cz llano luz ñu nz Nz oca'];
         yield 'with accents, and it does not say it' => ['latin1_general_ci', 'ano Ano año ch cz llano luz ñu Nz nz oca'];
         yield 'with case, and it does not say the accents' => ['latin2_czech_cs', 'ano Ano año ch cz llano luz ñu nz Nz oca'];
@@ -163,6 +215,7 @@ final class CollationsTest extends TestCase
     public function testComparisonIsAThreeWayOrder(): void
     {
         self::assertSame(0, Collations::compareIgnoringCase('Éa', 'éA'));
+        self::assertSame(0, Collations::compareIgnoringCase('éA', 'Éa'));
         self::assertLessThan(0, Collations::compareIgnoringCase('a', 'B'));
         self::assertGreaterThan(0, Collations::compareIgnoringCase('C', 'b'));
     }
