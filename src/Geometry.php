@@ -62,7 +62,7 @@ final class Geometry
         }
         $read = [
             'ST_AsBinary' => self::toBinary(...), 'ST_AsWKB' => self::toBinary(...),
-            'ST_AsText' => static fn (string $value): string => self::write(self::stored($value)), 'ST_AsWKT' => static fn (string $value): string => self::write(self::stored($value)),
+            'ST_AsText' => self::text(...), 'ST_AsWKT' => self::text(...),
             'ST_GeometryType' => self::kind(...),
             'ST_SRID' => static fn (string $value): string => (string) self::number($value, 0),
             'ST_X' => static fn (string $value): float => self::coordinates($value)[0],
@@ -92,7 +92,7 @@ final class Geometry
         if ($value === null) {
             return null;
         }
-        self::raw($value);
+        self::finite(self::raw($value)) || throw self::invalid();
 
         return pack('V', (int) $srid) . substr($value, 4);
     }
@@ -114,6 +114,7 @@ final class Geometry
             return $value;
         }
         [$kind, $parts] = self::raw($value);
+        self::finite($parts) || throw self::invalid();
         if ($kind !== 'POINT' || self::number($value, 0) !== 0) {
             throw self::unsupported('ST_Buffer() of a ' . $kind . ' in the reference system ' . self::number($value, 0));
         }
@@ -179,7 +180,9 @@ final class Geometry
     {
         static $last = [];
         if (($last[$argument][0] ?? null) !== $value) {
-            $last[$argument] = [$value, self::simple(self::raw($value))];
+            $geometry = self::raw($value);
+            self::finite($geometry) || throw self::invalid();
+            $last[$argument] = [$value, self::simple($geometry)];
         }
 
         return $last[$argument][1];
@@ -420,9 +423,6 @@ final class Geometry
             return (int) ($to >= $from ? $at >= $from && $at <= $to : $at <= $from && $at >= $to);
         }
         $ends = [self::along($p1[$axis], $q1[$axis], $q2[$axis]), self::along($p2[$axis], $q1[$axis], $q2[$axis]), self::along($q1[$axis], $p1[$axis], $p2[$axis]), self::along($q2[$axis], $p1[$axis], $p2[$axis])];
-        if (max($ends[0], $ends[1]) < 1 || min($ends[0], $ends[1]) > 3) {
-            return 0;
-        }
         // A touch is one end of each on an end of the other, and its other end off it. The one whose second end is off starts there.
         $touches = static fn (int $one, int $other): bool => ($one + $other) % 2 === 1 && $one !== 2 && $other !== 2;
 
@@ -565,7 +565,10 @@ final class Geometry
         }
         $at += strlen($match[0]);
 
-        return [(float) $match[1], (float) $match[2]];
+        $point = [(float) $match[1], (float) $match[2]];
+
+        // A number too large for a double is no number for MySQL.
+        return self::finite($point) ? $point : throw self::invalid();
     }
 
     /** A line that ends where it starts. */
@@ -598,11 +601,9 @@ final class Geometry
      */
     private static function coordinate(float $number): string
     {
-        // Not the "precision" setting of PHP, which applications change.
-        if (preg_match('~^(-?)(\d+)\.(\d+)(?:E([+-]\d+))?$~D', var_export($number, true), $match) !== 1) {
-            return (string) $number;
-        }
-        [, $sign, $whole, $decimals] = $match;
+        // Not the "precision" setting of PHP, which applications change. A finite number is digits, a point, digits and perhaps an exponent.
+        preg_match('~^(-?)(\d+)\.(\d+)(?:E([+-]\d+))?$~D', var_export($number, true), $match);
+        [$sign, $whole, $decimals] = [$match[1] ?? '', $match[2] ?? '', $match[3] ?? ''];
         $zeros = strspn($whole . $decimals, '0');
         $digits = rtrim(substr($whole . $decimals, $zeros), '0');
         if ($digits === '') {
@@ -661,7 +662,26 @@ final class Geometry
     {
         [$kind, $parts] = self::stored($value);
 
-        return $kind === 'POINT' ? $parts[0] : throw self::invalid();
+        return $kind === 'POINT' && self::finite($parts) ? $parts[0] : throw self::invalid();
+    }
+
+    /** The text of a stored value. */
+    private static function text(string $value): ?string
+    {
+        $geometry = self::stored($value);
+
+        return self::finite($geometry) ? self::write($geometry) : null;
+    }
+
+    /** Whether every coordinate is a finite number: MySQL has no text for another one, and does not compute with it. */
+    private static function finite(array $geometry): bool
+    {
+        $finite = true;
+        array_walk_recursive($geometry, static function (mixed $part) use (&$finite): void {
+            $finite = $finite && (!is_float($part) || is_finite($part));
+        });
+
+        return $finite;
     }
 
     /** @return array{string, array} The geometry in a stored value, like read() gives it. */

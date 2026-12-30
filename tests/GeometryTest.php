@@ -376,6 +376,11 @@ final class GeometryTest extends TestCase
             'two collections with nothing in them' => ['GEOMETRYCOLLECTION EMPTY', 'GEOMETRYCOLLECTION()', null],
             'a collection with only an empty one in it' => ['GEOMETRYCOLLECTION(GEOMETRYCOLLECTION EMPTY)', 'POINT(1 1)', null],
             'a collection with an empty one and a point' => ['GEOMETRYCOLLECTION(GEOMETRYCOLLECTION EMPTY,POINT(1 1))', 'POINT(1 1)', 1], // MariaDB: null
+            'two tiny lines at a right angle from one point' => ['LINESTRING(0 0,1e-9 0)', 'LINESTRING(0 0,0 1e-9)', 1],
+            'two tiny lines that cross at a right angle' => ['LINESTRING(1e-9 0,2e-9 0)', 'LINESTRING(1.5e-9 -1e-9,1.5e-9 1e-9)', 1],
+            'two tiny lines at a right angle, apart' => ['LINESTRING(0 0,1e-9 0)', 'LINESTRING(5e-10 5e-10,5e-10 2e-9)', 0],
+            'two short lines at a right angle from one point, away from zero' => ['LINESTRING(1 1,1.000000001 1)', 'LINESTRING(1 1,1 1.000000001)', 1],
+            'two short lines that cross at a right angle, away from zero' => ['LINESTRING(1 1,1.000000001 1)', 'LINESTRING(1.0000000005 0.999999999,1.0000000005 1.000000001)', 1],
         ];
         foreach ($pairs as $name => $pair) {
             yield $name . ', direct' => [...$pair, true];
@@ -742,6 +747,50 @@ final class GeometryTest extends TestCase
 
         self::assertInstanceOf(\MysqlSqliteBridge\Mysqli\Result::class, $result);
         self::assertSame([['1'], ['2'], ['5'], ['6'], ['7'], ['8']], $result->fetch_all());
+    }
+
+    /**
+     * A coordinate that is not a finite number, which only bytes bring: MySQL 8.4 has no text for it and does not
+     * compute with it. The answers are its own, asked once. No server is asked again: MariaDB 11.8.10 ends with
+     * signal 11 at the buffer of such a line.
+     */
+    #[DataProvider('bothPaths')]
+    public function testACoordinateThatIsNotAFiniteNumber(bool $passthrough): void
+    {
+        $bytes = static fn (int $kind, string $rest): string => "x'" . bin2hex(pack('V', 0) . "\1" . pack('V', $kind) . $rest) . "'";
+        [$far, $none] = [$bytes(1, pack('e2', INF, 0.0)), $bytes(1, pack('e2', 0.0, NAN))];
+        $line = $bytes(2, pack('V', 2) . pack('e4', 0.0, 1.0, INF, 2.0));
+        $polygon = $bytes(3, pack('V', 1) . pack('V', 4) . pack('e8', 0.0, 0.0, 2.0, 0.0, -INF, 2.0, 0.0, 0.0));
+        $collection = $bytes(7, pack('V', 1) . "\1" . pack('V', 1) . pack('e2', NAN, 1.0));
+        $engine = self::with('no features', $passthrough);
+
+        self::assertSame(
+            [[null, null, null, null, null]],
+            $engine->query("SELECT ST_AsText($far), ST_AsWKT($none), ST_AsText($line), ST_AsText($collection), ST_AsText(ST_ExteriorRing($polygon))")->rows,
+        );
+        // Not as MySQL, which writes a 0 for the corner of a ring at minus infinity: POLYGON((0 0,2 0,0 2,0 0)).
+        self::assertSame([[null]], $engine->query("SELECT ST_AsText($polygon)")->rows);
+        // What does not look at the numbers answers, and so does a buffer with no radius.
+        self::assertSame(
+            [[strtoupper(substr($far, 10, -1)), 'POINT', 2, strtoupper(substr($far, 2, -1))]],
+            $engine->query("SELECT HEX(ST_AsBinary($far)), ST_GeometryType($none), ST_NumPoints($line), HEX(ST_Buffer($far, 0))")->rows,
+        );
+        // The largest numbers of a double are numbers.
+        self::assertSame(
+            [['POINT(1.7976931348623157e308 -1.7976931348623157e308)']],
+            $engine->query("SELECT ST_AsText(ST_GeomFromText('POINT(1.7976931348623157e308 -1.7976931348623157e308)'))")->rows,
+        );
+        $refused = [
+            "ST_X($far)", "ST_Y($none)", "ST_SRID($far, 4326)",
+            "ST_Buffer($far, 1)", "ST_Buffer($none, 1)", "ST_Buffer($line, 1)", "ST_Buffer($far, -1)",
+            "ST_Intersects($far, ST_GeomFromText('POINT(0 0)'))", "ST_Intersects(ST_GeomFromText('POINT(5 5)'), $line)",
+            "ST_Intersects(ST_GeomFromText('POINT(5 5)'), $polygon)", "ST_Intersects(ST_GeomFromText('POINT(5 5)'), $collection)",
+            "ST_Intersects($far, ST_GeomFromText('POINT(0 0)', 4326))",
+            "ST_GeomFromText('POINT(1e999 0)')", "ST_GeomFromText('LINESTRING(0 0,1 -1e999)')",
+        ];
+        foreach ($refused as $expression) {
+            $this->assertRefused('SELECT ' . $expression, 3037, '22023', $passthrough);
+        }
     }
 
     /** A file that was closed, with a row as an earlier version or a dump of MySQL left it: the same bytes. */

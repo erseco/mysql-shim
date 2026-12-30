@@ -132,6 +132,8 @@
   have the latitude first, only 4326 does here. `ST_SRID()` with a second argument, which MariaDB
   does not have, changes the number as MySQL does, and no coordinate. It takes any number: there
   is no list of reference systems here, and MySQL refuses the ones that it does not know.
+  Bytes with a coordinate that is not a finite number have no text, and what computes with them
+  is error 3037, as in MySQL, which writes a 0 for one in the ring of a polygon.
 - `ST_Buffer()` and `ST_Intersects()` answer in the plane, for geometries without a reference
   system, which is how the Mapping module of Omeka S looks for the features around a place. With
   another reference system they are error 1235, because MySQL measures on the ellipsoid there,
