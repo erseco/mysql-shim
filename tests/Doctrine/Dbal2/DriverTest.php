@@ -244,6 +244,10 @@ final class DriverTest extends TestCase
             [[1005 => true], 2, 1, 2, 1],
             [[1005 => 1, 'passthrough' => false], 2, 1, 2, 1],
             [[1005 => false], 0, 0, 2, 0],
+            // As an INI file writes them.
+            [['found_rows' => 'off'], 0, 0, 2, 0],
+            [[1005 => 'false'], 0, 0, 2, 0],
+            [[1005 => 'on'], 2, 1, 2, 1],
             // The name of the engine is the one that counts when both are there.
             [[1005 => true, 'found_rows' => false], 0, 0, 2, 0],
             [[1005 => false, 'found_rows' => true], 2, 1, 2, 1],

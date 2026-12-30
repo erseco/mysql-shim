@@ -64,7 +64,8 @@ final class Engine
         $this->translatorFactory = $translatorFactory(...);
         // An application may read its options from an INI file, where everything is a text.
         $this->passthrough = (bool) ($options['passthrough'] ?? true);
-        $this->foundRows = (bool) ($options['found_rows'] ?? false);
+        // There "false", "off" and "no" are not true.
+        $this->foundRows = filter_var($options['found_rows'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $this->counted = $counted = new \ArrayObject(['rows' => 0]);
         Functions::define($pdo, 'row_count', static fn (): int => $counted['rows'], 0, false);
         $this->sqlMode = $options['sql_mode'] ?? null;

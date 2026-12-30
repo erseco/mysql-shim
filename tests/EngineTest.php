@@ -2827,7 +2827,7 @@ final class EngineTest extends TestCase
     #[DataProvider('pathProvider')]
     public function testFoundRowsCountsTheRowsThatMatch(array $options): void
     {
-        foreach ([true, 1, '1'] as $on) {
+        foreach ([true, 1, '1', 'true', 'On', 'yes'] as $on) {
             $engine = self::engine($options + ['found_rows' => $on]);
             $engine->query(self::COUNTERS);
             $engine->query(self::COUNTED);
@@ -2849,7 +2849,7 @@ final class EngineTest extends TestCase
             // The upserts that added no row took ids, as they do in MySQL, so the number is not the next one.
             self::assertSame([['e', $three->insertId]], $engine->query('SELECT k, id FROM c WHERE id = LAST_INSERT_ID()')->rows);
         }
-        foreach ([false, 0, '', null] as $off) {
+        foreach ([false, 0, '', null, '0', 'false', 'OFF', 'no'] as $off) {
             $engine = self::engine($options + ['found_rows' => $off]);
             $engine->query(self::COUNTERS);
             $engine->query(self::COUNTED);
