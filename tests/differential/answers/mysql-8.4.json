@@ -717,7 +717,11 @@
             {"columns":["id","meets","itself"],"types":["int","int","int"],"rows":[["1","1","1"],["2",null,null],["3","0","1"],["4",null,null],["5","1","1"]],"tx":false},
             {"columns":["first","second","both_of_them"],"types":["int","int","int"],"rows":[[null,null,null]],"tx":false},
             {"columns":["a","b"],"types":["int","int"],"rows":[["1","5"]],"tx":false},
-            {"columns":["id","kind","points"],"types":["int","string","int"],"rows":[["1","POINT",null],["2",null,null],["3","POINT",null],["5","POLYGON","5"]],"tx":false}
+            {"columns":["id","kind","points"],"types":["int","string","int"],"rows":[["1","POINT",null],["2",null,null],["3","POINT",null],["5","POLYGON","5"]],"tx":false},
+            {"affected":0,"id":0,"tx":false},
+            {"affected":3,"id":0,"tx":false},
+            {"columns":["id"],"types":["int"],"rows":[["1"],["5"]],"tx":false},
+            {"columns":["id"],"types":["int"],"rows":[["3"]],"tx":false}
         ],
         "spatial: points, lines and polygons that meet, touch or miss": [
             {"affected":0,"id":0,"tx":false},
@@ -819,7 +823,8 @@
             {"error":3033,"state":"HY000","message":"Binary geometry function st_intersects given two geometries of different srids: 4326 and 0, which should have been identical.","tx":false},
             {"columns":["id"],"types":["int"],"rows":[["1"]],"tx":false},
             {"columns":["id"],"types":["int"],"rows":[["1"]],"tx":false},
-            {"columns":["srid","no_radius"],"types":["int","string"],"rows":[["4326","POINT(1 2)"]],"tx":false}
+            {"columns":["srid","no_radius"],"types":["int","string"],"rows":[["4326","POINT(1 2)"]],"tx":false},
+            {"error":3037,"state":"22023","message":"Invalid GIS data provided to function st_geomfromtext.","tx":false}
         ],
         "spatial: DataTypeGeometry gives its geographies the reference system 4326": [
             {"affected":0,"id":0,"tx":false},

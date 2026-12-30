@@ -744,6 +744,35 @@ final class GeometryTest extends TestCase
         self::assertSame([['1'], ['2'], ['5'], ['6'], ['7'], ['8']], $result->fetch_all());
     }
 
+    /** A file that was closed, with a row as an earlier version or a dump of MySQL left it: the same bytes. */
+    #[DataProvider('bothPaths')]
+    public function testAFileIsSearchedWhenItIsOpenedAgain(bool $passthrough): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'geometry');
+        try {
+            $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR, 'passthrough' => $passthrough]);
+            $engine->query(self::FEATURES);
+            $engine->query("INSERT INTO mapping_feature (item_id, geography) VALUES (1, ST_GeomFromText('POINT(-16.2518 28.4636)')),"
+                . " (2, ST_GeomFromText('POLYGON((-16.4 28.4,-16.2 28.4,-16.2 28.6,-16.4 28.6,-16.4 28.4))')), (3, ST_GeomFromText('POINT(-3.7 40.42)'))");
+            unset($engine);
+
+            $pdo = new \PDO('sqlite:' . $file);
+            self::assertSame('000000000101000000' . bin2hex(pack('e2', -16.2518, 28.4636)), bin2hex($pdo->query('SELECT geography FROM mapping_feature WHERE id = 1')->fetchColumn()));
+            $pdo->exec("INSERT INTO mapping_feature (item_id, geography) VALUES (4, x'000000000101000000" . bin2hex(pack('e2', -16.3159, 28.4874)) . "')");
+            unset($pdo);
+
+            $engine = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR, 'passthrough' => !$passthrough]);
+            self::assertSame(
+                [[1], [2], [4]],
+                $engine->query("SELECT id FROM mapping_feature WHERE ST_Intersects(ST_Buffer(ST_GeomFromText('POINT(-16.2507843 28.4671780)'), '0.17966305541376168'), geography) = 1 ORDER BY id")->rows,
+            );
+            self::assertSame([['POINT(-16.3159 28.4874)', 0]], $engine->query('SELECT ST_AsText(geography), ST_SRID(geography) FROM mapping_feature WHERE id = 4')->rows);
+        } finally {
+            unset($engine, $pdo);
+            array_map(unlink(...), glob($file . '*') ?: []);
+        }
+    }
+
     /**
      * What MySQL 8.4 refuses, with its number and its state. A comment has what MariaDB 11.8 does where it is
      * something else: the number of another error, or the answer that it gives.

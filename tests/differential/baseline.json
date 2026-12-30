@@ -267,7 +267,8 @@
         "5": {"answer":{"both":{"is":{"error":3033,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
         "8": {"error":{"both":{"is":1235,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"42000","unlike":["mysql-8.4"]}},"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}},
         "9": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "10": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "10": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "12": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}}
     },
     "spatial: DataTypeGeometry gives its geographies the reference system 4326": {
         "5": {"answer":{"both":{"is":{"affected":2,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},

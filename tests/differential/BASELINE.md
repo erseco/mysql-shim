@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 801 statements in 51 scenarios, the engine answers 249 in another way than at least one of the two, in 40 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 806 statements in 51 scenarios, the engine answers 250 in another way than at least one of the two, in 40 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -74,6 +74,7 @@ The engine can be like one of them at most. Each has its own file in `answers/`.
 | spatial: features and a place in two reference systems | 5 <code>SELECT ST&#95;Intersects(ST&#95;GeomFromText('GEOMETRYCOLLECTION EMPTY'), ST&#95;G…</code> | answer | error 3033 (HY000) | <code>&#91;&#91;null]]</code> |
 | spatial: features and a place in two reference systems | 8 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, …</code> | answer | error 3033 (HY000) | <code>&#91;&#91;"1"],&#91;"2"]]</code> |
 | spatial: features and a place in two reference systems | 9 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?,…</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> |
+| spatial: features and a place in two reference systems | 12 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?),…</code> | answer | error 3037 (22023) | <code>&#91;]</code> |
 | spatial: DataTypeGeometry gives its geographies the reference system 4326 | 5 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHER…</code> | answer | 2 affected, id 0 | error 1582 (42000) |
 | spatial: DataTypeGeometry gives its geographies the reference system 4326 | 6 <code>SELECT ST&#95;SRID(value), COUNT(&#42;) FROM data&#95;type&#95;geography GROUP BY ST&#95;S…</code> | rows | <code>&#91;&#91;"0","1"],&#91;"4326","2"]]</code> | <code>&#91;&#91;"0","3"]]</code> |
 | spatial: DataTypeGeometry gives its geographies the reference system 4326 | 7 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHER…</code> | answer | 0 affected, id 0 | error 1582 (42000) |
@@ -655,6 +656,7 @@ Reasons: [spatial-functions](#spatial-functions), [servers-disagree](#servers-di
 | 8 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, 4326), ?), g) = 1 ORDER BY id ← &#91;"POINT(…</code> | answer | error 3033 (HY000) | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1235 (42000) (as MySQL 8.4) |
 | 9 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, 4326), ?), g) = 1 ORDER BY id ← &#91;"POINT…</code> | answer | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1235 (42000) |
 | 10 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;GeomFromText(?, 4326), g) = 1 ORDER BY id ← &#91;"POINT(28.4636 -16.2…</code> | answer | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | error 1235 (42000) |
+| 12 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?), ?), g) = 1 ORDER BY id ← &#91;"POINT(-16.25…</code> | answer | error 3037 (22023) | <code>&#91;]</code> | error 3037 (22023) (as MySQL 8.4) |
 
 ### spatial: DataTypeGeometry gives its geographies the reference system 4326
 

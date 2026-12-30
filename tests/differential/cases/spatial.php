@@ -179,6 +179,11 @@ return [
             "SELECT ST_Intersects(NULL, ST_GeomFromText('POINT(1 1)')) AS first, ST_Intersects(ST_GeomFromText('POINT(1 1)'), NULL) AS second, ST_Intersects(NULL, NULL) AS both_of_them",
             'SELECT a.id AS a, b.id AS b FROM places a JOIN places b ON ST_Intersects(a.g, b.g) = 1 AND a.id < b.id ORDER BY a.id, b.id',
             'SELECT id, ST_GeometryType(g) AS kind, ST_NumPoints(ST_ExteriorRing(g)) AS points FROM places WHERE id <> 4 ORDER BY id',
+            // The same search over a column with a spatial index, which the servers want NOT NULL.
+            'CREATE TABLE indexed (id INT PRIMARY KEY, g GEOMETRY NOT NULL, SPATIAL INDEX around_g (g))',
+            "INSERT INTO indexed VALUES (1, ST_GeomFromText('POINT(0.5 0.5)')), (3, ST_GeomFromText('POINT(5 5)')), (5, ST_GeomFromText('POLYGON((0.5 0,3 0,3 1,0.5 1,0.5 0))'))",
+            ['SELECT id FROM indexed WHERE ST_Intersects(ST_Buffer(ST_GeomFromText(?), ?), g) = 1 ORDER BY id', ['POINT(0 0)', '1']],
+            ['SELECT id FROM indexed WHERE ST_Intersects(ST_Buffer(ST_GeomFromText(?), ?), g) = 1 ORDER BY id', ['POINT(5 5.5)', '0.6']],
         ],
     ],
     'points, lines and polygons that meet, touch or miss' => [
@@ -233,6 +238,8 @@ return [
             ['SELECT id FROM places WHERE ST_Intersects(ST_Buffer(ST_GeomFromText(?, 4326), ?), g) = 1 ORDER BY id', ['POINT(28.4671780 -16.2507843)', '20000']],
             ['SELECT id FROM places WHERE ST_Intersects(ST_GeomFromText(?, 4326), g) = 1 ORDER BY id', ['POINT(28.4636 -16.2518)']],
             "SELECT ST_SRID(ST_Buffer(ST_GeomFromText('POINT(1 2)', 4326), 0)) AS srid, ST_AsText(ST_Buffer(ST_GeomFromText('POINT(1 2)', 4326), 0)) AS no_radius",
+            // A place that is no geometry: the text of the visitor was cut.
+            ['SELECT id FROM plane WHERE ST_Intersects(ST_Buffer(ST_GeomFromText(?), ?), g) = 1 ORDER BY id', ['POINT(-16.2518', '0.01']],
         ],
     ],
     'DataTypeGeometry gives its geographies the reference system 4326' => [
