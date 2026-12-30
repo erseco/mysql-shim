@@ -32,6 +32,11 @@ $articles = [
 ];
 $boolean = 'SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AGAINST (? IN BOOLEAN MODE) ORDER BY score DESC, id';
 $natural = 'SELECT id, MATCH (title, body) AGAINST (?) AS score FROM articles WHERE MATCH (title, body) AGAINST (?) ORDER BY score DESC, id';
+/** @var \Closure(string, string...): list<string|array{string, list<int|string>}> $fruits A table with one row for each text, written one by one. */
+$fruits = static fn (string $table, string ...$bodies): array => [
+    'CREATE TABLE ' . $table . ' (id INT PRIMARY KEY, body TEXT, n INT DEFAULT 0, FULLTEXT KEY ' . $table . '_ft (body)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+    ...array_map(static fn (int $i, string $body): array => ['INSERT INTO ' . $table . ' (id, body) VALUES (?, ?)', [$i + 1, $body]], array_keys($bodies), $bodies),
+];
 /** @var \Closure(string, list<string>): list<array{string, list<string>}> $each One statement for each search, which it has twice. */
 $each = static fn (string $sql, array $searches): array => array_map(static fn (string $search): array => [$sql, [$search, $search]], $searches);
 
@@ -139,6 +144,17 @@ return [
             'SELECT id FROM articles WHERE MATCH (title, body) AGAINST (CONCAT(\'app\', \'le\')) ORDER BY id',
             // MySQL takes 32 groups in a search, and MariaDB as many as fit one inside another.
             ...$each($boolean, [implode(' ', array_fill(0, 32, '(apple)')), implode(' ', array_fill(0, 33, '(apple)')), str_repeat('(', 33) . 'apple' . str_repeat(')', 33)]),
+            // A phrase takes 128 words.
+            ...$each($boolean, ['"' . implode(' ', array_fill(0, 128, 'apple')) . '"', '"' . implode(' ', array_fill(0, 129, 'apple')) . '"']),
+            // A mistake in words that are only known when the rows are read, in a statement that counts, sorts or writes.
+            "SET @words = '+apple +'",
+            'SELECT COUNT(*) FROM articles WHERE MATCH (title, body) AGAINST (@words IN BOOLEAN MODE)',
+            'SELECT id FROM articles WHERE MATCH (title, body) AGAINST (CONCAT(\'+apple \', \'+\') IN BOOLEAN MODE) ORDER BY id DESC',
+            'SELECT MAX(MATCH (title, body) AGAINST (@words IN BOOLEAN MODE)) FROM articles',
+            'UPDATE articles SET title = \'changed\' WHERE MATCH (title, body) AGAINST (@words IN BOOLEAN MODE)',
+            'DELETE FROM articles WHERE MATCH (title, body) AGAINST (@words IN BOOLEAN MODE)',
+            'SELECT COUNT(*) FROM articles',
+            'SELECT COUNT(*) FROM articles WHERE title = \'changed\'',
         ],
     ],
     'the columns of MATCH and the index that has them' => [
@@ -228,6 +244,103 @@ return [
             ['INSERT INTO articles (id, title, body) VALUES (?, ?, ?)', [15, 'lights', 'lights lights lights lighthouse']],
             ['INSERT INTO articles (id, title, body) VALUES (?, ?, ?)', [16, 'lighthouse', 'lighthouse lighthouse lights lighter']],
             ...$each($boolean, ['light*', '+light* -lighter', '"apple banana" kiw*', '-oran* "an apple"']),
+        ],
+    ],
+    'a search next to another table with the same index' => [
+        'origin' => 'Shared: two tables with the same full-text index in one statement, where each query reads one of them',
+        'steps' => [
+            ...$articles,
+            'CREATE TABLE notes (id INT PRIMARY KEY, title VARCHAR(200), body TEXT, FULLTEXT KEY notes_ft (title, body)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+            ['INSERT INTO notes (id, title, body) VALUES (?, ?, ?)', [1, 'banana', 'banana split']],
+            ['INSERT INTO notes (id, title, body) VALUES (?, ?, ?)', [2, 'apple', 'apple tart']],
+            ['INSERT INTO notes (id, title, body) VALUES (?, ?, ?)', [3, 'kiwi', 'green']],
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) UNION ALL SELECT id + 100 FROM notes WHERE MATCH (title, body) AGAINST (?) ORDER BY id', ['banana', 'banana']],
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) AND id NOT IN (SELECT id FROM notes) ORDER BY id', ['apple']],
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) AND id IN (SELECT id FROM notes WHERE MATCH (title, body) AGAINST (?)) ORDER BY id', ['apple', 'apple banana']],
+            ['SELECT id, (SELECT COUNT(*) FROM notes) AS notes FROM articles WHERE MATCH (title, body) AGAINST (?) ORDER BY id', ['kiwi']],
+            // An alias with the name of the other table.
+            ['SELECT id FROM articles notes WHERE MATCH (title, body) AGAINST (?) ORDER BY id', ['kiwi']],
+            ['SELECT a.id FROM articles a WHERE EXISTS (SELECT 1 FROM notes n WHERE n.id = a.id AND MATCH (n.title, n.body) AGAINST (?)) ORDER BY a.id', ['apple banana']],
+            ['SELECT a.id, n.id FROM articles a JOIN notes n ON n.id = a.id WHERE MATCH (n.title, n.body) AGAINST (?) ORDER BY a.id', ['apple banana']],
+            ['WITH found AS (SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?)) SELECT n.id FROM notes n JOIN found ON found.id = n.id ORDER BY n.id', ['apple']],
+            // A statement that writes one of them with what it finds in the other.
+            ['INSERT INTO notes SELECT id + 100, title, body FROM articles WHERE MATCH (title, body) AGAINST (?)', ['cherry']],
+            ['UPDATE notes SET title = ? WHERE id IN (SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?))', ['found', 'apple']],
+            ['DELETE FROM notes WHERE id IN (SELECT id + 100 FROM articles WHERE MATCH (title, body) AGAINST (? IN BOOLEAN MODE))', ['+cherry -apple']],
+            'SELECT id, title FROM notes ORDER BY id',
+        ],
+    ],
+    'a statement that writes the rows that it searches' => [
+        'origin' => 'Shared: a DELETE and an UPDATE that ask for the relevance of a row after they have written others',
+        'steps' => [
+            // The relevance of "apple" in the third row is under the threshold with the first two rows, and over it without them.
+            ...$fruits('picked', 'apple', 'apple', 'apple', 'pear', 'pear'),
+            ['DELETE FROM picked WHERE id <= 2 OR MATCH (body) AGAINST (?) > 0.1', ['apple']],
+            'SELECT id FROM picked ORDER BY id',
+            // And here it is over the threshold with them.
+            ...$fruits('eaten', 'pear', 'pear', 'apple', 'pear', 'pear'),
+            ['DELETE FROM eaten WHERE id <= 2 OR MATCH (body) AGAINST (?) > 0.3', ['apple']],
+            'SELECT id FROM eaten ORDER BY id',
+            ...$fruits('peeled', 'apple', 'apple', 'apple', 'pear', 'pear'),
+            ['UPDATE peeled SET body = ? WHERE id <= 2 OR MATCH (body) AGAINST (?) > 0.1', ['pear', 'apple']],
+            'SELECT id, body FROM peeled ORDER BY id',
+            // The relevance that is assigned is the one of the text that the row had.
+            ...$fruits('sliced', 'apple', 'apple', 'apple', 'pear', 'pear'),
+            ['UPDATE sliced SET body = ?, n = ROUND(MATCH (body) AGAINST (?) * 1000) WHERE id > 3', ['gone', 'pear']],
+            'SELECT id, body, n FROM sliced ORDER BY id',
+            // The rows that a statement adds to the table that it searches do not count for it.
+            ...$fruits('grown', 'apple', 'apple', 'apple', 'pear', 'pear'),
+            ['INSERT INTO grown SELECT id + 10, body, n FROM grown WHERE id = 4 OR MATCH (body) AGAINST (?) > 0.1', ['apple']],
+            'SELECT id FROM grown ORDER BY id',
+        ],
+    ],
+    'the tables that a search finds its index in' => [
+        'origin' => 'Shared: two indexes on the same columns, a temporary table with an index and one without it, and a name that looks like a search',
+        'steps' => [
+            ...$articles,
+            'CREATE TABLE twice (id INT PRIMARY KEY, title VARCHAR(200), FULLTEXT KEY one (title), FULLTEXT KEY two (title)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+            ['INSERT INTO twice (id, title) VALUES (?, ?)', [1, 'apple']],
+            ['INSERT INTO twice (id, title) VALUES (?, ?)', [2, 'pear']],
+            ['SELECT id FROM twice WHERE MATCH (title) AGAINST (?) ORDER BY id', ['apple']],
+            // MyISAM leaves out a word that half of the rows have: this one is in one of three.
+            'CREATE TEMPORARY TABLE drafts (id INT PRIMARY KEY, body TEXT, FULLTEXT KEY drafts_ft (body)) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+            ['INSERT INTO drafts (id, body) VALUES (?, ?)', [1, 'apple strudel']],
+            ['INSERT INTO drafts (id, body) VALUES (?, ?)', [2, 'pear tart']],
+            ['INSERT INTO drafts (id, body) VALUES (?, ?)', [3, 'plum cake']],
+            ['SELECT id FROM drafts WHERE MATCH (body) AGAINST (?) ORDER BY id', ['apple']],
+            ['SELECT id FROM drafts WHERE MATCH (body) AGAINST (? IN BOOLEAN MODE) ORDER BY id', ['+tart -plum']],
+            // A temporary table hides the one with its name, and its index.
+            'CREATE TEMPORARY TABLE articles (id INT PRIMARY KEY, title VARCHAR(200), body TEXT) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?)', ['apple']],
+            'DROP TEMPORARY TABLE articles',
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) ORDER BY id', ['kiwi']],
+            'SELECT id AS `MATCH (nope) AGAINST (x)` FROM articles WHERE id = 1',
+            'SELECT id, title AS `a) AGAINST (b` FROM articles WHERE MATCH (title, body) AGAINST (\'kiwi\') ORDER BY id',
+        ],
+    ],
+    'the rows of a search without an order' => [
+        'origin' => 'Shared: a search form that asks for the best rows with LIMIT and no ORDER BY',
+        'steps' => [
+            ...$articles,
+            'CREATE TABLE picks (id INT PRIMARY KEY) ENGINE=InnoDB',
+            // The harness sorts rows that come without an order: a LIMIT tells which ones were the first.
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) LIMIT 1', ['apple']],
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) LIMIT 4', ['apple']],
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) LIMIT 1, 3', ['apple']],
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) LIMIT 1', ['orange']],
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) LIMIT 1', ['apple banana']],
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (? IN BOOLEAN MODE) LIMIT 1', ['orange -apple']],
+            ['SELECT id FROM articles WHERE id > 3 AND MATCH (title, body) AGAINST (?) > 0 LIMIT 1', ['apple']],
+            ['SELECT id FROM articles WHERE (id BETWEEN 4 AND 14 AND (MATCH (title, body) AGAINST (?))) AND title IS NOT NULL LIMIT 1', ['apple']],
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) AND MATCH (title, body) AGAINST (?) LIMIT 1', ['orange', 'apple']],
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) AND MATCH (title, body) AGAINST (?) LIMIT 1', ['apple', 'orange']],
+            ['SELECT best.id FROM (SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) LIMIT 1) best', ['orange']],
+            ['SELECT (SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) LIMIT 1) AS best', ['banana cherry']],
+            ['INSERT INTO picks SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) LIMIT 1', ['orange']],
+            'SELECT id FROM picks',
+            // Without the index of the search, the rows come as the table has them.
+            ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (?) OR id = 9 LIMIT 2', ['apple']],
+            ['SELECT id FROM articles WHERE NOT MATCH (title, body) AGAINST (?) LIMIT 2', ['apple']],
         ],
     ],
     'what a search cannot do yet' => [
