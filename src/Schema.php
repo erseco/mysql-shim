@@ -48,7 +48,7 @@ final class Schema
     private ?array $names = null;
     /** @var array<string, array<string, true>> The columns of each FULLTEXT index of a table: see isIndexed(). */
     private array $fulltext = [];
-    /** @var array<string, array{string, string, string|null}> The mode, the SELECT of the rows and the words of each search of the statement that was rewritten last: see FullText::read(). */
+    /** @var array<string, array{string, string, string}|null> The searches of the statement that runs: see Searches. For one that writes, the mode, the SELECT of the rows and the words: see FullText::read(). */
     public array $searches = [];
     /** Whether has() could read them for the last statement. */
     public bool $isKnown = true;
@@ -68,8 +68,15 @@ final class Schema
     /**
      * @param \Closure(string): list<array{0: mixed, 1: mixed, 2: mixed, 3: mixed}> $describe
      *        Gives the name, MySQL type, scale and extra attributes of each column of a table.
+     * @param (\Closure(string): ?\WP_Parser_Node)|null $parse Gives the tree of a statement. Without it no MATCH is rewritten: see Searches.
+     * @param (\Closure(string): mixed)|null             $ask   Gives the value of a SELECT that has one.
      */
-    public function __construct(private readonly \PDO $pdo, private readonly \Closure $describe) {}
+    public function __construct(
+        private readonly \PDO $pdo,
+        private readonly \Closure $describe,
+        public readonly ?\Closure $parse = null,
+        public readonly ?\Closure $ask = null,
+    ) {}
 
     /** How SQLite stores a column: TEXT, INTEGER, REAL or BLOB. Null when there is no such column. */
     public function storage(string $table, string $column): ?string

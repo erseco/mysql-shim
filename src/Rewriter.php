@@ -15,7 +15,7 @@ namespace MysqlSqliteBridge;
 final class Rewriter
 {
     /** A cheap test for the constructs that this class rewrites by itself. */
-    private const TRIGGER = '~18446744073709551615|\b(?:HIGH_PRIORITY|SQL_\w*(?:CACHE|RESULT))\b|\bGROUP_CONCAT\s*\(|\b(?:POSITION|EXTRACT)\s*\(|\bCOLLATE\b|\bESCAPE\b|\bAGAINST\b~i';
+    private const TRIGGER = '~18446744073709551615|\b(?:HIGH_PRIORITY|SQL_\w*(?:CACHE|RESULT))\b|\bGROUP_CONCAT\s*\(|\b(?:POSITION|EXTRACT)\s*\(|\bCOLLATE\b|\bESCAPE\b|\bAGAINST\s*\(~i';
 
     /** The statements that have expressions. Never a table definition: a schema must not depend on our functions. */
     private const STATEMENT = '~^\s*(?:\(|(SELECT|DELETE|WITH|(INSERT|REPLACE|UPDATE))\b)~i';
@@ -91,13 +91,6 @@ final class Rewriter
     /** A string literal in the numbered skeleton: NUL, its index, NUL. */
     private const LITERAL = '\x00\d+\x00';
 
-    /** What makes a SELECT give the rows of a search in another order than best first: see bestFirst(). */
-    private const UNSORTED = '~\b(?:ORDER\s+BY|GROUP\s+BY|HAVING|DISTINCT(?:ROW)?|OVER|(?:STRAIGHT_)?JOIN|EXCEPT|INTERSECT'
-        . '|(?:COUNT|SUM|AVG|MIN|MAX|GROUP_CONCAT|JSON_ARRAYAGG|JSON_OBJECTAGG|BIT_AND|BIT_OR|BIT_XOR|STD\w*|VAR\w*)\s*\()~i';
-
-    /** The statements with a full-text search that have been rewritten: see fulltext(). */
-    private static int $runs = 0;
-
     /** What trim() may take away: by default it takes the NUL of a literal too. */
     private const BLANKS = " \t\r\n";
 
@@ -147,11 +140,7 @@ final class Rewriter
         }
         $isPlain = false;
 
-        return (string) preg_replace_callback(
-            '~' . self::LITERAL . '~',
-            static fn (array $m): string => SqlScanner::quote($literals[(int) substr($m[0], 1, -1)]),
-            $rewritten,
-        );
+        return self::spelled($rewritten, $literals);
     }
 
     /**
@@ -267,6 +256,11 @@ final class Rewriter
     /** @param list<string> $literals Changed in place when a pattern is rewritten. */
     private static function constructs(string $sql, array &$literals, array &$names, ?Schema $schema): string
     {
+        if ($schema?->parse !== null && preg_match('~\bAGAINST\s*\(~i', $sql) === 1) {
+            // Before anything else changes: the parser of the translator reads it.
+            $sql = Searches::rewrite($sql, $literals, $names, $schema);
+        }
+
         // LIKE 'a|%' ESCAPE '|' becomes LIKE 'a\%': the backslash is the only escape the translator knows.
         $sql = (string) preg_replace_callback(
             '~\bLIKE\s+\x00(\d+)\x00(\s+COLLATE\s+[A-Za-z0-9_]+)?\s+ESCAPE\s*\x00(\d+)\x00~i',
@@ -328,8 +322,6 @@ final class Rewriter
             );
         }
 
-        $sql = self::fulltext($sql, $literals, $names, $schema);
-
         // POSITION(a IN b) is LOCATE(a, b).
         $sql = self::eachCall($sql, 'POSITION', static function (string $arguments): ?string {
             $in = self::topLevel($arguments, '~\bIN\b~i');
@@ -372,317 +364,11 @@ final class Rewriter
     }
 
     /**
-     * MATCH (a, b) AGAINST (words [IN BOOLEAN MODE]) becomes a call to our fulltext_match(), which also gets the number of
-     * the search in the statement and how to read the rows of the table: see FullText.
-     *
-     * @param list<string>          $literals Grows when a literal is added.
-     * @param array<string, string> $names
-     */
-    private static function fulltext(string $sql, array &$literals, array &$names, ?Schema $schema): string
-    {
-        $offset = 0;
-        $searches = [];
-        $run = null;
-        while (preg_match('~\bMATCH\s*\(~i', $outline = self::outline($sql), $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
-            $start = $match[0][1];
-            $open = $start + strlen($match[0][0]);
-            $offset = $open;
-            $close = self::closing($outline, $open);
-            if ($close === null || preg_match('~\G\s*AGAINST\s*\(~i', $outline, $against, 0, $close + 1) !== 1) {
-                continue;
-            }
-            $from = $close + 1 + strlen($against[0]);
-            $end = self::closing($outline, $from);
-            if ($end === null) {
-                continue;
-            }
-            $query = substr($sql, $from, $end - $from);
-            $mode = 'NATURAL';
-            $modifier = self::topLevel($query, '~\s+(?:IN\s+(?:BOOLEAN|NATURAL\s+LANGUAGE)\s+MODE|WITH\s+QUERY\s+EXPANSION)\b~i');
-            if ($modifier !== null) {
-                if (preg_match('~\bEXPANSION\b~i', substr($query, $modifier)) === 1) {
-                    // It searches again for the words of the rows it found: answering without them would be another search.
-                    throw new QueryException("This version of MySQL on SQLite doesn't yet support 'WITH QUERY EXPANSION'", '42000', 1235);
-                }
-                $mode = preg_match('~\bBOOLEAN\b~i', substr($query, $modifier)) === 1 ? 'BOOLEAN' : 'NATURAL';
-                $query = substr($query, 0, $modifier);
-            }
-            $columns = substr($sql, $open, $close - $open);
-            $corpus = 'NULL';
-            if ($schema !== null) {
-                [$table, $indexed] = self::searched($sql, $outline, $start, $columns, $schema);
-                $mode .= $schema->isBinary($table, $indexed[0]) ? ' EXACT' : '';
-                $literals[] = $read = 'SELECT `' . implode('`, `', $indexed) . '` FROM `' . str_replace('`', '``', $table) . '`';
-                $corpus = "\0" . array_key_last($literals) . "\0";
-            }
-            $words = preg_match('~^\s*\x00(\d+)\x00\s*$~D', $query, $literal) === 1 ? $literals[(int) $literal[1]] : null;
-            if ($words !== null) {
-                // The servers tell a mistake in the words even when no row is searched.
-                FullText::parse($words, $mode);
-            }
-            // What a statement finds is its own, each time it runs: the cursor of another one may be read meanwhile.
-            $run ??= ++self::$runs;
-            // The same search twice, as in a column and in the ORDER BY, is one: the table is read once for both.
-            $search = ($searches[strtolower((string) preg_replace('~\s+~', '', $columns)) . $mode . self::spelled(trim($query, self::BLANKS), $literals)] ??= count($searches)) . ' ' . $run;
-            if (isset($read)) {
-                // The engine reads the rows before a statement that writes: see FullText::read().
-                $schema->searches[$search] = [$mode, $read, $words];
-            }
-            $replacement = 'fulltext_match(' . $query . ", '" . $mode . "', '" . $search . "', " . $corpus . ', ' . $columns . ')';
-            $names[$replacement] = substr($sql, $start, $end + 1 - $start);
-            $sql = substr($sql, 0, $start) . $replacement . substr($sql, $end + 1);
-            $offset = $start + strlen($replacement);
-        }
-
-        return $run === null ? $sql : self::bestFirst($sql);
-    }
-
-    /**
-     * Without an ORDER BY, the servers give the rows of a search best first: they read them from its index. It is so
-     * for a SELECT of one table whose WHERE has the search, alone or greater than a number, as one of the conditions
-     * that AND joins. The first such search is the one that sorts.
-     */
-    private static function bestFirst(string $sql): string
-    {
-        preg_match_all('~\bfulltext_match\(~', $sql, $calls, PREG_OFFSET_CAPTURE);
-        foreach (array_reverse($calls[0]) as [, $at]) {
-            $outline = self::outline($sql);
-            [$from, $to] = self::block($outline, $at);
-            $flat = self::flat(substr($outline, $from, $to - $from));
-            if (preg_match(self::UNSORTED, $flat) === 1
-                || preg_match('~\bUNION\s*$~i', substr($outline, 0, $from)) === 1
-                || preg_match('~\G\s*UNION\b~i', $outline, $union, 0, $to) === 1
-                || preg_match('~\bSELECT\b.*?\bFROM\b[^,(]*?\bWHERE\b(.*?)(?=\b(?:LIMIT|FOR\s+(?:UPDATE|SHARE)|LOCK\s+IN|INTO|ON\s+DUPLICATE)\b|$)~is', $flat, $where, PREG_OFFSET_CAPTURE) !== 1
-            ) {
-                continue;
-            }
-            $start = $from + $where[1][1];
-            $end = $start + strlen(rtrim($where[1][0], self::BLANKS . ';'));
-            $search = self::sorting($outline, $start, $end);
-            if ($search !== null) {
-                $sql = substr($sql, 0, $end) . ' ORDER BY ' . substr($sql, $search[0], $search[1] - $search[0]) . ' DESC' . substr($sql, $end);
-            }
-        }
-
-        return $sql;
-    }
-
-    /**
-     * The search that sorts the rows of a WHERE, or of a group of its conditions.
-     *
-     * @return array{int, int}|null Where its call starts and ends.
-     */
-    private static function sorting(string $outline, int $from, int $to): ?array
-    {
-        $flat = self::flat(substr($outline, $from, $to - $from));
-        if (preg_match('~\b(?:OR|XOR|CASE)\b|\|\|~i', $flat) === 1) {
-            return null;
-        }
-        // The AND of a BETWEEN joins no conditions.
-        $flat = (string) preg_replace_callback('~\bBETWEEN\b.*?\bAND\b~is', static fn (array $m): string => substr($m[0], 0, -3) . '   ', $flat);
-        foreach (preg_split('~\bAND\b~i', $flat) ?: [] as $part) {
-            [$start, $end] = [$from + strlen($part) - strlen(ltrim($part, self::BLANKS)), $from + strlen(rtrim($part, self::BLANKS))];
-            $from += strlen($part) + 3;
-            $part = trim($part, self::BLANKS);
-            if (preg_match('~^\( *\)$~D', $part) === 1) {
-                $search = self::sorting($outline, $start + 1, $end - 1);
-            } elseif (preg_match('~^(?:([\d.]+)\s*<(=?)\s*)?(fulltext_match\( *\))(?:\s*>(=?)\s*([\d.]+))?$~D', $part, $call, PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL) === 1
-                // "Not less than nothing" is every row, and no search.
-                && ($call[2][0] !== '=' || (float) $call[1][0] > 0) && ($call[4][0] !== '=' || (float) $call[5][0] > 0)
-            ) {
-                $search = [$start + $call[3][1], $start + $call[3][1] + strlen($call[3][0])];
-            } else {
-                continue;
-            }
-            if ($search !== null) {
-                return $search;
-            }
-        }
-
-        return null;
-    }
-
-    /** A statement with its quoted names blanked: one may look like a search, or have a parenthesis. */
-    private static function outline(string $sql): string
-    {
-        return (string) preg_replace_callback('~`[^`]*`~', static fn (array $m): string => '`' . str_repeat('_', strlen($m[0]) - 2) . '`', $sql);
-    }
-
-    /**
-     * The table that a MATCH searches: the one that its query block reads and that has a FULLTEXT index on its columns,
-     * as in the servers. A table that is only named somewhere else in the statement is not asked.
-     *
-     * @return array{string, list<string>} The table, and the columns as MATCH names them, without the table.
-     */
-    private static function searched(string $sql, string $outline, int $at, string $columns, Schema $schema): array
-    {
-        $indexed = $owners = [];
-        foreach (explode(',', $columns) as $column) {
-            $parts = array_map(static fn (string $part): string => trim($part, self::BLANKS . '`'), explode('.', $column));
-            $indexed[] = (string) array_pop($parts);
-            $owners[(string) array_pop($parts)] = true;
-        }
-        unset($owners['']);
-        if (count($owners) > 1) {
-            throw new QueryException('Incorrect arguments to MATCH', 'HY000', 1210);
-        }
-        $owner = strtolower((string) array_key_first($owners));
-        $names = array_map(strtolower(...), $indexed);
-        [$from, $to, $around] = self::block($outline, $at);
-        $tables = self::searchable($sql, $outline, $from, $to, $owner, $names, $schema);
-        if (count($tables) > 1) {
-            throw new QueryException("This version of MySQL on SQLite doesn't yet support 'MATCH on columns that several tables index, without the name of one'", '42000', 1235);
-        }
-        if ($tables !== []) {
-            return [$tables[0], $indexed];
-        }
-        // A column of a table of this block, which has no index on it: no query around it is asked.
-        $isHere = $owner === '' && array_filter(self::sources($sql, $outline, $from, $to), static fn (string|array $source): bool => is_array($source) || isset($schema->columns($source)[$names[0]])) !== [];
-        while (!$isHere && $around !== null) {
-            [$from, $to, $around] = self::block($outline, $around);
-            if (self::searchable($sql, $outline, $from, $to, $owner, $names, $schema) !== []) {
-                // MySQL does not search the table of a query around the one of the MATCH. MariaDB does.
-                throw new QueryException('Incorrect arguments to MATCH', 'HY000', 1210);
-            }
-        }
-
-        throw new QueryException("Can't find FULLTEXT index matching the column list", 'HY000', 1191);
-    }
-
-    /**
-     * Where the query block around a place starts and ends: the SELECT in the nearest parentheses, or the statement,
-     * and of a UNION only the part with the place. The third is where its parentheses open, null for the statement.
-     *
-     * @return array{int, int, int|null}
-     */
-    private static function block(string $outline, int $at): array
-    {
-        [$from, $to, $around] = [0, strlen($outline), null];
-        for ($i = $at - 1, $depth = 0; $i >= 0; --$i) {
-            if ($outline[$i] === ')') {
-                ++$depth;
-            } elseif ($outline[$i] === '(' && --$depth < 0) {
-                if (preg_match('~\G\s*SELECT\b~i', $outline, $select, 0, $i + 1) === 1) {
-                    [$from, $to, $around] = [$i + 1, self::closing($outline, $i + 1) ?? $to, $i];
-                    break;
-                }
-                $depth = 0;
-            }
-        }
-        preg_match_all('~\bUNION\b~i', self::flat(substr($outline, $from, $to - $from)), $unions, PREG_OFFSET_CAPTURE);
-        foreach (array_reverse($unions[0]) as [$union, $offset]) {
-            if ($from + $offset > $at) {
-                $to = $from + $offset;
-            } else {
-                return [$from + $offset + strlen($union), $to, $around];
-            }
-        }
-
-        return [$from, $to, $around];
-    }
-
-    /** A piece of a statement with what is inside its parentheses blanked. */
-    private static function flat(string $sql): string
-    {
-        return (string) preg_replace_callback('~\((?:[^()]++|(?R))*+\)~', static fn (array $m): string => '(' . str_repeat(' ', strlen($m[0]) - 2) . ')', $sql);
-    }
-
-    /**
-     * The tables that a query block reads, by the name that each one has in it, in lower case: a table, or where the
-     * subquery starts and ends.
-     *
-     * @return array<string, string|array{int, int}>
-     */
-    private static function sources(string $sql, string $outline, int $from, int $to, bool $isList = false): array
-    {
-        $flat = self::flat(substr($outline, $from, $to - $from));
-        if (!$isList) {
-            if (preg_match('~\b(?:FROM|UPDATE(?:\s+(?:LOW_PRIORITY|IGNORE))*)\b(.*?)(?:\b(?:WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|WINDOW|SET|INTO|FOR\s+(?:UPDATE|SHARE)|LOCK\s+IN)\b|$)~is', $flat, $clause, PREG_OFFSET_CAPTURE) !== 1) {
-                return [];
-            }
-            [$flat, $from] = [$clause[1][0], $from + $clause[1][1]];
-        }
-        $name = '(?:`[^`]*`|[\w$]+)';
-        $spelled = static fn (array $found): string => strtolower(trim(substr($sql, $from + $found[1], strlen($found[0])), '`'));
-        preg_match_all(
-            '~(?:^|,|\b(?:STRAIGHT_)?JOIN\b)\s*(?:(\()\s*\)|(?:' . $name . '\s*\.\s*)?(' . $name . '))'
-            . '(?:\s*(?:\bAS\s+)?(?!(?:ON|USING|JOIN|INNER|CROSS|LEFT|RIGHT|NATURAL|STRAIGHT_JOIN|USE|FORCE|IGNORE|PARTITION|FOR|LOCK)\b)(' . $name . '))?~i',
-            $flat,
-            $found,
-            PREG_SET_ORDER | PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL,
-        );
-        $sources = [];
-        foreach ($found as $source) {
-            $alias = isset($source[3][0]) ? $spelled($source[3]) : null;
-            if (isset($source[2][0])) {
-                $sources[$alias ?? $spelled($source[2])] = $spelled($source[2]);
-                continue;
-            }
-            $open = $from + $source[1][1] + 1;
-            $inside = [$open, (int) self::closing($outline, $open)];
-            if (preg_match('~\G\s*SELECT\b~i', $outline, $select, 0, $open) === 1) {
-                $sources[(string) $alias] = $inside;
-            } else {
-                // Joins in parentheses.
-                $sources += self::sources($sql, $outline, $inside[0], $inside[1], true);
-            }
-        }
-
-        return $sources;
-    }
-
-    /**
-     * The tables with a FULLTEXT index on some columns among the ones that a query block reads, under one name or
-     * under any. A subquery that is read gives the table that its columns are of.
-     *
-     * @param list<string> $columns In lower case.
-     *
-     * @return list<string>
-     */
-    private static function searchable(string $sql, string $outline, int $from, int $to, string $owner, array $columns, Schema $schema): array
-    {
-        $tables = [];
-        foreach (self::sources($sql, $outline, $from, $to) as $name => $source) {
-            if ($owner !== '' && $name !== $owner) {
-                continue;
-            }
-            if (is_string($source) && !$schema->isIndexed($source, $columns) && preg_match('~(?<![\w`.])`?' . preg_quote($source, '~') . '`?\s+AS\s*\((?=\s*SELECT\b)~i', $sql, $with, PREG_OFFSET_CAPTURE) === 1) {
-                $open = $with[0][1] + strlen($with[0][0]);
-                $close = (int) self::closing($outline, $open);
-                // A name that WITH gives to a subquery, before the query that reads it.
-                $source = $close < $to ? [$open, $close] : $source;
-            }
-            if (is_string($source)) {
-                if ($schema->isIndexed($source, $columns)) {
-                    $tables[] = $source;
-                }
-                continue;
-            }
-            [$open, $close] = $source;
-            $subquery = substr($sql, $open, $close - $open);
-            $given = substr($subquery, 0, self::topLevel($subquery, '~\bFROM\b~i') ?? 0);
-            if (preg_match('~\b(?:UNION|DISTINCT|GROUP\s+BY|HAVING|LIMIT)\b~i', self::flat(substr($outline, $open, $close - $open))) === 1
-                || preg_match('~\*|(?<![\w`])`?' . preg_quote($columns[0], '~') . '`?(?![\w`])~i', $given) !== 1) {
-                // The servers search the rows of a subquery when they are the rows of its tables, and it gives the column.
-                continue;
-            }
-            $isNamed = static fn (string $alias): bool => preg_match('~(?<![\w`.])`?' . preg_quote($alias, '~') . '`?\s*\.\s*`?' . preg_quote($columns[0], '~') . '`?(?![\w`])~i', $subquery) === 1;
-            $aliases = array_map(strval(...), array_keys(self::sources($sql, $outline, $open, $close)));
-            // Its columns are the ones of the table that it names before them, when it names one.
-            foreach (array_filter($aliases, $isNamed) ?: $aliases as $alias) {
-                array_push($tables, ...self::searchable($sql, $outline, $open, $close, $alias, $columns, $schema));
-            }
-        }
-
-        return $tables;
-    }
-
-    /**
      * A piece of the numbered statement as it was written: two copies of one expression number their literals differently.
      *
      * @param list<string> $literals
      */
-    private static function spelled(string $sql, array $literals): string
+    public static function spelled(string $sql, array $literals): string
     {
         return (string) preg_replace_callback(
             '~' . self::LITERAL . '~',

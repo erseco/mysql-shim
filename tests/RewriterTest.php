@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace MysqlSqliteBridge\Tests;
 
-use MysqlSqliteBridge\QueryException;
 use MysqlSqliteBridge\Rewriter;
 use MysqlSqliteBridge\SqlScanner;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -157,36 +156,6 @@ final class RewriterTest extends TestCase
         yield 'comparison in an update condition' => [
             "UPDATE t SET a = 1 WHERE COALESCE(b, 0) = '5'",
             "UPDATE t SET a = 1 WHERE COALESCE(b, 0) IN ('5', 5)",
-        ];
-        // Without the tables there is no index to read: the search has its number and the one of this run, and no rows.
-        $search = static fn (string $sql, int $number = 0): string => "'" . $number . " #', NULL";
-        $sql = "SELECT id FROM f WHERE MATCH (f.title, f.text) AGAINST ('whales') > 0 ORDER BY MATCH(F.Title,  f.text) AGAINST ( 'whales' IN NATURAL LANGUAGE MODE) DESC";
-        yield 'full-text search, twice the same one' => [
-            $sql,
-            "SELECT id FROM f WHERE fulltext_match('whales', 'NATURAL', " . $search($sql) . ", f.title, f.text) > 0 ORDER BY fulltext_match( 'whales', 'NATURAL', " . $search($sql) . ', F.Title,  f.text) DESC',
-        ];
-        $sql = "SELECT match (title) against ('+a -b' in boolean mode), MATCH (title) AGAINST ('+a -b'), MATCH (title) AGAINST ('+a  -b' IN BOOLEAN MODE), MATCH (t) AGAINST ('+a -b' IN BOOLEAN MODE) FROM f";
-        yield 'full-text searches that differ in their mode, their words or their columns' => [
-            $sql,
-            "SELECT fulltext_match('+a -b', 'BOOLEAN', " . $search($sql) . ", title) AS `match (title) against ('+a -b' in boolean mode)`, "
-                . "fulltext_match('+a -b', 'NATURAL', " . $search($sql, 1) . ", title) AS `MATCH (title) AGAINST ('+a -b')`, "
-                . "fulltext_match('+a  -b', 'BOOLEAN', " . $search($sql, 2) . ", title) AS `MATCH (title) AGAINST ('+a  -b' IN BOOLEAN MODE)`, "
-                . "fulltext_match('+a -b', 'BOOLEAN', " . $search($sql, 3) . ", t) AS `MATCH (t) AGAINST ('+a -b' IN BOOLEAN MODE)` FROM f",
-        ];
-        $sql = "SELECT MATCH (t) AGAINST (CONCAT(boolean, 'x')) FROM f";
-        yield 'full-text boolean mode is read from the modifier only' => [
-            $sql,
-            "SELECT fulltext_match(CONCAT(boolean, 'x'), 'NATURAL', " . $search($sql) . ", t) AS `MATCH (t) AGAINST (CONCAT(boolean, 'x'))` FROM f",
-        ];
-        $sql = "SELECT MATCH (a), MATCH (b AGAINST, MATCH (t) AGAINST ('x') FROM f";
-        yield 'a match without against before a real one' => [
-            $sql,
-            "SELECT MATCH (a), MATCH (b AGAINST, fulltext_match('x', 'NATURAL', " . $search($sql) . ', t) FROM f',
-        ];
-        $sql = "SELECT 'it''s', MATCH (t) AGAINST ('it''s') FROM f";
-        yield 'a full-text search in a statement with other texts' => [
-            $sql,
-            "SELECT 'it''s', fulltext_match('it''s', 'NATURAL', " . $search($sql) . ", t) AS `MATCH (t) AGAINST ('it''s')` FROM f",
         ];
         yield 'comparison with text, then with a number in a string' => [
             "SELECT 1 FROM t WHERE LENGTH(a) = 'x' AND LENGTH(b) = '5' AND (c + d) = 'y'",
@@ -366,94 +335,10 @@ final class RewriterTest extends TestCase
         ];
     }
 
-    #[DataProvider('searchesWithoutAnOrder')]
-    public function testGivesTheRowsOfASearchBestFirstWhenTheServersDo(string $sql, string $expected): void
-    {
-        [$a, $b] = ["MATCH (t) AGAINST ('a')", "MATCH (t) AGAINST ('b' IN BOOLEAN MODE)"];
-        $sql = str_replace(['<A>', '<B>'], [$a, $b], $sql);
-        $rewritten = (string) preg_replace("~'(\\d+) \\d+', NULL~", "'$1', NULL", Rewriter::rewrite($sql, SqlScanner::scan($sql)));
-        $calls = ["fulltext_match('a', 'NATURAL', '0', NULL, t)" => '<A>', "fulltext_match('b', 'BOOLEAN', '1', NULL, t)" => '<B>', "fulltext_match('b', 'BOOLEAN', '0', NULL, t)" => '<B>'];
-        self::assertSame($expected, strtr($rewritten, $calls));
-    }
-
-    /** @return iterable<string, array{string, string}> The statement, and the same one when it is left as it is. */
-    public static function searchesWithoutAnOrder(): iterable
-    {
-        $sorted = [
-            'SELECT id FROM f WHERE <A>' => 'SELECT id FROM f WHERE <A> ORDER BY <A> DESC',
-            'SELECT id FROM f WHERE <A> LIMIT 1, 2' => 'SELECT id FROM f WHERE <A> ORDER BY <A> DESC LIMIT 1, 2',
-            'SELECT id FROM f x WHERE <A> > 0 AND id > 1 FOR UPDATE' => 'SELECT id FROM f x WHERE <A> > 0 AND id > 1 ORDER BY <A> DESC FOR UPDATE',
-            'SELECT id FROM f WHERE id BETWEEN 4 AND 9 AND <A>' => 'SELECT id FROM f WHERE id BETWEEN 4 AND 9 AND <A> ORDER BY <A> DESC',
-            'SELECT id FROM f WHERE (id > 1 AND (<A>)) AND n = 1 LOCK IN SHARE MODE' => 'SELECT id FROM f WHERE (id > 1 AND (<A>)) AND n = 1 ORDER BY <A> DESC LOCK IN SHARE MODE',
-            'SELECT id FROM f WHERE 0.5 <= <A>' => 'SELECT id FROM f WHERE 0.5 <= <A> ORDER BY <A> DESC',
-            'SELECT id FROM f WHERE <A> >= 0.5' => 'SELECT id FROM f WHERE <A> >= 0.5 ORDER BY <A> DESC',
-            'SELECT id FROM f WHERE 0 < <A>' => 'SELECT id FROM f WHERE 0 < <A> ORDER BY <A> DESC',
-            // The first search that is a condition is the one that sorts.
-            'SELECT id FROM f WHERE <A> AND <B>' => 'SELECT id FROM f WHERE <A> AND <B> ORDER BY <A> DESC',
-            'SELECT id FROM f WHERE NOT <A> AND <B>' => 'SELECT id FROM f WHERE NOT <A> AND <B> ORDER BY <B> DESC',
-            // Each query has its own rows.
-            'SELECT * FROM (SELECT id FROM f WHERE <A> LIMIT 3) x' => 'SELECT * FROM (SELECT id FROM f WHERE <A> ORDER BY <A> DESC LIMIT 3) x',
-            '(SELECT id FROM f WHERE <A> LIMIT 2) UNION ALL (SELECT id FROM f WHERE <B> LIMIT 2)' => 'SELECT * FROM (SELECT id FROM f WHERE <A> ORDER BY <A> DESC LIMIT 2) AS _q1 UNION ALL SELECT * FROM (SELECT id FROM f WHERE <B> ORDER BY <B> DESC LIMIT 2) AS _q2',
-            'SELECT id FROM f WHERE id IN (SELECT id FROM g WHERE n = 1 ORDER BY n) AND <A>' => 'SELECT id FROM f WHERE id IN (SELECT id FROM g WHERE n = 1 ORDER BY n) AND <A> ORDER BY <A> DESC',
-            'INSERT INTO g SELECT id FROM f WHERE <A> LIMIT 2' => 'INSERT INTO g SELECT id FROM f WHERE <A> ORDER BY <A> DESC LIMIT 2',
-            'INSERT INTO g (id) SELECT id FROM f WHERE <A> ON DUPLICATE KEY UPDATE n = 1' => 'INSERT INTO g (id) SELECT id FROM f WHERE <A> ORDER BY <A> DESC ON DUPLICATE KEY UPDATE n = 1',
-            'WITH c AS (SELECT 1) SELECT id FROM f WHERE <A> INTO @x' => 'WITH c AS (SELECT 1) SELECT id FROM f WHERE <A> ORDER BY <A> DESC INTO @x',
-            // A name in quotes is not a word of the statement.
-            'SELECT `order by`, `a)b` FROM f WHERE <A>' => 'SELECT `order by`, `a)b` FROM f WHERE <A> ORDER BY <A> DESC',
-        ];
-        foreach ($sorted as $sql => $expected) {
-            yield $sql => [$sql, $expected];
-        }
-        $left = [
-            // Not a search that the servers read from the index: every row, or the rows without the words.
-            'SELECT id FROM f WHERE <A> >= 0',
-            'SELECT id FROM f WHERE 0 <= <A>',
-            'SELECT id FROM f WHERE <A> > -1',
-            'SELECT id FROM f WHERE NOT <A>',
-            'SELECT id FROM f WHERE <A> < 1',
-            'SELECT id FROM f WHERE <A> + 0',
-            // Not one of the conditions that AND joins.
-            'SELECT id FROM f WHERE <A> OR id = 3',
-            'SELECT id FROM f WHERE id = 3 OR n = 1 AND <A>',
-            'SELECT id FROM f WHERE id = 3 XOR n = 1 AND <A>',
-            'SELECT id FROM f WHERE CASE WHEN n AND <A> AND id THEN 1 END',
-            'SELECT id FROM f WHERE n BETWEEN 1 AND <A>',
-            'SELECT id FROM f WHERE (id > 1 OR (<A>)) AND n = 1',
-            // Another order is asked, or the rows are not the ones of one table.
-            'SELECT id FROM f WHERE <A> ORDER BY id',
-            'SELECT id FROM f WHERE <A> AND n = 1 ORDER BY id',
-            'SELECT n FROM f WHERE <A> AND n = 1 GROUP BY n',
-            'SELECT DISTINCT n FROM f WHERE <A>',
-            'SELECT COUNT(*) FROM f WHERE <A>',
-            'SELECT group_concat(id) FROM f WHERE <A>',
-            'SELECT id FROM f WHERE <A> AND n = 1 HAVING id > 1',
-            'SELECT id, SUM(n) OVER w FROM f WHERE <A> AND n = 1 WINDOW w AS (ORDER BY id)',
-            'SELECT id, ROW_NUMBER() OVER () FROM f WHERE <A>',
-            'SELECT f.id FROM f JOIN g ON g.id = f.id WHERE <A>',
-            'SELECT f.id FROM f, g WHERE <A>',
-            'SELECT id FROM (SELECT * FROM f) x WHERE <A>',
-            'SELECT id FROM f USE INDEX (PRIMARY) WHERE <A>',
-            'SELECT id FROM f IGNORE KEY (PRIMARY) WHERE <A>',
-            'SELECT id FROM f WHERE <A> UNION SELECT 0',
-            'SELECT 0 UNION ALL SELECT id FROM f WHERE <A>',
-            'SELECT id FROM f WHERE <A> AND n = 1 EXCEPT SELECT 0',
-            'SELECT id FROM f WHERE <A> AND n = 1 INTERSECT SELECT 0',
-            'UPDATE f SET n = 1 WHERE <A> LIMIT 2',
-            'DELETE FROM f WHERE <A> LIMIT 2',
-        ];
-        foreach ($left as $sql) {
-            yield $sql => [$sql, $sql];
-        }
-        yield 'SELECT id FROM f WHERE id = 3 || n = 1 AND <A>' => ['SELECT id FROM f WHERE id = 3 || n = 1 AND <A>', 'SELECT id FROM f WHERE id = 3 OR n = 1 AND <A>'];
-        yield 'SELECT f.id FROM g STRAIGHT_JOIN f ON g.id = f.id WHERE <A>' => ['SELECT f.id FROM g STRAIGHT_JOIN f ON g.id = f.id WHERE <A>', 'SELECT f.id FROM g JOIN f ON g.id = f.id WHERE <A>'];
-        yield 'SELECT <A> FROM f WHERE id > 1' => ['SELECT <A> FROM f WHERE id > 1', "SELECT <A> AS `MATCH (t) AGAINST ('a')` FROM f WHERE id > 1"];
-    }
-
     #[DataProvider('rewriteProvider')]
     public function testRewrites(string $sql, ?string $expected): void
     {
-        // Each time a statement with a full-text search is rewritten, it gets another number.
-        $rewritten = (string) preg_replace("~'(\\d+) \\d+', NULL~", "'$1 #', NULL", Rewriter::rewrite($sql, SqlScanner::scan($sql)));
+        $rewritten = Rewriter::rewrite($sql, SqlScanner::scan($sql));
         if ($expected === null) {
             // The two copies of the expression hold different literals; they must not be mixed up.
             self::assertSame(
@@ -513,9 +398,6 @@ final class RewriterTest extends TestCase
         yield 'table definition' => ["CREATE TABLE t (a INT, CHECK (LENGTH(a) > '5'))"];
         yield 'end without a case' => ["SELECT * FROM t WHERE END = '5'"];
         yield 'parenthesis without an opening' => ["SELECT 1 WHERE a) = '5'"];
-        yield 'match without against' => ['SELECT MATCH (a) FROM t WHERE against = 1'];
-        yield 'match never closed' => ["SELECT MATCH (a AGAINST ('x')"];
-        yield 'against never closed' => ["SELECT MATCH (a) AGAINST ('x'"];
         yield 'comparison with a number that has a line break' => ["SELECT 1 FROM t WHERE LENGTH(a) = '5\n'"];
         yield 'comparison in a table definition in lower case' => ["create table t (a int, check (length(a) > '5'))"];
         yield 'comparison in a statement that only mentions select' => ["SET @x = (SELECT COUNT(*) = '1')"];
@@ -544,28 +426,6 @@ final class RewriterTest extends TestCase
         yield 'quoted names with a quote' => ['SELECT a FROM t WHERE `a``b = 1` > 5', 'SELECT a FROM t WHERE `a``b = 2` > 5', false];
         yield 'a question mark that is not a text' => ["SELECT a FROM t WHERE b = 'x'", 'SELECT a FROM t WHERE b = ?', false];
         yield 'the longest' => ['SELECT ' . str_repeat('a', 1993), 'SELECT ' . str_repeat('a', 1993), true];
-    }
-
-    #[DataProvider('refusedProvider')]
-    public function testRefusesWhatItCannotRewrite(string $sql, int $errno, string $state, string $message): void
-    {
-        try {
-            Rewriter::rewrite($sql, SqlScanner::scan($sql));
-            self::fail('The statement was taken.');
-        } catch (QueryException $error) {
-            self::assertSame([$errno, $state, $message], [$error->errno, $error->sqlState, $error->getMessage()]);
-        }
-    }
-
-    /** @return iterable<string, array{string, int, string, string}> */
-    public static function refusedProvider(): iterable
-    {
-        $expansion = "This version of MySQL on SQLite doesn't yet support 'WITH QUERY EXPANSION'";
-        yield 'query expansion' => ["SELECT MATCH (t) AGAINST ('x' WITH QUERY EXPANSION) FROM f", 1235, '42000', $expansion];
-        yield 'query expansion after the mode' => ["SELECT MATCH (t) AGAINST (CONCAT('a', 'b') in natural language mode with query expansion) FROM f", 1235, '42000', $expansion];
-        yield 'a mistake in the words of a search' => ["SELECT MATCH (t) AGAINST ('+' IN BOOLEAN MODE) FROM f", 1064, '42000', 'syntax error, unexpected $end'];
-        yield 'a mistake in words between spaces' => ["SELECT MATCH (t) AGAINST (\n '(a' IN BOOLEAN MODE ) FROM f", 1064, '42000', 'syntax error, unexpected $end'];
-        yield 'a distance in the words of a search' => ["SELECT MATCH (t) AGAINST ('\"a b\"@2' IN BOOLEAN MODE) FROM f", 1235, '42000', "This version of MySQL on SQLite doesn't yet support 'a distance after a phrase of MATCH'"];
     }
 
     #[DataProvider('shapeProvider')]

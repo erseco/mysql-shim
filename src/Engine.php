@@ -65,7 +65,7 @@ final class Engine
         $this->schema = new Schema($pdo, fn (string $table): array => $this->translator()->query(
             'SELECT COLUMN_NAME, DATA_TYPE, NUMERIC_SCALE, EXTRA FROM information_schema.columns'
             . ' WHERE table_schema = DATABASE() AND table_name = ' . $this->pdo->quote($table) . ' ORDER BY ORDINAL_POSITION',
-        )->fetchAll(\PDO::FETCH_NUM));
+        )->fetchAll(\PDO::FETCH_NUM), $this->parse(...), $this->value(...));
         // Until the translator is loaded and tells.
         $this->schema->zeroInDate = $this->sqlMode !== null && preg_match('~\b(?:NO_ZERO_IN_DATE|TRADITIONAL|DEFAULT)\b~i', $this->sqlMode) !== 1;
         $this->changes = new SchemaChanges(
@@ -154,6 +154,7 @@ final class Engine
             throw QueryException::from($e);
         } finally {
             FullText::forget($this->pdo);
+            $this->schema->searches = [];
             // Whatever the statement answered, when it is the one that found out.
             if (Collations::$hasFailed) {
                 $this->refuseAfterABrokenCollation();
@@ -214,6 +215,7 @@ final class Engine
             throw QueryException::from($error);
         } finally {
             FullText::forget($this->pdo);
+            $this->schema->searches = [];
             if (Collations::$hasFailed) {
                 $this->refuseAfterABrokenCollation();
             }
@@ -270,7 +272,6 @@ final class Engine
     private function run(string $sql, ScannedSql $scan, bool $stream = false): Result|Cursor
     {
         [$original, $originalScan, $doubles, $isPlain, $kind] = [$sql, $scan, [], false, ''];
-        $this->schema->searches = [];
         if ($this->lexical) {
             // An application sends a few statements again and again, with other values.
             $shape = $this->schema->refresh() ? Rewriter::shape($scan) : null;
@@ -348,7 +349,6 @@ final class Engine
             }
             // MySQL rounds what does not fit an integer column. Few statements need it, so they pay for it.
             $this->ids->start();
-            $this->schema->searches = [];
             $rounded = $this->rewrite($original, $originalScan, true);
 
             return $this->translate($rounded, SqlScanner::scan($rounded), [], false);
@@ -366,11 +366,31 @@ final class Engine
     private function rewrite(string $sql, ScannedSql $scan, bool $roundIntegers, array &$doubles = [], bool &$isPlain = false): string
     {
         $rewritten = Rewriter::rewrite($sql, $scan, $this->schema, $roundIntegers, $doubles, $isPlain);
-        if ($this->schema->searches !== [] && preg_match('~^[\s(]*SELECT\b~i', $scan->skeleton) !== 1) {
+        if ($this->schema->searches !== []) {
             FullText::read($this->pdo, $this->schema->searches);
         }
 
         return $rewritten;
+    }
+
+    /** The tree of a statement, or null when the translator cannot read it. */
+    private function parse(string $sql): ?\WP_Parser_Node
+    {
+        $parser = $this->translator()->create_parser($sql);
+        $parser->next_query();
+
+        return $parser->get_query_ast();
+    }
+
+    /** What a SELECT of one value gives. It is a part of the statement that runs, and does not count as another one. */
+    private function value(string $sql): mixed
+    {
+        $stats = $this->stats;
+        try {
+            return $this->run($sql, SqlScanner::scan($sql))->rows[0][0];
+        } finally {
+            $this->stats = $stats;
+        }
     }
 
     /** Writes the rows of a table that has just been made, and may hide another one. */

@@ -105,16 +105,12 @@ final class FullText
     /**
      * A statement that writes is about to run: its searches rank the rows as they are now.
      *
-     * @param array<string, array{string, string, string|null}> $searches The mode, the SELECT of the rows and the words of each one: see Rewriter::fulltext().
+     * @param array<string, array{string, string, string}|null> $searches The mode, the SELECT of the rows and the words of each one: see Searches. Null for one that writes nothing.
      */
     public static function read(\PDO $pdo, array $searches): void
     {
-        self::$found ??= new \WeakMap();
-        foreach ($searches as $site => [$mode, $corpus, $query]) {
-            $rows = $pdo->query($corpus, \PDO::FETCH_NUM);
-            // Words that are not a literal are known at the first row: the rows wait for them as they are.
-            $found = $query === null ? ['rows' => $rows->fetchAll()] : self::search($rows, self::parse($query, $mode)) + ['query' => $query];
-            self::$found[$pdo] = [$site => $found] + (self::$found[$pdo] ?? []);
+        foreach (array_diff_key(array_filter($searches), self::$found[$pdo] ?? []) as $site => [$mode, $corpus, $query]) {
+            self::find($pdo, $site, $corpus, $query, $mode);
         }
     }
 
@@ -144,28 +140,20 @@ final class FullText
     }
 
     /**
-     * The relevance of a row for a search. The rewriter gives the mode, the number of the MATCH and what tells its
-     * statement from any other one, and the SELECT that reads the columns of every row of the table: the relevance of
+     * The relevance of a row for a search. The rewriter gives the words, the mode, the number of the MATCH and what tells
+     * its statement from any other one, and the SELECT that reads the columns of every row of the table: the relevance of
      * one depends on all of them.
      */
-    public static function match(\PDO $pdo, mixed $query, mixed $mode, mixed $site, mixed $corpus, mixed ...$columns): float
+    public static function match(\PDO $pdo, ?string $query, string $mode, string $site, ?string $corpus, mixed ...$columns): float
     {
+        if ($corpus === null) {
+            // The rewriter found a name that is not there, or that two tables have, and the database did not mind.
+            throw new QueryException("Can't find FULLTEXT index matching the column list", 'HY000', 1191);
+        }
         if ($query === null) {
             return 0.0;
         }
-        if ($corpus === null) {
-            throw new QueryException("Can't find FULLTEXT index matching the column list", 'HY000', 1191);
-        }
-        self::$found ??= new \WeakMap();
-        $query = (string) $query;
-        $found = self::$found[$pdo][$site] ?? [];
-        if (!isset($found['query'])) {
-            $found = self::search($found['rows'] ?? $pdo->query((string) $corpus, \PDO::FETCH_NUM), self::parse($query, (string) $mode)) + ['query' => $query];
-            self::$found[$pdo] = [$site => $found] + (self::$found[$pdo] ?? []);
-        } elseif ($found['query'] !== $query) {
-            // One search for each row would read the table each time. The servers do not take it either.
-            throw new QueryException('Incorrect arguments to AGAINST', 'HY000', 1210);
-        }
+        $found = self::$found[$pdo][$site] ?? self::find($pdo, $site, $corpus, $query, $mode);
         $text = implode("\0", $columns);
         $hash = hash('xxh128', $text, true);
         $ranks = $found['ranks'][ord($hash[0]) << 4 | ord($hash[1]) >> 4] ?? '';
@@ -179,6 +167,20 @@ final class FullText
 
         // Most rows of a table have none of the words: their number is not unpacked.
         return substr_compare($ranks, self::NONE, $at + 16, 8) === 0 ? 0.0 : unpack('e', $ranks, $at + 16)[1];
+    }
+
+    /**
+     * Runs a search, and keeps what it finds until forget().
+     *
+     * @return array<string, mixed>
+     */
+    private static function find(\PDO $pdo, string $site, string $corpus, string $query, string $mode): array
+    {
+        $found = self::search($pdo->query($corpus, \PDO::FETCH_NUM), self::parse($query, $mode));
+        self::$found ??= new \WeakMap();
+        self::$found[$pdo] = [$site => $found] + (self::$found[$pdo] ?? []);
+
+        return $found;
     }
 
     /**

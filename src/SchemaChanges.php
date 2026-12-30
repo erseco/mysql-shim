@@ -779,7 +779,7 @@ final class SchemaChanges
         return $name[0] === '`' ? str_replace('``', '`', substr($name, 1, -1)) : $name;
     }
 
-    private static function quote(string $name): string
+    public static function quote(string $name): string
     {
         return '`' . str_replace('`', '``', $name) . '`';
     }
