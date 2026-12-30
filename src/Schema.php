@@ -178,7 +178,8 @@ final class Schema
 
     /**
      * There may be thousands of columns, and each request reads them. LOWER() and LIKE are functions in PHP, which take
-     * most of the time when SQLite calls them for each one, so the work is done here.
+     * most of the time when SQLite calls them for each one, so the work is done here. Many tables have the same
+     * columns, and DISTINCT gives each one once; only the ones that are a DECIMAL need the name of their table.
      *
      * @return array<string, array<string, true>>
      */
@@ -186,7 +187,7 @@ final class Schema
     {
         $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'decimal' => [], 'list' => [], 'priced' => []];
         foreach ([self::SAVED, ...($this->isTemporary(substr(self::SAVED_TEMPORARY, 5) . 'columns') ? [self::SAVED_TEMPORARY] : [])] as $from) {
-            foreach ($this->pdo->query("SELECT column_name, data_type, collation_name, table_name FROM {$from}columns")->fetchAll(\PDO::FETCH_NUM) as [$name, $type, $collation, $table]) {
+            foreach ($this->pdo->query("SELECT DISTINCT column_name, data_type, collation_name, CASE data_type WHEN 'decimal' THEN table_name END FROM {$from}columns")->fetchAll(\PDO::FETCH_NUM) as [$name, $type, $collation, $table]) {
                 $name = strtolower($name);
                 $found[self::KINDS[$type] ?? 'text'][$name] = true;
                 if ($type === 'double' || $type === 'float') {
