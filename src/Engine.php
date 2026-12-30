@@ -153,8 +153,7 @@ final class Engine
         } catch (\PDOException $e) {
             throw QueryException::from($e);
         } finally {
-            FullText::forget($this->pdo);
-            $this->schema->searches = [];
+            $this->endSearches();
             // Whatever the statement answered, when it is the one that found out.
             if (Collations::$hasFailed) {
                 $this->refuseAfterABrokenCollation();
@@ -207,18 +206,34 @@ final class Engine
         try {
             $answer = $this->answer($sql, true);
             if ($answer instanceof Cursor) {
-                FullText::keep($answer, $this->schema->searches);
+                // It is read while other statements run: what its searches find lives as long as it.
+                $this->endSearches($answer);
             }
 
             return $answer;
         } catch (\PDOException $error) {
             throw QueryException::from($error);
         } finally {
-            FullText::forget($this->pdo);
-            $this->schema->searches = [];
+            $this->endSearches();
             if (Collations::$hasFailed) {
                 $this->refuseAfterABrokenCollation();
             }
+        }
+    }
+
+    /** What the searches of a statement found is not kept when it ends, or when its cursor does. */
+    private function endSearches(?Cursor $cursor = null): void
+    {
+        [$searches, $this->schema->searches] = [$this->schema->searches, []];
+        if ($searches === []) {
+            // Most statements have none, and then the class is not loaded.
+            return;
+        }
+        if ($cursor === null) {
+            FullText::forget($this->pdo, $searches);
+        } else {
+            $pdo = $this->pdo;
+            $cursor->atEnd = static fn () => FullText::forget($pdo, $searches);
         }
     }
 

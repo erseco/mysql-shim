@@ -6,6 +6,7 @@ namespace MysqlSqliteBridge\Tests;
 
 use MysqlSqliteBridge\Engine;
 use MysqlSqliteBridge\FullText;
+use MysqlSqliteBridge\Functions;
 use MysqlSqliteBridge\ParameterBinder;
 use MysqlSqliteBridge\QueryException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -765,15 +766,16 @@ final class FullTextTest extends TestCase
         // A write does not change what a statement has found, and the next statement reads the table again.
         $pdo->exec("INSERT INTO t VALUES ('apple', 'apple')");
         self::assertSame(0.031008131802082062, $match($pdo, 'apple', '0 s', 'apple pie', 'x'));
-        FullText::forget($other);
+        FullText::forget($other, ['0 s' => null]);
+        FullText::forget($pdo, ['1 s' => null, '2 s' => null]);
         self::assertSame(0.031008131802082062, $match($pdo, 'apple', '0 s', 'apple pie', 'x'));
         self::assertCount(3, $pdo->read);
-        FullText::forget($pdo);
+        FullText::forget($pdo, ['0 s' => null]);
         self::assertSame(0.015609688125550747, $match($pdo, 'apple', '0 s', 'apple pie', 'x'));
         self::assertSame(0.031219376251101494, $match($pdo, 'apple', '0 s', 'apple', 'apple'));
         self::assertCount(4, $pdo->read);
         // And it may look for other words.
-        FullText::forget($pdo);
+        FullText::forget($pdo, ['0 s' => null]);
         self::assertSame(0.3624762296676636, $match($pdo, 'kiwi', '0 s', 'kiwi', ''));
         self::assertCount(1, $other->read);
     }
@@ -807,7 +809,7 @@ final class FullTextTest extends TestCase
     public function testTheFunctionDoesNotKeepItsConnection(): void
     {
         $pdo = mysql_shim_test_pdo();
-        FullText::register($pdo);
+        Functions::register($pdo);
         $pdo->exec("CREATE TABLE t (a); INSERT INTO t VALUES ('apple'), ('kiwi')");
         self::assertSame(0.0906190574169159, $pdo->query("SELECT fulltext_match('apple', 'NATURAL', '0 s', 'SELECT a FROM t', a) FROM t")->fetchColumn());
         $connection = \WeakReference::create($pdo);
@@ -944,9 +946,11 @@ final class FullTextTest extends TestCase
             }
             // Had the table been read again for a row, the word would be worth less in it.
             self::assertSame(array_fill_keys(range(1, 39, 2), $half), $relevances);
+            // A cursor that has given all its rows keeps nothing, before any other statement and while it is still there.
+            self::assertSame(0, $kept());
+            self::assertFalse($cursor->fetch());
             unset($cursor);
             self::assertSame([[20]], $engine->query('SELECT COUNT(*) FROM ft')->rows);
-            self::assertSame(0, $kept());
 
             // The same statement again, while its cursor is read: each one ranks the rows as they were for it.
             $engine->query("INSERT INTO ft VALUES (2, 'pear', 'w2'), (4, 'pear', 'w4')");
@@ -963,13 +967,11 @@ final class FullTextTest extends TestCase
             self::assertSame([[4]], $engine->query("SELECT id FROM ft WHERE MATCH (title, body) AGAINST ('pear')")->rows);
             self::assertSame([3, $before], $cursor->fetch());
             self::assertSame([3, $after], $other->fetch());
+            // Each one takes with it what it found, when it is closed and when it is gone, and not what the other one did.
             $cursor->close();
-            unset($cursor);
-            $engine->query('SELECT 1');
             self::assertSame(1, $kept());
             self::assertSame([5, $after], $other->fetch());
             unset($other);
-            $engine->query('SELECT 1');
             self::assertSame(0, $kept());
             // The cursor of a statement without a search keeps nothing of the last one.
             $plain = $engine->cursor('SELECT id FROM ft');
@@ -997,6 +999,14 @@ final class FullTextTest extends TestCase
             . '$answers[] = $e->query("WITH x AS (SELECT id FROM docs WHERE MATCH (body) AGAINST (@q IN BOOLEAN MODE)) SELECT COUNT(*) FROM x")->rows[0][0];'
             . '$answers[] = memory_get_peak_usage() - $before < 4 << 20; echo json_encode($answers);';
         self::assertSame('[40,40,40,true]', self::process($code, ['memory_limit=128M']));
+    }
+
+    public function testAStatementWithoutASearchLoadsNothingOfThem(): void
+    {
+        $code = 'require $argv[1]; $e = MysqlSqliteBridge\Engine::open(":memory:"); $e->query("CREATE TABLE t (id INT PRIMARY KEY, against TEXT, FULLTEXT KEY (against))"); $e->query("INSERT INTO t VALUES (1, \'MATCH (against) AGAINST (1)\')");'
+            . '$e->query("SELECT id FROM t"); foreach ($e->cursor("SELECT id FROM t") as $row); $loaded = static fn () => array_map(static fn ($c) => class_exists("MysqlSqliteBridge\\\\" . $c, false), ["Rewriter", "Searches", "FullText"]);'
+            . '$before = $loaded(); $e->query("SELECT id FROM t WHERE MATCH (against) AGAINST (\'match\')"); echo json_encode([$before, $loaded()]);';
+        self::assertSame('[[true,false,false],[true,true,true]]', self::process($code));
     }
 
     public function testAMistakeThatIsFoundWhileTheRowsAreReadKeepsItsNumber(): void

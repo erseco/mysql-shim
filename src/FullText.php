@@ -59,10 +59,8 @@ final class FullText
     /** @var array<string, array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool}> The last searches, parsed: a statement has few of them. */
     private static array $parsed = [];
 
-    /** @var \WeakMap<\PDO, array<string, array<string, mixed>>>|null What each MATCH found, by the number that the rewriter gave it, until its statement ends. */
+    /** @var \WeakMap<\PDO, array<string, array<string, mixed>>>|null What each MATCH found, by the number that the rewriter gave it, until its statement or its cursor ends. */
     private static ?\WeakMap $found = null;
-    /** @var \WeakMap<Cursor, array<string, mixed>>|null The searches of the cursors that are still read, by the number of each one. */
-    private static ?\WeakMap $kept = null;
 
     /** @var array<int, int> The rows that the search has so far, and what the operators add to their relevance: -1, 0 or 1. */
     private array $rank = [];
@@ -95,13 +93,6 @@ final class FullText
      */
     private function __construct(private readonly array $nodes, private readonly array $rows) {}
 
-    public static function register(\PDO $pdo): void
-    {
-        // The function must not keep its connection alive.
-        $connection = \WeakReference::create($pdo);
-        Functions::define($pdo, 'fulltext_match', static fn (mixed ...$arguments): float => self::match($connection->get(), ...$arguments), -1);
-    }
-
     /**
      * A statement that writes is about to run: its searches rank the rows as they are now.
      *
@@ -115,27 +106,14 @@ final class FullText
     }
 
     /**
-     * A cursor is read while other statements run: what its searches find lives as long as it.
+     * Some searches end.
      *
-     * @param array<string, mixed> $searches
+     * @param array<string, mixed> $searches By their number.
      */
-    public static function keep(Cursor $cursor, array $searches): void
-    {
-        if ($searches !== []) {
-            self::$kept ??= new \WeakMap();
-            self::$kept[$cursor] = $searches;
-        }
-    }
-
-    /** A statement ends: what its searches found is not kept, but for the cursors that are still read. */
-    public static function forget(\PDO $pdo): void
+    public static function forget(\PDO $pdo, array $searches): void
     {
         if (isset(self::$found[$pdo])) {
-            $kept = [];
-            foreach (self::$kept ?? [] as $searches) {
-                $kept += $searches;
-            }
-            self::$found[$pdo] = array_intersect_key(self::$found[$pdo], $kept);
+            self::$found[$pdo] = array_diff_key(self::$found[$pdo], $searches);
         }
     }
 

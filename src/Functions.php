@@ -42,8 +42,9 @@ final class Functions
         self::define($pdo, 'mysql_fold', [Accents::class, 'fold'], 1);
         // LIKE pattern ESCAPE 'x', for a pattern that is not a literal: see the rewriter.
         self::define($pdo, 'like_escape', [self::class, 'likeEscape'], 2);
-        // MATCH (columns) AGAINST (words): see the rewriter.
-        FullText::register($pdo);
+        // MATCH (columns) AGAINST (words): see Searches. The class loads at the first search, and the function must not keep its connection alive.
+        $connection = \WeakReference::create($pdo);
+        self::define($pdo, 'fulltext_match', static fn (mixed ...$arguments): float => FullText::match($connection->get(), ...$arguments), -1);
         // MySQL functions that SQLite lacks: see Calls.
         foreach (self::TEXT_FUNCTIONS as $name => $method) {
             self::define(
