@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 791 statements in 50 scenarios, the engine answers 242 in another way than at least one of the two, in 39 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 801 statements in 51 scenarios, the engine answers 249 in another way than at least one of the two, in 40 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -25,7 +25,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="insert-id"></a>The id after an `INSERT` of several rows of which some are ignored, updated or bring their own, and after a `ROLLBACK` or an `INSERT` of several rows that failed, is not always the one of the servers | 5 | Under "After an `INSERT` where only some of the rows have an id of their own" |
 | <a id="row-count"></a>`ROW_COUNT()` is an error | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 3 | No |
-| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 11 | No |
+| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 12 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
 
 ## Where MySQL and MariaDB do not agree
@@ -100,6 +100,13 @@ The engine can be like one of them at most. Each has its own file in `answers/`.
 | spatial: the numbers of a geometry as a text, and a collection with nothing in it | 7 <code>SELECT ST&#95;GeomFromText('GEOMETRYCOLLECTIONEMPTY') AS no&#95;space</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> |
 | spatial: the numbers of a geometry as a text, and a collection with nothing in it | 8 <code>SELECT ST&#95;GeomFromText('GEOMETRYCOLLECTION EMPTY x') AS something&#95;afte…</code> | answer | error 3037 (22023) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> |
 | spatial: the numbers of a geometry as a text, and a collection with nothing in it | 9 <code>SELECT ST&#95;GeomFromText('POINT EMPTY') AS a&#95;point</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> |
+| spatial: bytes with too few points are no geometry for MySQL | 0 <code>SELECT ST&#95;AsText(x'00000000010200000000000000') AS a&#95;line&#95;with&#95;no&#95;poin…</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> |
+| spatial: bytes with too few points are no geometry for MySQL | 1 <code>SELECT ST&#95;AsText(x'00000000010300000000000000') AS a&#95;polygon&#95;with&#95;no&#95;r…</code> | answer | error 3037 (22023) | <code>&#91;&#91;"POLYGON)"]]</code> |
+| spatial: bytes with too few points are no geometry for MySQL | 2 <code>SELECT ST&#95;AsText(x'00000000010400000000000000') AS no&#95;points&#95;in&#95;many</code> | answer | error 3037 (22023) | <code>&#91;&#91;"MULTIPOINT)"]]</code> |
+| spatial: bytes with too few points are no geometry for MySQL | 3 <code>SELECT ST&#95;Intersects(x'00000000010200000000000000', ST&#95;GeomFromText('P…</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> |
+| spatial: bytes with too few points are no geometry for MySQL | 4 <code>SELECT ST&#95;Intersects(x'0000000001030000000100000000000000', ST&#95;GeomFro…</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> |
+| spatial: bytes with too few points are no geometry for MySQL | 6 <code>SELECT ST&#95;Intersects(x'00000000010300000001000000030000000000000000000…</code> | answer | error 3037 (22023) | <code>&#91;&#91;"1"]]</code> |
+| spatial: bytes with too few points are no geometry for MySQL | 7 <code>SELECT ST&#95;Intersects(x'00000000010200000001000000000000000000F03F00000…</code> | answer | error 3037 (22023) | <code>&#91;&#91;"1"]]</code> |
 | spatial: the searches of DataTypeGeometry are refused | 3 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHER…</code> | answer | 1 affected, id 0 | error 1582 (42000) |
 | spatial: the searches of DataTypeGeometry are refused | 5 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHER…</code> | answer | 1 affected, id 0 | error 1582 (42000) |
 | spatial: the searches of DataTypeGeometry are refused | 7 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHER…</code> | answer | 1 affected, id 0 | error 1582 (42000) |
@@ -701,6 +708,22 @@ Reasons: [servers-disagree](#servers-disagree).
 | 7 <code>SELECT ST&#95;GeomFromText('GEOMETRYCOLLECTIONEMPTY') AS no&#95;space</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> | error 3037 (22023) (as MySQL 8.4) |
 | 8 <code>SELECT ST&#95;GeomFromText('GEOMETRYCOLLECTION EMPTY x') AS something&#95;after</code> | answer | error 3037 (22023) | <code>&#91;&#91;"\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]]</code> | error 3037 (22023) (as MySQL 8.4) |
 | 9 <code>SELECT ST&#95;GeomFromText('POINT EMPTY') AS a&#95;point</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> | error 3037 (22023) (as MySQL 8.4) |
+
+### spatial: bytes with too few points are no geometry for MySQL
+
+Shared: a value that did not come from ST_GeomFromText(), such as one of a dump. MySQL refuses a list with nothing in it wherever it reads one, and a line of one point or a ring of three where it compares them.
+
+Reasons: [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 0 <code>SELECT ST&#95;AsText(x'00000000010200000000000000') AS a&#95;line&#95;with&#95;no&#95;points</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> | error 3037 (22023) (as MySQL 8.4) |
+| 1 <code>SELECT ST&#95;AsText(x'00000000010300000000000000') AS a&#95;polygon&#95;with&#95;no&#95;rings</code> | answer | error 3037 (22023) | <code>&#91;&#91;"POLYGON)"]]</code> | error 3037 (22023) (as MySQL 8.4) |
+| 2 <code>SELECT ST&#95;AsText(x'00000000010400000000000000') AS no&#95;points&#95;in&#95;many</code> | answer | error 3037 (22023) | <code>&#91;&#91;"MULTIPOINT)"]]</code> | error 3037 (22023) (as MySQL 8.4) |
+| 3 <code>SELECT ST&#95;Intersects(x'00000000010200000000000000', ST&#95;GeomFromText('POLYGON((0 0,4 0,4 4,0 4,0 0))')) AS a&#95;li…</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> | error 3037 (22023) (as MySQL 8.4) |
+| 4 <code>SELECT ST&#95;Intersects(x'0000000001030000000100000000000000', ST&#95;GeomFromText('POINT(1 1)')) AS a&#95;ring&#95;with&#95;no&#95;p…</code> | answer | error 3037 (22023) | <code>&#91;&#91;null]]</code> | error 3037 (22023) (as MySQL 8.4) |
+| 6 <code>SELECT ST&#95;Intersects(x'000000000103000000010000000300000000000000000000000000000000000000000000000000F03F00000…</code> | answer | error 3037 (22023) | <code>&#91;&#91;"1"]]</code> | error 3037 (22023) (as MySQL 8.4) |
+| 7 <code>SELECT ST&#95;Intersects(x'00000000010200000001000000000000000000F03F000000000000F03F', ST&#95;GeomFromText('POINT(1 1…</code> | answer | error 3037 (22023) | <code>&#91;&#91;"1"]]</code> | error 3037 (22023) (as MySQL 8.4) |
 
 ### spatial: the searches of DataTypeGeometry are refused
 

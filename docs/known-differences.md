@@ -145,7 +145,7 @@
   one geometry. Like MySQL, and unlike MariaDB, it takes two numbers that differ in their last bit
   for the same one, and it is error 3033 for two different reference systems. It may not answer as
   MySQL for shapes smaller than 0.00000001, or for a line with two consecutive points that differ
-  in their last bit only: fewer than one answer in 5,000 of random pairs of those was another.
+  in their last bit only: of random pairs of those, about one answer in 6,000 was another.
 - There are no views, triggers, routines or events. `information_schema` has
   their tables, empty.
 - `MATCH … AGAINST` finds the words that InnoDB finds with its default settings, for which `de` or `la`

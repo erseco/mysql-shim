@@ -46,6 +46,10 @@ $geography = static fn (int $resource, string $wkt): array => ['INSERT INTO data
 $fixed = static fn (int $resource): array => ['UPDATE `data_type_geography` SET `value` = ST_SRID(`value`, 4326) WHERE `resource_id` = ? AND ST_SRID(`value`) != 4326', [$resource]];
 $found = static fn (string $table, string $where): string => "SELECT d2_.resource_id AS id_0 FROM $table d2_ WHERE $where GROUP BY d2_.resource_id ORDER BY d2_.resource_id ASC LIMIT 100";
 $text = static fn (string $point): string => "ST_AsText(ST_GeomFromText('POINT($point)'))";
+// The bytes of a geometry without a reference system: its kind, and what comes after it.
+$bytes = static fn (int $kind, string $rest): string => "x'" . strtoupper(bin2hex(pack('V', 0) . "\1" . pack('V', $kind) . $rest)) . "'";
+$count = static fn (int $count): string => pack('V', $count);
+$xy = static fn (float ...$numbers): string => pack('e*', ...$numbers);
 
 return [
     'Mapping searches a radius over features of every kind' => [
@@ -283,6 +287,22 @@ return [
             "SELECT ST_GeomFromText('GEOMETRYCOLLECTIONEMPTY') AS no_space",
             "SELECT ST_GeomFromText('GEOMETRYCOLLECTION EMPTY x') AS something_after",
             "SELECT ST_GeomFromText('POINT EMPTY') AS a_point",
+        ],
+    ],
+    'bytes with too few points are no geometry for MySQL' => [
+        'origin' => 'Shared: a value that did not come from ST_GeomFromText(), such as one of a dump. MySQL refuses a list with nothing in it wherever it reads one, and a line of one point or a ring of three where it compares them',
+        'gaps' => ['servers-disagree'],
+        'steps' => [
+            'SELECT ST_AsText(' . $bytes(2, $count(0)) . ') AS a_line_with_no_points',
+            'SELECT ST_AsText(' . $bytes(3, $count(0)) . ') AS a_polygon_with_no_rings',
+            'SELECT ST_AsText(' . $bytes(4, $count(0)) . ') AS no_points_in_many',
+            'SELECT ST_Intersects(' . $bytes(2, $count(0)) . ", ST_GeomFromText('$square')) AS a_line_with_no_points",
+            'SELECT ST_Intersects(' . $bytes(3, $count(1) . $count(0)) . ", ST_GeomFromText('POINT(1 1)')) AS a_ring_with_no_points",
+            'SELECT ST_AsText(' . $bytes(3, $count(1) . $count(3) . $xy(0, 0, 1, 1, 0, 0)) . ') AS a_ring_of_three_points',
+            'SELECT ST_Intersects(' . $bytes(3, $count(1) . $count(3) . $xy(0, 0, 1, 1, 0, 0)) . ", ST_GeomFromText('POINT(1 1)')) AS a_ring_of_three_points",
+            'SELECT ST_Intersects(' . $bytes(2, $count(1) . $xy(1, 1)) . ", ST_GeomFromText('POINT(1 1)')) AS a_line_of_one_point",
+            'SELECT ST_AsText(' . $bytes(3, $count(1) . $count(4) . $xy(0, 0, 4, 0, 4, 4, 0, 4)) . ') AS a_ring_left_open, ST_Intersects(' . $bytes(3, $count(1) . $count(4) . $xy(0, 0, 4, 0, 4, 4, 0, 4)) . ", ST_GeomFromText('POINT(1 1)')) AS meets",
+            'SELECT ST_AsText(' . $bytes(7, $count(0)) . ') AS a_collection_with_nothing',
         ],
     ],
     'the searches of DataTypeGeometry are refused' => [

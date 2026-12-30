@@ -154,6 +154,10 @@ final class Geometry
         }
         foreach ($shapes[0] as $shape) {
             foreach ($shapes[1] as $otherShape) {
+                // Most features of a search are to the left or to the right of the place, and no comparison of Boost finds those.
+                if (self::apart($shape[3], $otherShape[2]) || self::apart($otherShape[3], $shape[2])) {
+                    continue;
+                }
                 if (self::meet($shape, $otherShape)) {
                     return 1;
                 }
@@ -164,11 +168,12 @@ final class Geometry
     }
 
     /**
-     * The points, lines and polygons of a stored value, each as its dimension and its lines of points.
+     * The points, lines and polygons of a stored value, each as its dimension, its lines of points, and the x of its
+     * leftmost and of its rightmost point.
      *
      * The last value of each argument is kept: one of the two is the same in every row of a search.
      *
-     * @return list<array{int, list<list<array{float, float}>>}>
+     * @return list<array{int, list<list<array{float, float}>>, float, float}>
      */
     private static function shapes(string $value, int $argument): array
     {
@@ -186,14 +191,38 @@ final class Geometry
         [$kind, $parts] = $geometry;
 
         return match ($kind) {
-            'POINT' => [[0, [$parts]]],
-            'LINESTRING' => [[1, [$parts]]],
-            'POLYGON' => [[2, self::walked($parts)]],
-            'MULTIPOINT' => array_map(static fn (array $point): array => [0, [[$point]]], $parts),
-            'MULTILINESTRING' => array_map(static fn (array $line): array => [1, [$line]], $parts),
-            'MULTIPOLYGON' => array_map(static fn (array $rings): array => [2, self::walked($rings)], $parts),
+            'POINT' => [self::shape(0, [$parts])],
+            'LINESTRING' => [self::shape(1, [$parts])],
+            'POLYGON' => [self::shape(2, self::walked($parts))],
+            'MULTIPOINT' => array_map(static fn (array $point): array => self::shape(0, [[$point]]), $parts),
+            'MULTILINESTRING' => array_map(static fn (array $line): array => self::shape(1, [$line]), $parts),
+            'MULTIPOLYGON' => array_map(static fn (array $rings): array => self::shape(2, self::walked($rings)), $parts),
             default => array_merge(...array_map(self::simple(...), $parts)),
         };
+    }
+
+    /**
+     * @param list<list<array{float, float}>> $lines
+     *
+     * @return array{int, list<list<array{float, float}>>, float, float}
+     */
+    private static function shape(int $dimension, array $lines): array
+    {
+        foreach ($lines as $line) {
+            // MySQL does not compare a line of one point, nor a ring of three.
+            if (count($line) < 2 * $dimension) {
+                throw self::invalid();
+            }
+        }
+        $xs = array_column(array_merge(...$lines), 0);
+
+        return [$dimension, $lines, min($xs), max($xs)];
+    }
+
+    /** Whether a number is under another one, and not the same one for Boost. */
+    private static function apart(float $high, float $low): bool
+    {
+        return $high < $low && !self::same($high, $low);
     }
 
     /**
@@ -236,8 +265,8 @@ final class Geometry
      *
      * ponytail: every segment of one against every segment of the other. Boost sorts them into sections first.
      *
-     * @param array{int, list<list<array{float, float}>>} $one
-     * @param array{int, list<list<array{float, float}>>} $other
+     * @param array{int, list<list<array{float, float}>>, float, float} $one
+     * @param array{int, list<list<array{float, float}>>, float, float} $other
      */
     private static function meet(array $one, array $other): bool
     {
@@ -358,7 +387,7 @@ final class Geometry
         }
         foreach ([0, 1] as $axis) {
             [$lowP, $highP, $lowQ, $highQ] = [min($p1[$axis], $p2[$axis]), max($p1[$axis], $p2[$axis]), min($q1[$axis], $q2[$axis]), max($q1[$axis], $q2[$axis])];
-            if (($highP < $lowQ && !self::same($highP, $lowQ)) || ($highQ < $lowP && !self::same($highQ, $lowP))) {
+            if (self::apart($highP, $lowQ) || self::apart($highQ, $lowP)) {
                 return 0;
             }
         }
@@ -666,7 +695,7 @@ final class Geometry
 
             return array_values($numbers);
         };
-        $list = static function (callable $item) use ($value, &$at): array {
+        $list = static function (callable $item, int $least = 1) use ($value, &$at): array {
             $list = [];
             for ($left = self::number($value, $at), $at += 4; $left > 0; --$left) {
                 if ($at >= strlen($value)) {
@@ -675,7 +704,8 @@ final class Geometry
                 $list[] = $item();
             }
 
-            return $list;
+            // Only a collection may have nothing in it.
+            return count($list) < $least ? throw self::invalid() : $list;
         };
         $inside = static function () use ($value, &$at): array {
             return self::parse($value, $at);
@@ -687,7 +717,7 @@ final class Geometry
             'POLYGON' => $list(static fn (): array => $list($point)),
             'MULTIPOINT' => $list(static fn (): array => $inside()[1][0]),
             'MULTILINESTRING', 'MULTIPOLYGON' => $list(static fn (): array => $inside()[1]),
-            default => $list($inside),
+            default => $list($inside, 0),
         }];
     }
 

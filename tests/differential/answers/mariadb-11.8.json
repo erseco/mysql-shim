@@ -859,6 +859,18 @@
             {"columns":["something_after"],"types":["string"],"rows":[["\u0000\u0000\u0000\u0000\u0001\u0007\u0000\u0000\u0000\u0000\u0000\u0000\u0000"]],"tx":false},
             {"columns":["a_point"],"types":["string"],"rows":[[null]],"tx":false}
         ],
+        "spatial: bytes with too few points are no geometry for MySQL": [
+            {"columns":["a_line_with_no_points"],"types":["string"],"rows":[[null]],"tx":false},
+            {"columns":["a_polygon_with_no_rings"],"types":["string"],"rows":[["POLYGON)"]],"tx":false},
+            {"columns":["no_points_in_many"],"types":["string"],"rows":[["MULTIPOINT)"]],"tx":false},
+            {"columns":["a_line_with_no_points"],"types":["int"],"rows":[[null]],"tx":false},
+            {"columns":["a_ring_with_no_points"],"types":["int"],"rows":[[null]],"tx":false},
+            {"columns":["a_ring_of_three_points"],"types":["string"],"rows":[["POLYGON((0 0,1 1,0 0))"]],"tx":false},
+            {"columns":["a_ring_of_three_points"],"types":["int"],"rows":[["1"]],"tx":false},
+            {"columns":["a_line_of_one_point"],"types":["int"],"rows":[["1"]],"tx":false},
+            {"columns":["a_ring_left_open","meets"],"types":["string","int"],"rows":[["POLYGON((0 0,4 0,4 4,0 4))","1"]],"tx":false},
+            {"columns":["a_collection_with_nothing"],"types":["string"],"rows":[["GEOMETRYCOLLECTION EMPTY"]],"tx":false}
+        ],
         "spatial: the searches of DataTypeGeometry are refused": [
             {"affected":0,"id":0,"tx":false},
             {"affected":0,"id":0,"tx":false},

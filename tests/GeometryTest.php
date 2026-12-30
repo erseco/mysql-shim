@@ -402,6 +402,14 @@ final class GeometryTest extends TestCase
     public static function values(): iterable
     {
         $values = [
+            'bytes with fewer points than a text may have' => [[
+                "ST_AsText(x'000000000103000000010000000300000000000000000000000000000000000000000000000000F03F000000000000F03F00000000000000000000000000000000')" => 'POLYGON((0 0,1 1,0 0))',
+                "ST_AsText(x'000000000103000000010000000400000000000000000000000000000000000000000000000000104000000000000000000000000000001040000000000000104000000000000000000000000000001040')" => 'POLYGON((0 0,4 0,4 4,0 4))',
+                "ST_Intersects(x'000000000103000000010000000400000000000000000000000000000000000000000000000000104000000000000000000000000000001040000000000000104000000000000000000000000000001040', ST_GeomFromText('POINT(1 1)'))" => 1,
+                "ST_AsText(x'00000000010700000001000000010200000001000000000000000000F03F000000000000F03F')" => 'GEOMETRYCOLLECTION(LINESTRING(1 1))',
+                "ST_AsText(x'000000000104000000010000000101000000000000000000F03F0000000000000040')" => 'MULTIPOINT((1 2))', // MariaDB: 'MULTIPOINT(1 2)'
+                "ST_AsText(x'00000000010700000000000000')" => 'GEOMETRYCOLLECTION EMPTY',
+            ]],
             'the buffer of a point is a polygon of 32 sides' => [[
                 "ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(0 0)'), 1))" => 'POLYGON',
                 "ST_NumPoints(ST_ExteriorRing(ST_Buffer(ST_GeomFromText('POINT(0 0)'), 1)))" => 33, // MariaDB: 127
@@ -792,6 +800,21 @@ final class GeometryTest extends TestCase
             'a collection that is not closed' => ["SELECT ST_GeomFromText('GEOMETRYCOLLECTION(')", 3037, '22023'], // MariaDB: [[null]]
             'a point with nothing in it' => ["SELECT ST_GeomFromText('POINT EMPTY')", 3037, '22023'], // MariaDB: [[null]]
             'a polygon with nothing in it' => ["SELECT ST_GeomFromText('POLYGON EMPTY')", 3037, '22023'], // MariaDB: [[null]]
+            'a line with no points' => ["SELECT ST_AsText(x'00000000010200000000000000')", 3037, '22023'], // MariaDB: [[null]]
+            'a line with no points next to a point' => ["SELECT ST_Intersects(x'00000000010200000000000000', ST_GeomFromText('POINT(1 1)'))", 3037, '22023'], // MariaDB: [[null]]
+            'a line with no points next to a polygon' => ["SELECT ST_Intersects(x'00000000010200000000000000', ST_GeomFromText('POLYGON((0 0,4 0,4 4,0 4,0 0))'))", 3037, '22023'], // MariaDB: [[null]]
+            'a line of one point next to a point' => ["SELECT ST_Intersects(x'00000000010200000001000000000000000000F03F000000000000F03F', ST_GeomFromText('POINT(1 1)'))", 3037, '22023'], // MariaDB: [[1]]
+            'a line of one point in a collection' => ["SELECT ST_Intersects(ST_GeomFromText('POINT(1 1)'), x'00000000010700000001000000010200000001000000000000000000F03F000000000000F03F')", 3037, '22023'], // MariaDB: [[1]]
+            'a polygon with no rings' => ["SELECT ST_AsText(x'00000000010300000000000000')", 3037, '22023'], // MariaDB: e
+            'a polygon with no rings next to a point' => ["SELECT ST_Intersects(x'00000000010300000000000000', ST_GeomFromText('POINT(1 1)'))", 3037, '22023'], // MariaDB: [[null]]
+            'a ring with no points' => ["SELECT ST_Intersects(x'0000000001030000000100000000000000', ST_GeomFromText('POINT(1 1)'))", 3037, '22023'], // MariaDB: [[null]]
+            'a second ring with no points' => ["SELECT ST_AsText(x'00000000010300000002000000040000000000000000000000000000000000000000000000000010400000000000000000000000000000104000000000000010400000000000000000000000000000000000000000')", 3037, '22023'], // MariaDB: e
+            'a ring of three points' => ["SELECT ST_Intersects(x'000000000103000000010000000300000000000000000000000000000000000000000000000000F03F000000000000F03F00000000000000000000000000000000', ST_GeomFromText('POINT(1 1)'))", 3037, '22023'], // MariaDB: [[1]]
+            'a hole of three points' => ["SELECT ST_Intersects(ST_GeomFromText('POINT(1 1)'), x'00000000010300000002000000040000000000000000000000000000000000000000000000000010400000000000000000000000000000104000000000000010400000000000000000000000000000000003000000000000000000F03F000000000000F03F00000000000000400000000000000040000000000000F03F000000000000F03F')", 3037, '22023'], // MariaDB: [[1]]
+            'no points in many' => ["SELECT ST_AsText(x'00000000010400000000000000')", 3037, '22023'], // MariaDB: e
+            'no lines in many' => ["SELECT ST_Intersects(x'00000000010500000000000000', ST_GeomFromText('POINT(1 1)'))", 3037, '22023'], // MariaDB: [[null]]
+            'no polygons in many' => ["SELECT ST_Intersects(x'00000000010600000000000000', ST_GeomFromText('POINT(1 1)'))", 3037, '22023'], // MariaDB: [[null]]
+            'a polygon with no rings among many' => ["SELECT ST_AsText(x'00000000010600000001000000010300000000000000')", 3037, '22023'], // MariaDB: e
             'a row with what is no geometry' => ["SELECT ST_Intersects(g, ST_GeomFromText('POINT(1 1)')) FROM (SELECT ST_GeomFromText('POINT(1 1)') AS g UNION ALL SELECT x'00') AS both_rows", 3037, '22023'], // MariaDB: [[1], [null]]
         ];
         foreach ($refusals as $name => $refusal) {

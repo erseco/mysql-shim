@@ -859,6 +859,18 @@
             {"error":3037,"state":"22023","message":"Invalid GIS data provided to function st_geomfromtext.","tx":false},
             {"error":3037,"state":"22023","message":"Invalid GIS data provided to function st_geomfromtext.","tx":false}
         ],
+        "spatial: bytes with too few points are no geometry for MySQL": [
+            {"error":3037,"state":"22023","message":"Invalid GIS data provided to function st_astext.","tx":false},
+            {"error":3037,"state":"22023","message":"Invalid GIS data provided to function st_astext.","tx":false},
+            {"error":3037,"state":"22023","message":"Invalid GIS data provided to function st_astext.","tx":false},
+            {"error":3037,"state":"22023","message":"Invalid GIS data provided to function st_intersects.","tx":false},
+            {"error":3037,"state":"22023","message":"Invalid GIS data provided to function st_intersects.","tx":false},
+            {"columns":["a_ring_of_three_points"],"types":["string"],"rows":[["POLYGON((0 0,1 1,0 0))"]],"tx":false},
+            {"error":3037,"state":"22023","message":"Invalid GIS data provided to function st_intersects.","tx":false},
+            {"error":3037,"state":"22023","message":"Invalid GIS data provided to function st_intersects.","tx":false},
+            {"columns":["a_ring_left_open","meets"],"types":["string","int"],"rows":[["POLYGON((0 0,4 0,4 4,0 4))","1"]],"tx":false},
+            {"columns":["a_collection_with_nothing"],"types":["string"],"rows":[["GEOMETRYCOLLECTION EMPTY"]],"tx":false}
+        ],
         "spatial: the searches of DataTypeGeometry are refused": [
             {"affected":0,"id":0,"tx":false},
             {"affected":0,"id":0,"tx":false},
