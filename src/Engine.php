@@ -546,8 +546,11 @@ final class Engine
             }
         }
         // A statement may also name a collation.
-        $statement = $kind !== PassthroughPolicy::SELECT && ($this->schema->comparesInPhp() || ($kind !== PassthroughPolicy::INSERT && stripos($scan->skeleton, 'COLLATE') !== false))
-            ? $this->guarded($sqlite) : $this->pdo->query($sqlite);
+        if ($kind !== PassthroughPolicy::SELECT && ($this->schema->comparesInPhp() || ($kind !== PassthroughPolicy::INSERT && stripos($scan->skeleton, 'COLLATE') !== false))) {
+            $statement = $this->guarded($sqlite);
+        } else {
+            $statement = $this->pdo->query($sqlite);
+        }
         if ($kind === PassthroughPolicy::SELECT) {
             if ($scan->sqlite !== $sql && !self::hasItsNames($statement, $names, $sql)) {
                 return null;
@@ -573,10 +576,10 @@ final class Engine
         $this->writing = true;
         try {
             $this->pdo->exec('SAVEPOINT bridge_write');
-            $statement = $this->pdo->query($sqlite);
+            $written = $this->pdo->query($sqlite);
             $this->pdo->exec('RELEASE bridge_write');
 
-            return $statement;
+            return $written;
         } catch (\Throwable $e) {
             try {
                 $this->pdo->exec('ROLLBACK TO bridge_write');
