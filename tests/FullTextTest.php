@@ -1149,6 +1149,60 @@ final class FullTextTest extends TestCase
         }
     }
 
+    public function testWithoutAnOrderTheRowsOfASearchComeBestFirst(): void
+    {
+        [$m, $p] = ["MATCH (title, body) AGAINST ('apple')", "MATCH (title, body) AGAINST ('pear')"];
+        foreach ([true, false] as $passthrough) {
+            $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR, 'passthrough' => $passthrough]);
+            $engine->query('CREATE TABLE articles (id INT PRIMARY KEY, title VARCHAR(100), body TEXT, grp INT, FULLTEXT KEY (title, body), KEY (grp))');
+            $engine->query("INSERT INTO articles VALUES (1, 'apple', 'x', 1), (2, 'apple apple apple', 'apple apple', 2), (3, 'kiwi', 'fig', 1), (4, 'apple', 'apple pie', 2), "
+                . "(5, 'banana', 'y', 1), (6, 'pear', 'apple apple apple apple', 1), (7, 'z', 'w', 2), (8, 'plum', 'q', 1), (9, 'apple', 'pear pear', 2), (10, 'pear', 'pear', 1)");
+            $engine->query('CREATE TABLE log (id INT PRIMARY KEY, n INT)');
+            $ids = static fn (string $sql): array => array_column($engine->query($sql)->rows, 0);
+            // The answers of both servers, in the order in which they give the rows.
+            $best = [
+                "SELECT id FROM articles WHERE $m" => [2, 6, 4, 1, 9],
+                "SELECT id FROM articles WHERE $m LIMIT 2" => [2, 6],
+                "SELECT id FROM articles WHERE $m LIMIT 1, 2" => [6, 4],
+                "SELECT id FROM articles WHERE $m LIMIT 2 OFFSET 1" => [6, 4],
+                "SELECT id FROM articles WHERE MATCH (title, body) AGAINST ('apple pie' IN BOOLEAN MODE)" => [4, 2, 6, 1, 9],
+                "SELECT id FROM articles WHERE MATCH (title, body) AGAINST ('+apple -pie' IN BOOLEAN MODE)" => [2, 6, 1, 9],
+                "SELECT id FROM articles WHERE MATCH (title, body) AGAINST ('\"apple pie\" pear' IN BOOLEAN MODE)" => [4, 9, 10, 6],
+                "SELECT id FROM articles WHERE $m > 0" => [2, 6, 4, 1, 9],
+                "SELECT id FROM articles WHERE 0 < $m" => [2, 6, 4, 1, 9],
+                "SELECT id FROM articles WHERE grp = 1 AND $m" => [6, 1],
+                "SELECT id FROM articles WHERE $m AND id IN (9, 4, 6, 1)" => [6, 4, 1, 9],
+                "SELECT id FROM articles WHERE id BETWEEN 4 AND 9 AND $m" => [6, 4, 9],
+                "SELECT id FROM articles WHERE ($m AND id > 1) AND grp < 3" => [2, 6, 4, 9],
+                "SELECT id FROM articles WHERE $m AND (id = 1 OR id > 3)" => [6, 4, 1, 9],
+                "SELECT id FROM articles WHERE $m AND $p" => [6, 9],
+                "SELECT id FROM articles WHERE $p AND id > 0 AND $m" => [9, 6],
+                "SELECT id, $m FROM articles WHERE $m" => [2, 6, 4, 1, 9],
+                "SELECT a.id FROM articles AS a WHERE MATCH (a.title, a.body) AGAINST ('apple') LIMIT 3" => [2, 6, 4],
+                "SELECT * FROM (SELECT id FROM articles WHERE $m LIMIT 3) x" => [2, 6, 4],
+                "SELECT (SELECT id FROM articles WHERE $m LIMIT 1)" => [2],
+                "SELECT id, grp FROM articles WHERE $m LIMIT 3 FOR UPDATE" => [2, 6, 4],
+                "(SELECT id FROM articles WHERE $m LIMIT 2) UNION ALL (SELECT id FROM articles WHERE $p LIMIT 2)" => [2, 6, 9, 10],
+                // And the rows of the table as they are, where the servers do not read the index of the search.
+                "SELECT id FROM articles WHERE $m OR id = 3" => [1, 2, 3, 4, 6, 9],
+                "SELECT id FROM articles WHERE NOT $m" => [3, 5, 7, 8, 10],
+                "SELECT id FROM articles WHERE $m >= 0" => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+                "SELECT id FROM articles WHERE $m <> 0" => [1, 2, 4, 6, 9],
+                "SELECT id FROM articles WHERE $m ORDER BY id" => [1, 2, 4, 6, 9],
+                "SELECT id FROM articles USE INDEX (PRIMARY) WHERE $m" => [1, 2, 4, 6, 9],
+            ];
+            foreach ($best as $sql => $expected) {
+                self::assertSame($expected, $ids($sql), $sql);
+            }
+            self::assertSame($best["SELECT id FROM articles WHERE $m"], array_column(iterator_to_array($engine->cursor("SELECT id FROM articles WHERE $m")), 0));
+            // What is written is what the servers write.
+            $engine->query("INSERT INTO log SELECT id, 1 FROM articles WHERE $m LIMIT 2");
+            self::assertSame([2, 6], $ids('SELECT id FROM log ORDER BY id'));
+            $engine->query("CREATE TABLE made AS SELECT id FROM articles WHERE $m LIMIT 3");
+            self::assertSame([2, 4, 6], $ids('SELECT id FROM made ORDER BY id'));
+        }
+    }
+
     public function testATableWithTwoIndexesOnTheSameColumnsIsSearched(): void
     {
         foreach ([true, false] as $passthrough) {

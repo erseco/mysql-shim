@@ -366,6 +366,89 @@ final class RewriterTest extends TestCase
         ];
     }
 
+    #[DataProvider('searchesWithoutAnOrder')]
+    public function testGivesTheRowsOfASearchBestFirstWhenTheServersDo(string $sql, string $expected): void
+    {
+        [$a, $b] = ["MATCH (t) AGAINST ('a')", "MATCH (t) AGAINST ('b' IN BOOLEAN MODE)"];
+        $sql = str_replace(['<A>', '<B>'], [$a, $b], $sql);
+        $rewritten = (string) preg_replace("~'(\\d+) \\d+', NULL~", "'$1', NULL", Rewriter::rewrite($sql, SqlScanner::scan($sql)));
+        $calls = ["fulltext_match('a', 'NATURAL', '0', NULL, t)" => '<A>', "fulltext_match('b', 'BOOLEAN', '1', NULL, t)" => '<B>', "fulltext_match('b', 'BOOLEAN', '0', NULL, t)" => '<B>'];
+        self::assertSame($expected, strtr($rewritten, $calls));
+    }
+
+    /** @return iterable<string, array{string, string}> The statement, and the same one when it is left as it is. */
+    public static function searchesWithoutAnOrder(): iterable
+    {
+        $sorted = [
+            'SELECT id FROM f WHERE <A>' => 'SELECT id FROM f WHERE <A> ORDER BY <A> DESC',
+            'SELECT id FROM f WHERE <A> LIMIT 1, 2' => 'SELECT id FROM f WHERE <A> ORDER BY <A> DESC LIMIT 1, 2',
+            'SELECT id FROM f x WHERE <A> > 0 AND id > 1 FOR UPDATE' => 'SELECT id FROM f x WHERE <A> > 0 AND id > 1 ORDER BY <A> DESC FOR UPDATE',
+            'SELECT id FROM f WHERE id BETWEEN 4 AND 9 AND <A>' => 'SELECT id FROM f WHERE id BETWEEN 4 AND 9 AND <A> ORDER BY <A> DESC',
+            'SELECT id FROM f WHERE (id > 1 AND (<A>)) AND n = 1 LOCK IN SHARE MODE' => 'SELECT id FROM f WHERE (id > 1 AND (<A>)) AND n = 1 ORDER BY <A> DESC LOCK IN SHARE MODE',
+            'SELECT id FROM f WHERE 0.5 <= <A>' => 'SELECT id FROM f WHERE 0.5 <= <A> ORDER BY <A> DESC',
+            'SELECT id FROM f WHERE <A> >= 0.5' => 'SELECT id FROM f WHERE <A> >= 0.5 ORDER BY <A> DESC',
+            'SELECT id FROM f WHERE 0 < <A>' => 'SELECT id FROM f WHERE 0 < <A> ORDER BY <A> DESC',
+            // The first search that is a condition is the one that sorts.
+            'SELECT id FROM f WHERE <A> AND <B>' => 'SELECT id FROM f WHERE <A> AND <B> ORDER BY <A> DESC',
+            'SELECT id FROM f WHERE NOT <A> AND <B>' => 'SELECT id FROM f WHERE NOT <A> AND <B> ORDER BY <B> DESC',
+            // Each query has its own rows.
+            'SELECT * FROM (SELECT id FROM f WHERE <A> LIMIT 3) x' => 'SELECT * FROM (SELECT id FROM f WHERE <A> ORDER BY <A> DESC LIMIT 3) x',
+            '(SELECT id FROM f WHERE <A> LIMIT 2) UNION ALL (SELECT id FROM f WHERE <B> LIMIT 2)' => 'SELECT * FROM (SELECT id FROM f WHERE <A> ORDER BY <A> DESC LIMIT 2) AS _q1 UNION ALL SELECT * FROM (SELECT id FROM f WHERE <B> ORDER BY <B> DESC LIMIT 2) AS _q2',
+            'SELECT id FROM f WHERE id IN (SELECT id FROM g WHERE n = 1 ORDER BY n) AND <A>' => 'SELECT id FROM f WHERE id IN (SELECT id FROM g WHERE n = 1 ORDER BY n) AND <A> ORDER BY <A> DESC',
+            'INSERT INTO g SELECT id FROM f WHERE <A> LIMIT 2' => 'INSERT INTO g SELECT id FROM f WHERE <A> ORDER BY <A> DESC LIMIT 2',
+            'INSERT INTO g (id) SELECT id FROM f WHERE <A> ON DUPLICATE KEY UPDATE n = 1' => 'INSERT INTO g (id) SELECT id FROM f WHERE <A> ORDER BY <A> DESC ON DUPLICATE KEY UPDATE n = 1',
+            'WITH c AS (SELECT 1) SELECT id FROM f WHERE <A> INTO @x' => 'WITH c AS (SELECT 1) SELECT id FROM f WHERE <A> ORDER BY <A> DESC INTO @x',
+            // A name in quotes is not a word of the statement.
+            'SELECT `order by`, `a)b` FROM f WHERE <A>' => 'SELECT `order by`, `a)b` FROM f WHERE <A> ORDER BY <A> DESC',
+        ];
+        foreach ($sorted as $sql => $expected) {
+            yield $sql => [$sql, $expected];
+        }
+        $left = [
+            // Not a search that the servers read from the index: every row, or the rows without the words.
+            'SELECT id FROM f WHERE <A> >= 0',
+            'SELECT id FROM f WHERE 0 <= <A>',
+            'SELECT id FROM f WHERE <A> > -1',
+            'SELECT id FROM f WHERE NOT <A>',
+            'SELECT id FROM f WHERE <A> < 1',
+            'SELECT id FROM f WHERE <A> + 0',
+            // Not one of the conditions that AND joins.
+            'SELECT id FROM f WHERE <A> OR id = 3',
+            'SELECT id FROM f WHERE id = 3 OR n = 1 AND <A>',
+            'SELECT id FROM f WHERE id = 3 XOR n = 1 AND <A>',
+            'SELECT id FROM f WHERE CASE WHEN n AND <A> AND id THEN 1 END',
+            'SELECT id FROM f WHERE n BETWEEN 1 AND <A>',
+            'SELECT id FROM f WHERE (id > 1 OR (<A>)) AND n = 1',
+            // Another order is asked, or the rows are not the ones of one table.
+            'SELECT id FROM f WHERE <A> ORDER BY id',
+            'SELECT id FROM f WHERE <A> AND n = 1 ORDER BY id',
+            'SELECT n FROM f WHERE <A> AND n = 1 GROUP BY n',
+            'SELECT DISTINCT n FROM f WHERE <A>',
+            'SELECT COUNT(*) FROM f WHERE <A>',
+            'SELECT group_concat(id) FROM f WHERE <A>',
+            'SELECT id FROM f WHERE <A> AND n = 1 HAVING id > 1',
+            'SELECT id, SUM(n) OVER w FROM f WHERE <A> AND n = 1 WINDOW w AS (ORDER BY id)',
+            'SELECT id, ROW_NUMBER() OVER () FROM f WHERE <A>',
+            'SELECT f.id FROM f JOIN g ON g.id = f.id WHERE <A>',
+            'SELECT f.id FROM f, g WHERE <A>',
+            'SELECT id FROM (SELECT * FROM f) x WHERE <A>',
+            'SELECT id FROM f USE INDEX (PRIMARY) WHERE <A>',
+            'SELECT id FROM f IGNORE KEY (PRIMARY) WHERE <A>',
+            'SELECT id FROM f WHERE <A> UNION SELECT 0',
+            'SELECT 0 UNION ALL SELECT id FROM f WHERE <A>',
+            'SELECT id FROM f WHERE <A> AND n = 1 EXCEPT SELECT 0',
+            'SELECT id FROM f WHERE <A> AND n = 1 INTERSECT SELECT 0',
+            'UPDATE f SET n = 1 WHERE <A> LIMIT 2',
+            'DELETE FROM f WHERE <A> LIMIT 2',
+        ];
+        foreach ($left as $sql) {
+            yield $sql => [$sql, $sql];
+        }
+        yield 'SELECT id FROM f WHERE id = 3 || n = 1 AND <A>' => ['SELECT id FROM f WHERE id = 3 || n = 1 AND <A>', 'SELECT id FROM f WHERE id = 3 OR n = 1 AND <A>'];
+        yield 'SELECT f.id FROM g STRAIGHT_JOIN f ON g.id = f.id WHERE <A>' => ['SELECT f.id FROM g STRAIGHT_JOIN f ON g.id = f.id WHERE <A>', 'SELECT f.id FROM g JOIN f ON g.id = f.id WHERE <A>'];
+        yield 'SELECT <A> FROM f WHERE id > 1' => ['SELECT <A> FROM f WHERE id > 1', "SELECT <A> AS `MATCH (t) AGAINST ('a')` FROM f WHERE id > 1"];
+    }
+
     #[DataProvider('rewriteProvider')]
     public function testRewrites(string $sql, ?string $expected): void
     {

@@ -91,6 +91,10 @@ final class Rewriter
     /** A string literal in the numbered skeleton: NUL, its index, NUL. */
     private const LITERAL = '\x00\d+\x00';
 
+    /** What makes a SELECT give the rows of a search in another order than best first: see bestFirst(). */
+    private const UNSORTED = '~\b(?:ORDER\s+BY|GROUP\s+BY|HAVING|DISTINCT(?:ROW)?|OVER|(?:STRAIGHT_)?JOIN|EXCEPT|INTERSECT'
+        . '|(?:COUNT|SUM|AVG|MIN|MAX|GROUP_CONCAT|JSON_ARRAYAGG|JSON_OBJECTAGG|BIT_AND|BIT_OR|BIT_XOR|STD\w*|VAR\w*)\s*\()~i';
+
     /** The statements with a full-text search that have been rewritten: see fulltext(). */
     private static int $runs = 0;
 
@@ -430,7 +434,72 @@ final class Rewriter
             $offset = $start + strlen($replacement);
         }
 
+        return $run === null ? $sql : self::bestFirst($sql);
+    }
+
+    /**
+     * Without an ORDER BY, the servers give the rows of a search best first: they read them from its index. It is so
+     * for a SELECT of one table whose WHERE has the search, alone or greater than a number, as one of the conditions
+     * that AND joins. The first such search is the one that sorts.
+     */
+    private static function bestFirst(string $sql): string
+    {
+        preg_match_all('~\bfulltext_match\(~', $sql, $calls, PREG_OFFSET_CAPTURE);
+        foreach (array_reverse($calls[0]) as [, $at]) {
+            $outline = self::outline($sql);
+            [$from, $to] = self::block($outline, $at);
+            $flat = self::flat(substr($outline, $from, $to - $from));
+            if (preg_match(self::UNSORTED, $flat) === 1
+                || preg_match('~\bUNION\s*$~i', substr($outline, 0, $from)) === 1
+                || preg_match('~\G\s*UNION\b~i', $outline, $union, 0, $to) === 1
+                || preg_match('~\bSELECT\b.*?\bFROM\b[^,(]*?\bWHERE\b(.*?)(?=\b(?:LIMIT|FOR\s+(?:UPDATE|SHARE)|LOCK\s+IN|INTO|ON\s+DUPLICATE)\b|$)~is', $flat, $where, PREG_OFFSET_CAPTURE) !== 1
+            ) {
+                continue;
+            }
+            $start = $from + $where[1][1];
+            $end = $start + strlen(rtrim($where[1][0], self::BLANKS . ';'));
+            $search = self::sorting($outline, $start, $end);
+            if ($search !== null) {
+                $sql = substr($sql, 0, $end) . ' ORDER BY ' . substr($sql, $search[0], $search[1] - $search[0]) . ' DESC' . substr($sql, $end);
+            }
+        }
+
         return $sql;
+    }
+
+    /**
+     * The search that sorts the rows of a WHERE, or of a group of its conditions.
+     *
+     * @return array{int, int}|null Where its call starts and ends.
+     */
+    private static function sorting(string $outline, int $from, int $to): ?array
+    {
+        $flat = self::flat(substr($outline, $from, $to - $from));
+        if (preg_match('~\b(?:OR|XOR|CASE)\b|\|\|~i', $flat) === 1) {
+            return null;
+        }
+        // The AND of a BETWEEN joins no conditions.
+        $flat = (string) preg_replace_callback('~\bBETWEEN\b.*?\bAND\b~is', static fn (array $m): string => substr($m[0], 0, -3) . '   ', $flat);
+        foreach (preg_split('~\bAND\b~i', $flat) ?: [] as $part) {
+            [$start, $end] = [$from + strlen($part) - strlen(ltrim($part, self::BLANKS)), $from + strlen(rtrim($part, self::BLANKS))];
+            $from += strlen($part) + 3;
+            $part = trim($part, self::BLANKS);
+            if (preg_match('~^\( *\)$~D', $part) === 1) {
+                $search = self::sorting($outline, $start + 1, $end - 1);
+            } elseif (preg_match('~^(?:([\d.]+)\s*<(=?)\s*)?(fulltext_match\( *\))(?:\s*>(=?)\s*([\d.]+))?$~D', $part, $call, PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL) === 1
+                // "Not less than nothing" is every row, and no search.
+                && ($call[2][0] !== '=' || (float) $call[1][0] > 0) && ($call[4][0] !== '=' || (float) $call[5][0] > 0)
+            ) {
+                $search = [$start + $call[3][1], $start + $call[3][1] + strlen($call[3][0])];
+            } else {
+                continue;
+            }
+            if ($search !== null) {
+                return $search;
+            }
+        }
+
+        return null;
     }
 
     /** A statement with its quoted names blanked: one may look like a search, or have a parenthesis. */
