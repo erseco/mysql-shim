@@ -252,11 +252,9 @@
         "6": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
         "8": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
         "10": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
-        "12": {"rows":{"both":{"is":[["POLYGON"]],"unlike":["mariadb-11.8"]}}},
-        "13": {"answer":{"both":{"is":{"error":3035,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
-        "14": {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
-        "15": {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
-        "18": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}}
+        "12": {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "13": {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "16": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}}
     },
     "spatial: two numbers that differ in their last bit are the same for MySQL": {
         "20": {"rows":{"both":{"is":[["1","1","1"],["2","0","0"],["3","1","1"],["4","0","0"],["5","1","1"],["6","0","0"],["7","1","1"],["8","0","0"],["9","1","1"],["10","0","0"],["11","1","1"],["12","0","0"],["13","1","1"],["14","0","0"],["15","1","1"],["16","0","0"],["17","1","1"],["18","0","0"],["19","1","1"]],"unlike":["mariadb-11.8"]}}}
@@ -290,7 +288,7 @@
     },
     "spatial: the numbers of a geometry as a text, and a collection with nothing in it": {
         "0": {"rows":{"both":{"is":[["POINT(0.000000000000001 1e-16)","POINT(0.00000000000000123456789 1.234567891e-15)","POINT(-1.23456789e-15 -0.0000000000000012345678)","POINT(1.2345678901234567e-8 0.00000012345678901234566)"]],"unlike":["mariadb-11.8"]}}},
-        "2": {"rows":{"both":{"is":[["POINT(0 -0)","POINT(0.1 100)","POINT(5e-324 1.7976931348623157e308)"]],"unlike":["mariadb-11.8"]}}},
+        "2": {"rows":{"both":{"is":[["POINT(0 -0)","POINT(0.1 100)","POINT(5e-324 1e100)"]],"unlike":["mariadb-11.8"]}}},
         "4": {"rows":{"both":{"is":[["GEOMCOLLECTION"]],"unlike":["mariadb-11.8"]}}},
         "5": {"rows":{"both":{"is":[["GEOMETRYCOLLECTION(GEOMETRYCOLLECTION EMPTY,POINT(1 2))"]],"unlike":["mariadb-11.8"]}}},
         "6": {"rows":{"both":{"is":[["1"]],"unlike":["mariadb-11.8"]}}},

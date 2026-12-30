@@ -155,9 +155,9 @@ return [
             ['SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText(?), ?)) AS the_last_without_an_area', ['POINT(0 0)', '8.434168216620582e-9']],
             ['SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText(?), ?)) AS the_first_with_an_area', ['POINT(0 0)', '8.434168216620583e-9']],
             "SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(100000000000 100000000000)'), 0.00001)) AS lost_in_the_rounding",
-            "SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 1e300)) AS huge",
-            "SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 1e308)) AS huger",
-            "SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1e308 2)'), 1e308)) AS too_far",
+            // No number near the end of the doubles, here or in a coordinate: a server computes beyond them with it, and
+            // MariaDB ends at the buffer of an infinite coordinate. What the engine does with them is in GeometryTest.
+            "SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 1e9)) AS large",
             "SELECT ST_Buffer(ST_GeomFromText('POINT(1 2)'), -1) AS negative",
             ['SELECT ST_Buffer(ST_GeomFromText(?), ?) AS negative', ['POINT(1 2)', '-0.5']],
             "SELECT ST_Buffer(ST_GeomFromText('POINT(1 2)'), NULL) AS no_radius, ST_Buffer(NULL, 1) AS no_point",
@@ -284,8 +284,8 @@ return [
         'gaps' => ['servers-disagree'],
         'steps' => [
             'SELECT ' . $text('1e-15 1e-16') . ' AS small, ' . $text('1.23456789e-15 1.234567891e-15') . ' AS smaller, ' . $text('-1.23456789e-15 -1.2345678e-15') . ' AS negative, ' . $text('1.2345678901234567e-8 1.2345678901234567e-7') . ' AS long_ones',
-            'SELECT ' . $text('1e14 1e15') . ' AS large, ' . $text('999999999999999 1000000000000001') . ' AS larger, ' . $text('1234567890123456.7 -123456789012345.67') . ' AS with_decimals, ' . $text('1.5e300 -1.5e-300') . ' AS far',
-            'SELECT ' . $text('0 -0') . ' AS zero, ' . $text('0.1 100') . ' AS plain, ' . $text('5e-324 1.7976931348623157e308') . ' AS the_ends',
+            'SELECT ' . $text('1e14 1e15') . ' AS large, ' . $text('999999999999999 1000000000000001') . ' AS larger, ' . $text('1234567890123456.7 -123456789012345.67') . ' AS with_decimals, ' . $text('1.5e100 -1.5e-300') . ' AS far',
+            'SELECT ' . $text('0 -0') . ' AS zero, ' . $text('0.1 100') . ' AS plain, ' . $text('5e-324 1e100') . ' AS the_ends',
             "SELECT ST_AsText(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY')) AS nothing_in_it, ST_AsText(ST_GeomFromText('GEOMETRYCOLLECTION()')) AS parentheses, ST_AsText(ST_GeomFromText(' geometrycollection  empty ')) AS small_letters,"
                 . " HEX(ST_AsBinary(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY'))) AS bytes, ST_SRID(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY', 4326)) AS srid",
             "SELECT ST_GeometryType(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY')) AS kind",

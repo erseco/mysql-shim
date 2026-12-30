@@ -453,11 +453,7 @@ final class GeometryTest extends TestCase
             'the smallest and the largest radius that give a polygon' => [[
                 "ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 8.435e-9))" => 'POLYGON',
                 "ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(0 0)'), '8.434168216620583e-9'))" => 'POLYGON',
-                "ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 1e300))" => 'POLYGON',
-                "ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1 2)'), 1e308))" => 'POLYGON', // MariaDB: 'POINT'
                 "ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(100 200)'), 0.000001))" => 'POLYGON',
-                "ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(0 -1e308)'), 1e307))" => 'POLYGON', // MariaDB: 'POINT'
-                "ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(1e154 1e154)'), 1e154))" => 'POLYGON',
             ]],
             'nothing has no buffer' => [[
                 'ST_Buffer(NULL, 1)' => null,
@@ -610,9 +606,8 @@ final class GeometryTest extends TestCase
             'large numbers in a text' => [[
                 "ST_AsText(ST_GeomFromText('POINT(1234567890123456.7 -123456789012345.67)'))" => 'POINT(1234567890123456.8 -123456789012345.67)',
                 "ST_AsText(ST_GeomFromText('POINT(1e14 -1e15)'))" => 'POINT(100000000000000 -1e15)',
-                "ST_AsText(ST_GeomFromText('POINT(1.5e300 -1.5e-300)'))" => 'POINT(1.5e300 -1.5e-300)',
+                "ST_AsText(ST_GeomFromText('POINT(1.5e100 -1.5e-300)'))" => 'POINT(1.5e100 -1.5e-300)',
                 "ST_AsText(ST_GeomFromText('POINT(0 -0)'))" => 'POINT(0 -0)', // MariaDB: 'POINT(0 0)'
-                "ST_AsText(ST_GeomFromText('POINT(1.7976931348623157e308 1e100)'))" => 'POINT(1.7976931348623157e308 1e100)',
                 "ST_AsText(ST_GeomFromText('POINT(100 0.1)'))" => 'POINT(100 0.1)',
                 "ST_AsText(ST_GeomFromText('POINT(999999999999999 1000000000000001)'))" => 'POINT(999999999999999 1.000000000000001e15)',
                 "ST_AsText(ST_GeomFromText('POINT(-2.5 1e15)'))" => 'POINT(-2.5 1e15)',
@@ -793,6 +788,37 @@ final class GeometryTest extends TestCase
         }
     }
 
+    /**
+     * Buffers so large that a server computes beyond the doubles with them. No server is asked for these again:
+     * MariaDB 11.8.10 ends at the buffer of a line with an infinite coordinate. What is expected is what MySQL 8.4
+     * answered when it was asked, once.
+     */
+    #[DataProvider('bothPaths')]
+    public function testNumbersTooLargeToAskAServer(bool $passthrough): void
+    {
+        $engine = self::with('no features', $passthrough);
+        $buffer = static fn (string $point, string $radius): string => "ST_Buffer(ST_GeomFromText('POINT($point)'), $radius)";
+
+        // MySQL: a polygon, when its corners are finite and its area, which may be infinite, is a number. MariaDB gave the point back for the second and the third.
+        self::assertSame(
+            [['POLYGON', 'POLYGON', 'POLYGON', 'POLYGON']],
+            $engine->query('SELECT ST_GeometryType(' . $buffer('1 2', '1e300') . '), ST_GeometryType(' . $buffer('1 2', '1e308') . '), ST_GeometryType(' . $buffer('0 -1e308', '1e307') . '), ST_GeometryType(' . $buffer('1e154 1e154', '1e154') . ')')->rows,
+        );
+        // MySQL: the largest number of a double is a number.
+        self::assertSame(
+            [['POINT(1.7976931348623157e308 1e100)', 'POINT(1.5e300 -1.5e-300)']],
+            $engine->query("SELECT ST_AsText(ST_GeomFromText('POINT(1.7976931348623157e308 1e100)')), ST_AsText(ST_GeomFromText('POINT(1.5e300 -1.5e-300)'))")->rows,
+        );
+        $refused = [
+            // MySQL: 3035 when a corner or the area is no number.
+            $buffer('1e308 2', '1e308'), $buffer('2 1e308', '1e308'), $buffer('-1e308 2', '1e308'), $buffer('2 -1e308', '1e308'),
+            $buffer('-1e308 -1e308', '1e307'), $buffer('1e308 0', '1e307'), $buffer('0 1e200', '1e150'),
+        ];
+        foreach ($refused as $expression) {
+            $this->assertRefused('SELECT ' . $expression, 3035, 'HY000', $passthrough);
+        }
+    }
+
     /** A file that was closed, with a row as an earlier version or a dump of MySQL left it: the same bytes. */
     #[DataProvider('bothPaths')]
     public function testAFileIsSearchedWhenItIsOpenedAgain(bool $passthrough): void
@@ -838,13 +864,6 @@ final class GeometryTest extends TestCase
             'a buffer just over the radius that counts as none' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(1 2)'), 1.1e-11)", 3035, 'HY000'], // MariaDB: POLYGON((1 1.999999999989,0.999999999999
             'a buffer whose area is just what counts as none' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(0 0)'), '8.434168216620582e-9')", 3035, 'HY000'], // MariaDB: POLYGON((0 -0.000000008434168216620582,-
             'a buffer whose area is just what counts as none, around a place' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(-16.25 28.5)'), '8.43417041757426e-9')", 3035, 'HY000'], // MariaDB: POLYGON((-16.25 28.49999999156583,-16.25
-            'a buffer with corners that are no numbers' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(1e308 2)'), 1e308)", 3035, 'HY000'], // MariaDB: POINT(0 2)
-            'a buffer with corners that are no numbers, upwards' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(2 1e308)'), 1e308)", 3035, 'HY000'], // MariaDB: POINT(-1e308 1e308)
-            'a buffer with corners that are no numbers, to the left' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(-1e308 2)'), 1e308)", 3035, 'HY000'], // MariaDB: POINT(0 2)
-            'a buffer with corners that are no numbers, downwards' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(2 -1e308)'), 1e308)", 3035, 'HY000'], // MariaDB: POINT(-1e308 -1e308)
-            'a buffer so far away that its area is no number' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(-1e308 -1e308)'), 1e307)", 3035, 'HY000'], // MariaDB: POINT(-1.1e308 -1e308)
-            'a buffer so far to the right that its area is no number' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(1e308 0)'), 1e307)", 3035, 'HY000'], // MariaDB: POINT(9e307 0)
-            'a buffer whose corners have all the same height' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(0 1e200)'), 1e150)", 3035, 'HY000'], // MariaDB: POINT(-1e150 1e200)
             'a buffer whose corners are all the same' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(100000000000 100000000000)'), 0.00001)", 3035, 'HY000'], // MariaDB: MULTILINESTRING((100000000000 9999999999
             'a buffer of what is no geometry' => ["SELECT ST_Buffer(x'00', 1)", 3037, '22023'], // MariaDB: [[null]]
             'a buffer with one argument' => ["SELECT ST_Buffer(ST_GeomFromText('POINT(1 2)'))", 1582, '42000'],
