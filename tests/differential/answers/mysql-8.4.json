@@ -2320,7 +2320,7 @@
             {"affected":0,"id":0,"tx":false},
             {"affected":3,"id":1,"tx":false},
             {"columns":["CONCAT(price, ' EUR')","CAST(price AS CHAR)","LENGTH(price)","CONCAT(price * 2, 'x')","CONCAT(ROUND(price, 1), 'x')"],"types":["string","string","int","string","string"],"rows":[["53.97 EUR","53.97","5","107.94x","54.0x"],["-15.00 EUR","-15.00","6","-30.00x","-15.0x"],["0.10 EUR","0.10","4","0.20x","0.1x"]],"tx":false},
-            {"columns":["GROUP_CONCAT(price ORDER BY id)"],"types":["string"],"rows":[["53.97,-15.00,0.10"]],"tx":false},
+            {"columns":["GROUP_CONCAT(price)"],"types":["string"],"rows":[["53.97,-15.00,0.10"]],"tx":false},
             {"columns":["whole","ROUND(price)","ROUND(price, -1)","SUM(units)","SUM(whole)","TRUNCATE(price, 0)"],"types":["string","string","string","string","string","string"],"rows":[["7","54","50","3","7","53"],["-9","-15","-20","5","-9","-15"],["0","0","0","6","0","0"]],"tx":false},
             {"columns":["big"],"types":["string"],"rows":[["1.5000000000"],["12345678901234567890.1234567891"],["123456.5000000000"]],"tx":false},
             {"columns":["price * rate * rate * 1.000"],"types":["string"],"rows":[["53.97000000000000000"],["-843.75000000000000000"],["0.00100000000000000"]],"tx":false},

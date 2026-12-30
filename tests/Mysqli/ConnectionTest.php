@@ -312,7 +312,7 @@ final class ConnectionTest extends TestCase
         self::assertSame([['1', '1.50', '2.000', '0.5'], ['2', '1.00', '0.125', '2'], ['3', null, null, null]], $connection->query('SELECT * FROM detail ORDER BY id')->fetch_all());
         self::assertSame(['price' => '1.50', 'total' => '3.00000', 'tax' => '0.63'], $connection->query('SELECT price, price * qty AS total, ROUND(price * qty * 0.21, 2) AS tax FROM detail WHERE id = 1')->fetch_assoc());
         self::assertSame(['2.50', '1.250000', '2.125', '2.5'], $connection->query('SELECT SUM(price), AVG(price), SUM(qty), SUM(ratio) FROM detail')->fetch_row());
-        $result = $connection->query('SELECT price FROM detail ORDER BY id', MYSQLI_USE_RESULT);
+        $result = $connection->query('SELECT price FROM detail ORDER BY id', Connection::USE_RESULT);
         self::assertSame(['1.50'], $result->fetch_row());
         self::assertSame(['1.00'], $result->fetch_row());
         self::assertSame([null], $result->fetch_row());

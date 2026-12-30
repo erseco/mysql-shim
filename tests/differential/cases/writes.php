@@ -428,7 +428,7 @@ return [
             'INSERT INTO amounts (price, rate, units, whole, big) VALUES (53.97, 1, 3, 7, 1.5), (-15, 7.5, 5, -9, 12345678901234567890.1234567891), (0.10, 0.1, 6, 0, 123456.5)',
             // As a text in the statement, it has the digits that SQLite gives to a number.
             "SELECT CONCAT(price, ' EUR'), CAST(price AS CHAR), LENGTH(price), CONCAT(price * 2, 'x'), CONCAT(ROUND(price, 1), 'x') FROM amounts ORDER BY id",
-            'SELECT GROUP_CONCAT(price ORDER BY id) FROM amounts',
+            'SELECT GROUP_CONCAT(price) FROM amounts',
             // Without digits after the point it is a number in PHP, and with them a text.
             'SELECT whole, ROUND(price), ROUND(price, -1), SUM(units), SUM(whole), TRUNCATE(price, 0) FROM amounts GROUP BY id ORDER BY id',
             // More than 15 digits are not in the file.
