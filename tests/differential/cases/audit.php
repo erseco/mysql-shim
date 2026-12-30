@@ -161,7 +161,7 @@ return [
     // Omeka S, case 13.
     'a number of more than 15 digits in a DECIMAL column' => [
         'origin' => 'Omeka S 4.3.0 with NumericDataTypes 1.15.0, which keeps its integers in a NUMERIC(32,16) column: one above 2^53 came back as the number before it',
-        'gaps' => ['decimal-digits', 'decimal-display', 'result-types'],
+        'gaps' => ['decimal-digits', 'decimal-display'],
         'steps' => [
             'CREATE TABLE measures (id INT PRIMARY KEY, value NUMERIC(32, 16) NOT NULL)',
             'INSERT INTO measures VALUES (1, 9007199254740993), (2, 1234567890123456.1234567890123456)',
