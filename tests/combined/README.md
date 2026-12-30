@@ -9,6 +9,7 @@ may not see. It downloads the applications and about 200 plugins, and takes hour
 | Path | What it is |
 | --- | --- |
 | `reconstruct.sh` | Checks that the branches of the series are one stack, and prints the commit, the checksum of the PHP files and the tree of each |
+| `levels.php` | What each branch adds: how many of the recorded statements the library of each one answers unlike the servers |
 | `moodle/`, `omeka/`, `facturascripts/` | For each application: how an arm is built and served, its core flows, its plugins with the version, the source and the SHA-256 of each archive, one round of timing |
 | `rounds.mjs` | Paired rounds of two arms, in the order AB, BA, BA, AB |
 | `sql-round.mjs` | One run of `../workload/bench.php` in the form that `rounds.mjs` takes, in PHP or in PHP-WASM |
@@ -37,6 +38,12 @@ PHP files and not a commit, because a commit that only changes documents or test
 ```sh
 find . -type f -name '*.php' | grep -E '^\./(autoload\.php|mysqli\.php|src/|translator/)' \
   | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256
+```
+
+What each branch adds, in statements of `../differential/cases/` (10 seconds, no server):
+
+```sh
+php tests/combined/levels.php origin/main origin/fix/varchar-narrowing origin/feat/spatial-predicates …
 ```
 
 ## The checks of the library
