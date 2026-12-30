@@ -189,8 +189,9 @@ final class Rewriter
         }
         $selected = preg_match_all(self::SELECTED, $skeleton, $lists) > 0 ? implode(',', $lists[1]) : '';
 
-        return preg_match(self::FRACTION, $selected) === 1 || ($schema !== null && ($schema->has('decimal', self::names($selected))
-            || (preg_match(self::STAR, $selected) === 1 && $schema->has('priced', self::names($skeleton)))));
+        // The name of a column may be a DECIMAL in another table, so one of the tables of the statement has to have one.
+        return preg_match(self::FRACTION, $selected) === 1 || ($schema !== null
+            && (preg_match(self::STAR, $selected) === 1 || $schema->has('decimal', self::names($selected))) && $schema->has('priced', self::names($skeleton)));
     }
 
     /** Whether a statement may have something for Expressions to change. The schema tells the columns that are dates. */

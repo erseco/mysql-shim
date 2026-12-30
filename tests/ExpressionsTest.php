@@ -1095,6 +1095,11 @@ final class ExpressionsTest extends TestCase
             self::assertFalse(Rewriter::hasDecimals(SqlScanner::scan($sql), $schema), $sql);
         }
         // Without the tables, only the numbers tell.
+        // A name that is a DECIMAL in a table that the statement does not name: Moodle has a "value" like that, and reads
+        // the one of its settings, a text, in every request. It must not pay for reading the statement.
+        self::assertFalse(Rewriter::hasDecimals(SqlScanner::scan('SELECT id, d FROM other WHERE id = 1'), $schema));
+        self::assertTrue(Rewriter::hasDecimals(SqlScanner::scan('SELECT d FROM other JOIN `T` ON `T`.id = other.id'), $schema));
+        self::assertTrue(Rewriter::hasDecimals(SqlScanner::scan('SELECT x.d FROM (SELECT * FROM t) x'), $schema));
         self::assertFalse(Rewriter::hasDecimals(SqlScanner::scan('SELECT d FROM t')));
         self::assertFalse(Rewriter::hasDecimals(SqlScanner::scan('SELECT * FROM t')));
         self::assertTrue(Rewriter::hasDecimals(SqlScanner::scan('SELECT 1.5 FROM t')));
