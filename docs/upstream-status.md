@@ -5,8 +5,7 @@ This library installs its release 3.2.1, and [stays on it for now](adr/0002-stay
 `bin/patch-translator.php` when a release has the fix and the library moves to it.
 
 Checked on 2026-12-27 against trunk `13cf432`: none of the 28 patches that there were is unnecessary there. Each one makes tests
-fail when it is left out, and so do the thirteen that came later: the six of the column lengths, `broken-collation`, the five of
-the rows that change, and `current-date-keyword`. That trunk has the two lines that `current-date-keyword` removes, and it was not
+fail when it is left out, and so do the twelve that came later: the six of the column lengths, the five of the rows that change, and `current-date-keyword`. That trunk has the two lines that `current-date-keyword` removes, and it was not
 tried there.
 
 ## Before moving to the release after 3.2.1
@@ -53,11 +52,10 @@ same answers as on 3.2.1. On 3.2.1 itself, steps 1 and 2 are wrong.
 | `geometry-types` | Two different points are equal, as in a text column | Adapter | No geometry functions there |
 | `empty-information-schema-tables` | Tables such as `VIEWS` do not exist | Adapter | Not reported yet |
 | `column-limit-check`, `column-default-length`, `insert-column-length`, `insert-column-limit`, `update-column-length`, `update-column-limit` | A text that is longer than its `VARCHAR` is stored whole, and so is a `DEFAULT`. Hooks for `ColumnLimits` | Adapter | Not reported yet. Trunk has it as a `TODO` in `cast_value_for_saving()` |
-| `broken-collation` | A write whose collation could not read its keys is committed in the order of the bytes | Adapter | It asks `Collations` of this library |
 | `changed-rows`, `update-list-values`, `update-changed-rows`, `update-changed-rows-condition`, `upsert-changed-rows` | Hooks for `ChangedRows`: the affected rows are the ones that the statement finds, and an upsert does not tell which rows it updated | Adapter | Not reported yet |
 | `translator-speed.diff`, 15 pieces | The same answers, more slowly: parsing takes most of the time of a simple statement | Speed | [#667](https://github.com/WordPress/sqlite-database-integration/pull/667), merged after 3.2.1, and three drafts in our fork: [4](https://github.com/erseco/sqlite-database-integration/pull/4), [5](https://github.com/erseco/sqlite-database-integration/pull/5) and [6](https://github.com/erseco/sqlite-database-integration/pull/6) |
 
-**17 of the 41 go** when a release has the eight open pull requests, and 24 stay: 18 adapters and 6 fixes, 121 lines added and 26
+**17 of the 40 go** when a release has the eight open pull requests, and 23 stay: 17 adapters and 6 fixes, 116 lines added and 26
 removed. Each of the eight was tried on trunk without our patch: only #681 changes a result.
 
 ## Outside the patches

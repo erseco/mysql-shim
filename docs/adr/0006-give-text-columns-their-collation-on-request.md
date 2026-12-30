@@ -64,9 +64,9 @@ All of it is in [the experiment](../experiments/unicode-comparison.md), with the
   8.1, 8.3 and 8.5. With mbstring there are three digests in those five, and a database written by 8.3 and read by
   8.4 has 28 problems in `integrity_check` and 54 lookups that find other rows through the index. With the table
   there are none, both ways.
-- **Loud for anyone else, but for one thing.** `sqlite3`, PDO alone and release 0.3.0 can count and read by id a
-  table with `COLLATE mysql_unicode_ci`, and `.dump` works. A lookup by the text, a write of a text that has an index
-  and `integrity_check` fail with `no such collation sequence: mysql_unicode_ci`. A write of a text without an index
+- **Loud for anyone else, but for one thing.** `sqlite3`, PDO alone and release 0.3.0 can read by id a table
+  with `COLLATE mysql_unicode_ci`, and `.dump` works. A lookup by the text, a write of a text that has an index, a
+  `COUNT(*)` that SQLite does in that index and `integrity_check` fail with `no such collation sequence: mysql_unicode_ci`. A write of a text without an index
   works, and is right. But `ALTER TABLE`, `OPTIMIZE TABLE` and `RENAME TABLE` of release 0.3.0 write the table again
   from what its translator knows, with `NOCASE` and `BINARY`, and answer that all went well: the migration of that
   table is undone in silence, with the foreign keys that only the collation of MySQL satisfies. The way to give a
@@ -101,10 +101,16 @@ names of the other sixteen collations say again for every connection, which give
 PHP-WASM 8.3. Creating a table of twenty text columns, and fifty writes and reads of it, take what they took,
 within the 1% that five rounds differ by. `tests/unicode/connect.php` measures it in two checkouts.
 
-A connection with the option reads the five files when it opens, so that no comparator can fail later. The first one
+A connection with the option reads the five files when it opens, so that a missing one is an error there. The first one
 of a process takes 0.29 ms in PHP 8.3, 0.27 ms in PHP 8.4 and 1.0 ms in PHP-WASM 8.3, without OPcache. The next ones
 take 1 µs more than a connection without the option, and 3 µs in PHP-WASM. A web server that starts every request
 with nothing in memory pays for the first one in every request.
+
+A comparator is PHP, and PHP can end inside it. So a write that may ask one is between a savepoint and its release, or
+in the transaction that the translator has for each write, which five rounds of a write do not tell from the one
+without it: 0.13 ms for an `INSERT` and 0.10 ms for an `UPDATE` by the key, without waiting for the disk. A file that has
+no such table has no savepoint. To know it, the first direct write of a connection asks for it, and again when a table
+has changed: 0.02 ms in a file with one table, and 0.5 ms in one with 450, where that first write takes 2.8 ms.
 
 This is why it is opt-in. The protocol flagged, in PHP-WASM with ASCII data, a common shape more than 1.5 times
 slower or with any call of PHP, and any other shape more than 3 times slower: S2 has 29 flags in 34 cells. The

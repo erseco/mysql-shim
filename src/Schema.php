@@ -57,6 +57,8 @@ final class Schema
      *                                                                       does not have to rewrite, by their Rewriter::shape(): where each goes, and the doubles and the scales of what it reads.
      */
     public array $plain = [];
+    /** Whether a comparator of collations/ may be asked: see comparesInPhp(). */
+    private ?bool $comparesInPhp = null;
     /** Whether translated cursors already know the collations used in this schema. */
     public bool $collationsKnown = false;
     /** @var array<string, Result> The last answers about the tables, the oldest first. */
@@ -178,7 +180,8 @@ final class Schema
 
     /**
      * There may be thousands of columns, and each request reads them. LOWER() and LIKE are functions in PHP, which take
-     * most of the time when SQLite calls them for each one, so the work is done here.
+     * most of the time when SQLite calls them for each one, so the work is done here. Many tables have the same
+     * columns, and DISTINCT gives each one once; only the ones that are a DECIMAL need the name of their table.
      *
      * @return array<string, array<string, true>>
      */
@@ -186,7 +189,7 @@ final class Schema
     {
         $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'decimal' => [], 'list' => [], 'priced' => []];
         foreach ([self::SAVED, ...($this->isTemporary(substr(self::SAVED_TEMPORARY, 5) . 'columns') ? [self::SAVED_TEMPORARY] : [])] as $from) {
-            foreach ($this->pdo->query("SELECT column_name, data_type, collation_name, table_name FROM {$from}columns")->fetchAll(\PDO::FETCH_NUM) as [$name, $type, $collation, $table]) {
+            foreach ($this->pdo->query("SELECT DISTINCT column_name, data_type, collation_name, CASE data_type WHEN 'decimal' THEN table_name END FROM {$from}columns")->fetchAll(\PDO::FETCH_NUM) as [$name, $type, $collation, $table]) {
                 $name = strtolower($name);
                 $found[self::KINDS[$type] ?? 'text'][$name] = true;
                 if ($type === 'double' || $type === 'float') {
@@ -307,6 +310,15 @@ final class Schema
             : self::byName(($this->describe)($table));
     }
 
+    /**
+     * Whether some table has a text column that is compared in PHP: one with a "mysql_" collation. It is all the tables,
+     * because a foreign key writes to another one, and it is asked once until a table changes.
+     */
+    public function comparesInPhp(): bool
+    {
+        return $this->comparesInPhp ??= $this->pdo->query("SELECT 1 FROM (SELECT sql FROM sqlite_master UNION ALL SELECT sql FROM sqlite_temp_master) WHERE instr(sql, ' COLLATE mysql_') LIMIT 1")->fetchColumn() !== false;
+    }
+
     private function isTemporary(string $table): bool
     {
         return $this->pdo->query("SELECT 1 FROM sqlite_temp_master WHERE type = 'table' AND name = " . $this->pdo->quote($table) . ' COLLATE NOCASE')->fetchColumn() !== false;
@@ -381,6 +393,7 @@ final class Schema
         $this->fulltext = [];
         $this->plain = [];
         $this->collationsKnown = false;
+        $this->comparesInPhp = null;
         $this->answers = [];
     }
 }

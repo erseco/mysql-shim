@@ -545,8 +545,8 @@ final class MysqlCollationsTest extends TestCase
 
         foreach ([
             // This row already references nobody with another key.
-            ["UPDATE pets SET owner = 'jose' WHERE id = 2", "'pets.owner' of the row with rowid 2", "UPDATE pets SET owner = 'José' WHERE id = 2"],
-            ["UPDATE owners SET boss = 'JOSE' WHERE name = 'ana'", "'Owners.boss' of the row with rowid 2", "UPDATE owners SET boss = 'José' WHERE name = 'ana'"],
+            ["UPDATE pets SET owner = 'jose' WHERE id = 2", "the row of 'pets' with rowid 2 would not find what it references in 'owners' with (owner, n)", "UPDATE pets SET owner = 'José' WHERE id = 2"],
+            ["UPDATE owners SET boss = 'JOSE' WHERE name = 'ana'", "the row of 'Owners' with rowid 2 would not find what it references in 'owners' with (boss)", "UPDATE owners SET boss = 'José' WHERE name = 'ana'"],
         ] as [$change, $row, $fix]) {
             $engine->query($change);
             try {
@@ -554,7 +554,7 @@ final class MysqlCollationsTest extends TestCase
                 self::fail($row);
             } catch (QueryException $e) {
                 self::assertSame(
-                    ["Table 'Owners' is as it was, with its collations: " . $row . ' would reference nothing. Give it the text that it references, as it is written there, and migrate again.', 1452, '23000'],
+                    ["Table 'Owners' is as it was, with its collations: " . $row . '. Write the text as it is there and migrate again.', 1452, '23000'],
                     [$e->getMessage(), $e->errno, $e->sqlState],
                 );
             }
@@ -572,6 +572,60 @@ final class MysqlCollationsTest extends TestCase
         self::assertSame([[1], [3], [4]], self::rows($engine, 'SELECT id FROM pets ORDER BY id'));
     }
 
+    /** A row may reference with two keys that begin with the same column, or that have the same columns and another table. */
+    #[DataProvider('paths')]
+    public function testGoingBackTellsTheKeysOfARowApart(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, true);
+        $text = 'VARCHAR(30) COLLATE utf8mb4_unicode_ci';
+        $engine->query("CREATE TABLE owners (a INT, b $text, d $text, UNIQUE KEY ab (a, b), UNIQUE KEY ad (a, d))");
+        $engine->query("CREATE TABLE vets (a INT, d $text, UNIQUE KEY ad (a, d))");
+        $engine->query("CREATE TABLE pets (id INT PRIMARY KEY, a INT, b $text, d $text, CONSTRAINT f1 FOREIGN KEY (a, b) REFERENCES owners (a, b), CONSTRAINT f2 FOREIGN KEY (a, d) REFERENCES owners (a, d),"
+            . ' CONSTRAINT f3 FOREIGN KEY (a, d) REFERENCES vets (a, d))');
+        $engine->query("INSERT INTO owners VALUES (1, 'José', 'José')");
+        $engine->query("INSERT INTO vets VALUES (1, 'José')");
+        // The first key of the row references nothing already.
+        $engine->query('SET foreign_key_checks = 0');
+        $engine->query("INSERT INTO pets VALUES (7, 1, 'nobody', 'jose')");
+
+        foreach (['owners' => "UPDATE owners SET d = 'jose'", 'vets' => "UPDATE vets SET d = 'jose'"] as $table => $fix) {
+            try {
+                $engine->migrateCollations(false);
+                self::fail('The row lost ' . $table);
+            } catch (QueryException $e) {
+                self::assertSame("Table '$table' is as it was, with its collations: the row of 'pets' with rowid 1 would not find what it references in '$table' with (a, d). Write the text as it is there and migrate again.", $e->getMessage());
+            }
+            $engine->query($fix);
+        }
+        self::assertSame(['vets'], $engine->migrateCollations(false));
+        self::assertSame([['pets', 1, 'owners', 2]], $engine->pdo()->query('PRAGMA foreign_key_check')->fetchAll(\PDO::FETCH_NUM));
+    }
+
+    /**
+     * MariaDB takes a foreign key whose parent key is not unique, and so does the engine. SQLite cannot use it: every
+     * write to its table is this error while the foreign keys are on. There is nothing to break.
+     */
+    #[DataProvider('paths')]
+    public function testMigratingGoesOnAtAForeignKeyThatSqliteCannotCheck(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, false);
+        $text = 'VARCHAR(30) COLLATE utf8mb4_unicode_ci';
+        $engine->query("CREATE TABLE a_first (x $text)");
+        $engine->query("CREATE TABLE owners (id INT PRIMARY KEY, name $text, KEY name_ix (name))");
+        $engine->query("CREATE TABLE pets (id INT PRIMARY KEY, owner $text, CONSTRAINT owned FOREIGN KEY (owner) REFERENCES owners (name))");
+        $engine->query("CREATE TABLE vets (x $text)");
+        $engine->query('SET foreign_key_checks = 0');
+        $engine->query("INSERT INTO pets VALUES (1, 'jose')");
+        $engine->query("INSERT INTO owners VALUES (1, 'José')");
+        $engine->query('SET foreign_key_checks = 1');
+        self::assertStringStartsWith('foreign key mismatch', self::refused($engine, "INSERT INTO pets VALUES (2, 'jose')")->getMessage());
+
+        foreach ([true, false] as $mysql) {
+            self::assertSame(['a_first', 'owners', 'pets', 'vets'], $engine->migrateCollations($mysql));
+            self::assertSame(['owner' => $mysql ? 'mysql_unicode_ci' : 'NOCASE'], Collations::columns($engine->pdo(), 'pets'));
+        }
+    }
+
     /** NOCASE reads a text up to a NUL, so there it takes for one text what the collations of MySQL take for two. */
     #[DataProvider('paths')]
     public function testATextWithANulStopsTheMigrationWhereItIsAnotherText(bool $passthrough): void
@@ -586,7 +640,7 @@ final class MysqlCollationsTest extends TestCase
             $engine->migrateCollations();
             self::fail('The row references nothing.');
         } catch (QueryException $e) {
-            self::assertStringStartsWith("Table 'owners' is as it was, with its collations: 'pets.owner' of the row with rowid 1 would reference nothing.", $e->getMessage());
+            self::assertStringStartsWith("Table 'owners' is as it was, with its collations: the row of 'pets' with rowid 1 would not find what it references in 'owners' with (owner).", $e->getMessage());
         }
         $engine->query("UPDATE pets SET owner = 'a\\0b'");
         self::assertSame(['owners', 'pets'], $engine->migrateCollations());

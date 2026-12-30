@@ -48,11 +48,12 @@
 
   `LIKE` and `ORDER BY` do what they do without the option. `<`, `>`, `BETWEEN`, `MIN()` and `MAX()` on such a
   column follow its keys, which put the letters from `a` to `z`, with or without accents, in the order of MySQL, and
-  not every other character. With `utf8mb4_unicode_ci` and `utf8mb4_spanish_ci`, a letter that is not another one
-  with an accent, such as `ø`, `đ`, `ł`, `æ` and `ð`, and the `ñ` of the second one, comes after `z` as it does without
-  the option, and MySQL puts it after `o`, `d`, `l`, `a` or `n`: `name > 'z'` finds it only here. A key is made one
-  character at a time: where a collation gives two characters together a weight of their own, as
-  `utf8mb4_0900_ai_ci` does in a few scripts, the two are compared one by one.
+  not every other character. With any of them but `utf8mb4_general_ci`, a letter that is not another one with an
+  accent comes after `z`, as it does without the option, and MySQL puts most of them between two others: `name > 'z'`
+  finds them only here. Among them are `ı`, `ŋ`, `ŧ` and `ƒ`, with `utf8mb4_unicode_ci` and `utf8mb4_spanish_ci`
+  also `ø`, `đ`, `ł`, `æ` and `ð`, and the `ñ` with the second one. A key is made one character at a time: where a
+  collation gives two characters together a weight of their own, as `utf8mb4_0900_ai_ci` does in a few scripts, the
+  two are compared one by one.
 - `LIKE` and `ORDER BY` ignore the case of what is computed from a column with bytes, as in
   `CONCAT(raw, 'x') LIKE 'a%'`. `LIKE` also ignores the one of such a column when a text column of any table
   has the same name, and in a statement that reads from a subquery, or has `WITH` or `HAVING`.
