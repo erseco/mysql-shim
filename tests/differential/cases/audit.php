@@ -171,4 +171,59 @@ return [
             'SELECT value + 1 AS next, value = 9007199254740992 AS one_less FROM measures WHERE id = 1',
         ],
     ],
+    // Omeka S, case 1: the order of a list, next to the search that case is about.
+    'letters that are not another one with an accent, in the order of a list' => [
+        'origin' => 'Omeka S 4.3.0, a list of items sorted by title: Straße came after Strasse, although it was added before it. For utf8mb4_unicode_ci the two are the same text,'
+            . ' and the id then decides',
+        'gaps' => ['letters-order'],
+        'steps' => [
+            'CREATE TABLE titles (id INT PRIMARY KEY, title VARCHAR(40)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+            "INSERT INTO titles VALUES (1, 'Straße'), (2, 'Strasse'), (3, 'Strasa'), (4, 'Strast'), (5, 'cœur'), (6, 'coeur'), (7, 'cod'), (8, 'cof')",
+            'SELECT id, title FROM titles ORDER BY title, id',
+            'SELECT id, title FROM titles ORDER BY title DESC, id DESC',
+            // So the second page of a list does not have the same titles.
+            'SELECT id, title FROM titles ORDER BY title, id LIMIT 3 OFFSET 3',
+            'CREATE TABLE letters (id INT PRIMARY KEY, letter VARCHAR(10)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+            "INSERT INTO letters VALUES (1, 'æ'), (2, 'b'), (3, 'đ'), (4, 'e'), (5, 'é'), (6, 'f'), (7, 'ł'), (8, 'm'), (9, 'n'), (10, 'ñ'), (11, 'ø'), (12, 'p'), (13, 'z')",
+            'SELECT letter FROM letters ORDER BY letter, id',
+        ],
+    ],
+    // Omeka S, case 7, the searches of DataTypeGeometry with the latitude first and with a polygon stored.
+    'a distance and a box on the globe, with the latitude first and the longitude first' => [
+        'origin' => 'Omeka S 4.3.0 with DataTypeGeometry 3.4.10, which asks longitude first for places that are of the reference system 4326, and finds nothing on MySQL. With the latitude'
+            . ' first the servers find them. Neither measures the distance to a polygon',
+        'gaps' => ['spatial-functions'],
+        'steps' => [
+            'CREATE TABLE places (id INT PRIMARY KEY, g GEOMETRY NOT NULL)',
+            "INSERT INTO places VALUES (1, ST_GeomFromText('POINT(28.5 -16.2)', 4326)), (2, ST_GeomFromText('POINT(28.6 -16.3)', 4326)), (3, ST_GeomFromText('POINT(40.4 -3.7)', 4326))",
+            "SELECT id FROM places WHERE ST_Distance_Sphere(ST_GeomFromText('POINT(28.5 -16.25)', 4326), g) <= '20000' ORDER BY id",
+            "SELECT id FROM places WHERE ST_Distance_Sphere(ST_GeomFromText('POINT(-16.25 28.5)', 4326), g) <= '20000' ORDER BY id",
+            "SELECT id FROM places WHERE MBRContains(ST_GeomFromText('POLYGON((28 -17,28 -16,29 -16,29 -17,28 -17))', 4326), g) = 1 ORDER BY id",
+            "SELECT id FROM places WHERE MBRContains(ST_GeomFromText('POLYGON((-17 28,-16 28,-16 29,-17 29,-17 28))', 4326), g) = 1 ORDER BY id",
+            "SELECT ST_Distance_Sphere(ST_GeomFromText('POINT(1 1)', 4326), ST_GeomFromText('POLYGON((0 0,1 0,1 1,0 0))', 4326)) AS to_a_polygon",
+        ],
+    ],
+    // FacturaScripts, case 7, with the statement. The method of mysqli does nothing here, as docs/known-differences.md says.
+    'a write that nobody commits with autocommit off' => [
+        'origin' => 'FacturaScripts 2026.85, which turns autocommit off when it connects and commits its own work: a write without a COMMIT is lost when the connection ends',
+        'gaps' => ['autocommit-transaction'],
+        'steps' => [
+            'CREATE TABLE logs (id INT PRIMARY KEY)',
+            'SET autocommit = 0',
+            'SELECT @@autocommit',
+            'INSERT INTO logs VALUES (1)',
+            'SELECT COUNT(*) AS total FROM logs',
+            '-- reconnect',
+            'SELECT COUNT(*) AS total FROM logs',
+            'SET autocommit = 0',
+            'INSERT INTO logs VALUES (2)',
+            'COMMIT',
+            'INSERT INTO logs VALUES (3)',
+            // Turning it on commits what is open.
+            'SET autocommit = 1',
+            'INSERT INTO logs VALUES (4)',
+            '-- reconnect',
+            'SELECT id FROM logs ORDER BY id',
+        ],
+    ],
 ];

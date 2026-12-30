@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2262 statements in 119 scenarios, the engine answers 454 in another way than at least one of the two, in 79 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2292 statements in 122 scenarios, the engine answers 464 in another way than at least one of the two, in 82 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -18,7 +18,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="number-as-text"></a>A number with decimals or an exponent that is written into a text column is measured, and kept, as SQLite writes it | 1 | Under "A text that is longer than its" |
 | <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint is error 19 with SQLSTATE 23000, which are the ones of SQLite. MySQL answers 3819 with HY000, and MariaDB 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
 | <a id="new-check-unseen"></a>An `ALTER TABLE` that cuts a text, when the mode is not strict, and adds a `CHECK` constraint in the same statement does not look at the rows for the new constraint | 1 | Under "An `ALTER TABLE` that makes a column smaller" |
-| <a id="spatial-functions"></a>The spatial functions that measure or build geometries, such as `ST_Distance()`, `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, with a reference system other than 0, both it and `ST_Intersects()` | 5 | Under "These fail with an error" |
+| <a id="spatial-functions"></a>The spatial functions that measure or build geometries, such as `ST_Distance()`, `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, with a reference system other than 0, both it and `ST_Intersects()` | 6 | Under "These fail with an error" |
 | <a id="fulltext-prefix"></a>A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-deleted-rows"></a>The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-first-rows"></a>A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
@@ -43,6 +43,8 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="session-variables"></a>A system variable that the engine does not keep is `NULL` until a `SET` gives it a value, as `@@autocommit`, `@@time_zone` and `@@collation_connection` are, and so is one that no server has, which is error 1193 there, also in a `SET` | 1 | No |
 | <a id="show-create-table"></a>`SHOW CREATE TABLE` writes a `SPATIAL KEY` with a length, and before the keys that were declared before it. Like MariaDB, and unlike MySQL, it leaves out the collation of a text column that has the one of its table | 1 | No |
 | <a id="decimal-digits"></a>A `DECIMAL` is a `REAL` of SQLite, which has 15 digits: a longer number is read, compared and added as the nearest one that fits | 1 | No |
+| <a id="letters-order"></a>`ORDER BY` puts a letter that is not another one with an accent, such as `ß`, `œ`, `æ`, `đ`, `ł` and `ø`, after the `z`, and `utf8mb4_unicode_ci` puts it with `ss`, `oe`, `ae`, `d`, `l` and `o` | 1 | No |
+| <a id="autocommit-transaction"></a>With `SET autocommit = 0` a transaction is open after the next statement, whatever it does. For the servers it opens with the first one that reads or writes a table | 1 | No |
 
 ## Where MySQL and MariaDB do not agree
 
@@ -61,6 +63,8 @@ The engine can be like one of them at most. Each has its own file in `answers/`.
 | audit: what measures a geometry or builds one, asked one by one | 4 <code>SELECT ST&#95;Area(shape) AS area FROM shapes WHERE id = 1</code> | answer | error 3516 (22S01) | <code>&#91;&#91;"0"]]</code> |
 | audit: what measures a geometry or builds one, asked one by one | 7 <code>SELECT ST&#95;AsGeoJSON(shape) AS json FROM shapes WHERE id = 1</code> | rows | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1.0, 2.0]}"]]</code> | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1, 2]}"]]</code> |
 | audit: what measures a geometry or builds one, asked one by one | 8 <code>SELECT ST&#95;AsText(ST&#95;ConvexHull(shape)) AS hull FROM shapes WHERE id = …</code> | rows | <code>&#91;&#91;"POLYGON((0 0,4 0,4 4,0 4,0 0))"]]</code> | <code>&#91;&#91;"POLYGON((0 0,0 4,4 4,4 0,0 0))"]]</code> |
+| audit: a distance and a box on the globe, with the latitude first and the longitude first | 6 <code>SELECT ST&#95;Distance&#95;Sphere(ST&#95;GeomFromText('POINT(1 1)', 4326), ST&#95;Geom…</code> | error | <code>3618</code> | <code>3034</code> |
+| audit: a distance and a box on the globe, with the latitude first and the longitude first | 6 <code>SELECT ST&#95;Distance&#95;Sphere(ST&#95;GeomFromText('POINT(1 1)', 4326), ST&#95;Geom…</code> | state | <code>"22S00"</code> | <code>"HY000"</code> |
 | facturascripts: the totals of an invoice | 10 <code>SELECT ROUND(pvptotal &#42; iva / 100, 2) AS cuota, ROUND(cantidad &#42; pvpun…</code> | rows | <code>&#91;&#91;"11.33","53.973"],&#91;"0.12","1.23457"],&#91;"-0.6","-15"],&#91;"0.02","0.1"],&#91;"0.04","0.2"]]</code> | <code>&#91;&#91;"11.33","53.97300"],&#91;"0.12","1.23457"],&#91;"-0.60","-15.00000"],&#91;"0.02","0.10000"],&#91;"0.04","0.20000"]]</code> |
 | facturascripts: amounts in DECIMAL columns keep their scale | 7 <code>SELECT CONCAT(importe, ' EUR') AS texto, CAST(importe AS CHAR) AS cade…</code> | rows | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.00 …</code> | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0.00"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.…</code> |
 | fulltext: a boolean search and its operators | 57 <code>SELECT id, ROUND(MATCH (title, body) AGAINST (? IN BOOLEAN MODE), 4) A…</code> | rows | <code>&#91;&#91;"1","1.295"],&#91;"3","0.9998"],&#91;"2","0.3999"],&#91;"7","0.3999"],&#91;"8","0.2"]]</code> | <code>&#91;&#91;"1","1.2950"],&#91;"3","0.9998"],&#91;"2","0.3999"],&#91;"7","0.3999"],&#91;"8","0.2000"]]</code> |
@@ -311,6 +315,44 @@ Reasons: [decimal-digits](#decimal-digits), [decimal-display](#decimal-display),
 | 4 <code>SELECT id FROM measures WHERE value &gt; 9007199254740992 ORDER BY id</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | <code>&#91;]</code> |
 | 5 <code>SELECT value + 1 AS next, value = 9007199254740992 AS one&#95;less FROM measures WHERE id = 1</code> | types | <code>&#91;"string","int"]</code> | <code>&#91;"string","int"]</code> | <code>&#91;"float","int"]</code> |
 | 5 <code>SELECT value + 1 AS next, value = 9007199254740992 AS one&#95;less FROM measures WHERE id = 1</code> | rows | <code>&#91;&#91;"9007199254740994.0000000000000000","0"]]</code> | <code>&#91;&#91;"9007199254740994.0000000000000000","0"]]</code> | <code>&#91;&#91;"9007199254740992","1"]]</code> |
+
+### audit: letters that are not another one with an accent, in the order of a list
+
+Omeka S 4.3.0, a list of items sorted by title: Straße came after Strasse, although it was added before it. For utf8mb4_unicode_ci the two are the same text, and the id then decides.
+
+Reasons: [letters-order](#letters-order).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>SELECT id, title FROM titles ORDER BY title, id</code> | rows | <code>&#91;&#91;"7","cod"],&#91;"5","cœur"],&#91;"6","coeur"],&#91;"8","cof"],&#91;"3","Strasa"],&#91;"1","Straße"],&#91;"2","Strasse"],&#91;"4","Strast"]]</code> | <code>&#91;&#91;"7","cod"],&#91;"5","cœur"],&#91;"6","coeur"],&#91;"8","cof"],&#91;"3","Strasa"],&#91;"1","Straße"],&#91;"2","Strasse"],&#91;"4","Strast"]]</code> | <code>&#91;&#91;"7","cod"],&#91;"6","coeur"],&#91;"8","cof"],&#91;"5","cœur"],&#91;"3","Strasa"],&#91;"2","Strasse"],&#91;"4","Strast"],&#91;"1","Straße"]]</code> |
+| 3 <code>SELECT id, title FROM titles ORDER BY title DESC, id DESC</code> | rows | <code>&#91;&#91;"4","Strast"],&#91;"2","Strasse"],&#91;"1","Straße"],&#91;"3","Strasa"],&#91;"8","cof"],&#91;"6","coeur"],&#91;"5","cœur"],&#91;"7","cod"]]</code> | <code>&#91;&#91;"4","Strast"],&#91;"2","Strasse"],&#91;"1","Straße"],&#91;"3","Strasa"],&#91;"8","cof"],&#91;"6","coeur"],&#91;"5","cœur"],&#91;"7","cod"]]</code> | <code>&#91;&#91;"1","Straße"],&#91;"4","Strast"],&#91;"2","Strasse"],&#91;"3","Strasa"],&#91;"5","cœur"],&#91;"8","cof"],&#91;"6","coeur"],&#91;"7","cod"]]</code> |
+| 4 <code>SELECT id, title FROM titles ORDER BY title, id LIMIT 3 OFFSET 3</code> | rows | <code>&#91;&#91;"8","cof"],&#91;"3","Strasa"],&#91;"1","Straße"]]</code> | <code>&#91;&#91;"8","cof"],&#91;"3","Strasa"],&#91;"1","Straße"]]</code> | <code>&#91;&#91;"5","cœur"],&#91;"3","Strasa"],&#91;"2","Strasse"]]</code> |
+| 7 <code>SELECT letter FROM letters ORDER BY letter, id</code> | rows | <code>&#91;&#91;"æ"],&#91;"b"],&#91;"đ"],&#91;"e"],&#91;"é"],&#91;"f"],&#91;"ł"],&#91;"m"],&#91;"n"],&#91;"ñ"],&#91;"ø"],&#91;"p"],&#91;"z"]]</code> | <code>&#91;&#91;"æ"],&#91;"b"],&#91;"đ"],&#91;"e"],&#91;"é"],&#91;"f"],&#91;"ł"],&#91;"m"],&#91;"n"],&#91;"ñ"],&#91;"ø"],&#91;"p"],&#91;"z"]]</code> | <code>&#91;&#91;"b"],&#91;"e"],&#91;"é"],&#91;"f"],&#91;"m"],&#91;"n"],&#91;"ñ"],&#91;"p"],&#91;"z"],&#91;"æ"],&#91;"ø"],&#91;"đ"],&#91;"ł"]]</code> |
+
+### audit: a distance and a box on the globe, with the latitude first and the longitude first
+
+Omeka S 4.3.0 with DataTypeGeometry 3.4.10, which asks longitude first for places that are of the reference system 4326, and finds nothing on MySQL. With the latitude first the servers find them. Neither measures the distance to a polygon.
+
+Reasons: [spatial-functions](#spatial-functions).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>SELECT id FROM places WHERE ST&#95;Distance&#95;Sphere(ST&#95;GeomFromText('POINT(28.5 -16.25)', 4326), g) &lt;= '20000' ORDE…</code> | answer | <code>&#91;&#91;"1"],&#91;"2"]]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1305 (42000) |
+| 3 <code>SELECT id FROM places WHERE ST&#95;Distance&#95;Sphere(ST&#95;GeomFromText('POINT(-16.25 28.5)', 4326), g) &lt;= '20000' ORDE…</code> | answer | <code>&#91;]</code> | <code>&#91;]</code> | error 1305 (42000) |
+| 4 <code>SELECT id FROM places WHERE MBRContains(ST&#95;GeomFromText('POLYGON((28 -17,28 -16,29 -16,29 -17,28 -17))', 4326)…</code> | answer | <code>&#91;&#91;"1"],&#91;"2"]]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1305 (42000) |
+| 5 <code>SELECT id FROM places WHERE MBRContains(ST&#95;GeomFromText('POLYGON((-17 28,-16 28,-16 29,-17 29,-17 28))', 4326)…</code> | answer | <code>&#91;]</code> | <code>&#91;]</code> | error 1305 (42000) |
+| 6 <code>SELECT ST&#95;Distance&#95;Sphere(ST&#95;GeomFromText('POINT(1 1)', 4326), ST&#95;GeomFromText('POLYGON((0 0,1 0,1 1,0 0))', 4…</code> | error | <code>3618</code> | <code>3034</code> | <code>1305</code> |
+| 6 <code>SELECT ST&#95;Distance&#95;Sphere(ST&#95;GeomFromText('POINT(1 1)', 4326), ST&#95;GeomFromText('POLYGON((0 0,1 0,1 1,0 0))', 4…</code> | state | <code>"22S00"</code> | <code>"HY000"</code> | <code>"42000"</code> |
+
+### audit: a write that nobody commits with autocommit off
+
+FacturaScripts 2026.85, which turns autocommit off when it connects and commits its own work: a write without a COMMIT is lost when the connection ends.
+
+Reasons: [autocommit-transaction](#autocommit-transaction).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>SELECT @@autocommit</code> | tx | <code>false</code> | <code>false</code> | <code>true</code> |
 
 ### facturascripts: the reference of a product is unique whatever its case and its accents [unique]
 
@@ -1431,7 +1473,7 @@ Reasons: [affected-rows](#affected-rows), [alter-affected-rows](#alter-affected-
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 454 statements, it then answers 129 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 464 statements, it then answers 129 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1441,6 +1483,9 @@ the collation that it has in MySQL. Of the 454 statements, it then answers 129 l
 | audit: how SHOW CREATE TABLE writes a spatial index and a text column | 2 | 0 | 2 |
 | audit: what measures a geometry or builds one, asked one by one | 7 | 0 | 7 |
 | audit: a number of more than 15 digits in a DECIMAL column | 4 | 0 | 4 |
+| audit: letters that are not another one with an accent, in the order of a list | 4 | 0 | 4 |
+| audit: a distance and a box on the globe, with the latitude first and the longitude first | 5 | 0 | 5 |
+| audit: a write that nobody commits with autocommit off | 1 | 0 | 1 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 10 | 9 | 4 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [scan] | 6 | 6 | 0 |
 | facturascripts: a reference that is longer than its column | 5 | 0 | 5 |

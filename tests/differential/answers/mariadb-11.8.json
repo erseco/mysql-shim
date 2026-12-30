@@ -100,6 +100,42 @@
             {"columns":["id"],"types":["int"],"rows":[["1"]],"tx":false},
             {"columns":["next","one_less"],"types":["string","int"],"rows":[["9007199254740994.0000000000000000","0"]],"tx":false}
         ],
+        "audit: letters that are not another one with an accent, in the order of a list": [
+            {"affected":0,"id":0,"tx":false},
+            {"affected":8,"id":0,"tx":false},
+            {"columns":["id","title"],"types":["int","string"],"rows":[["7","cod"],["5","cœur"],["6","coeur"],["8","cof"],["3","Strasa"],["1","Straße"],["2","Strasse"],["4","Strast"]],"tx":false},
+            {"columns":["id","title"],"types":["int","string"],"rows":[["4","Strast"],["2","Strasse"],["1","Straße"],["3","Strasa"],["8","cof"],["6","coeur"],["5","cœur"],["7","cod"]],"tx":false},
+            {"columns":["id","title"],"types":["int","string"],"rows":[["8","cof"],["3","Strasa"],["1","Straße"]],"tx":false},
+            {"affected":0,"id":0,"tx":false},
+            {"affected":13,"id":0,"tx":false},
+            {"columns":["letter"],"types":["string"],"rows":[["æ"],["b"],["đ"],["e"],["é"],["f"],["ł"],["m"],["n"],["ñ"],["ø"],["p"],["z"]],"tx":false}
+        ],
+        "audit: a distance and a box on the globe, with the latitude first and the longitude first": [
+            {"affected":0,"id":0,"tx":false},
+            {"affected":3,"id":0,"tx":false},
+            {"columns":["id"],"types":["int"],"rows":[["1"],["2"]],"tx":false},
+            {"columns":["id"],"types":["int"],"rows":[],"tx":false},
+            {"columns":["id"],"types":["int"],"rows":[["1"],["2"]],"tx":false},
+            {"columns":["id"],"types":["int"],"rows":[],"tx":false},
+            {"error":3034,"state":"HY000","message":"Calling geometry function st_distance_sphere with unsupported types of arguments.","tx":false}
+        ],
+        "audit: a write that nobody commits with autocommit off": [
+            {"affected":0,"id":0,"tx":false},
+            {"affected":0,"id":0,"tx":false},
+            {"columns":["@@autocommit"],"types":["int"],"rows":[["0"]],"tx":false},
+            {"affected":1,"id":0,"tx":true},
+            {"columns":["total"],"types":["int"],"rows":[["1"]],"tx":true},
+            {"reconnected":true},
+            {"columns":["total"],"types":["int"],"rows":[["0"]],"tx":false},
+            {"affected":0,"id":0,"tx":false},
+            {"affected":1,"id":0,"tx":true},
+            {"affected":0,"id":0,"tx":false},
+            {"affected":1,"id":0,"tx":true},
+            {"affected":0,"id":0,"tx":false},
+            {"affected":1,"id":0,"tx":false},
+            {"reconnected":true},
+            {"columns":["id"],"types":["int"],"rows":[["2"],["3"],["4"]],"tx":false}
+        ],
         "facturascripts: the reference of a product is unique whatever its case and its accents [unique]": [
             {"affected":0,"id":0,"tx":false},
             {"affected":1,"id":1,"tx":false},
