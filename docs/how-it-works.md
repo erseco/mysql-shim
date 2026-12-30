@@ -21,8 +21,10 @@ The mysqli adapter records errors on the connection and returns `false`.
 1. `SqlScanner` distinguishes literals, comments and quoted identifiers. The engine
    rejects unbound parameter markers in text queries. `CannedAnswers` handles
    selected variables, named locks and empty metadata lists.
-2. `Rewriter` adapts syntax including `GROUP_CONCAT`, binary `LIKE`, `REGEXP`,
-   `MATCH … AGAINST` and MySQL limits. `Expressions` uses column types to handle
+2. `Rewriter` adapts syntax including `GROUP_CONCAT`, binary `LIKE`, `REGEXP` and
+   MySQL limits. A statement with `MATCH … AGAINST` also loads `Searches`, which
+   finds the table of each search in the tree that the translator's parser makes,
+   and `FullText`, which ranks its rows. `Expressions` uses column types to handle
    numeric coercion, dates, bitwise precedence, ENUM and SET positions, rounding
    and assignment order. A complete literal before a comma or closing parenthesis
    can skip operator parsing while retaining the same value conversion.
