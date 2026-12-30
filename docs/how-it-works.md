@@ -68,6 +68,10 @@ names of MySQL, with and without it. [Known differences](known-differences.md) l
 change, and [decision record 6](adr/0006-give-text-columns-their-collation-on-request.md) says why it is not the
 default: every comparison of two texts of such a column is a call of PHP.
 
+Give the option to `Engine::open()`, in `driverOptions` with Doctrine, or in `mysqli::$options` with the
+[global `mysqli` class](../README.md#like-mysqli). It counts for the tables that are created with it, so it has to be
+there before the application creates its own.
+
 The option only decides how a table is created:
 
 - A table keeps the collations that it was created with. Opening a database changes nothing in it, and

@@ -87,6 +87,9 @@ When the application itself writes `new mysqli(…)`, load `mysqli.php` before i
 auto_prepend_file = /path/to/vendor/erseco/mysql-sqlite-bridge/mysqli.php
 ```
 
+To give its connections more options of `Engine::open()`, load a file of your own that requires `mysqli.php` and
+then sets them: `mysqli::$options = ['mysql_collations' => true];`.
+
 ### With Doctrine DBAL 2
 
 ```php

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MysqlSqliteBridge\Mysqli;
 
 use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\QueryException;
 use MysqlSqliteBridge\SqlScanner;
 
 /**
@@ -19,6 +20,13 @@ final class Mysqli
 {
     /** Longer INSERT statements are run in batches of about this many bytes. */
     private const BATCH_BYTES = 32768;
+
+    /**
+     * @var array{translator?: string, pragmas?: list<string>, mysql_collations?: bool, passthrough?: bool, sql_mode?: string|null}
+     *      More options of Engine::open() for every connection. The application writes "new mysqli(…)", so the host
+     *      sets them before, where it loads mysqli.php. The ones that this class sets stay as they are.
+     */
+    public static array $options = [];
 
     /** The version that MySQL writes as 8.4.0. */
     public int $server_version = 80400;
@@ -47,10 +55,10 @@ final class Mysqli
                 'database' => (string) $database === '' ? 'app' : $database,
                 'mysql_version' => $this->server_version,
                 'variables' => ['version' => $version],
-            ]);
-        } catch (\PDOException $e) {
+            ] + self::$options);
+        } catch (\PDOException|QueryException $e) {
             // What the extension says of a server that does not answer. Like there, the object is of no use.
-            $this->connect_errno = 2002;
+            $this->connect_errno = $e instanceof QueryException ? $e->errno : 2002;
             $this->connect_error = $e->getMessage();
 
             return;
