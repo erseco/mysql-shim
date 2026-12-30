@@ -155,13 +155,13 @@ final class ColumnLimitsTest extends TestCase
         self::assertSame($translated + 1, $engine->stats()['translated']);
         self::assertSame([[1, 'a', 1], [3, 'b  ', 0]], self::rows($engine, 'SELECT id, code, hits FROM t ORDER BY id'));
 
-        // What it answers is what the engine answers to the same statement when one run is enough. That one is
-        // not what MySQL says of either, 3 rows and the id 2: the baseline has it under "upsert-affected-rows".
+        // What it answers is what the engine answers to the same statement when one run is enough: 3 rows, as in
+        // MySQL, and the id of the row that is new, which is 2 in MySQL.
         $once = self::engine($passthrough);
         $once->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(3) NOT NULL, hits INT NOT NULL DEFAULT 0, UNIQUE KEY code_ux (code))');
         $once->query("INSERT INTO t (code) VALUES ('a')");
         $answer = $once->query("INSERT INTO t (code) VALUES ('a'), ('b  ') ON DUPLICATE KEY UPDATE hits = hits + 1");
-        self::assertSame([2, 3], [$answer->affectedRows, $answer->insertId]);
+        self::assertSame([3, 3], [$answer->affectedRows, $answer->insertId]);
         self::assertSame([$answer->affectedRows, $answer->insertId], [$result->affectedRows, $result->insertId]);
     }
 
@@ -411,14 +411,16 @@ final class ColumnLimitsTest extends TestCase
             $engine->query("CREATE TABLE t (id INT PRIMARY KEY, n $from)");
             $engine->query("INSERT INTO t VALUES (1, NULL), (2, 0), (3, $value)");
             $type = "SELECT COLUMN_TYPE FROM information_schema.columns WHERE table_name = 't' AND COLUMN_NAME = 'n'";
-            $before = [self::rows($engine, 'SELECT id, n FROM t ORDER BY id'), self::rows($engine, $type)];
+            // The number that is kept, and not the digits of the scale that a DECIMAL shows.
+            $kept = 'SELECT id, n + 0e0 FROM t ORDER BY id';
+            $before = [self::rows($engine, $kept), self::rows($engine, $type)];
 
             if ($fits) {
                 $engine->query("ALTER TABLE t MODIFY n $to");
-                self::assertSame($before[0], self::rows($engine, 'SELECT id, n FROM t ORDER BY id'));
+                self::assertSame($before[0], self::rows($engine, $kept));
             } else {
                 self::assertRefused($engine, "ALTER TABLE t MODIFY n $to", [1264, '22003'], "Out of range value for column 'n' at row 3");
-                self::assertSame($before, [self::rows($engine, 'SELECT id, n FROM t ORDER BY id'), self::rows($engine, $type)]);
+                self::assertSame($before, [self::rows($engine, $kept), self::rows($engine, $type)]);
             }
         }
     }
@@ -465,7 +467,7 @@ final class ColumnLimitsTest extends TestCase
 
         $engine->query('ALTER TABLE t MODIFY n TINYINT, MODIFY d DECIMAL(4,2), MODIFY vb VARBINARY(3), MODIFY c CHAR(2), MODIFY u SMALLINT UNSIGNED');
         self::assertSame(
-            [[1, 'abcde', 'C3B1C3', 'ab', 127, 99.99, 0], [2, 'ñandúes', null, null, -128, -99.99, 65535], [3, 'ab', '6162', 'ab', 5, 1.5, 5]],
+            [[1, 'abcde', 'C3B1C3', 'ab', 127, '99.99', 0], [2, 'ñandúes', null, null, -128, '-99.99', 65535], [3, 'ab', '6162', 'ab', 5, '1.50', 5]],
             self::rows($engine, 'SELECT id, name, HEX(vb), c, n, d, u FROM t ORDER BY id'),
         );
 

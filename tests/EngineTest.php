@@ -3002,7 +3002,7 @@ final class EngineTest extends TestCase
             self::assertSame($rows, $engine->query($sql)->affectedRows, $sql);
         }
         // A value that changes with the time, or with each row, is worked out once for each row.
-        $engine->query('UPDATE c SET note = UUID()');
+        $engine->query('UPDATE c SET note = LEFT(UUID(), 8)');
         self::assertSame([[3]], $engine->query('SELECT COUNT(DISTINCT note) FROM c')->rows);
     }
 

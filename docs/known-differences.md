@@ -202,8 +202,8 @@
   column as it was, and the `UPDATE` puts it in the form of its type, where MySQL has converted it before. A
   row also counts as changed when it is given the value that it has, written in another way than it is kept:
   the bytes of a `BINARY`, a `VARBINARY` or a `BIT`, a `YEAR` as `24`, a `TIME` as `'10:00'`, an `ENUM` or a
-  `SET` in other letters or in another order, a `JSON` with other spaces (which MariaDB counts too), or 0.3 to
-  a `DOUBLE` that holds `0.1 + 0.2`. An `ENUM` or a `SET` that is given a number, and a `TIME` that is given
+  `SET` in other letters or in another order, a `JSON` with other spaces (which MariaDB counts too), 0.3 to
+  a `DOUBLE` that holds `0.1 + 0.2`, or a text that is cut to the length of its column. An `ENUM` or a `SET` that is given a number, and a `TIME` that is given
   `100000`, do change: they keep the text `'2'`, and `12:00:00` for `10:00:00`. The other way round, a
   `DOUBLE` that holds `-0.0` and is given 0 stays as it is and does not count, as in MariaDB; MySQL writes the
   0. A row that an `UPDATE` leaves as it was is not written, so a trigger that was made in SQLite through
