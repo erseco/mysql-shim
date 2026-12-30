@@ -307,7 +307,7 @@ final class Engine
         if ($this->lexical) {
             // An application sends a few statements again and again, with other values.
             $shape = $this->schema->refresh() ? Rewriter::shape($scan) : null;
-            $kind = $this->schema->plain[$shape ?? ''] ?? null;
+            [$kind, $doubles, $scales] = $this->schema->plain[$shape ?? ''] ?? [null, [], []];
             if ($kind === null) {
                 $sql = $this->rewrite($original, $scan, false, $doubles, $isPlain, $scales);
                 if ($sql !== $original) {
@@ -319,7 +319,7 @@ final class Engine
                         // The ones of an import, which do not come back, must not keep the others out.
                         $this->schema->plain = [];
                     }
-                    $this->schema->plain[$shape] = $kind;
+                    $this->schema->plain[$shape] = [$kind, $doubles, $scales];
                 }
             }
         }
@@ -642,7 +642,7 @@ final class Engine
             try {
                 $statement->execute();
 
-                return Result::read($statement, $doubles, $names, true, $scales, $this->decimals(), $this->refuseAfterABrokenCollation(...));
+                return Result::read($statement, $doubles, $names, true, $scales, $this->refuseAfterABrokenCollation(...));
             } catch (\PDOException $error) {
                 throw QueryException::from($error);
             }
@@ -653,7 +653,7 @@ final class Engine
                 return null;
             }
 
-            return Result::read($statement, $doubles, $names, false, $scales, $this->decimals());
+            return Result::read($statement, $doubles, $names, false, $scales);
         }
         $rows = $statement->rowCount();
 
@@ -772,7 +772,7 @@ final class Engine
         }
 
         if ($statement->columnCount() > 0) {
-            return Result::read($statement, $doubles, [], $stream, $scales, $this->decimals(), $this->refuseAfterABrokenCollation(...));
+            return Result::read($statement, $doubles, [], $stream, $scales, $this->refuseAfterABrokenCollation(...));
         }
 
         $rows = $statement->rowCount();
@@ -793,12 +793,6 @@ final class Engine
         }
 
         return ChangedRows::update($scan, $this->schema, $forSqlite) ?? $sql;
-    }
-
-    /** What tells the scale of a DECIMAL column of a result. Not without the scanner, when the tables are not looked at again. */
-    private function decimals(): ?Schema
-    {
-        return $this->lexical ? $this->schema : null;
     }
 
     /** Whether the scanner read the statement as MySQL does. With ANSI_QUOTES, "a" is a name that it took for a text. */

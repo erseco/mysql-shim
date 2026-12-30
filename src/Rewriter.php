@@ -55,6 +55,9 @@ final class Rewriter
     /** What a SELECT gives, up to its FROM: the subqueries that it has in parentheses are a part of it. */
     private const SELECTED = '~\bSELECT\b((?:(?!\bFROM\b)[^()]|(\((?:[^()]++|(?2))*+\)))*+)~i';
 
+    /** All the columns, in a list of values. */
+    private const STAR = '~\*\s*(?:,|FROM\b|$)~i';
+
     /** A number that a column may be compared with: it only matters if the column has text or dates. */
     private const WITH_NUMBER = '~(' . self::NAME . ')\s*(?:[<>]=?|(?:NOT\s+)?BETWEEN(?:\s+\S+\s+AND)?)[\s<>=]*[-\d.]~i';
 
@@ -107,7 +110,8 @@ final class Rewriter
      * @param Schema|null $schema        Tells the type of a column. Without it, only what the statement says is known.
      * @param bool        $roundIntegers See Expressions::rewrite().
      * @param list<bool>  $doubles       See Expressions::rewrite().
-     * @param bool        $isPlain       Gets whether nothing was found to change, so that it is the same for all the statements with this shape().
+     * @param bool        $isPlain       Gets whether nothing was found to change, so that it is the same for all the statements with this shape(),
+     *                                   and so are the doubles and the scales.
      * @param list<int|string|null> $scales See Expressions::rewrite().
      */
     public static function rewrite(string $sql, ScannedSql $scan, ?Schema $schema = null, bool $roundIntegers = false, array &$doubles = [], bool &$isPlain = false, array &$scales = []): string
@@ -117,8 +121,9 @@ final class Rewriter
         $constructs = preg_match(self::TRIGGER, $skeleton) === 1;
         $expressions = self::hasExpressions($scan, $schema) || ($roundIntegers && !str_contains($skeleton, '/*!'));
         $isPlain = !$constructs && !$expressions;
+        $decimals = !$expressions && self::hasDecimals($scan, $schema);
         $hasTexts = $schema !== null && preg_match('~\b(?:LIKE|ORDER\s+BY)\b~i', $skeleton) === 1 && preg_match(self::STATEMENT, $skeleton) === 1 && !str_contains($skeleton, '/*!');
-        if ((!$constructs && !$expressions && !$hasTexts) || !$scan->terminated || str_contains($skeleton, "\0")) {
+        if ((!$constructs && !$expressions && !$decimals && !$hasTexts) || !$scan->terminated || str_contains($skeleton, "\0")) {
             return $sql;
         }
         $parts = explode('?', $skeleton);
@@ -139,7 +144,7 @@ final class Rewriter
         if ($hasTexts) {
             $rewritten = Accents::ignore($rewritten, $literals, $schema, $names);
         }
-        if ($expressions || $names !== []) {
+        if ($expressions || $decimals || $names !== []) {
             $rewritten = Expressions::rewrite($rewritten, $literals, $schema, $roundIntegers, $names, $doubles, $scales);
         }
         if ($rewritten === $numbered) {
@@ -164,6 +169,26 @@ final class Rewriter
 
         // A "?" that is not a literal is one more.
         return count($scan->literals) . preg_replace(self::VALUE, '1', $scan->skeleton);
+    }
+
+    /**
+     * Whether what a statement reads may show the digits of a scale, which only Expressions tells: a number that is
+     * written with decimals, a DECIMAL column by its name, with another one or after a calculation, or all the columns
+     * of a table that has one. Only what is selected counts, and not what a row is looked for with.
+     *
+     * It changes nothing for that, so what it finds is kept with the shape() of the statement.
+     */
+    public static function hasDecimals(ScannedSql $scan, ?Schema $schema = null): bool
+    {
+        // The same as in hasExpressions().
+        $skeleton = $scan->skeleton;
+        if (preg_match(self::STATEMENT, $skeleton) !== 1 || str_contains($skeleton, '/*!')) {
+            return false;
+        }
+        $selected = preg_match_all(self::SELECTED, $skeleton, $lists) > 0 ? implode(',', $lists[1]) : '';
+
+        return preg_match(self::FRACTION, $selected) === 1 || ($schema !== null && ($schema->has('decimal', self::names($selected))
+            || (preg_match(self::STAR, $selected) === 1 && $schema->has('priced', self::names($skeleton)))));
     }
 
     /** Whether a statement may have something for Expressions to change. The schema tells the columns that are dates. */
@@ -204,13 +229,6 @@ final class Rewriter
         }
         $names = $schema === null ? [] : self::names($skeleton);
         if ($schema !== null && $schema->has('list', $names) && self::usesPositions($skeleton, $schema)) {
-            return true;
-        }
-        // What is read from a DECIMAL shows the digits of its scale, also with another name or after a calculation, and a
-        // number that is written with decimals shows them. Only what is selected: a star comes with the names of its
-        // columns, and Result::read() asks about them.
-        $selected = preg_match_all(self::SELECTED, $skeleton, $lists) > 0 ? implode(' ', $lists[1]) : '';
-        if (preg_match(self::FRACTION, $selected) === 1 || ($schema !== null && $schema->has('decimal', self::names($selected)))) {
             return true;
         }
         $hasDate = $schema !== null && $schema->has('date', $names);

@@ -45,10 +45,9 @@ final class Result
      * @param list<bool>            $doubles Which columns are a DOUBLE, although they are computed: see Expressions::rewrite().
      * @param array<string, string> $names   What has to be called in another way: see PassthroughPolicy::concatenated().
      * @param list<int|string|null> $scales  The scale of each value that the statement selects: see Expressions::rewrite().
-     * @param Schema|null           $schema  Tells the scale of the columns of a star, which come with their own names.
      * @param \Closure(): void|null $ended   See Cursor.
      */
-    public static function read(\PDOStatement $statement, array $doubles = [], array $names = [], bool $stream = false, array $scales = [], ?Schema $schema = null, ?\Closure $ended = null): self|Cursor
+    public static function read(\PDOStatement $statement, array $doubles = [], array $names = [], bool $stream = false, array $scales = [], ?\Closure $ended = null): self|Cursor
     {
         if ($statement instanceof \WP_MySQL_On_SQLite_Statement) {
             // Its own getColumnMeta() asks two queries for each column, to tell the type that MySQL would give. SQLite knows
@@ -57,7 +56,8 @@ final class Result
         }
         $columns = $computed = $decimals = [];
         $count = $statement->columnCount();
-        // The values that the statement selects are before its first star and after its last one.
+        // The values that the statement selects are before its first star and after its last one. The columns of a star
+        // that is not known are left as they are: their names may be the ones of other columns.
         $stars = array_keys($scales, '*', true);
         [$head, $tail] = $stars === [] ? [count($scales) === $count ? $count : 0, 0] : [$stars[0], count($scales) - 1 - end($stars)];
         if ($head + $tail > $count) {
@@ -65,11 +65,9 @@ final class Result
         }
         for ($i = 0; $i < $count; ++$i) {
             $meta = $statement->getColumnMeta($i);
-            $isSelected = $i < $head || $i >= $count - $tail;
-            $scale = $isSelected ? $scales[$i < $head ? $i : $i - $count + count($scales)] : $schema?->decimals((string) ($meta['table'] ?? ''), (string) $meta['name']);
+            $scale = $i < $head ? $scales[$i] : ($i >= $count - $tail ? $scales[$i - $count + count($scales)] : null);
             if ($scale > 0) {
-                // A column of a star is never cut: it has the digits that its table keeps.
-                $decimals[$i] = [$scale, $isSelected];
+                $decimals[$i] = $scale;
             }
             // SQLite names a string without an alias as it is written. MySQL leaves out the quotes.
             $columns[] = preg_match('~^\'((?:[^\']|\'\')*)\'$~D', (string) $meta['name'], $literal) === 1
@@ -97,17 +95,16 @@ final class Result
     }
 
     /**
-     * @param list<mixed>                    $row
-     * @param array<int, array{int, bool}>   $decimals The digits after the point of the columns that are a DECIMAL, and whether
-     *                                                 more than those are rounded away: see Numbers::decimal().
+     * @param list<mixed>     $row
+     * @param array<int, int> $decimals The digits after the point of the columns that are a DECIMAL: see Numbers::decimal().
      *
      * @return list<mixed>
      */
     public static function withDecimals(array $row, array $decimals): array
     {
-        foreach ($decimals as $i => [$scale, $isRounded]) {
+        foreach ($decimals as $i => $scale) {
             if (is_float($row[$i]) || is_int($row[$i])) {
-                $row[$i] = Numbers::decimal($row[$i], $scale, $isRounded) ?? $row[$i];
+                $row[$i] = Numbers::decimal($row[$i], $scale) ?? $row[$i];
             }
         }
 

@@ -381,6 +381,9 @@ return [
             'SELECT SUM(price), AVG(price), MIN(price), MAX(rate), SUM(price * qty), SUM(ratio) FROM amounts',
             'SELECT code, SUM(price) AS total, MAX(qty) FROM amounts GROUP BY code HAVING total > -20 ORDER BY total DESC',
             'SELECT price * 2, price / 3, price + rate, price - qty, price * rate, -price, price % 2, price + 1, price * units, units / 4, units * 1.10 FROM amounts ORDER BY id',
+            'SELECT MOD(price, 2), price MOD 2, MOD(qty, 0.5), MOD(price, 4), MOD(price, 0.125) + 1 FROM amounts ORDER BY id',
+            // Seventeen digits after the point, of numbers that are short ones.
+            'SELECT price * rate * rate * 1.000 FROM amounts WHERE id IN (3, 5) ORDER BY id',
             'SELECT price * ratio, price + ratio FROM amounts WHERE id < 3 ORDER BY id',
             'SELECT ROUND(price * rate, 2), ROUND(price / 3, 2), ROUND(price, 1), ROUND(rate, 2), TRUNCATE(rate, 3), TRUNCATE(price, 1), ROUND(units / 4, 1) FROM amounts ORDER BY id',
             'SELECT ABS(price), COALESCE(qty, 0), COALESCE(qty, price), IFNULL(qty, 0), NULLIF(price, 1), GREATEST(price, 0), LEAST(price, rate) FROM amounts ORDER BY id',
@@ -399,6 +402,18 @@ return [
             'SELECT ROUND(1.005, 2), ROUND(2.675, 2), ROUND(-1.25, 1), TRUNCATE(1.999, 2), ROUND(-0.001, 2), 0 * -1.5, CAST(-0.001 AS DECIMAL(5,2))',
         ],
     ],
+    'a wide DECIMAL shows the zeros of its scale' => [
+        'origin' => 'Omeka S NumericDataTypes 1.x, the table numeric_data_types_number of a module that follows it with NUMERIC(32,16); MySQL manual, "Precision Math"',
+        'steps' => [
+            'CREATE TABLE numeric_value (id INT PRIMARY KEY, value NUMERIC(32, 16), small DECIMAL(10, 2))',
+            'INSERT INTO numeric_value VALUES (1, 42, 1.5), (3, -0.5, 0), (5, 1234567890.5, 1), (6, 0.1, 2)',
+            'SELECT id, value, small FROM numeric_value ORDER BY id',
+            'SELECT * FROM numeric_value WHERE id = 1',
+            'SELECT value * 2, value + small, value / 4, -value, ABS(value), ROUND(value, 2), COALESCE(value, 0) FROM numeric_value WHERE id IN (1, 3) ORDER BY id',
+            'SELECT SUM(value), MAX(value), MIN(small) FROM numeric_value WHERE id IN (1, 3)',
+            'SELECT id FROM numeric_value WHERE value = 42 OR value < 0 ORDER BY id',
+        ],
+    ],
     'what a DECIMAL still shows in another way' => [
         'origin' => 'MySQL manual, "Precision Math" and "Cast Functions": a DECIMAL has up to 65 digits and becomes a text with all of them; SQLite keeps it as a REAL, with 15',
         'gaps' => ['decimal-display', 'result-types', 'servers-disagree'],
@@ -413,6 +428,14 @@ return [
             // More than 15 digits are not in the file.
             'SELECT big FROM amounts ORDER BY id',
             'SELECT price * rate * rate * 1.000 FROM amounts ORDER BY id',
+            // Next to a text, and as a subquery in a calculation, it is a number.
+            "SELECT IFNULL(price, 'n/a'), IF(id = 1, price, 'x'), CASE WHEN id = 1 THEN price ELSE 'none' END FROM amounts ORDER BY id",
+            'SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT NULL',
+            "SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT 'x'",
+            'SELECT (SELECT MAX(price) FROM amounts) + 1, (SELECT rate FROM amounts WHERE id = 1) * 2',
+            // An executable comment leaves the statement to the translator: no scale, and none by the name of another column.
+            'SELECT units AS price, price AS units FROM amounts /*!40100 FORCE INDEX (PRIMARY) */ ORDER BY id',
+            'SELECT price / 3 AS q, SUM(price) AS s FROM amounts /*!40100 FORCE INDEX (PRIMARY) */',
             // MySQL shows each row as the value that IF() or CASE took, and MariaDB all of them with the longest scale: so does the engine.
             'SELECT IF(price > 0, price, 0), IF(price > 0, price, rate), CASE WHEN price > 0 THEN price ELSE 0 END FROM amounts ORDER BY id',
             // MySQL does not add digits when it rounds, and MariaDB does.

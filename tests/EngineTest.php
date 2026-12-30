@@ -1057,10 +1057,10 @@ final class EngineTest extends TestCase
         $schema = (fn () => $this->schema)->call($engine);
         $engine->query("INSERT INTO mdl_user (name, age) VALUES ('ana', 1), ('eva', 2)");
         self::assertSame([[1]], $engine->query("SELECT id FROM mdl_user WHERE name = 'ana'")->rows);
-        self::assertSame(['1SELECT id FROM mdl_user WHERE name = ?' => 'SELECT'], array_slice($schema->plain, 1));
+        self::assertSame(['1SELECT id FROM mdl_user WHERE name = ?' => ['SELECT', [], []]], array_slice($schema->plain, 1));
 
         // It goes where that says.
-        $schema->plain = ['1SELECT id FROM mdl_user WHERE name = ?' => ''];
+        $schema->plain = ['1SELECT id FROM mdl_user WHERE name = ?' => ['', [], []]];
         $before = $engine->stats();
         self::assertEquals([[2]], $engine->query("SELECT id FROM mdl_user WHERE name = 'eva'")->rows);
         self::assertSame([$before['direct'], $before['translated'] + 1], [$engine->stats()['direct'], $engine->stats()['translated']]);
@@ -1079,11 +1079,56 @@ final class EngineTest extends TestCase
         $empty->query('SELECT 1 AS name ORDER BY name');
         self::assertSame([], (fn () => $this->schema)->call($empty)->plain);
 
-        $schema->plain = array_fill(0, 999, '');
+        $schema->plain = array_fill(0, 999, ['', [], []]);
         $engine->query('SELECT id FROM mdl_user');
         self::assertCount(1000, $schema->plain);
         $engine->query('SELECT age FROM mdl_user');
-        self::assertSame(['0SELECT age FROM mdl_user' => 'SELECT'], $schema->plain);
+        self::assertSame(['0SELECT age FROM mdl_user' => ['SELECT', [], []]], $schema->plain);
+    }
+
+    /**
+     * The scales of what a statement reads, and its doubles, are found once for all the statements with its shape: the
+     * second one costs what a statement that reads no DECIMAL costs.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testWhatAStatementReadsFromADecimalIsKeptWithItsShape(array $options): void
+    {
+        $engine = self::amounts($options);
+        $schema = (fn () => $this->schema)->call($engine);
+        $kind = ($options['passthrough'] ?? true) ? 'SELECT' : '';
+        $shape = '0SELECT price, id, COALESCE(ratio, 0) FROM amounts WHERE id = 1';
+        $schema->plain = [];
+        self::assertSame([['1.00', 2, 2.0]], $engine->query('SELECT price, id, COALESCE(ratio, 0) FROM amounts WHERE id = 2')->rows);
+        self::assertSame([$shape => [$kind, [false, false, true], [2, 0, -1]]], $schema->plain);
+
+        // Another value: the same shape, and nothing new.
+        $again = $engine->query('SELECT price, id, COALESCE(ratio, 0) FROM amounts WHERE id = 3');
+        self::assertSame([['-15.00', 3, 2.25]], $again->rows);
+        self::assertSame([false, false, false], $again->computed);
+        self::assertSame([['-15.00', 3, 2.25]], iterator_to_array($engine->cursor('SELECT price, id, COALESCE(ratio, 0) FROM amounts WHERE id = 3')));
+        self::assertSame([$shape => [$kind, [false, false, true], [2, 0, -1]]], $schema->plain);
+
+        // It is what was kept that tells.
+        $schema->plain = [$shape => [$kind, [], [null, 3, null]]];
+        $kept = $engine->query('SELECT price, id, COALESCE(ratio, 0) FROM amounts WHERE id = 3');
+        self::assertSame([[-15.0, '3.000', 2.25]], $kept->rows);
+        self::assertSame([false, false, true], $kept->computed);
+
+        // All the columns of a table, and a number with decimals.
+        $schema->plain = [];
+        self::assertSame([[4, '0.10', '0.100000', '0.125', 6, 0.1, 'b']], $engine->query('SELECT * FROM amounts WHERE id = 4')->rows);
+        self::assertSame([[2, '1.00', '1234.567891', '2.500', 4, 2.0, 'b']], $engine->query('SELECT * FROM amounts WHERE id = 2')->rows);
+        self::assertSame([[3, '0.50']], $engine->query('SELECT units, 0.50 FROM amounts WHERE id = 1')->rows);
+        self::assertSame([
+            '0SELECT * FROM amounts WHERE id = 1' => [$kind, [], [0, 2, 6, 3, 0, -1, null]],
+            '0SELECT units, 0.50 FROM amounts WHERE id = 1' => [$kind, [false, false], [0, 2]],
+        ], $schema->plain);
+
+        // Another scale for the column: what was kept is of the tables that were.
+        $engine->query('ALTER TABLE amounts MODIFY price DECIMAL(12,4)');
+        self::assertSame([[4, '0.1000', '0.100000', '0.125', 6, 0.1, 'b']], $engine->query('SELECT * FROM amounts WHERE id = 4')->rows);
     }
 
     /** The translator does not know them, or not all of them. */
@@ -2520,6 +2565,11 @@ final class EngineTest extends TestCase
         self::assertAnswers(self::amounts($options), [
             'SELECT SUM(price), AVG(price), MIN(price), MAX(rate), SUM(price * qty), SUM(units * 0.5) FROM amounts' => [['41.57', '8.314000', '-15.00', '1234.567891', '4.01250', '12.5']],
             'SELECT code, SUM(price) AS total, MAX(qty) FROM amounts GROUP BY code HAVING total > -20 ORDER BY total DESC' => [['c', '53.97', null], ['b', '1.10', '2.500'], ['a', '-13.50', '1.000']],
+            'SELECT MOD(price, 2), price MOD 2, MOD(qty, 0.5), MOD(price, 4), MOD(price, 0.125) + 1 FROM amounts WHERE id > 2 ORDER BY id' => [
+                ['-1.00', '-1.00', '0.000', '-3.00', '1.000'], ['0.10', '0.10', '0.125', '0.10', '1.100'], ['1.97', '1.97', null, '1.97', '1.095'], [null, null, null, null, null],
+            ],
+            // Seventeen digits after the point, of numbers that are short ones.
+            'SELECT price * rate * rate * 1.000 FROM amounts WHERE id IN (3, 5) ORDER BY id' => [['-843.75000000000000000'], ['53.97000000000000000']],
             'SELECT price * 2, price / 3, price + rate, price - qty, price * rate, -price, price % 2, price + 1, price * units, units / 4, units * 1.10 FROM amounts WHERE id IN (2, 3, 4, 6) ORDER BY id' => [
                 ['2.00', '0.333333', '1235.567891', '-1.500', '1234.56789100', '-1.00', '1.00', '2.00', '4.00', '1.0000', '4.40'],
                 ['-30.00', '-5.000000', '-7.500000', '-15.000', '-112.50000000', '15.00', '-1.00', '-14.00', '-75.00', '1.2500', '5.50'],
@@ -2577,20 +2627,25 @@ final class EngineTest extends TestCase
             'SELECT GROUP_CONCAT(price ORDER BY id) FROM amounts' => [['53.97,-15.0,0.1']],
             // MySQL gives a text for each one.
             'SELECT whole, ROUND(price), ROUND(price, -1), SUM(units), SUM(whole), TRUNCATE(price, 0) FROM amounts WHERE id = 1 GROUP BY id' => [[7.0, 54, 50, 3, 7.0, 53]],
-            // MySQL: "12345678901234567890.1234567891" and "123456.5000000000", which are more than 15 digits.
-            'SELECT big FROM amounts ORDER BY id' => [['1.5000000000'], [1.2345678901234567e19], [123456.5]],
-            // MySQL: "53.97000000000000000".
-            'SELECT price * rate * rate * 1.000 FROM amounts WHERE id = 1' => [[53.97]],
+            // MySQL: "12345678901234567890.1234567891" in the second row, which is more than the 15 digits of a REAL.
+            'SELECT big FROM amounts ORDER BY id' => [['1.5000000000'], [1.2345678901234567e19], ['123456.5000000000']],
+            // MySQL: "-843.75000000000000000" and "0.00100000000000000". The second product is 0.0010000000000000002 for SQLite.
+            'SELECT price * rate * rate * 1.000 FROM amounts WHERE id > 1 ORDER BY id' => [['-843.75000000000000000'], [0.0010000000000000002]],
+            // MySQL gives a text for each one: "53.97", "-15.00" and "54.97", "2.000000".
+            "SELECT IFNULL(price, 'n/a'), IF(id = 1, price, 'x'), CASE WHEN id = 1 THEN price ELSE 'none' END FROM amounts WHERE id = 1" => [[53.97, 53.97, 53.97]],
+            'SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT NULL' => [[-15.0], [null]],
+            "SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT 'x'" => [[-15.0], ['x']],
+            'SELECT (SELECT MAX(price) FROM amounts) + 1, (SELECT rate FROM amounts WHERE id = 1) * 2' => [[54.97, 2.0]],
             // MySQL: "0", "7.500000" and "0" in the second row, "53.97" three times in the first one. MariaDB gives these.
             'SELECT IF(price > 0, price, 0), IF(price > 0, price, rate), CASE WHEN price > 0 THEN price ELSE 0 END FROM amounts WHERE id < 3 ORDER BY id' => [['53.97', '53.970000', '53.97'], ['0.00', '7.500000', '0.00']],
         ]);
         // These are the ones of MySQL, and MariaDB gives "53.9700", "53.9700" and "1.200".
         self::assertAnswers($engine, ['SELECT ROUND(price, 4), TRUNCATE(price, 4), ROUND(1.2, 3), ROUND(price, 2), ROUND(rate, 4) FROM amounts WHERE id = 1' => [['53.97', '53.97', '1.2', '53.97', '1.0000']]]);
 
-        // A value that was written behind the engine with more digits: a star does not cut them, and a value that is selected is rounded.
+        // A value that was written behind the engine with more digits is rounded wherever it is read.
         $engine->pdo()->exec('UPDATE amounts SET price = 1.239 WHERE id = 3');
         self::assertAnswers($engine, [
-            'SELECT * FROM amounts WHERE id = 3' => [[3, 1.239, '0.100000', 6, 0.0, 123456.5]],
+            'SELECT * FROM amounts WHERE id = 3' => [[3, '1.24', '0.100000', 6, 0.0, '123456.5000000000']],
             'SELECT price, id FROM amounts WHERE id = 3' => [['1.24', 3]],
         ]);
 
@@ -2602,6 +2657,62 @@ final class EngineTest extends TestCase
         ]);
         $engine->query("SET SESSION sql_mode = ''");
         self::assertAnswers($engine, ['SELECT price, price * 2 FROM amounts WHERE id = 1' => [['53.97', '107.94']]]);
+    }
+
+    /**
+     * Expressions does not read a statement with an executable comment, so nothing tells the scale of what it selects.
+     * A DECIMAL is then the number that SQLite keeps, and no column takes the scale of another one that has its name.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAScaleIsNeverTakenByTheNameOfAColumn(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE items (id INT PRIMARY KEY, qty INT, price DECIMAL(10,2), cost DECIMAL(12,4), w DOUBLE, name VARCHAR(20))');
+        $engine->query("INSERT INTO items VALUES (1, 3, 9.99, 0.1, 2.5, 'a'), (2, 4, -15, 1.5, 0.5, 'b')");
+        self::assertAnswers($engine, [
+            // As MySQL: an integer and a DOUBLE.
+            'SELECT qty AS price, w AS cost FROM items /*!40100 FORCE INDEX (PRIMARY) */ ORDER BY 1' => [[3, 2.5], [4, 0.5]],
+            // MySQL: "0.1000" and "1.5000".
+            'SELECT cost AS price FROM items /*!40100 FORCE INDEX (PRIMARY) */ ORDER BY 1' => [[0.1], [1.5]],
+            // MySQL: "3.330000" and "-5.01".
+            'SELECT price / 3 AS q, SUM(price) AS s FROM items /*!40100 FORCE INDEX (PRIMARY) */' => [[3.33, -5.01]],
+            // MySQL: "9.99" and "0.1000".
+            'SELECT * FROM items /*!40100 FORCE INDEX (PRIMARY) */ WHERE id = 1' => [[1, 3, 9.99, 0.1, 2.5, 'a']],
+            // Without the comment they are read, each with its own scale.
+            'SELECT qty AS price, w AS cost FROM items ORDER BY 1' => [[3, 2.5], [4, 0.5]],
+            'SELECT cost AS price, price AS cost FROM items ORDER BY 1' => [['0.1000', '9.99'], ['1.5000', '-15.00']],
+            // A query in FROM gives a column the name of another one.
+            'SELECT x.* FROM (SELECT qty AS price, cost AS qty, id FROM items) x ORDER BY id' => [[3, '0.1000', 1], [4, '1.5000', 2]],
+            'SELECT * FROM (SELECT qty AS price, price AS cost FROM items WHERE id = 1) x' => [[3, '9.99']],
+        ]);
+    }
+
+    /**
+     * A column with more digits than a REAL holds shows the zeros of its scale when its number is a short one. The
+     * answers of MySQL 8.4 and MariaDB 11.8: Omeka S keeps the numbers of NumericDataTypes in a NUMERIC(32,16).
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAWideDecimalShowsTheZerosOfItsScale(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE numeric_value (id INT PRIMARY KEY, value NUMERIC(32, 16), small DECIMAL(10, 2))');
+        $engine->query('INSERT INTO numeric_value VALUES (1, 42, 1.5), (2, 9007199254740993, 2), (3, -0.5, 0), (4, 1234567890123456.1234567890123456, 99999999.99), (5, 1234567890.5, 1), (6, 0.1, 2)');
+        self::assertAnswers($engine, [
+            'SELECT id, value, small FROM numeric_value WHERE id IN (1, 3, 5, 6) ORDER BY id' => [[1, '42.0000000000000000', '1.50'], [3, '-0.5000000000000000', '0.00'], [5, '1234567890.5000000000000000', '1.00'],
+                [6, '0.1000000000000000', '2.00']],
+            'SELECT * FROM numeric_value WHERE id = 1' => [[1, '42.0000000000000000', '1.50']],
+            'SELECT value * 2, value + small, value / 4, -value, ABS(value), ROUND(value, 2), COALESCE(value, 0) FROM numeric_value WHERE id IN (1, 3) ORDER BY id' => [
+                ['84.0000000000000000', '43.5000000000000000', '10.50000000000000000000', '-42.0000000000000000', '42.0000000000000000', '42.00', '42.0000000000000000'],
+                ['-1.0000000000000000', '-0.5000000000000000', '-0.12500000000000000000', '0.5000000000000000', '0.5000000000000000', '-0.50', '-0.5000000000000000'],
+            ],
+            'SELECT SUM(value), MAX(value), MIN(small) FROM numeric_value WHERE id IN (1, 3)' => [['41.5000000000000000', '42.0000000000000000', '0.00']],
+            // More digits than a REAL holds: MySQL gives "9007199254740993.0000000000000000" and "1234567890123456.1234567890123456".
+            'SELECT value FROM numeric_value WHERE id IN (2, 4) ORDER BY id' => [[9007199254740992.0], [1234567890123456.0]],
+        ]);
     }
 
     public static function pathProvider(): iterable

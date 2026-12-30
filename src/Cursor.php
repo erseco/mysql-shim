@@ -15,7 +15,7 @@ final class Cursor implements \IteratorAggregate
         private ?\PDOStatement $statement,
         public readonly array $columns,
         public readonly array $computed,
-        /** @var array<int, array{int, bool}> See Result::withDecimals(). */
+        /** @var array<int, int> See Result::withDecimals(). */
         private readonly array $decimals = [],
         private readonly ?\Closure $ended = null,
     ) {}

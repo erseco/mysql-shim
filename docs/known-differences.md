@@ -131,20 +131,28 @@
   has to change. So is what MySQL works out as a `DECIMAL` from columns and from numbers that
   are written with decimals: `SUM(price)` gives `140.30`, `price * 2` gives `107.94`, `price / 3`
   gives `17.990000` and `10 / 4` gives `2.5000`; and the same after `AVG()`, `MIN()`, `MAX()`,
-  `ROUND()`, `TRUNCATE()`, `ABS()`, `COALESCE()`, `IFNULL()`, `NULLIF()`, `GREATEST()`, `LEAST()` and
+  `ROUND()`, `TRUNCATE()`, `ABS()`, `MOD()`, `COALESCE()`, `IFNULL()`, `NULLIF()`, `GREATEST()`, `LEAST()` and
   `CAST(… AS DECIMAL(p,s))`, through a subquery, a `UNION`, a star and another name. Half is
   rounded away from zero. What is not the same:
-  it is stored as a `REAL` of SQLite, which has 15 digits, so a value with more, such as
-  `12345678901234567890.1234567891` in a `DECIMAL(30,10)`, is read as that number,
-  `12345678901234567000`, and so is a result whose whole digits and scale are more than 15;
+  it is stored as a `REAL` of SQLite, which has 15 digits. A column that shows more of them, such as
+  a `NUMERIC(32,16)`, still has the zeros of its scale when its number is written with 15 digits
+  or fewer, so 42 is read as `42.0000000000000000`; a number with more is read as the number that
+  SQLite keeps, and not as a string: `12345678901234567890.1234567891` in a `DECIMAL(30,10)` is
+  `12345678901234567000`, an integer above 2^53 loses its last digits, and a product that SQLite
+  does not work out exactly stays as it gives it, `0.0010000000000000002` where MySQL has
+  `0.00100000000000000`;
   inside a statement it becomes a text without the zeros, so `CONCAT(price, ' EUR')` gives
   `-15.0 EUR`, and the same goes for `CAST(price AS CHAR)`, `GROUP_CONCAT(price)` and
   `LENGTH(price)`; without digits after the point it is a number in PHP and not a string, as a
   `DECIMAL(10,0)`, `ROUND(price)` and the `SUM()` of integers; `IF()` and `CASE` whose values
   have different scales show the longest one in every row, as MariaDB does, so
   `IF(price > 0, price, 0)` gives `0.00` where MySQL gives `0`; `ROUND(price, 4)` of a
-  `DECIMAL(10,2)` gives `53.97`, as MySQL does, and MariaDB gives `53.9700`; and with
-  `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode` no scale is shown, and it is the number `1.5`.
+  `DECIMAL(10,2)` gives `53.97`, as MySQL does, and MariaDB gives `53.9700`; next to a text it is a
+  number, as in `IFNULL(price, 'n/a')`, in an `IF()` or a `CASE` with a text in a branch and in a
+  `UNION` with a text or with `NULL`, and so is a subquery in a calculation,
+  `(SELECT MAX(price) FROM items) + 1`; and with `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode`, or
+  with an executable comment `/*! … */` in the statement, no scale is shown, and it is the number
+  `1.5`.
 - JSON is written without white space, and `->` compares its result as JSON text.
 - `UNION` may keep the last of two texts that are equal except for the case.
 - A string is a number for a comparison only when all of it is one. MySQL also

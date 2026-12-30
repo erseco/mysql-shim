@@ -1211,7 +1211,7 @@ final class Expressions
             }
             $scales = [$this->scale($left), $this->scale($right)];
             $left = self::value($this->arithmetic($left, $gap, $operator, $after, $right), self::NUMERIC) + ['precedence' => $precedence, 'scale' => match ($operator) {
-                '+', '-', '%' => self::commonScale($scales),
+                '+', '-', '%', 'MOD' => self::commonScale($scales),
                 '*' => in_array(null, $scales, true) || min($scales) < 0 ? self::commonScale($scales) : array_sum($scales),
                 '/' => ($scale = self::commonScale($scales)) === null || $scale < 0 ? $scale : $scales[0] + self::DIVISION,
                 default => null,
@@ -2689,7 +2689,7 @@ final class Expressions
             $arguments = array_slice($arguments, 0, 1);
         } elseif (isset(self::CHOOSERS[$function])) {
             $arguments = $function === 'ELT' ? [] : self::chosen($function, $arguments);
-        } elseif (!in_array($function, ['SUM', 'AVG', 'ABS'], true)) {
+        } elseif (!in_array($function, ['SUM', 'AVG', 'ABS', 'MOD'], true)) {
             return null;
         }
         $scale = self::commonScale(array_map($this->scale(...), array_values(array_filter($arguments, static fn (?array $value): bool => $value === null || $value['kind'] !== self::NULL))));

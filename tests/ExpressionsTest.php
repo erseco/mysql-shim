@@ -1061,24 +1061,49 @@ final class ExpressionsTest extends TestCase
         }
     }
 
-    /** A read needs the pass for the scale of what it selects: a DECIMAL column by its name, or a number with decimals. */
+    /**
+     * A read needs the pass for the scale of what it selects: a DECIMAL column by its name, a number with decimals, or all
+     * the columns of a table that has a DECIMAL. It is not something to change, so the statement is as plain as before.
+     */
     public function testTheQuickTestKnowsWhatIsSelectedFromADecimal(): void
     {
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
         $engine->query('CREATE TABLE t (id INT, n INT, d DECIMAL(8, 2), s VARCHAR(9))');
+        $engine->query('CREATE TABLE u (id INT, n INT, s VARCHAR(9))');
         $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
         foreach (['SELECT d FROM t', 'SELECT id, t.d AS x FROM t WHERE id = 1', 'SELECT `D` FROM t', 'select id from t where n in (select d from t)', 'SELECT n, (SELECT MAX(d) FROM t q WHERE q.id = t.id) FROM t',
-            'SELECT 1.5', 'SELECT id, .5 AS half FROM t', 'SELECT IFNULL(n, 0.0) FROM t', 'SELECT id FROM t WHERE n IN (SELECT 2.5)'] as $sql) {
-            self::assertTrue(Rewriter::hasExpressions(SqlScanner::scan($sql), $schema), $sql);
+            'SELECT 1.5', 'SELECT id, .5 AS half FROM t', 'SELECT IFNULL(n, 0.0) FROM t', 'SELECT id FROM t WHERE n IN (SELECT 2.5)', '(SELECT d FROM t) UNION (SELECT n FROM t)', 'WITH w AS (SELECT d FROM t) SELECT id FROM u',
+            // All the columns of a table that has one.
+            'SELECT * FROM t WHERE d = 5', 'select * from T', 'SELECT DISTINCT * FROM `t`', 'SELECT t.* FROM t', 'SELECT u.id, t . * , u.n FROM u JOIN t ON t.id = u.id', 'SELECT id, * FROM t', 'SELECT x.* FROM (SELECT * FROM t) x', 'SELECT x.* FROM (SELECT n FROM t) x',
+            'SELECT (SELECT * FROM t) FROM u', 'select (select * from t) from u', 'SELECT u.*,q.n FROM u JOIN t q ON q.id = u.id', "SELECT *\nFROM t"] as $sql) {
+            self::assertTrue(Rewriter::hasDecimals(SqlScanner::scan($sql), $schema), $sql);
         }
-        // A star comes with the names of its columns, and what a row is looked for with is not read.
-        foreach (['SELECT * FROM t WHERE d = 5', 'SELECT id, n FROM t WHERE d = 5 AND n = 1.5', 'SELECT COUNT(n), (n) FROM t WHERE d = 5', 'SELECT id FROM t WHERE n = 1.5', 'SELECT t.id FROM t WHERE id = 15',
-            'SELECT id AS v1 FROM t WHERE n = 2', 'SELECT s FROM t LIMIT 5', 'UPDATE t SET n = 1 WHERE id = 2'] as $sql) {
-            self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan($sql), $schema), $sql);
+        // What a row is looked for with is not read, and a star may be a product or a count.
+        foreach (['SELECT * FROM u WHERE n = 5', 'SELECT u.* FROM u', 'SELECT id, n FROM t WHERE d = 5 AND n = 1.5', 'SELECT COUNT(n), (n) FROM t WHERE d = 5', 'SELECT id FROM t WHERE n = 1.5', 'SELECT t.id FROM t WHERE id = 15',
+            'SELECT id AS v1 FROM t WHERE n = 2', 'SELECT s FROM t LIMIT 5', 'UPDATE t SET n = 1 WHERE id = 2', 'SELECT COUNT(*) FROM t', 'SELECT n * 2, COUNT(*) AS k FROM t', 'SELECT n * id FROM t', 'SELECT COUNT( * ), n FROM t',
+            'SHOW COLUMNS FROM t', 'SET @x = 1.5', 'EXPLAIN SELECT d FROM t', 'CREATE TABLE z AS SELECT 1.5 AS half', 'DESCRIBE t',
+            // An executable comment is left to the translator, with all the statement.
+            'SELECT d FROM t /*!40100 FORCE INDEX (PRIMARY) */', 'SELECT 1.5 /*!, 2 */', 'SELECT * /*! */ FROM t'] as $sql) {
+            self::assertFalse(Rewriter::hasDecimals(SqlScanner::scan($sql), $schema), $sql);
         }
         // Without the tables, only the numbers tell.
-        self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan('SELECT d FROM t')));
-        self::assertTrue(Rewriter::hasExpressions(SqlScanner::scan('SELECT 1.5 FROM t')));
+        self::assertFalse(Rewriter::hasDecimals(SqlScanner::scan('SELECT d FROM t')));
+        self::assertFalse(Rewriter::hasDecimals(SqlScanner::scan('SELECT * FROM t')));
+        self::assertTrue(Rewriter::hasDecimals(SqlScanner::scan('SELECT 1.5 FROM t')));
+
+        // The pass has nothing to change in them: they are plain, with what it found.
+        foreach (['SELECT d, id FROM t WHERE id = 5' => [2, 0], 'SELECT * FROM t' => [0, 0, 2, null], 'SELECT n, 0.50 FROM u' => [0, 2], 'SELECT * FROM u' => [], 'SELECT n FROM u' => []] as $sql => $expected) {
+            $scan = SqlScanner::scan($sql);
+            [$doubles, $isPlain, $scales] = [[], false, []];
+            self::assertFalse(Rewriter::hasExpressions($scan, $schema), $sql);
+            self::assertSame($sql, Rewriter::rewrite($sql, $scan, $schema, false, $doubles, $isPlain, $scales), $sql);
+            self::assertTrue($isPlain, $sql);
+            self::assertSame($expected, $scales, $sql);
+        }
+        // And one that it does change is not plain.
+        $scan = SqlScanner::scan($sql = 'SELECT d / 3 FROM t');
+        self::assertNotSame($sql, Rewriter::rewrite($sql, $scan, $schema, false, $doubles, $isPlain, $scales));
+        self::assertFalse($isPlain);
     }
 
     /** The digits after the point that MySQL gives to each column of a result: -1 and -2 are a DOUBLE, and null is not a number or not known. */

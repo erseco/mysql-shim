@@ -52,7 +52,10 @@ final class Schema
     public array $searches = [];
     /** Whether has() could read them for the last statement. */
     public bool $isKnown = true;
-    /** @var array<string, string> What the engine knows of the statements that it does not have to rewrite: see Rewriter::shape(). */
+    /**
+     * @var array<string, array{string, list<bool>, list<int|string|null>}> What the engine knows of the statements that it
+     *                                                                       does not have to rewrite, by their Rewriter::shape(): where each goes, and the doubles and the scales of what it reads.
+     */
     public array $plain = [];
     /** Whether translated cursors already know the collations used in this schema. */
     public bool $collationsKnown = false;
@@ -120,21 +123,6 @@ final class Schema
         };
     }
 
-    /**
-     * The digits after the point of a DECIMAL column, as a result names it and its table. Null for any other column.
-     * It asks about a table only when some table has a DECIMAL with that name.
-     */
-    public function decimals(string $table, string $column): ?int
-    {
-        $column = strtolower($column);
-        if ($table === '' || !$this->has('decimal', [$column])) {
-            return null;
-        }
-        $definition = $this->described($table)[$column] ?? ['type' => ''];
-
-        return $definition['type'] === 'decimal' ? $definition['scale'] : null;
-    }
-
     /** @return array<string, array{type: string, scale: int|null, extra: string}> */
     private function described(string $table): array
     {
@@ -170,8 +158,8 @@ final class Schema
      * It is all the tables, and not the ones of the statement: a view, or a table that others made, is often a copy of one.
      * refresh() comes first, once for each statement.
      *
-     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'decimal'|'list' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE;
-     *                                                                                  a DECIMAL; an ENUM or a SET.
+     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'decimal'|'list'|'priced' $kind A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE;
+     *                                                                                           a DECIMAL; an ENUM or a SET. And "priced" is for the names of the tables that have a DECIMAL.
      * @param list<string>                                                      $names In lower case.
      */
     public function has(string $kind, array $names): bool
@@ -196,16 +184,16 @@ final class Schema
      */
     private function named(): array
     {
-        $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'decimal' => [], 'list' => []];
+        $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'decimal' => [], 'list' => [], 'priced' => []];
         foreach ([self::SAVED, ...($this->isTemporary(substr(self::SAVED_TEMPORARY, 5) . 'columns') ? [self::SAVED_TEMPORARY] : [])] as $from) {
-            foreach ($this->pdo->query("SELECT column_name, data_type, collation_name FROM {$from}columns")->fetchAll(\PDO::FETCH_NUM) as [$name, $type, $collation]) {
+            foreach ($this->pdo->query("SELECT column_name, data_type, collation_name, table_name FROM {$from}columns")->fetchAll(\PDO::FETCH_NUM) as [$name, $type, $collation, $table]) {
                 $name = strtolower($name);
                 $found[self::KINDS[$type] ?? 'text'][$name] = true;
                 if ($type === 'double' || $type === 'float') {
                     $found['double'][$name] = true;
                 }
                 if ($type === 'decimal') {
-                    $found['decimal'][$name] = true;
+                    $found['decimal'][$name] = $found['priced'][strtolower($table)] = true;
                 }
                 if ($type === 'enum' || $type === 'set') {
                     $found['list'][$name] = true;

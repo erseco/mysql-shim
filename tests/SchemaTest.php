@@ -189,33 +189,22 @@ final class SchemaTest extends TestCase
         }
     }
 
-    public function testTheDigitsOfADecimalByTheNameThatAResultGivesIt(): void
+    public function testTheColumnsThatAreADecimalAndTheTablesThatHaveOne(): void
     {
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
-        $engine->query('CREATE TABLE t (id INT, Price DECIMAL(10,2), rate DECIMAL(15,6), whole DECIMAL(9,0), d DOUBLE(8,2), n INT)');
+        $engine->query('CREATE TABLE Sold (id INT, Price DECIMAL(10,2), whole DECIMAL(9,0), d DOUBLE(8,2), n INT)');
         $engine->query('CREATE TABLE u (id INT, price INT, other VARCHAR(9))');
         $engine->query('CREATE TEMPORARY TABLE v (rate DECIMAL(8,3))');
         $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
 
-        self::assertSame(2, $schema->decimals('t', 'price'));
-        self::assertSame(2, $schema->decimals('t', 'PRICE'));
-        self::assertSame(6, $schema->decimals('t', 'rate'));
-        self::assertSame(0, $schema->decimals('t', 'whole'));
-        self::assertSame(3, $schema->decimals('v', 'rate'));
-        // Not a DECIMAL there, though it is one in another table.
-        self::assertNull($schema->decimals('u', 'price'));
-        self::assertNull($schema->decimals('t', 'd'));
-        self::assertNull($schema->decimals('t', 'n'));
-        self::assertNull($schema->decimals('t', 'nope'));
-        self::assertNull($schema->decimals('nope', 'price'));
-        // What is computed has no table.
-        self::assertNull($schema->decimals('', 'price'));
+        self::assertTrue($schema->has('decimal', ['price']));
+        self::assertTrue($schema->has('decimal', ['rate']));
+        self::assertTrue($schema->has('priced', ['u', 'sold']));
+        self::assertTrue($schema->has('priced', ['v']));
+        // The name of a column of it is not the name of a table, and a table with that column as a number has none.
+        self::assertFalse($schema->has('priced', ['u', 'price', 'whole', 'id', 'nope']));
         self::assertTrue($schema->has('decimal', ['id', 'whole']));
         self::assertFalse($schema->has('decimal', ['id', 'd', 'n', 'other']));
-
-        // A database that the translator has not written to: nothing is known, and nothing fails.
-        $schema = new Schema(mysql_shim_test_pdo(), static fn (string $table): array => []);
-        self::assertNull($schema->decimals('t', 'price'));
     }
 
     public function testTheColumnsOfATemporaryTable(): void

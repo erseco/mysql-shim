@@ -8,7 +8,6 @@ use MysqlSqliteBridge\Cursor;
 use MysqlSqliteBridge\Engine;
 use MysqlSqliteBridge\QueryException;
 use MysqlSqliteBridge\Result;
-use MysqlSqliteBridge\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -39,14 +38,13 @@ final class CursorTest extends TestCase
 
     public function testADecimalIsWrittenWithItsScaleWhenARowIsFetched(): void
     {
-        $rows = [[1.5, 2, null, 'x', 1.239, 1.239, 0.1], [0.125, -3, 4.5, 2.5, 7.0, 7.0, 0.2]];
-        $decimals = [0 => [2, true], 1 => [1, false], 2 => [3, true], 3 => [2, true], 4 => [2, true], 5 => [2, false]];
-        $cursor = new Cursor(new CursorStatement($rows), ['a', 'b', 'c', 'd', 'e', 'f', 'g'], [], $decimals);
-        self::assertSame(['1.50', '2.0', null, 'x', '1.24', 1.239, 0.1], $cursor->fetch());
-        self::assertSame(['0.13', '-3.0', '4.500', '2.50', '7.00', '7.00', 0.2], $cursor->fetch());
+        $rows = [[1.5, 2, null, 'x', 1.239, 0.1], [0.125, -3, 4.5, 2.5, 7.0, 0.2]];
+        $cursor = new Cursor(new CursorStatement($rows), ['a', 'b', 'c', 'd', 'e', 'f'], [], [0 => 2, 1 => 1, 2 => 3, 3 => 2, 4 => 2]);
+        self::assertSame(['1.50', '2.0', null, 'x', '1.24', 0.1], $cursor->fetch());
+        self::assertSame(['0.13', '-3.0', '4.500', '2.50', '7.00', 0.2], $cursor->fetch());
         self::assertFalse($cursor->fetch());
 
-        $cursor = new Cursor(new CursorStatement($rows), ['a', 'b', 'c', 'd', 'e', 'f', 'g'], []);
+        $cursor = new Cursor(new CursorStatement($rows), ['a', 'b', 'c', 'd', 'e', 'f'], []);
         self::assertSame($rows, iterator_to_array($cursor));
     }
 
@@ -78,23 +76,20 @@ final class CursorTest extends TestCase
         self::assertSame([$row], iterator_to_array(Result::read($pdo->query($sql), [], [], true, $scales)));
     }
 
-    public function testTheColumnsOfAStarHaveTheScaleOfTheirTable(): void
+    /** A scale is never taken by the name of a column: it may be the name of another one. */
+    public function testTheColumnsOfAStarThatIsNotKnownAreLeftAsTheyAre(): void
     {
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
         $engine->query('CREATE TABLE t (id INT, price DECIMAL(10,2), rate DECIMAL(15,6), n INT)');
         $engine->query('INSERT INTO t VALUES (1, 1.5, 2, 3)');
         $pdo = $engine->pdo();
-        $schema = new Schema($pdo, static fn (string $table): array => []);
         $sql = 'SELECT 0.5 AS price, t.*, rate AS price, 0.25 AS rate FROM t';
 
-        // The ones of the star by their names, and the others by their places: a name may be the one of another column.
-        self::assertSame([['0.500', 1, '1.50', '2.000000', 3, 2.0, '0.2500']], Result::read($pdo->query($sql), [], [], false, [3, '*', null, 4], $schema)->rows);
-        self::assertSame([['0.500', 1, '1.50', '2.000000', 3, 2.0, '0.2500']], iterator_to_array(Result::read($pdo->query($sql), [], [], true, [3, '*', null, 4], $schema)));
-        // Without them, only the columns of a table, and never with fewer digits than they have.
-        self::assertSame([[0.5, 1, '1.50', '2.000000', 3, '2.00', 0.25]], Result::read($pdo->query($sql), [], [], false, [], $schema)->rows);
-        $pdo->exec('UPDATE t SET price = 1.239');
-        self::assertSame([[0.5, 1, 1.239, '2.000000', 3, '2.00', 0.25]], Result::read($pdo->query($sql), [], [], false, [], $schema)->rows);
-        self::assertSame([[0.5, 1, 1.239, 2.0, 3, 2.0, 0.25]], Result::read($pdo->query($sql))->rows);
+        // Only the values around the star, by their places.
+        self::assertSame([['0.500', 1, 1.5, 2.0, 3, 2.0, '0.2500']], Result::read($pdo->query($sql), [], [], false, [3, '*', null, 4])->rows);
+        self::assertSame([['0.500', 1, 1.5, 2.0, 3, 2.0, '0.2500']], iterator_to_array(Result::read($pdo->query($sql), [], [], true, [3, '*', null, 4])));
+        // And none without the scales: the statement was not read.
+        self::assertSame([[0.5, 1, 1.5, 2.0, 3, 2.0, 0.25]], Result::read($pdo->query($sql))->rows);
     }
 
     public function testStatementErrorAfterFetchIsNotReportedAsEndOfRows(): void

@@ -39,23 +39,20 @@ final class Numbers
     }
 
     /**
-     * A number as a DECIMAL with that many digits after the point shows it: 0.1 with two of them is 0.10.
+     * A number as a DECIMAL with that many digits after the point shows it: 0.1 with two of them is 0.10. More digits
+     * than those are rounded away, half away from zero like MySQL.
      *
-     * @param bool $isRounded Whether more digits than those are rounded away, half away from zero like MySQL.
-     *
-     * @return string|null Null when it would not be exact: the number has more digits than it may lose, or more than
-     *                     the fifteen that a REAL of SQLite holds, so the last ones would be made up.
+     * @return string|null Null when it would not be exact: it would show more than the fifteen digits that a REAL of
+     *                     SQLite holds, and the number is not one that is written with fifteen or fewer, like 42 or 0.1,
+     *                     so the last ones would be made up.
      */
-    public static function decimal(int|float $number, int $scale, bool $isRounded = true): ?string
+    public static function decimal(int|float $number, int $scale): ?string
     {
         if (preg_match('~^(-?)(\d+)\.?(\d*)$~D', is_int($number) ? (string) $number : self::text($number, false), $match) !== 1) {
             return null;
         }
         [, $sign, $whole, $decimals] = $match;
         if (strlen($decimals) > $scale) {
-            if (!$isRounded) {
-                return null;
-            }
             $digits = $whole . substr($decimals, 0, $scale);
             if ($decimals[$scale] >= '5') {
                 // One more in the last place. Not as an integer, which has 32 bits in PHP-WASM.
@@ -66,7 +63,8 @@ final class Numbers
             }
             [$whole, $decimals] = [substr($digits, 0, strlen($digits) - $scale), substr($digits, strlen($digits) - $scale)];
         }
-        if (strlen(ltrim($whole, '0')) + $scale > 15) {
+        // The shortest text that reads back as the same number tells how it was written.
+        if (strlen(ltrim($whole, '0')) + $scale > 15 && strlen(trim(strtr(self::text($number), ['-' => '', '.' => '']), '0')) > 15) {
             return null;
         }
         $digits = rtrim($whole . '.' . str_pad($decimals, $scale, '0'), '.');
