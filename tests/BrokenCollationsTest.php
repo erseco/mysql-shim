@@ -67,9 +67,9 @@ final class BrokenCollationsTest extends TestCase
     }
 
     /** An engine with the table, whose connection has a comparator that cannot read its table for the column. */
-    private function broken(bool $passthrough): Engine
+    private function broken(bool $passthrough, bool $mysql = true): Engine
     {
-        $engine = $this->open($passthrough);
+        $engine = $this->open($passthrough, $mysql);
         $engine->query(self::TABLE);
         $engine->query(self::ROWS);
         $pdo = $engine->pdo();
@@ -219,6 +219,27 @@ final class BrokenCollationsTest extends TestCase
         self::assertSame(2019, self::refused($engine, "UPDATE t SET n = 99 WHERE u = 'd'")->errno);
         self::assertFalse($engine->inTransaction());
         self::assertSame($before, self::rows($engine));
+    }
+
+    /** An index that is built by the bytes would be a wrong one for every other connection. */
+    #[DataProvider('paths')]
+    public function testMigratingWithAComparatorThatFailsChangesNothing(bool $passthrough): void
+    {
+        $engine = $this->broken($passthrough, false);
+        $before = $engine->pdo()->query('SELECT type, name, sql FROM sqlite_master ORDER BY type, name')->fetchAll(\PDO::FETCH_NUM);
+
+        try {
+            $engine->migrateCollations();
+            self::fail('It migrated.');
+        } catch (QueryException $e) {
+            self::assertSame([self::REFUSED . 'Syntax error', 2019, 'HY000'], [$e->getMessage(), $e->errno, $e->sqlState]);
+        }
+        self::assertSame($before, $engine->pdo()->query('SELECT type, name, sql FROM sqlite_master ORDER BY type, name')->fetchAll(\PDO::FETCH_NUM));
+        self::assertFalse($engine->inTransaction());
+
+        // Another connection can.
+        self::assertSame(['t'], $this->open($passthrough, false)->migrateCollations());
+        self::assertSame([[2], [3]], $this->open($passthrough)->query("SELECT id FROM t WHERE u = 'd' ORDER BY id")->rows);
     }
 
     /** A cursor reads its rows after the statement has returned. */

@@ -389,6 +389,104 @@ final class MysqlCollationsTest extends TestCase
         self::assertSame(['name' => 'mysql_unicode_ci'], Collations::columns($engine->pdo(), 'people'));
     }
 
+    /** @return list<list<mixed>> Every table, index and trigger of the file, as SQLite keeps it. */
+    private static function schema(\PDO $pdo): array
+    {
+        return $pdo->query('SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name')->fetchAll(\PDO::FETCH_NUM);
+    }
+
+    /** @return iterable<string, array{bool, string, list<string>, string, string}> */
+    public static function whatMySqlDidNotMake(): iterable
+    {
+        $name = '"name" TEXT COLLATE NOCASE';
+        $trigger = 'CREATE TRIGGER counted AFTER INSERT ON pets BEGIN DELETE FROM pets WHERE id > 99; END';
+        foreach (self::paths() as $path => [$passthrough]) {
+            foreach ([
+                // Each one: the definition, what else is made, what would be lost, and what takes it away.
+                'a trigger' => [$name, [$trigger], 'trigger counted', 'DROP TRIGGER counted'],
+                'an index' => [$name, ['CREATE INDEX raw_ix ON pets (name COLLATE NOCASE, id)'], 'index raw_ix', 'DROP INDEX raw_ix'],
+                'both' => [$name, [$trigger, 'CREATE UNIQUE INDEX raw_ix ON PETS (id) WHERE id > 1'], 'index raw_ix, trigger counted', 'DROP TRIGGER counted; DROP INDEX raw_ix'],
+                'a check' => [$name . " NOT NULL CHECK (name <> '')", [], 'CHECK', ''],
+                'two checks and a foreign key' => [$name . ' REFERENCES "a_first" ("name") CHECK (name <> \'CHECK\'), check (id > 0)', [], 'REFERENCES, CHECK', ''],
+            ] as $what => [$column, $more, $lost, $undo]) {
+                yield $what . ', ' . $path => [$passthrough, $column, $more, $lost, $undo];
+            }
+        }
+    }
+
+    /**
+     * The translator writes a table again from what it knows of it. What was made through the PDO, or by another
+     * program, would go without a word: a table that has it stays as it was, and the call says what it is.
+     *
+     * @param list<string> $more
+     */
+    #[DataProvider('whatMySqlDidNotMake')]
+    public function testMigratingStopsAtATableThatWouldLoseSomething(bool $passthrough, string $column, array $more, string $lost, string $undo): void
+    {
+        $outside = new \PDO('sqlite:' . $this->file);
+        $outside->exec('CREATE TABLE "a_first" (' . "\n" . '"id" INTEGER PRIMARY KEY,' . "\n" . '"check" INT, -- it has no CHECK' . "\n" . '"name" TEXT COLLATE NOCASE UNIQUE' . "\n)");
+        $outside->exec('CREATE TABLE "pets" (' . "\n" . '"id" INTEGER PRIMARY KEY,' . "\n" . $column . "\n)");
+        $outside->exec("INSERT INTO a_first VALUES (1, 0, 'José'); INSERT INTO pets VALUES (5, 'José'), (9, 'x')");
+        unset($outside);
+        $engine = $this->open($passthrough, false);
+        // Now the translator knows the two tables.
+        self::assertSame([['a_first'], ['pets']], self::rows($engine, 'SHOW TABLES'));
+        array_map($engine->pdo()->exec(...), $more);
+        $pets = static fn (): array => array_values(array_filter(self::schema($engine->pdo()), static fn (array $object): bool => strcasecmp($object[2], 'pets') === 0));
+        $before = $pets();
+
+        try {
+            $engine->migrateCollations();
+            self::fail('Something was lost.');
+        } catch (QueryException $e) {
+            self::assertSame(
+                ["Table 'pets' is as it was, with its collations: it has something that no statement of MySQL made here, and would lose it: " . $lost, 1105, 'HY000'],
+                [$e->getMessage(), $e->errno, $e->sqlState],
+            );
+        }
+        self::assertSame($before, $pets());
+        self::assertSame([[5, 'José'], [9, 'x']], self::rows($engine, 'SELECT * FROM pets'));
+        self::assertFalse($engine->inTransaction());
+        self::assertSame('1', (string) $engine->pdo()->query('PRAGMA foreign_keys')->fetchColumn());
+        // The table before it was written again: the unique key inside its definition has a name now, and is not lost.
+        self::assertSame(['name' => 'mysql_0900_ai_ci'], Collations::columns($engine->pdo(), 'a_first'));
+        self::assertSame(1062, self::refused($engine, "INSERT INTO a_first VALUES (2, 0, 'JOSE')")->errno);
+
+        if ($undo !== '') {
+            $engine->pdo()->exec($undo);
+            self::assertSame(['pets'], $engine->migrateCollations());
+            self::assertSame([[5]], self::rows($engine, "SELECT id FROM pets WHERE name = 'jose'"));
+        }
+    }
+
+    /** What the engine made is written again, whatever it is called, and so is what the application had turned off. */
+    #[DataProvider('paths')]
+    public function testMigratingLosesNothingThatAStatementOfMySqlMade(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, false);
+        $engine->query('CREATE TABLE `2024` (`references` VARCHAR(9) COLLATE utf8mb4_unicode_ci PRIMARY KEY, n INT, KEY `check` (n))');
+        $engine->query("CREATE TABLE pets (id INT AUTO_INCREMENT PRIMARY KEY, `check` VARCHAR(9) COLLATE utf8mb4_unicode_ci DEFAULT 'CHECK (1)', other VARCHAR(9) COLLATE utf8mb4_bin,"
+            . " KEY one (other(3)), UNIQUE KEY two (`check`, other), CONSTRAINT positive CHECK (id > 0), CONSTRAINT not_x CHECK (`check` COLLATE utf8mb4_czech_ci <> 'x'),"
+            . ' CONSTRAINT owned FOREIGN KEY (`check`) REFERENCES `2024` (`references`) ON DELETE CASCADE)');
+        $engine->query("INSERT INTO `2024` VALUES ('José', 1)");
+        $engine->query("INSERT INTO pets (`check`, other) VALUES ('José', 'a')");
+        // Only the names of the collations change, and what is around the name of a table that was given one.
+        $objects = static fn (Engine $engine): array => preg_replace(['~COLLATE (?:mysql_unicode_ci|NOCASE|RTRIM|BINARY)\b~', '~^CREATE TABLE .(\w+).~'], ['COLLATE', '$1'], array_column(self::schema($engine->pdo()), 3));
+        $before = $objects($engine);
+        unset($engine);
+
+        // A connection that has not met the collation that the check names.
+        $engine = $this->open($passthrough, false);
+        $engine->query('SET foreign_key_checks = 0');
+        foreach ([true, false] as $mysql) {
+            self::assertSame(['2024', 'pets'], $engine->migrateCollations($mysql));
+            self::assertSame(['check' => $mysql ? 'mysql_unicode_ci' : 'NOCASE', 'other' => $mysql ? 'RTRIM' : 'BINARY'], Collations::columns($engine->pdo(), 'pets'));
+            self::assertSame($before, $objects($engine));
+            self::assertSame('0', (string) $engine->pdo()->query('PRAGMA foreign_keys')->fetchColumn());
+        }
+        self::assertSame([[1, 'José', 'a']], self::rows($engine, 'SELECT * FROM pets'));
+    }
+
     /** @return iterable<string, array{bool, \Closure(Engine): mixed, \Closure(Engine): mixed}> */
     public static function transactions(): iterable
     {

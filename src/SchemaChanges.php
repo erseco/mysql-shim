@@ -347,6 +347,65 @@ final class SchemaChanges
     }
 
     /**
+     * Writes a table again with the collations of MySQL, or with the ones of the release, in a transaction of its own:
+     * see Engine::migrateCollations().
+     *
+     * The translator writes it from what it knows of it. What was made through the PDO or by another program would go
+     * without a word, so what the table had is looked for before the transaction ends.
+     *
+     * @throws QueryException When something would be lost, or the table cannot be written. It is as it was then.
+     */
+    public function writeAgain(\WP_MySQL_On_SQLite $translator, string $table, bool $mysql): void
+    {
+        $asItWas = "Table '" . $table . "' is as it was, with its collations: ";
+        $foreignKeys = (int) $this->foreignKeysAreOn();
+        $this->pdo->exec('PRAGMA foreign_keys = OFF');
+        try {
+            $translator->query('START TRANSACTION');
+            try {
+                $had = $this->parts($table);
+                foreach (Collations::writing($mysql, static fn (): array => $translator->query('OPTIMIZE TABLE ' . self::quote($table))->fetchAll(\PDO::FETCH_NUM)) as [, , $type, $text]) {
+                    if ($type === 'Error') {
+                        throw new QueryException($asItWas . $text);
+                    }
+                }
+                $lost = array_keys(array_diff_assoc($had, $this->parts($table)));
+                if ($lost !== []) {
+                    throw new QueryException($asItWas . 'it has something that no statement of MySQL made here, and would lose it: ' . implode(', ', $lost));
+                }
+                // An index that is built by the bytes would be a wrong one for every other connection.
+                $failure = Collations::failure($this->pdo);
+                if ($failure !== null) {
+                    throw $failure;
+                }
+            } catch (\Throwable $e) {
+                $translator->query('ROLLBACK');
+                throw $e;
+            }
+            $translator->query('COMMIT');
+        } finally {
+            $this->pdo->exec('PRAGMA foreign_keys = ' . $foreignKeys);
+        }
+    }
+
+    /**
+     * How many a table has of each thing that only is there afterwards if the translator knows of it: its indexes and
+     * its triggers, by name, and its checks and foreign keys. An index with no definition is a key inside the one of
+     * the table, which the translator writes as an index with a name.
+     *
+     * @return array<string, int>
+     */
+    private function parts(string $table): array
+    {
+        $name = $this->pdo->quote($table) . ' COLLATE NOCASE';
+        $objects = $this->pdo->query("SELECT type || ' ' || name FROM sqlite_master WHERE type IN ('index', 'trigger') AND sql IS NOT NULL AND tbl_name = " . $name . ' ORDER BY 1')->fetchAll(\PDO::FETCH_COLUMN);
+        $definition = (string) $this->pdo->query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = " . $name)->fetchColumn();
+        preg_match_all('~`[^`]*`(*SKIP)(*F)|\b(?:CHECK|REFERENCES)\b~i', SqlScanner::scan($definition)->skeleton, $constraints);
+
+        return array_count_values([...$objects, ...array_map(strtoupper(...), $constraints[0])]);
+    }
+
+    /**
      * All of them or none, like MySQL: the names are checked before the first one changes.
      *
      * @param list<array{0: string, 1: string, 2: string}> $pairs The names, at 1 and 2.

@@ -399,7 +399,8 @@ final class Engine
      *
      * The collations of MySQL take for one text what NOCASE and BINARY take for two, such as "José" and "jose", or
      * "a" and "a ". So the rows that a unique or primary key would refuse are looked for first, without the index.
-     * Each table is then written again in a transaction of its own, and one that fails stays as it was.
+     * Each table is then written again in a transaction of its own, and one that fails, or would lose something that
+     * was not made with a statement of MySQL, stays as it was.
      *
      * @return list<string> The tables that changed.
      *
@@ -420,6 +421,8 @@ final class Engine
             return $this->migrateTables($this->translator(), $mysql);
         } catch (\PDOException $e) {
             throw QueryException::from($e);
+        } finally {
+            $this->refuseAfterABrokenCollation();
         }
     }
 
@@ -442,18 +445,21 @@ final class Engine
         foreach ($mysql ? $rows($unique) : [] as [$table, $key, $column]) {
             $keys[$table][$key][] = $column;
         }
-        foreach ($tables as $table => $changed) {
+        // PHP makes a number of a table that is called 2024.
+        $names = array_map(strval(...), array_keys($tables));
+        foreach ($names as $table) {
+            $changed = $tables[$table];
             foreach ($keys[$table] ?? [] as $key => $columns) {
-                $names = array_map(self::name(...), $columns);
-                $compared = array_map(static fn (string $name, string $column): string => $name . ($changed[$column] ?? ''), $names, $columns);
+                $quoted = array_map(self::name(...), $columns);
+                $compared = array_map(static fn (string $name, string $column): string => $name . ($changed[$column] ?? ''), $quoted, $columns);
                 // A key with a NULL refuses no row.
-                $pair = $compared === $names ? false : $this->pdo->query(
-                    'SELECT MIN(rowid), MAX(rowid) FROM ' . self::name($table) . ' WHERE ' . implode(' IS NOT NULL AND ', $names) . ' IS NOT NULL'
+                $pair = $compared === $quoted ? false : $this->pdo->query(
+                    'SELECT MIN(rowid), MAX(rowid) FROM ' . self::name($table) . ' WHERE ' . implode(' IS NOT NULL AND ', $quoted) . ' IS NOT NULL'
                     . ' GROUP BY ' . implode(', ', $compared) . ' HAVING COUNT(*) > 1 LIMIT 1',
                 )->fetch(\PDO::FETCH_NUM);
                 if ($pair !== false) {
                     [$one, $other] = array_map(fn (int $row): string => "'" . implode('-', $this->pdo->query(
-                        'SELECT ' . implode(', ', $names) . ' FROM ' . self::name($table) . ' WHERE rowid = ' . $row,
+                        'SELECT ' . implode(', ', $quoted) . ' FROM ' . self::name($table) . ' WHERE rowid = ' . $row,
                     )->fetch(\PDO::FETCH_NUM)) . "'", $pair);
 
                     throw new QueryException('Duplicate entry ' . $one . " for key '" . $table . '.' . $key . "': with the collations of MySQL it is the same text as "
@@ -461,15 +467,13 @@ final class Engine
                 }
             }
         }
-        foreach (array_keys($tables) as $table) {
-            foreach (Collations::writing($mysql, fn (): Result => $this->query('OPTIMIZE TABLE ' . self::name($table)))->rows as [, , $type, $text]) {
-                if ($type === 'Error') {
-                    throw new QueryException("Table '" . $table . "' is as it was, with its collations: " . $text);
-                }
-            }
+        // The definition of a table may name a collation that SQLite has not asked for yet.
+        Collations::learnAll($this->pdo, $this->collations);
+        foreach ($names as $table) {
+            $this->changes->writeAgain($translator, $table, $mysql);
         }
 
-        return array_keys($tables);
+        return $names;
     }
 
     private static function name(string $name): string

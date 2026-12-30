@@ -95,9 +95,15 @@ way back for a file that such a program has to open.
   text as 'jose'. Change one of the two rows and migrate again. No table has changed.` Which row stays is for the
   application to decide. Going back needs no such search: the collations of the release never take for one text
   what the ones of MySQL take for two.
-- Then each table is written again in a transaction of its own, with its rows, its indexes and its next
-  `AUTO_INCREMENT` id. A table that cannot be written again stays as it was and the call throws; the tables
-  before it stay migrated, and calling again goes on with the rest.
+- Then each table is written again in a transaction of its own, with its rows, its next `AUTO_INCREMENT` id, and
+  the keys, checks and foreign keys that statements of MySQL gave it. A table that cannot be written again stays
+  as it was and the call throws; the tables before it stay migrated, and calling again goes on with the rest.
+- A table that would lose something stays as it was too, and the error names what it is: a trigger or an index
+  that was made through `$engine->pdo()`, or the `CHECK` or the foreign key of a table that another program made.
+  So does a table that a view reads. Drop it, migrate, and make it again. The rest of a definition that another
+  program wrote is not looked at: a `DEFAULT` that is an expression becomes a text.
+- It looks at the tables that the engine created. It may not know one that was made in another way: that table
+  stays as it is, and is not in the list that the call returns.
 - It does not run inside a transaction, whoever opened it: the engine, with `START TRANSACTION` or with
   `autocommit` off, or the application through `$engine->pdo()`. It then throws a `QueryException` with number
   1192, no table has changed, and the transaction is still open.
