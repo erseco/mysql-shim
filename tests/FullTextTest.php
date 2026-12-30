@@ -937,6 +937,53 @@ final class FullTextTest extends TestCase
         }
     }
 
+    public function testAMistakeThatIsFoundWhileTheRowsAreReadKeepsItsNumber(): void
+    {
+        $groups = str_repeat('(a)', 33);
+        foreach ([true, false] as $passthrough) {
+            $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR, 'passthrough' => $passthrough]);
+            $engine->query('CREATE TABLE notes (id INT PRIMARY KEY, body TEXT, word VARCHAR(50), n DOUBLE, FULLTEXT KEY ft (body))');
+            $engine->query("INSERT INTO notes VALUES (1, 'apple pie', 'apple', 0), (2, 'pear tart', 'pear', 0), (3, 'plum', 'plum', 0)");
+            $engine->query("SET @q = '" . $groups . "'");
+            foreach ([
+                // Words that change from row to row: in a statement that gives its rows one by one, and in the ones that
+                // count, sort or write, which the translator runs to the end before it gives anything.
+                'MATCH (body) AGAINST (word)' => [1210, 'HY000', 'Incorrect arguments to AGAINST'],
+                // Words that are only known when the rows are read: a variable, and what a function gives.
+                'MATCH (body) AGAINST (@q IN BOOLEAN MODE)' => [209, 'HY000', 'Too many nested sub-expressions in a full-text search'],
+                "MATCH (body) AGAINST (CONCAT('" . $groups . "', '') IN BOOLEAN MODE)" => [209, 'HY000', 'Too many nested sub-expressions in a full-text search'],
+                "MATCH (body) AGAINST (CONCAT('\"apple pie\"', ' @3') IN BOOLEAN MODE)" => [1235, '42000', "This version of MySQL on SQLite doesn't yet support 'a distance after a phrase of MATCH'"],
+                "MATCH (body) AGAINST (CONCAT('+', '') IN BOOLEAN MODE)" => [1064, '42000', 'syntax error, unexpected $end'],
+            ] as $search => $error) {
+                foreach ([
+                    'SELECT id FROM notes WHERE %s',
+                    'SELECT COUNT(*) FROM notes WHERE %s',
+                    'SELECT id FROM notes WHERE %s ORDER BY word DESC',
+                    'SELECT id, %s AS s FROM notes ORDER BY s DESC',
+                    'UPDATE notes SET n = 1 WHERE %s',
+                    'UPDATE notes SET n = %s',
+                    'DELETE FROM notes WHERE %s',
+                    'INSERT INTO notes SELECT id + 10, body, word, n FROM notes WHERE %s',
+                ] as $statement) {
+                    self::assertSame($error, self::answer($engine, sprintf($statement, $search)), sprintf($statement, $search));
+                }
+                // And in a cursor, at the row where it is found.
+                try {
+                    iterator_to_array($engine->cursor('SELECT id FROM notes WHERE ' . $search));
+                    self::fail('The cursor gave all its rows.');
+                } catch (QueryException $mistake) {
+                    self::assertSame($error, [$mistake->errno, $mistake->sqlState, $mistake->getMessage()]);
+                }
+            }
+            // The index that is missing is told when the statement is read, in any of them.
+            $missing = [1191, 'HY000', "Can't find FULLTEXT index matching the column list"];
+            self::assertSame($missing, self::answer($engine, 'SELECT COUNT(*) FROM notes WHERE MATCH (word) AGAINST (@q)'));
+            self::assertSame($missing, self::answer($engine, "UPDATE notes SET n = 1 WHERE MATCH (word) AGAINST ('apple')"));
+            // No statement wrote a row.
+            self::assertSame([[1, 0.0], [2, 0.0], [3, 0.0]], $engine->query('SELECT id, n FROM notes ORDER BY id')->rows);
+        }
+    }
+
     public function testWhatASearchCannotDoIsRefused(): void
     {
         foreach ([true, false] as $passthrough) {
