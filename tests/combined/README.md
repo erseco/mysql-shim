@@ -13,6 +13,7 @@ may not see. It downloads the applications and about 200 plugins, and takes hour
 | `moodle/`, `omeka/`, `facturascripts/` | For each application: how an arm is built and served, its core flows, its plugins with the version, the source and the SHA-256 of each archive, one round of timing |
 | `rounds.mjs` | Paired rounds of two arms, in the order AB, BA, BA, AB |
 | `sql-round.mjs` | One run of `../workload/bench.php` in the form that `rounds.mjs` takes, in PHP or in PHP-WASM |
+| `memory.mjs` | The memory of 300 requests and 20 large exports, one after another in the same PHP-WASM instance |
 | `report.mjs`, `report.test.mjs` | The statistics of the rounds, and their test, which needs nothing installed |
 | `results/` | What the last run gave, as counts, verdicts and times. No page, statement or file of a plugin is here |
 
