@@ -15,6 +15,10 @@ return [
         'title' => '`=`, `<>`, `IN`, `GROUP BY`, `DISTINCT`, `UNION` and unique keys take two texts for the same one only when they differ in the case of ASCII letters',
         'documented' => '`LIKE` and `ORDER BY` ignore the case and the accents',
     ],
+    'letter-order' => [
+        'title' => '`<`, `>`, `BETWEEN`, `MIN()` and `MAX()` put a letter with an accent, or one such as `ø`, after `z`',
+        'documented' => 'With the option `mysql_collations`',
+    ],
     'trailing-spaces' => [
         'title' => 'Spaces at the end of a text count in a comparison and in a unique key',
         'documented' => 'Trailing spaces count',

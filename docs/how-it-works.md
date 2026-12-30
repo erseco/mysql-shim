@@ -60,7 +60,7 @@ has in MySQL:
 | One that ends in `_bin` and ignores the spaces at the end, such as `utf8mb4_bin` | `COLLATE RTRIM`, which is SQLite's own |
 | Any other one, such as `utf8mb4_0900_bin`, `utf8mb3_unicode_ci` or `latin1_swedish_ci` | What it is without the option: `BINARY` when it ends in `_bin`, `NOCASE` when it does not |
 
-`=`, `<>`, `IN`, joins, `GROUP BY`, `DISTINCT`, `UNION` and the unique and primary keys of such a column follow
+`=`, `<>`, `IN`, joins, `GROUP BY`, `DISTINCT` and the unique and primary keys of such a column follow
 that collation, with no change in the statement: `name = 'jose'` finds `José` and `jose `, and the unique key
 refuses them with error 1062. A collation that a statement names, as in `name COLLATE utf8mb4_bin = 'x'`, is
 compared as MySQL does on a connection with the option. `SHOW CREATE TABLE` and `information_schema` give the
