@@ -33,3 +33,5 @@ for (const name of ['index.html','social.jpg','app.js']) cpSync(name,'dist/'+nam
 cpSync('../docs/performance.svg','dist/performance.svg');
 cpSync('../LICENSE','dist/LICENSE');
 cpSync('../THIRD-PARTY-NOTICES.txt','dist/THIRD-PARTY-NOTICES.txt');
+// The notices refer to these two files of the translator.
+for (const name of ['LICENSE','README.txt']) cpSync('../translator/'+name,'dist/translator/'+name);

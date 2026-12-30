@@ -128,13 +128,14 @@ no WebAssembly module of its own.
 
 ## Who uses it
 
-| Project | How |
-|---|---|
-| [Moodle Playground](https://github.com/ateeducacion/moodle-playground) | Moodle's own MySQL driver on `Mysqli\Connection`, in the browser |
-| [Omeka S Playground](https://github.com/ateeducacion/omeka-s-playground) | The Doctrine driver, in the browser |
-| [FacturaScripts Playground](https://github.com/erseco/facturascripts-playground) | The global `mysqli` class, in the browser |
-| [Alpine Omeka S](https://github.com/erseco/alpine-omeka-s) | The Doctrine driver, for a container without a database service |
-| [Alpine FacturaScripts](https://github.com/erseco/alpine-facturascripts) | The global `mysqli` class, for a container without a database service |
+| Project | How | When |
+|---|---|---|
+| [Moodle Playground](https://github.com/ateeducacion/moodle-playground) | Moodle's own MySQL driver on `Mysqli\Connection`, in the browser | With `?db=mysql`, experimental |
+| [Omeka S Playground](https://github.com/ateeducacion/omeka-s-playground) | The Doctrine driver, in the browser | Always |
+| [FacturaScripts Playground](https://github.com/erseco/facturascripts-playground) | The global `mysqli` class, in the browser | Always |
+| [Alpine Moodle](https://github.com/erseco/alpine-moodle) | Moodle's own MySQL driver, for a container without a database service | With `DB_TYPE=sqlite`, for development, demos and CI |
+| [Alpine Omeka S](https://github.com/erseco/alpine-omeka-s) | The Doctrine driver, for a container without a database service | With `DB_DRIVER=pdo_sqlite`, for development, demos and CI |
+| [Alpine FacturaScripts](https://github.com/erseco/alpine-facturascripts) | The global `mysqli` class, for a container without a database service | With `DB_TYPE=sqlite`, for development, demos and CI |
 
 ## How it works
 

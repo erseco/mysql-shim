@@ -64,7 +64,8 @@ img { width:100% }
 </div>
 <div class="bar"><button id="run">Run query</button><small>Ctrl / ⌘ + Enter</small><span role="status" id="status"></span></div>
 <div id="result"></div>
-<details id="details" hidden><summary id="summary"></summary><small id="route"></small><pre id="all"></pre></details>
+<details id="details" hidden><summary id="summary"></summary><small id="route"></small><pre id="all"></pre>
+<small>The trace has the statements that PDO prepares. What the library runs with <code>exec()</code>, such as a <code>RENAME COLUMN</code>, is not in it.</small></details>
 </section>
 <small>The first run downloads PHP 8.4 via WebAssembly. Queries stay in your browser.</small>
 <h2>Try a full application</h2>
@@ -75,9 +76,9 @@ img { width:100% }
 <a href="https://www.npmjs.com/package/@erseco/mysql-sqlite-bridge">npm</a> · Same PHP files for PHP-WASM builds
 <pre>npm install @erseco/mysql-sqlite-bridge</pre>
 <h2>SQL replay in PHP-WASM</h2>
-<p>The chart compares the bridge with the WordPress SQLite translator alone on the same recorded queries. These timings exclude page rendering and application logic.</p>
+<p>The chart is an earlier measurement of the bridge and of the WordPress SQLite translator alone on the same recorded queries, some of which the translator alone refused. These timings exclude page rendering and application logic.</p>
 <img src="performance.svg" alt="Seconds with bridge vs translator alone. Moodle 24.7 vs 151.4, FacturaScripts 11.5 vs 49.8, Omeka S 16.5 vs 52.0.">
-<p><a href="https://github.com/erseco/mysql-sqlite-bridge/blob/main/docs/performance.md">Methodology and reproduction steps</a> · <a href="https://github.com/erseco/mysql-sqlite-bridge/blob/main/LICENSE">License</a> · <a href="THIRD-PARTY-NOTICES.txt">Credits</a></p>
+<p><a href="https://github.com/erseco/mysql-sqlite-bridge/blob/main/docs/performance.md">How it was measured</a> · <a href="https://github.com/erseco/mysql-sqlite-bridge/blob/main/LICENSE">License</a> · <a href="THIRD-PARTY-NOTICES.txt">Credits</a> · PHP runs with <a href="https://github.com/WordPress/wordpress-playground">PHP-WASM</a> of WordPress Playground</p>
 </main>
 <script type="module" src="app.js"></script>
 </html>

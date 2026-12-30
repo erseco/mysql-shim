@@ -8,7 +8,7 @@ const examples = [
   ['Grouping', 'SELECT LENGTH(title) AS letters, COUNT(*) AS books\nFROM book GROUP BY LENGTH(title) ORDER BY letters', 'MySQL LENGTH counts bytes. Look for the BLOB cast that preserves this in SQLite.'],
   ['Missing values', "SELECT title, IFNULL(NULLIF(id, 1), 'missing') AS shelf\nFROM book ORDER BY id", 'NULLIF turns the first ID into NULL. IFNULL supplies a fallback.'],
   ['Self join', 'SELECT a.title, b.title AS next_title FROM book a\nLEFT JOIN book b ON b.id = a.id + 1 ORDER BY a.id', 'The last book has no successor. A left join keeps it in the results.'],
-  ['Table structure', 'SHOW COLUMNS FROM book', 'Inspect MySQL column metadata reconstructed from the SQLite schema.'],
+  ['Table structure', 'SHOW COLUMNS FROM book', 'Inspect the MySQL column metadata, which the translator keeps in its own tables.'],
   ['Update a row', "UPDATE book SET title = 'Odyssey' WHERE id = 1", 'Check the affected row count. The next run starts with the original titles.']
 ];
 for (const [name] of examples) sample.add(new Option(name));
@@ -35,9 +35,11 @@ sql.oninput = () => {
 const normalize = statement => statement.trim().replace(/;$/, '').trimEnd();
 function showSQL(query, data) {
   const statements = data.trace;
-  // A metadata lookup can end with COMMIT. Keep transaction control in
-  // the full trace without presenting it as the translated query.
-  const relevant = statements.filter(s => !/^(?:BEGIN(?: TRANSACTION)?|COMMIT|ROLLBACK)$/i.test(normalize(s)));
+  // A metadata lookup can end with COMMIT, and a statement without columns
+  // with the translator's empty result. Keep both in the full trace without
+  // presenting them as the translated query.
+  const relevant = statements.filter(s =>
+    !/^(?:BEGIN(?: TRANSACTION)?|COMMIT|ROLLBACK|PRAGMA _wp_sqlite_empty_result)$/i.test(normalize(s)));
   const prepared = relevant.at(-1) || statements.at(-1);
   const same = prepared && normalize(prepared) === normalize(query);
   const translated = data.routes.includes('translated');
