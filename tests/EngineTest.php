@@ -1816,6 +1816,32 @@ final class EngineTest extends TestCase
         self::assertSame(['direct' => 3, 'translated' => 5, 'canned' => 0], $engine->stats());
     }
 
+    /** @return iterable<string, array{string, list<list<mixed>>, int}> */
+    public static function initialLexicalModeProvider(): iterable
+    {
+        yield 'ansi quotes' => ['ANSI_QUOTES', [[3]], 0];
+        yield 'pipes that join strings' => ['STRICT_ALL_TABLES,PIPES_AS_CONCAT', [[3]], 0];
+        yield 'both, by the name of the two' => ['ansi', [[3]], 0];
+        yield 'a mode that reads the literals as always' => ['STRICT_ALL_TABLES', [['3.5000']], 1];
+    }
+
+    /**
+     * @param list<list<mixed>> $rows
+     */
+    #[DataProvider('initialLexicalModeProvider')]
+    public function testAModeThatChangesHowLiteralsAreReadCountsBeforeTheTranslatorIsLoaded(string $mode, array $rows, int $direct): void
+    {
+        $first = self::engine();
+        $first->query('CREATE TABLE z (a INT, b INT)');
+        $first->query('INSERT INTO z VALUES (7, 2)');
+        $engine = new Engine($first->pdo(), static fn (\PDO $pdo): \WP_MySQL_On_SQLite => new \WP_MySQL_On_SQLite('mysql-on-sqlite:path=:memory:;dbname=moodle', null, null, ['sqlite_pdo' => $pdo]), ['sql_mode' => $mode]);
+
+        self::assertSame($rows, $engine->query('SELECT a / b FROM z')->rows);
+        self::assertSame($direct, $engine->stats()['direct']);
+        $engine->query('SHOW TABLES');
+        self::assertSame($rows, $engine->query('SELECT a / b FROM z')->rows);
+    }
+
     /** @return iterable<string, array{string}> */
     public static function lexicalModeProvider(): iterable
     {

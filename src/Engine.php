@@ -78,6 +78,7 @@ final class Engine
         )->fetchAll(\PDO::FETCH_NUM), $this->parse(...), $this->value(...));
         // Until the translator is loaded and tells.
         $this->schema->zeroInDate = $this->sqlMode !== null && preg_match('~\b(?:NO_ZERO_IN_DATE|TRADITIONAL|DEFAULT)\b~i', $this->sqlMode) !== 1;
+        $this->lexical = $this->sqlMode === null || preg_match('~\b(?:ANSI_QUOTES|PIPES_AS_CONCAT|ANSI)\b~i', $this->sqlMode) !== 1;
         $this->changes = new SchemaChanges(
             $pdo,
             $this->fill(...),
