@@ -499,16 +499,6 @@ const TRANSLATOR_PATCHES = [
         'to' => "\t\t\t// mysql-sqlite-bridge: update-column-limit.\n"
             . "\t\t\t\$value         = \\MysqlSqliteBridge\\ColumnLimits::cut( \$this->cast_value_for_saving( \$data_type, \$value, \$target_column ), \$column_info, \$is_strict_mode );\n",
     ],
-    // A collation of MySQL that could not read its keys has compared by the bytes, and SQLite does not know. What the
-    // statement wrote is not in the order of the collation, so it is undone and not committed.
-    'broken-collation' => [
-        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
-        'from' => "\t\t\t\t\$this->commit_wrapper_transaction();\n",
-        'to' => "\t\t\t\t// mysql-sqlite-bridge: broken-collation.\n"
-            . "\t\t\t\t\$shim_failure = \\MysqlSqliteBridge\\Collations::failure( \$this->connection->get_pdo() );\n"
-            . "\t\t\t\tif ( null !== \$shim_failure ) {\n\t\t\t\t\tthrow \$shim_failure;\n\t\t\t\t}\n"
-            . "\t\t\t\t\$this->commit_wrapper_transaction();\n",
-    ],
 ];
 
 /** @return array<string, array{file: string, from: string, to: string}> The pieces of a unified diff. */

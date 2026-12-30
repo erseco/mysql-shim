@@ -66,6 +66,24 @@ final class MysqliTest extends TestCase
         }
     }
 
+    /** A batch whose comparator fails is the statement that fails: see tests/BrokenCollationsTest.php. */
+    public function testALongInsertWhoseCollationCannotBeReadIsAnError(): void
+    {
+        Mysqli::$options = ['mysql_collations' => true];
+        $db = new Mysqli(':memory:', 'nobody', 'nothing', 'fs');
+        $db->query('CREATE TABLE people (a INTEGER NOT NULL AUTO_INCREMENT, b VARCHAR(50) COLLATE utf8mb4_unicode_ci, c DOUBLE, PRIMARY KEY (a), KEY (b))');
+        $pdo = $db->engine()->pdo();
+        $compare = (new \ReflectionMethod(Collations::class, 'exact'))->invoke(null, 'missing');
+        $pdo instanceof \Pdo\Sqlite ? $pdo->createCollation('mysql_unicode_ci', $compare) : $pdo->sqliteCreateCollation('mysql_unicode_ci', $compare);
+
+        foreach ([1, 2] as $time) {
+            self::assertFalse($db->multi_query('INSERT INTO people (a, b, c) VALUES ' . self::rows(4000)), (string) $time);
+            self::assertSame([2019, 'HY000', -1], [$db->errno, $db->sqlstate, $db->affected_rows]);
+        }
+        self::assertSame('0', self::value($db, 'COUNT(*)', 'FROM people'));
+        self::assertFalse($db->engine()->inTransaction());
+    }
+
     /** How MysqlEngine::exec() of FacturaScripts runs a script. */
     private static function script(Mysqli $db, string $sql): bool
     {

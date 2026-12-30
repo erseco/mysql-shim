@@ -7,19 +7,20 @@ namespace MysqlSqliteBridge\Tests;
 use MysqlSqliteBridge\Collations;
 use MysqlSqliteBridge\Engine;
 use MysqlSqliteBridge\QueryException;
+use MysqlSqliteBridge\Statistics;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 
 /**
- * A comparator of a "mysql_" collation that cannot read its table of keys. PDO takes whatever a comparator throws
- * for "the same text" until the statement ends, so a DELETE with a WHERE would delete every row. So the comparator
- * never throws: a connection with the option learns that the tables cannot be read when it opens, and any other one
- * compares by the bytes from then on, and its engine answers no more statements.
+ * PHP does not come back from a comparator of a "mysql_" collation: it cannot read its table of keys, or the process ends
+ * there. SQLite takes every two texts that are left for the same one, and ends the statement, so a DELETE with a WHERE
+ * would delete every row. A connection with the option learns that a table cannot be read when it opens. In any other case
+ * the statement is an error and changes nothing.
  *
  * The tests that need a library with something missing run another PHP with a copy of Collations.php and of
- * collations/, where they take it away.
+ * collations/, where they take it away. The ones where the process ends run tests/unicode/stopped.php.
  */
 final class BrokenCollationsTest extends TestCase
 {
@@ -28,8 +29,6 @@ final class BrokenCollationsTest extends TestCase
 
     /** From collations/ to the files of tests/unicode/broken, as Collations::keyOf() reads a family. */
     private const BROKEN = '../../tests/unicode/broken/';
-
-    private const REFUSED = 'A collation of MySQL could not be loaded, so this connection runs no more statements: ';
 
     private string $file;
 
@@ -60,20 +59,31 @@ final class BrokenCollationsTest extends TestCase
         return Engine::open($this->file, ['translator' => MYSQL_SHIM_TRANSLATOR, 'database' => 'app', 'passthrough' => $passthrough, 'mysql_collations' => $mysql]);
     }
 
-    /** @return \Closure(string, string): int The comparator of a family for a connection, which Collations gives to SQLite. */
-    private static function comparator(string $family, \PDO $pdo): \Closure
+    /** @return \Closure(string, string): int The comparator of a family, which Collations gives to SQLite. */
+    private static function comparator(string $family): \Closure
     {
-        return (new \ReflectionMethod(Collations::class, 'exact'))->invoke(null, $family, \WeakReference::create($pdo));
+        return (new \ReflectionMethod(Collations::class, 'exact'))->invoke(null, $family);
+    }
+
+    /** @return array{string, int, string} What tells that the table of a family cannot be read. */
+    private static function unread(string $family = self::BROKEN . 'not-json'): array
+    {
+        return ["Can't initialize the collation mysql_" . $family . ' (path: ' . dirname(__DIR__) . '/src/collations/' . $family . '.php)', 2019, 'HY000'];
+    }
+
+    /** @return array{string, int, string} */
+    private static function said(QueryException $e): array
+    {
+        return [$e->getMessage(), $e->errno, $e->sqlState];
     }
 
     /** An engine with the table, whose connection has a comparator that cannot read its table for the column. */
-    private function broken(bool $passthrough, bool $mysql = true): Engine
+    private function broken(bool $passthrough, bool $mysql = true, string ...$more): Engine
     {
         $engine = $this->open($passthrough, $mysql);
-        $engine->query(self::TABLE);
-        $engine->query(self::ROWS);
+        array_map($engine->query(...), [self::TABLE, self::ROWS, ...$more]);
         $pdo = $engine->pdo();
-        $compare = self::comparator(self::BROKEN . 'not-json', $pdo);
+        $compare = self::comparator(self::BROKEN . 'not-json');
         $pdo instanceof \Pdo\Sqlite ? $pdo->createCollation('mysql_unicode_ci', $compare) : $pdo->sqliteCreateCollation('mysql_unicode_ci', $compare);
 
         return $engine;
@@ -101,6 +111,7 @@ final class BrokenCollationsTest extends TestCase
         yield 'no file' => ['missing'];
         yield 'a file cut short' => [self::BROKEN . 'number'];
         yield 'a file without the keys' => [self::BROKEN . 'without-classes'];
+        yield 'keys that are not JSON' => [self::BROKEN . 'not-json'];
     }
 
     #[DataProvider('unreadable')]
@@ -112,11 +123,7 @@ final class BrokenCollationsTest extends TestCase
                 Collations::keyOf($family);
                 self::fail('It was read.');
             } catch (QueryException $e) {
-                self::assertSame(
-                    ["Can't initialize the collation mysql_" . $family . ' (path: ' . dirname(__DIR__) . '/src/collations/' . $family . '.php)', 2019, 'HY000'],
-                    [$e->getMessage(), $e->errno, $e->sqlState],
-                    (string) $time,
-                );
+                self::assertSame(self::unread($family), self::said($e), (string) $time);
             }
         }
     }
@@ -129,84 +136,54 @@ final class BrokenCollationsTest extends TestCase
             Collations::keyOf('missing');
             self::fail('It was read.');
         } catch (QueryException $e) {
-            self::assertSame(["Can't initialize the collation mysql_missing (path: " . dirname(__DIR__) . '/src/collations/missing.php)', 2019], [$e->getMessage(), $e->errno]);
+            self::assertSame(self::unread('missing'), self::said($e));
             self::assertInstanceOf(\ErrorException::class, $e->getPrevious());
         } finally {
             restore_error_handler();
         }
     }
 
-    public function testKeysThatCannotBeReadAreNotATable(): void
+    public function testAComparatorWithoutItsTableThrowsUntilItHasIt(): void
     {
-        $this->expectException(\JsonException::class);
-        Collations::keyOf(self::BROKEN . 'not-json');
-    }
-
-    public function testAComparatorWithoutItsTableComparesByTheBytesAndSaysSo(): void
-    {
-        Collations::register($pdo = mysql_shim_test_pdo());
-        Collations::register($other = mysql_shim_test_pdo());
         // A table that is not there now, and is there later.
         $family = str_repeat('../', 30) . ltrim($this->file, '/');
-        $compare = self::comparator($family, $pdo);
+        $compare = self::comparator($family);
 
         // The same bytes are the same text for every collation, and need no table.
         self::assertSame(0, $compare('José', 'José'));
-        self::assertNull(Collations::failure($pdo));
+        foreach ([1, 2] as $time) {
+            try {
+                $compare('a', 'A');
+                self::fail('It compared.');
+            } catch (QueryException $e) {
+                self::assertSame(self::unread($family), self::said($e), (string) $time);
+            }
+        }
 
-        self::assertSame([1, -1, 1, -1, 0], [$compare('a', 'A') <=> 0, $compare('A', 'a') <=> 0, $compare('a ', 'a') <=> 0, $compare('e', 'é') <=> 0, $compare('é', 'é')]);
-        $failure = Collations::failure($pdo);
-        self::assertInstanceOf(QueryException::class, $failure);
-        self::assertSame("Can't initialize the collation mysql_" . $family . ' (path: ' . dirname(__DIR__) . '/src/collations/' . $family . '.php)', $failure->getMessage());
-        // It is of the connection.
-        self::assertNull(Collations::failure($other));
-
-        // It does not try again: within a statement, two texts must not be the same one and then two.
         copy(dirname(__DIR__) . '/src/collations/general_ci.php', $this->file . '.php');
         try {
-            self::assertSame([1, 1], [$compare('a', 'A') <=> 0, $compare('a ', 'a') <=> 0]);
-            self::assertSame($failure, Collations::failure($pdo));
-            // Another comparator, of this connection or not, has its own table.
-            self::assertSame([0, 0], [self::comparator($family, $pdo)('a', 'A'), self::comparator($family, $other)('a ', 'a')]);
-            self::assertSame($failure, Collations::failure($pdo));
-            self::assertNull(Collations::failure($other));
+            self::assertSame([0, 0, -1], [$compare('a', 'A'), $compare('a ', 'a'), $compare('a', 'b') <=> 0]);
         } finally {
             unlink($this->file . '.php');
         }
     }
 
     #[DataProvider('paths')]
-    public function testAStatementWhoseComparatorFailsIsAnErrorAndTheNextOnesDoNotRun(bool $passthrough): void
+    public function testAStatementWhoseComparatorFailsIsAnError(bool $passthrough): void
     {
         $engine = $this->broken($passthrough);
         $before = self::rows($engine);
-        $message = self::REFUSED . 'Syntax error';
 
         // PDO would have taken every row for 'zzz'.
-        $e = self::refused($engine, "UPDATE t SET n = 99 WHERE u = 'zzz'");
-        self::assertSame([$message, 2019, 'HY000'], [$e->getMessage(), $e->errno, $e->sqlState]);
-        self::assertInstanceOf(\JsonException::class, $e->getPrevious());
-        self::assertSame($before, self::rows($engine));
-
-        foreach (["DELETE FROM t WHERE u = 'd'", 'DELETE FROM t', 'SELECT 1', 'SET NAMES utf8mb4', 'COMMIT', 'DROP TABLE t'] as $sql) {
-            $e = self::refused($engine, $sql);
-            self::assertSame([$message, 2019, 'HY000'], [$e->getMessage(), $e->errno, $e->sqlState], $sql);
+        foreach (["UPDATE t SET n = 99 WHERE u = 'zzz'", "SELECT id FROM t WHERE u = 'D'", 'SELECT COUNT(DISTINCT u) FROM t', "DELETE FROM t WHERE u = 'zzz'"] as $sql) {
+            self::assertSame(self::unread(), self::said(self::refused($engine, $sql)), $sql);
         }
         self::assertSame($before, self::rows($engine));
 
-        try {
-            $engine->cursor('SELECT id FROM t');
-            self::fail('A cursor was given.');
-        } catch (QueryException $e) {
-            self::assertSame($message, $e->getMessage());
-        }
-        try {
-            $engine->migrateCollations(false);
-            self::fail('It migrated.');
-        } catch (QueryException $e) {
-            self::assertSame($message, $e->getMessage());
-        }
-        self::assertSame(['u' => 'mysql_unicode_ci'], Collations::columns($engine->pdo(), 't'));
+        // What compares no two texts is answered.
+        self::assertSame([[2]], $engine->query('SELECT id FROM t WHERE n = 2')->rows);
+        self::assertSame(1, $engine->query('UPDATE t SET n = 7 WHERE id = 2')->affectedRows);
+        self::assertSame([['d', 7]], $engine->query('SELECT u, n FROM t WHERE id = 2')->rows);
 
         // Another connection to the file has its own comparators.
         self::assertSame([[2], [3]], $this->open($passthrough)->query("SELECT id FROM t WHERE u = 'd' ORDER BY id")->rows);
@@ -218,22 +195,34 @@ final class BrokenCollationsTest extends TestCase
         foreach (self::paths() as $path => [$passthrough]) {
             // By the bytes, 'É' goes after 'l' in the index, where no other connection would find it.
             foreach (["INSERT INTO t (u, n) VALUES ('É', 7)", "REPLACE INTO t (id, u, n) VALUES (1, 'É', 7)", "UPDATE t SET u = 'É' WHERE id = 1", "DELETE FROM t WHERE u = 'd'",
-                'INSERT INTO t (u, n) SELECT UPPER(u), n FROM t', 'ALTER TABLE t ADD KEY both_ix (u, n)', 'CREATE TABLE copy (u VARCHAR(30) COLLATE utf8mb4_unicode_ci PRIMARY KEY) SELECT DISTINCT u FROM t', 'OPTIMIZE TABLE t'] as $sql) {
+                'INSERT INTO t (u, n) SELECT UPPER(u), n FROM t', 'ALTER TABLE t ADD KEY both_ix (u, n)', 'CREATE TABLE copy (u VARCHAR(30) COLLATE utf8mb4_unicode_ci PRIMARY KEY) SELECT DISTINCT u FROM t', 'OPTIMIZE TABLE t',
+                'RENAME TABLE plain TO moved, t TO away', 'ALTER TABLE t RENAME TO away', 'ALTER TABLE passing RENAME TO away', 'ALTER TABLE child ADD CONSTRAINT f FOREIGN KEY (u) REFERENCES parent (u)'] as $sql) {
                 yield $sql . ', ' . $path => [$passthrough, $sql];
             }
         }
     }
 
-    /** What a statement has written by the bytes is not in the order of the collation, so it must not stay. */
+    /** What a statement has written is not in the order of the collation, so it must not stay. */
     #[DataProvider('writes')]
     public function testAWriteWhoseComparatorFailsChangesNothing(bool $passthrough, string $sql): void
     {
-        $engine = $this->broken($passthrough);
-        $before = self::rows($engine);
+        $engine = $this->broken(
+            $passthrough,
+            true,
+            'CREATE TABLE plain (id INT PRIMARY KEY)',
+            'CREATE TABLE parent (u VARCHAR(30) COLLATE utf8mb4_unicode_ci PRIMARY KEY)',
+            "INSERT INTO parent VALUES ('x'), ('y'), ('z')",
+            'CREATE TABLE child (id INT PRIMARY KEY, u VARCHAR(30) COLLATE utf8mb4_unicode_ci)',
+            "INSERT INTO child VALUES (1, 'x')",
+            'CREATE TEMPORARY TABLE passing (u VARCHAR(30) COLLATE utf8mb4_unicode_ci, KEY u_ix (u))',
+            "INSERT INTO passing VALUES ('x'), ('y'), ('z')",
+        );
+        $schema = static fn (\PDO $pdo): array => $pdo->query('SELECT type, name, sql FROM (SELECT * FROM sqlite_master UNION ALL SELECT * FROM sqlite_temp_master) ORDER BY type, name')->fetchAll(\PDO::FETCH_NUM);
+        $before = [$schema($engine->pdo()), self::rows($engine)];
 
-        self::assertSame([self::REFUSED . 'Syntax error', 2019], [($e = self::refused($engine, $sql))->getMessage(), $e->errno]);
+        self::assertSame(self::unread(), self::said(self::refused($engine, $sql)));
         self::assertFalse($engine->inTransaction());
-        self::assertSame($before, self::rows($engine));
+        self::assertSame($before, [$schema($engine->pdo()), self::rows($engine)]);
         // Nor is there a transaction that another connection would have to wait for.
         $other = $this->open($passthrough);
         self::assertSame(['ok'], $other->pdo()->query('PRAGMA integrity_check')->fetchAll(\PDO::FETCH_COLUMN));
@@ -241,34 +230,101 @@ final class BrokenCollationsTest extends TestCase
         self::assertSame(1, $other->query("DELETE FROM t WHERE u = 'B'")->affectedRows);
     }
 
-    /** The engine is not there to tell, but what was written does not stay either. */
-    public function testAWriteThroughThePdoWhoseComparatorFailsIsUndoneByTheNextStatement(): void
+    /**
+     * What an application runs through the PDO is its own: the exception comes out of it, and SQLite has already
+     * committed the statement unless there is a transaction.
+     */
+    public function testAWriteThroughThePdoIsForTheApplicationToUndo(): void
     {
         $engine = $this->broken(true);
         $before = self::rows($engine);
 
-        self::assertSame(1, $engine->pdo()->exec("INSERT INTO t (u, n) VALUES ('É', 7)"));
-        self::assertCount(7, self::rows($engine));
-        self::assertSame(2019, self::refused($engine, 'SELECT 1')->errno);
+        $engine->pdo()->beginTransaction();
+        try {
+            $engine->pdo()->exec("DELETE FROM t WHERE u = 'zzz'");
+            self::fail('The comparator did not fail.');
+        } catch (QueryException $e) {
+            self::assertSame(self::unread(), self::said($e));
+        }
+        $engine->pdo()->rollBack();
         self::assertSame($before, self::rows($engine));
-        self::assertSame(1, $this->open(true)->query("INSERT INTO t (u, n) VALUES ('É', 7)")->affectedRows);
+        self::assertSame([[1]], $engine->query('SELECT 1')->rows);
     }
 
+    /** As any other error of a statement, in MySQL: the rest of the transaction is there. */
     #[DataProvider('paths')]
-    public function testAStatementWhoseComparatorFailsUndoesItsTransaction(bool $passthrough): void
+    public function testAStatementWhoseComparatorFailsKeepsItsTransaction(bool $passthrough): void
     {
         $engine = $this->broken($passthrough);
-        $before = self::rows($engine);
         $engine->query('START TRANSACTION');
         $engine->query('UPDATE t SET n = 50 WHERE id = 1');
-        self::assertTrue($engine->inTransaction());
+        foreach (["UPDATE t SET n = 99 WHERE u = 'zzz'", "DELETE FROM t WHERE u = 'zzz'", "INSERT INTO t (u, n) VALUES ('É', 7)"] as $sql) {
+            self::assertSame(2019, self::refused($engine, $sql)->errno, $sql);
+            self::assertTrue($engine->inTransaction(), $sql);
+        }
+        $engine->query('COMMIT');
 
-        self::assertSame(2019, self::refused($engine, "UPDATE t SET n = 99 WHERE u = 'd'")->errno);
         self::assertFalse($engine->inTransaction());
-        self::assertSame($before, self::rows($engine));
+        self::assertSame([['b', 50], ['d', 2], ['D', 3], ['h', 4], ['j', 5], ['l', 6]], self::rows($engine));
+        self::assertSame(['ok'], $this->open(true)->pdo()->query('PRAGMA integrity_check')->fetchAll(\PDO::FETCH_COLUMN));
     }
 
-    /** An index that is built by the bytes would be a wrong one for every other connection. */
+    /** A file with no such table does not need to be guarded, until a statement names a collation. */
+    public function testAWriteThatNamesACollationWhoseComparatorFailsChangesNothing(): void
+    {
+        $engine = $this->open(true, false);
+        $engine->query(self::TABLE);
+        $engine->query(self::ROWS);
+        $before = self::rows($engine);
+        $compare = self::comparator(self::BROKEN . 'not-json');
+        $pdo = $engine->pdo();
+        $pdo instanceof \Pdo\Sqlite ? $pdo->createCollation('utf8mb4_unicode_ci', $compare) : $pdo->sqliteCreateCollation('utf8mb4_unicode_ci', $compare);
+
+        foreach (["DELETE FROM t WHERE u COLLATE utf8mb4_unicode_ci = 'zzz'", "UPDATE t SET n = 99 WHERE u = 'zzz' collate utf8mb4_unicode_ci"] as $sql) {
+            self::assertSame(self::unread(), self::said(self::refused($engine, $sql)), $sql);
+            self::assertSame($before, self::rows($engine), $sql);
+        }
+    }
+
+    /** SQLite may not be able to end the transaction of one write. Then there is none, and no lock is kept. */
+    #[DataProvider('paths')]
+    public function testAWriteThatCannotBeCommittedKeepsNoLock(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough);
+        $engine->query(self::TABLE);
+        $engine->query(self::ROWS);
+        $engine->pdo()->exec('PRAGMA busy_timeout = 0');
+        $reader = $this->open(true);
+        $cursor = $reader->cursor('SELECT id FROM t ORDER BY id');
+        $cursor->fetch();
+
+        self::assertSame(1205, self::refused($engine, "UPDATE t SET n = 99 WHERE u = 'B'")->errno);
+        self::assertFalse($engine->inTransaction());
+        $cursor->close();
+        self::assertSame(1, $reader->query("UPDATE t SET n = 98 WHERE u = 'B'")->affectedRows);
+        self::assertSame(1, $engine->query("UPDATE t SET n = n + 1 WHERE u = 'B'")->affectedRows);
+        self::assertSame([[99]], $reader->query('SELECT n FROM t WHERE id = 1')->rows);
+    }
+
+    /** The statistics are made when a connection ends, where nobody waits for an exception. */
+    public function testStatisticsWhoseComparatorFailsAreNotMade(): void
+    {
+        $engine = $this->broken(true);
+        $this->open(true)->pdo()->exec("WITH RECURSIVE s (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 1200) INSERT INTO t (u, n) SELECT 'row ' || i, i FROM s; CREATE TABLE more (body BLOB); INSERT INTO more VALUES (zeroblob(1100000))");
+        $pdo = $engine->pdo();
+        self::assertGreaterThan(256, (int) $pdo->query('PRAGMA page_count')->fetchColumn());
+
+        Statistics::refresh($pdo);
+        self::assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE name = 'sqlite_stat1'")->fetchColumn());
+        // It left no transaction, in which this would be an error.
+        $pdo->exec('BEGIN');
+        $pdo->exec('ROLLBACK');
+
+        Statistics::refresh($this->open(true)->pdo());
+        self::assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE name = 'sqlite_stat1'")->fetchColumn());
+    }
+
+    /** An index in another order would be a wrong one for every other connection. */
     #[DataProvider('paths')]
     public function testMigratingWithAComparatorThatFailsChangesNothing(bool $passthrough): void
     {
@@ -279,7 +335,7 @@ final class BrokenCollationsTest extends TestCase
             $engine->migrateCollations();
             self::fail('It migrated.');
         } catch (QueryException $e) {
-            self::assertSame([self::REFUSED . 'Syntax error', 2019, 'HY000'], [$e->getMessage(), $e->errno, $e->sqlState]);
+            self::assertSame(self::unread(), self::said($e));
         }
         self::assertSame($before, $engine->pdo()->query('SELECT type, name, sql FROM sqlite_master ORDER BY type, name')->fetchAll(\PDO::FETCH_NUM));
         self::assertFalse($engine->inTransaction());
@@ -291,15 +347,23 @@ final class BrokenCollationsTest extends TestCase
 
     /** A cursor reads its rows after the statement has returned. */
     #[DataProvider('paths')]
-    public function testACursorWhoseComparatorFailsDoesNotEndWithFewerRows(bool $passthrough): void
+    public function testACursorWhoseComparatorFailsGivesNoWrongRow(bool $passthrough): void
     {
         $engine = $this->broken($passthrough);
 
-        try {
-            $ids = array_column(iterator_to_array($engine->cursor("SELECT id FROM t WHERE u = 'D' OR n = 6 ORDER BY id")), 0);
-            self::fail('It answered ' . json_encode($ids));
-        } catch (QueryException $e) {
-            self::assertSame([self::REFUSED . 'Syntax error', 2019], [$e->getMessage(), $e->errno]);
+        // The first row needs no comparison. The second one does, and PDO would have given the third one, 'D'.
+        foreach (['fetch', 'close'] as $end) {
+            $cursor = $engine->cursor("SELECT id, u FROM t WHERE CASE WHEN id = 1 THEN 1 ELSE u = 'D' END ORDER BY id");
+            self::assertSame([1, 'b'], $cursor->fetch());
+            try {
+                $cursor->fetch();
+                self::fail('It gave a row.');
+            } catch (QueryException $e) {
+                self::assertSame(self::unread(), self::said($e));
+            }
+            $end === 'fetch' ? self::assertFalse($cursor->fetch()) : $cursor->close();
+            // It keeps no lock.
+            self::assertSame(1, $this->open($passthrough)->query("UPDATE t SET n = n + 1 WHERE u = 'l'")->affectedRows);
         }
     }
 
@@ -353,13 +417,87 @@ final class BrokenCollationsTest extends TestCase
 
             PHP . $scenario . "\necho json_encode(\$out);\n");
 
-        // A warning or a notice of the other PHP would not be JSON.
+        // A warning or a notice of the other PHP would not be JSON. PHP 8.1 has one for each comparison after an exception.
         exec(implode(' ', array_map(escapeshellarg(...), [
-            PHP_BINARY, '-d', 'display_errors=1', '-d', 'error_reporting=-1', '-d', 'xdebug.mode=off', $this->library . '/run.php',
+            PHP_BINARY, '-d', 'display_errors=' . (PHP_VERSION_ID < 80200 ? '0' : '1'), '-d', 'error_reporting=-1', '-d', 'xdebug.mode=off', $this->library . '/run.php',
             $this->library, dirname(__DIR__) . '/autoload.php', MYSQL_SHIM_TRANSLATOR, $this->file, (string) (int) $passthrough, $source,
         ])), $output);
 
         return json_decode(implode("\n", $output), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /** @return iterable<string, array{string, bool, string, string}> */
+    public static function stops(): iterable
+    {
+        foreach (['a signal', 'the memory limit', 'the time limit'] as $how) {
+            foreach (self::paths() as $path => [$passthrough]) {
+                foreach ([
+                    // No row has this text. The table without an index is read, and the one with it is searched.
+                    'a DELETE that finds nothing' => ['', "DELETE FROM plain WHERE u = 'zzz'"],
+                    'an UPDATE of an indexed text' => ['', "UPDATE t SET u = CONCAT('m', u) WHERE n <> 3"],
+                    'a DELETE in a transaction' => ["START TRANSACTION;INSERT INTO plain (u, n) VALUES ('new', 9)", "DELETE FROM plain WHERE u = 'zzz'"],
+                    'a RENAME' => ['', 'RENAME TABLE plain TO moved, t TO away'],
+                    'a migration' => ['', 'migrateCollations'],
+                ] as $what => [$before, $sql]) {
+                    if ($how === 'a signal' || $what === 'an UPDATE of an indexed text') {
+                        yield $what . ', ' . $how . ', ' . $path => [$how, $passthrough, $before, $sql];
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * exit() in the handler of a signal, and the limits of PHP, end the process without an exception. SQLite takes every
+     * two texts that are left for the same one, ends the statement, and commits it if nobody has to say COMMIT. What
+     * runs at shutdown must not say it for the statement either: Moodle writes its session there.
+     */
+    #[DataProvider('stops')]
+    public function testAWriteThatPhpDoesNotComeBackFromChangesNothing(string $how, bool $passthrough, string $before, string $sql): void
+    {
+        if ($how === 'a signal' && !(function_exists('pcntl_async_signals') && function_exists('posix_kill'))) {
+            self::markTestSkipped('It needs the extensions pcntl and posix.');
+        }
+        // What runs at shutdown, how many rows each statement counts, and how many are kept.
+        foreach (['' => ['', 0], "START TRANSACTION;INSERT INTO kept VALUES (1, 'José');COMMIT" => ['0 1 0', 1], "INSERT INTO kept VALUES (1, 'José')" => ['1', 1]] as $after => [$answers, $kept]) {
+            $this->tearDown();
+            // Only a table of the release can be migrated.
+            $engine = $this->open(true, $sql !== 'migrateCollations');
+            $engine->query(self::TABLE);
+            $engine->query(self::ROWS);
+            $engine->query(str_replace(['TABLE t ', ', KEY u_ix (u)'], ['TABLE plain ', ''], self::TABLE));
+            $engine->query('INSERT INTO plain (u, n) SELECT u, n FROM t');
+            $engine->query('CREATE TABLE kept (id INT PRIMARY KEY, u VARCHAR(30) COLLATE utf8mb4_unicode_ci UNIQUE)');
+            $columns = Collations::columns($engine->pdo(), 't');
+            unset($engine);
+
+            exec(implode(' ', array_map(escapeshellarg(...), [
+                PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=0', '-d', 'xdebug.mode=off', __DIR__ . '/unicode/stopped.php',
+                MYSQL_SHIM_TRANSLATOR, $this->file, (string) (int) $passthrough, $how, $before, $sql, $after,
+            ])), $output, $status);
+            self::assertGreaterThan(0, $status);
+            if ($how === 'the time limit') {
+                // For SQLite the statement is still running, so nothing that runs at shutdown can write, and it is told.
+                $kept = 0;
+                self::assertSame($after !== '', str_contains(implode($output), 'SQL statements in progress'));
+            } elseif ($how === 'the memory limit' && $output === []) {
+                // PHP 8.1 runs nothing at shutdown.
+                $kept = 0;
+            } else {
+                self::assertSame($answers, trim(implode("\n", $output)));
+            }
+            $output = [];
+
+            $engine = $this->open(true, false);
+            foreach (['t', 'plain'] as $table) {
+                self::assertSame([['b', 1], ['d', 2], ['D', 3], ['h', 4], ['j', 5], ['l', 6]], $engine->pdo()->query('SELECT u, n FROM ' . $table . ' NOT INDEXED ORDER BY id')->fetchAll(\PDO::FETCH_NUM), $table . ' ' . $after);
+            }
+            self::assertSame(['ok'], $engine->pdo()->query('PRAGMA integrity_check')->fetchAll(\PDO::FETCH_COLUMN));
+            self::assertSame([['kept'], ['plain'], ['t']], $engine->query('SHOW TABLES')->rows);
+            self::assertSame([[$kept]], $engine->query('SELECT COUNT(*) FROM kept')->rows);
+            self::assertSame($columns, Collations::columns($engine->pdo(), 't'));
+            unset($engine);
+        }
     }
 
     private function withRows(): void
@@ -399,22 +537,18 @@ final class BrokenCollationsTest extends TestCase
             $out['delete'] = $try(static fn () => $second->query("DELETE FROM t WHERE u = 'd'")->affectedRows);
             $out['after the delete'] = $rows($second);
 
-            // The file is there again. A connection that compared by the bytes goes on like that, and a new one does not.
+            // The file is there again, as when a deploy ends.
             copy($source . '/collations/unicode_ci.php', $library . '/collations/unicode_ci.php');
-            $out['by the bytes'] = $engine->pdo()->query("SELECT COUNT(*) FROM t WHERE u = 'B'")->fetchColumn();
-            $out['still'] = $try(static fn () => $engine->query('SELECT 1')->rows);
-            $out['another'] = $try(static fn () => $open(false)->query("SELECT id FROM t WHERE u = 'B'")->rows);
+            $out['again'] = $try(static fn () => $engine->query("SELECT id FROM t WHERE u = 'B'")->rows);
             PHP);
 
         self::assertSame([2019, 'HY000', $missing], $out['with']);
-        self::assertSame([2019, 'HY000', self::REFUSED . $missing], $out['update']);
+        self::assertSame($out['with'], $out['update']);
         self::assertSame($rows, $out['after the update']);
-        self::assertSame($out['update'], $out['next']);
-        self::assertSame($out['update'], $out['delete']);
+        self::assertSame([[6]], $out['next']);
+        self::assertSame($out['with'], $out['delete']);
         self::assertSame($rows, $out['after the delete']);
-        self::assertSame(0, $out['by the bytes']);
-        self::assertSame($out['update'], $out['still']);
-        self::assertSame([[1]], $out['another']);
+        self::assertSame([[1]], $out['again']);
     }
 
     /** @return iterable<string, array{string, bool}> */
@@ -504,14 +638,15 @@ final class BrokenCollationsTest extends TestCase
             $out['rows'] = count($open(false)->pdo()->query('SELECT id FROM t')->fetchAll());
             PHP);
 
+        $error = [2019, 'HY000', "Can't initialize the collation mysql_unicode_ci (path: " . $path . ')'];
         if (!$opens) {
-            self::assertSame(['open' => [2019, 'HY000', "Can't initialize the collation mysql_unicode_ci (path: " . $path . ')'], 'rows' => 6], $out);
+            self::assertSame(['open' => $error, 'rows' => 6], $out);
 
             return;
         }
         self::assertTrue($out['open']);
-        self::assertSame([2019, 'HY000', self::REFUSED . 'Syntax error'], $out['delete']);
-        self::assertSame($out['delete'], $out['next']);
+        self::assertSame($error, $out['delete']);
+        self::assertSame([[1]], $out['next']);
         self::assertSame(6, $out['rows']);
     }
 }

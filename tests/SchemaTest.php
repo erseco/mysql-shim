@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MysqlSqliteBridge\Tests;
 
+use MysqlSqliteBridge\Collations;
 use MysqlSqliteBridge\Engine;
 use MysqlSqliteBridge\Schema;
 use PHPUnit\Framework\TestCase;
@@ -224,6 +225,33 @@ final class SchemaTest extends TestCase
         // One that the translator did not make.
         $engine->pdo()->exec('CREATE TEMPORARY TABLE own (id INTEGER)');
         self::assertSame([[], null], [$schema->columns('own'), $schema->type('own', 'id')]);
+    }
+
+    /** It is asked once until a table changes, in the file or in the ones of the connection. */
+    public function testWhetherSomeTableIsComparedInPhp(): void
+    {
+        $pdo = mysql_shim_test_pdo();
+        Collations::register($pdo);
+        $schema = new Schema($pdo, static fn (string $table): array => []);
+        $schema->refresh();
+        self::assertFalse($schema->comparesInPhp());
+        $pdo->exec("CREATE TABLE a (`mysql_` TEXT COLLATE NOCASE DEFAULT 'COLLATE mysql_unicode_ci' COLLATE BINARY)");
+        $schema->refresh();
+        self::assertFalse($schema->comparesInPhp());
+
+        $pdo->exec('CREATE TABLE b (`x` TEXT COLLATE mysql_unicode_ci)');
+        self::assertFalse($schema->comparesInPhp());
+        $schema->refresh();
+        self::assertTrue($schema->comparesInPhp());
+        $pdo->exec('DROP TABLE b');
+        self::assertTrue($schema->comparesInPhp());
+        $schema->refresh();
+        self::assertFalse($schema->comparesInPhp());
+
+        // Another connection cannot change a temporary one, and the engine forgets when it does.
+        $pdo->exec('CREATE TEMPORARY TABLE c (`x` TEXT COLLATE mysql_0900_ai_ci)');
+        $schema->forget();
+        self::assertTrue($schema->comparesInPhp());
     }
 
     public function testTheTypeOfAColumnBeforeTheTranslatorHasItsTables(): void

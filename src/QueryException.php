@@ -33,6 +33,7 @@ final class QueryException extends \RuntimeException
         'cannot store' => [1366, 'HY000'],
         'database or disk is full' => [1114, 'HY000'],
         'database is locked' => [1205, 'HY000'],
+        "Can't initialize the collation" => [2019, 'HY000'],
         'Invalid GIS data' => [3037, '22023'],
         'Unknown GIS error' => [3035, 'HY000'],
         'geometries of different srids' => [3033, 'HY000'],

@@ -73,8 +73,8 @@ final class Statistics
             $pdo->exec('DELETE FROM sqlite_stat1 WHERE CAST(stat AS INTEGER) <> ' . self::SUPPOSED[0]);
             $pdo->exec("INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES ('" . self::MARK . "', NULL, '$pages')");
             $pdo->exec('COMMIT');
-        } catch (\PDOException) {
-            // Another connection uses the file, or it cannot be written. The next one will do it.
+        } catch (\Throwable) {
+            // Another connection uses the file, it cannot be written, or a collation cannot compare. The next one will do it.
             $pdo->exec('ROLLBACK');
         }
     }
