@@ -56,7 +56,14 @@ final class ChangedRows
             return null;
         }
         $assignments = self::assignments($match[3]);
-        $same = $assignments === null ? null : self::same($assignments, $schema->columns($match[2]), $forSqlite);
+        $columns = $schema->columns($match[2]);
+        foreach ($assignments ?? [] as [$column, $value]) {
+            $type = $columns[strtolower($column)]['type'] ?? '';
+            if (isset(self::WRITTEN_TWICE[$type]) && !self::isKept($type, $value, $scan->literals, $schema->zeroInDate)) {
+                return null;
+            }
+        }
+        $same = $assignments === null ? null : self::same($assignments, $columns, $forSqlite);
         if ($same === null) {
             return null;
         }
@@ -165,6 +172,28 @@ final class ChangedRows
 
         // Not the NUL of a literal, which trim() takes by default.
         return array_map(static fn (array $match): array => [$match[2], trim($match[3], " \t\r\n")], $matches);
+    }
+
+    /**
+     * Whether a date, a time or a year is stored as it is written: NULL, or a literal in the form of its type. The
+     * translator converts any other value, so a row that has it already is not left as it is: ALTER TABLE makes such rows.
+     *
+     * @param list<string> $literals
+     * @param bool         $zeros    Whether the SQL mode takes a date of zeros.
+     */
+    private static function isKept(string $type, string $value, array $literals, bool $zeros): bool
+    {
+        if (strcasecmp($value, 'NULL') === 0) {
+            return true;
+        }
+        $text = preg_match('~^\x00(\d+)\x00$~D', $value, $match) === 1 ? $literals[(int) $match[1]] : null;
+
+        return match ($type) {
+            'time' => preg_match('~^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$~D', (string) $text) === 1,
+            'year' => preg_match('~^(?:19(?!00)|20)\d\d$~D', $text ?? $value) === 1,
+            default => $text !== null
+                && (Dates::toStore($type, $text) === $text || ($zeros && $text === ($type === 'date' ? '0000-00-00' : '0000-00-00 00:00:00'))),
+        };
     }
 
     /** @param array<string, mixed> $columns */

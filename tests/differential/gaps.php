@@ -80,7 +80,8 @@ return [
     ],
     'affected-rows' => [
         'title' => 'An `UPDATE` counts the rows it matched, also the ones it left as they were, when a new value may not be the same if it is worked out twice,'
-            . ' and with `ORDER BY`, `LIMIT`, `IGNORE`, an alias, a column given twice, a `BLOB` or the spaces that a `CHAR` drops',
+            . ' and with `ORDER BY`, `LIMIT`, `IGNORE`, an alias, a column given twice, a `BLOB`, the spaces that a `CHAR` drops,'
+            . ' and a date, a time or a year that is given anything but `NULL` or a literal in the form of its type',
         'documented' => 'Affected rows are the rows that changed',
     ],
     'upsert-affected-rows' => [

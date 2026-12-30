@@ -2844,6 +2844,46 @@ final class EngineTest extends TestCase
     }
 
     /**
+     * ALTER TABLE leaves the text of a date as it was, so a column can hold one that is not in the form of its type. The
+     * servers convert it then, and here the next UPDATE does, also one that gives the column to itself.
+     *
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('pathProvider')]
+    public function testAnUpdateWritesADateInTheFormOfItsType(array $options): void
+    {
+        $engine = self::engine($options);
+        foreach ([
+            'CREATE TABLE a (id INT PRIMARY KEY, x DATETIME)', "INSERT INTO a VALUES (1, '2026-01-05 10:20:30')", 'ALTER TABLE a MODIFY x DATE',
+            'CREATE TABLE b (id INT PRIMARY KEY, x DATE)', "INSERT INTO b VALUES (1, '2026-01-05')", 'ALTER TABLE b MODIFY x DATETIME',
+            'CREATE TABLE y (id INT PRIMARY KEY, x INT)', 'INSERT INTO y VALUES (1, 24)', 'ALTER TABLE y MODIFY x YEAR',
+            'CREATE TABLE d (id INT PRIMARY KEY)', 'INSERT INTO d VALUES (1)', "ALTER TABLE d ADD tm TIME DEFAULT '10:00'", 'ALTER TABLE d ADD y YEAR DEFAULT 24',
+            "ALTER TABLE d ADD ts TIMESTAMP NULL DEFAULT '2026-01-05'", "ALTER TABLE d ADD tm2 TIME DEFAULT '10:00'",
+        ] as $sql) {
+            $engine->query($sql);
+        }
+        foreach ([
+            ['UPDATE a SET x = x', "SELECT x FROM a WHERE x = '2026-01-05'", [['2026-01-05']]],
+            ['UPDATE b SET x = COALESCE(x, NULL)', "SELECT x FROM b WHERE x = '2026-01-05 00:00:00'", [['2026-01-05 00:00:00']]],
+            ['UPDATE y SET x = y.x', 'SELECT x FROM y WHERE x = 2024', [['2024']]],
+            ["UPDATE d SET tm = '10:00', y = 24", 'SELECT tm, y FROM d', [['10:00:00', '2024']]],
+            ['UPDATE d SET ts = ts, tm2 = tm2', 'SELECT ts, tm2 FROM d', [['2026-01-05 00:00:00', '10:00:00']]],
+        ] as [$sql, $read, $rows]) {
+            self::assertSame(1, $engine->query($sql)->affectedRows, $sql);
+            self::assertSame($rows, $engine->query($read)->rows, $sql);
+        }
+        // A value that is written as the column keeps it is compared.
+        foreach (["UPDATE a SET x = '2026-1-5'", "UPDATE b SET x = '2026-01-05'", 'UPDATE y SET x = 2024', "UPDATE d SET tm = '10:00:00', y = '2024', ts = '2026-01-05 00:00:00'"] as $sql) {
+            self::assertSame(0, $engine->query($sql)->affectedRows, $sql);
+        }
+        // So is the date of zeros, where the mode takes it.
+        $engine->query("SET sql_mode = ''");
+        self::assertSame(1, $engine->query("UPDATE b SET x = '0000-00-00 00:00:00'")->affectedRows);
+        self::assertSame(0, $engine->query("UPDATE b SET x = '0000-00-00'")->affectedRows);
+        self::assertSame([['0000-00-00 00:00:00']], $engine->query('SELECT x FROM b')->rows);
+    }
+
+    /**
      * Counting the rows that change must not change what is written: after each of some hundreds of statements, an
      * engine that counts them stores what one that counts the rows it finds stores, and never counts more.
      *
@@ -2852,12 +2892,12 @@ final class EngineTest extends TestCase
     #[DataProvider('pathProvider')]
     public function testAnUpdateStoresTheSameRowsWhateverItCounts(array $options): void
     {
-        $columns = ['i', 't', 'r', 'd', 'dt', 'b', 'c', 'tb', 'n', 't2', 'bl', 'tx'];
+        $columns = ['i', 't', 'r', 'd', 'dt', 'b', 'c', 'tb', 'n', 't2', 'bl', 'tx', 'dm', 'tm', 'y'];
         $literals = ['0', '1', '2', '5', '10', '-1', '1.5', '0.5', '5.0', "'5'", "'05'", "'5.0'", "''", "'a'", "'A'", "'abc'", "'1e1'", "' 5'", "'5abc'", "'10'", 'NULL', 'TRUE', 'FALSE', 'true', 'false',
-            "'x'", "'x '", "'2024-01-05'", '20240105', "'1.50'"];
+            "'x'", "'x '", "'2024-01-05'", '20240105', "'1.50'", "'2024-01-05 10:20:30'", "'10:00'", "'10:00:00'", '24', '2024'];
         mt_srand(12345);
         $pick = static fn (array $from): string => $from[mt_rand(0, count($from) - 1)];
-        $value = static fn (): string => match (mt_rand(0, 11)) {
+        $value = static fn (): string => match (mt_rand(0, 12)) {
             0, 1, 2 => $pick($literals),
             3, 4, 5 => $pick($columns),
             6 => $pick($columns) . ' + ' . $pick(['0', '1', $pick($columns)]),
@@ -2865,37 +2905,57 @@ final class EngineTest extends TestCase
             8 => $pick(['ABS', 'LOWER', 'UPPER', 'TRIM', 'ROUND']) . '(' . $pick($columns) . ')',
             9 => $pick(['COALESCE', 'IFNULL', 'NULLIF', 'GREATEST', 'LEAST']) . '(' . $pick($columns) . ', ' . $pick([...$literals, ...$columns]) . ')',
             10 => 'CONCAT(' . $pick($columns) . ', ' . $pick(["''", $pick($columns), "'x'"]) . ')',
+            11 => 'f.' . $pick($columns),
             default => '(' . $pick($columns) . ')',
         };
-        // The type that SQLite keeps and every byte.
-        $stored = 'SELECT id, ' . implode(', ', array_map(static fn (string $column): string => "typeof(`$column`) || ':' || coalesce(hex(`$column`), '')", $columns)) . ' FROM f ORDER BY id';
+        // One in five gives a column to itself, which is not always what it already has.
+        $assignment = static function () use ($columns, $pick, $value): string {
+            $column = $pick($columns);
+
+            return $column . ' = ' . (mt_rand(0, 4) === 0 ? $column : $value());
+        };
+        // The type that SQLite keeps and the value as it is. serialize() tells the sign of a zero, which hex(), quote() and "===" do not.
+        $stored = 'SELECT id, ' . implode(', ', array_map(static fn (string $column): string => "typeof(`$column`), `$column`", $columns)) . ' FROM f ORDER BY id';
         $engines = [self::engine($options), self::engine($options + ['found_rows' => true])];
         foreach ($engines as $engine) {
-            $engine->query('CREATE TABLE f (id INT PRIMARY KEY, i INT, t VARCHAR(20), r DOUBLE, d DECIMAL(10,2), dt DATE, b TINYINT, c CHAR(5), tb VARCHAR(20) COLLATE utf8mb4_bin, n BIGINT, t2 VARCHAR(20), bl BLOB, tx TEXT)');
-            $engine->query("INSERT INTO f VALUES (1, 5, '05', 5, 5, '2024-01-05', 2, 'a', 'A', 5, '5', '5', '5.0'), (2, 0, '', 0, 0, NULL, 0, '', '', 0, '0', '', '0'),"
+            $engine->query('CREATE TABLE f (id INT PRIMARY KEY, i INT, t VARCHAR(20), r DOUBLE, d DECIMAL(10,2), dt DATE, b TINYINT, c CHAR(5), tb VARCHAR(20) COLLATE utf8mb4_bin, n BIGINT, t2 VARCHAR(20), bl BLOB, tx TEXT,'
+                . ' dm DATETIME, tm TIME, y YEAR)');
+            $engine->query("INSERT INTO f (id, i, t, r, d, dt, b, c, tb, n, t2, bl, tx) VALUES (1, 5, '05', 5, 5, '2024-01-05', 2, 'a', 'A', 5, '5', '5', '5.0'), (2, 0, '', 0, 0, NULL, 0, '', '', 0, '0', '', '0'),"
                 . ' (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),'
                 . " (4, 1, '1.0', 1.5, 1.5, '2024-12-31', 1, 'A', 'a', 1, 'a', 'a', '1.50'), (5, -1, 'abc', -0.0, -1.5, '2000-01-01', -1, 'x ', 'x', 10, ' 5', ' 5', '5abc'),"
                 . " (6, 10, '1e1', 10, 10, '2024-01-05', 10, '10', '10', 10, '10.0', '10', '20240105'), (7, 2, 'TRUE', 0.5, 0.5, '2024-02-29', 3, '+2', '2 ', 2, '+2', '2', '2024-02-29')");
+            $engine->query("UPDATE f SET dm = '2024-01-05 10:20:30', tm = '10:00:00', y = 2024 WHERE id IN (1, 4, 6)");
+            // Dates that are not in the form of their type, as ALTER TABLE leaves them.
+            $engine->pdo()->exec("UPDATE f SET dt = '2024-01-05 10:20:30', dm = '2024-01-05', tm = '10:00', y = '24' WHERE id IN (2, 5, 6)");
         }
         $fewer = 0;
-        for ($i = 0; $i < 250; ++$i) {
-            $sql = 'UPDATE f SET ' . $pick($columns) . ' = ' . $value() . (mt_rand(0, 3) === 0 ? ', ' . $pick($columns) . ' = ' . $value() : '')
+        $signs = [];
+        for ($i = 0; $i <= 250; ++$i) {
+            // The last one is a zero for a row that has -0.0.
+            $sql = $i === 250 ? 'UPDATE f SET r = 0 WHERE id = 5' : 'UPDATE f SET ' . $assignment() . (mt_rand(0, 3) === 0 ? ', ' . $assignment() : '')
                 . $pick(['', '', ' WHERE id > 0', ' WHERE id = 1 OR id = 4 OR id = 6', ' WHERE id <> 3']);
             $answers = [];
             foreach ($engines as $engine) {
                 // Each statement starts from the same rows.
                 $engine->query('START TRANSACTION');
                 try {
-                    $answers[] = [$engine->query($sql)->affectedRows, $engine->pdo()->query($stored)->fetchAll(\PDO::FETCH_NUM)];
+                    $answers[] = [$engine->query($sql)->affectedRows, serialize($engine->pdo()->query($stored)->fetchAll(\PDO::FETCH_NUM))];
                 } catch (QueryException $error) {
-                    $answers[] = [$error->errno, []];
+                    $answers[] = [$error->errno, ''];
                 }
                 $engine->query('ROLLBACK');
+            }
+            if ($answers[0][1] !== $answers[1][1]) {
+                $signs[] = $sql;
+                $answers[1][1] = str_replace('d:-0;', 'd:0;', $answers[1][1]);
+                $answers[0][1] = str_replace('d:-0;', 'd:0;', $answers[0][1]);
             }
             self::assertSame($answers[1][1], $answers[0][1], $sql);
             self::assertLessThanOrEqual($answers[1][0], $answers[0][0], $sql);
             $fewer += (int) ($answers[0][0] < $answers[1][0]);
         }
+        // 0 and -0.0 are the same number for the condition, as for MariaDB: see docs/known-differences.md.
+        self::assertSame(['UPDATE f SET r = 0 WHERE id = 5'], $signs);
         // And the statements that leave rows out are many of them.
         self::assertGreaterThan(80, $fewer);
     }

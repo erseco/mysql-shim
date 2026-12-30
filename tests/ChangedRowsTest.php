@@ -22,6 +22,12 @@ final class ChangedRowsTest extends TestCase
         return new Schema(mysql_shim_test_pdo(), static fn (string $table): array => $table === 'c' ? self::COLUMNS : []);
     }
 
+    /** A table "d" with a number and a column "x" of a type. */
+    private static function dates(string $type): Schema
+    {
+        return new Schema(mysql_shim_test_pdo(), static fn (): array => [['n', 'int', '0', ''], ['x', $type, null, '']]);
+    }
+
     /** How the translator is asked whether a column already has a value. */
     private static function same(string $column, string $value): string
     {
@@ -147,6 +153,48 @@ final class ChangedRowsTest extends TestCase
 
         self::assertNull(ChangedRows::update($scan, self::schema(), true));
         self::assertNull(ChangedRows::update($scan, self::schema(), false));
+    }
+
+    /** @return iterable<string, array{string, string, bool}> The type of a column, a value that it is given, and whether the rows that have it are left out. */
+    public static function dateProvider(): iterable
+    {
+        foreach ([
+            'date' => [["'2024-01-05'", 'NULL', 'null'], ["'2024-1-5'", "'20240105'", "'2024-01-05 00:00:00'", "'2024-02-30'", "'0000-00-00'", "''", '20240105', '2024-01-05', 'x', 'COALESCE(x, x)', "('2024-01-05')", 'CONCAT(x)']],
+            'datetime' => [["'2024-01-05 10:00:00'", 'NULL'], ["'2024-01-05'", "'2024-01-05T10:00:00'", "'2024-01-05 10:00:00.5'", "'0000-00-00 00:00:00'", 'x', 'TRIM(x)']],
+            'timestamp' => [["'2024-01-05 10:00:00'"], ["'2024-01-05'", 'x']],
+            'time' => [["'00:00:00'", "'10:00:00'", "'19:59:59'", "'23:00:00'", 'NULL'], ["'10:00'", "'24:00:00'", "'10:60:00'", "'10:00:60'", "'10:00:00.5'", "'110:00:00'", "'-10:00:00'", '100000', 'x']],
+            'year' => [['2024', "'2024'", '1901', '2099', 'NULL'], ['24', "'24'", '1900', '1899', '2100', '20240', '12024', '0', '-2024', '2024.0', 'x']],
+            // Any other type.
+            'int' => [['24', 'x', "'10:00'"], []],
+        ] as $type => [$compared, $counted]) {
+            foreach ([...$compared, ...$counted] as $i => $value) {
+                yield "$type given $value" => [$type, $value, $i < count($compared)];
+            }
+        }
+    }
+
+    /** What is stored in a date is not always what is written, so only a value that is already in its form is compared. */
+    #[DataProvider('dateProvider')]
+    public function testADateIsComparedWithAValueInTheFormOfItsType(string $type, string $value, bool $isCompared): void
+    {
+        $scan = SqlScanner::scan("UPDATE d SET n = 1, x = $value");
+        foreach ([true, false] as $forSqlite) {
+            self::assertSame($isCompared, ChangedRows::update($scan, self::dates($type), $forSqlite) !== null);
+        }
+    }
+
+    /** With the mode that takes a date of zeros, that is a form too. No other one with zeros. */
+    public function testADateOfZerosIsComparedWhenTheModeTakesIt(): void
+    {
+        foreach ([
+            ['date', '0000-00-00', true], ['date', '0000-00-00 00:00:00', false], ['date', '2024-00-05', false],
+            ['datetime', '0000-00-00 00:00:00', true], ['timestamp', '0000-00-00 00:00:00', true], ['datetime', '0000-00-00', false],
+        ] as [$type, $text, $isCompared]) {
+            $schema = self::dates($type);
+            self::assertNull(ChangedRows::update(SqlScanner::scan("UPDATE d SET x = '$text'"), $schema, false));
+            $schema->zeroInDate = true;
+            self::assertSame($isCompared, ChangedRows::update(SqlScanner::scan("UPDATE d SET x = '$text'"), $schema, false) !== null, "$type $text");
+        }
     }
 
     public function testAColumnOfATableThatIsNotKnownIsNotAValue(): void
