@@ -82,9 +82,30 @@
         "9": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "10": {"rows":{"both":{"is":[["0","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "12": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "13": {"rows":{"both":{"is":[["1","61006263646566"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "14": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "15": {"rows":{"both":{"is":[["1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "13": {"rows":{"both":{"is":[["1","61006263646566"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "limits: an ALTER TABLE looks at the rows only of a column that it makes smaller": {
+        "4": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "5": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "15": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "limits: an ALTER TABLE on a table with CHECK constraints of its own": {
+        "2": {"error":{"both":{"is":19,"unlike":["mysql-8.4","mariadb-11.8"]}},"state":{"both":{"is":"23000","unlike":["mysql-8.4"]}}},
+        "4": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "6": {"error":{"both":{"is":19,"unlike":["mysql-8.4","mariadb-11.8"]}},"state":{"both":{"is":"23000","unlike":["mysql-8.4"]}}},
+        "12": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "13": {"rows":{"both":{"is":[["1","ab","300"],["2","ab","3000"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "limits: a default that is longer than its column is refused": {
+        "12": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "13": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "14": {"answer":{"both":{"is":{"columns":["name"],"types":["string"],"rows":[["[abc]"]],"tx":false},"unlike":["mariadb-11.8"]}}}
+    },
+    "limits: a number that is written into a text column": {
+        "1": {"answer":{"both":{"is":{"error":1406,"state":"22001","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "2": {"answer":{"both":{"is":{"error":1406,"state":"22001","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "3": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "6": {"rows":{"both":{"is":[["3","25.0"],["4","1.5"],["5","12345"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "moodle: sql_equal() with and without the case and the accents [scan]": {
         "12": {"rows":{"both":{"is":[["1","one","one"],["2","ONE","ONE"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},

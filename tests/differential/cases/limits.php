@@ -226,7 +226,7 @@ return [
         ],
     ],
     'what is not measured' => [
-        'origin' => 'Limits: the range of a number, the bytes of a TEXT, a text with a NUL character and a default, which the engine does not look at, so that the baseline tells it',
+        'origin' => 'Limits: the range of a number, the bytes of a TEXT and what a text has after a NUL character, which the engine does not look at, so that the baseline tells it',
         'gaps' => ['column-limits', 'alter-affected-rows'],
         'steps' => [
             'CREATE TABLE counts (id INT PRIMARY KEY, small TINYINT, positive INT UNSIGNED, price DECIMAL(5,2), short TINYTEXT, raw TINYBLOB)',
@@ -241,12 +241,126 @@ return [
             // MySQL rounds what the rows have to the decimals of the new type, and the engine leaves them as they are.
             'ALTER TABLE counts MODIFY price DECIMAL(6,1)',
             'SELECT price = 1000 AS rounded, price = 999.99 AS kept FROM counts WHERE id = 1',
-            // SQLite counts the characters before the first NUL, and a default is looked at when a row takes it.
+            // SQLite counts the characters before the first NUL. A default that is too long is refused, as on the servers.
             'CREATE TABLE codes (id INT PRIMARY KEY, code VARCHAR(2))',
             "INSERT INTO codes VALUES (1, CONCAT('a', CHAR(0), 'bcdef'))",
             'SELECT id, HEX(code) AS code FROM codes',
             "CREATE TABLE defaults (id INT PRIMARY KEY, code VARCHAR(2) DEFAULT 'abc')",
             "SELECT COUNT(*) AS tables FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'defaults'",
+        ],
+    ],
+    'a text with a NUL character is written whole where it fits' => [
+        'origin' => 'Limits: serialize() of an object with a private property, which Moodle, Omeka S and the plugins of the three keep in VARCHAR columns, has NUL characters around the name of its class',
+        'steps' => [
+            'CREATE TABLE packed (id INT PRIMARY KEY, name VARCHAR(60), token VARCHAR(10), code CHAR(10), raw VARBINARY(10))',
+            // What IGNORE cuts, and the statement that the engine runs again for the spaces of another column.
+            $object = "INSERT IGNORE INTO packed VALUES (1, 'O:6:\"Secret\":1:{s:13:\"\\0Secret\\0value\";i:7;}', 'x\\0yz', 'p\\0q', 'r\\0s')",
+            "UPDATE IGNORE packed SET token = 'k\\0lmn' WHERE id = 1",
+            "INSERT INTO packed (id, name, token) VALUES (2, 'O:6:\"Secret\":1:{s:13:\"\\0Secret\\0value\";i:7;}', 'abcdefghij   ')",
+            "UPDATE packed SET token = 'jihgfedcba   ', code = 'k\\0lmn' WHERE id = 2",
+            // One that is too long before its NUL character is cut, or refused, as any other.
+            "INSERT IGNORE INTO packed (id, token, raw) VALUES (3, 'abcdefghijkl\\0xyz', 'abcdefghi\\0xyz')",
+            "INSERT INTO packed (id, token) VALUES (4, 'abcdefghijkl\\0xyz')",
+            $shown = 'SELECT id, HEX(name) AS name, HEX(token) AS token, HEX(code) AS code, HEX(raw) AS raw FROM packed ORDER BY id',
+            "SET SESSION sql_mode = ''",
+            "INSERT INTO packed VALUES (5, 'a\\0bcd', 'x\\0yz', 'p\\0q', 'r\\0s'), (6, NULL, 'abcdefghijkl\\0xyz', NULL, 'abcdefghi\\0xyz')",
+            strtr($object, ['INSERT IGNORE INTO packed VALUES (1, ' => 'UPDATE packed SET name = ', ", 'x\\0yz', 'p\\0q', 'r\\0s')" => ' WHERE id = 5']),
+            $shown,
+        ],
+    ],
+    'IGNORE in a comment with a version, and in a name' => [
+        'origin' => 'Limits: mysqldump and the installers that follow it write the words of a newer server as /*!50000 … */, and a name may hold any word',
+        'steps' => [
+            'CREATE TABLE `update ignore` (id INT PRIMARY KEY, name VARCHAR(5))',
+            "INSERT INTO `update ignore` (id, name) VALUES (1, 'much too long')",
+            "INSERT /*! IGNORE */ INTO `update ignore` (id, name) VALUES (2, 'much too long')",
+            "INSERT /*!50000 IGNORE */ INTO `update ignore` (id, name) VALUES (3, 'another long one')",
+            "UPDATE /*! IGNORE */ `update ignore` SET name = 'changed too long' WHERE id = 2",
+            "UPDATE `update ignore` SET name = 'refused too long' WHERE id = 3",
+            'SELECT * FROM `update ignore` ORDER BY id',
+        ],
+    ],
+    'an ALTER TABLE looks at the rows only of a column that it makes smaller' => [
+        'origin' => 'Limits: the upgrades of the three applications rename columns and give them longer types with CHANGE and MODIFY',
+        'gaps' => ['alter-affected-rows'],
+        'steps' => [
+            'CREATE TABLE people (id INT PRIMARY KEY, name VARCHAR(5) NOT NULL, code CHAR(4), bio TEXT, age INT, hash VARBINARY(4))',
+            "INSERT INTO people VALUES (1, 'abc', 'ab', 'short', 7, 'ab'), (2, 'abcde', 'abcd', 'a longer text', 12345, 'abcd')",
+            'ALTER TABLE people CHANGE name fullname VARCHAR(5) NOT NULL',
+            'ALTER TABLE people MODIFY FULLNAME VARCHAR(6) NOT NULL',
+            'ALTER TABLE people CHANGE AGE years BIGINT',
+            'ALTER TABLE people MODIFY code VARCHAR(4), MODIFY hash VARBINARY(8)',
+            // What does not fit is truncated when the type is the same with less length, and too long for another type.
+            'ALTER TABLE people CHANGE fullname label VARCHAR(4) NOT NULL',
+            'ALTER TABLE people CHANGE fullname label CHAR(4) NOT NULL',
+            'ALTER TABLE people CHANGE bio summary VARCHAR(5)',
+            'ALTER TABLE people MODIFY years VARCHAR(2)',
+            'ALTER TABLE people MODIFY hash VARCHAR(3)',
+            // A column takes the name that another one had.
+            'ALTER TABLE people CHANGE code old_code VARCHAR(4), CHANGE fullname code VARCHAR(4) NOT NULL',
+            'ALTER TABLE people CHANGE code old_code VARCHAR(4), CHANGE fullname code VARCHAR(8) NOT NULL',
+            'SELECT id, code AS name, old_code, bio, years, HEX(hash) AS hash FROM people ORDER BY id',
+            "SET SESSION sql_mode = ''",
+            'ALTER TABLE people CHANGE bio summary VARCHAR(5), MODIFY years VARCHAR(2), CHANGE code label CHAR(4) NOT NULL',
+            'SELECT id, label, summary, years FROM people ORDER BY id',
+        ],
+    ],
+    'an ALTER TABLE on a table with CHECK constraints of its own' => [
+        'origin' => 'Limits: the constraints that an application declares have to hold for the rows that an ALTER TABLE cuts',
+        'gaps' => ['check-constraint-error', 'new-check-unseen', 'alter-affected-rows'],
+        'mode' => 'NO_ENGINE_SUBSTITUTION',
+        'steps' => [
+            'CREATE TABLE stock (id INT PRIMARY KEY, n INT, name VARCHAR(10), CONSTRAINT big CHECK (n > 200 OR n < 0))',
+            "INSERT INTO stock VALUES (1, 300, 'abcde'), (2, 3000, 'ab')",
+            // Cut to its new type, the number would break the constraint.
+            'ALTER TABLE stock MODIFY n TINYINT',
+            'SELECT id, n FROM stock ORDER BY id',
+            'ALTER TABLE stock MODIFY name VARCHAR(3), ADD CONSTRAINT positive CHECK (n >= 0)',
+            'SELECT id, name FROM stock ORDER BY id',
+            "INSERT INTO stock VALUES (3, -1, 'x')",
+            'ALTER TABLE stock ADD COLUMN `check` INT',
+            // In strict mode the servers tell the text that does not fit before the constraint.
+            "SET SESSION sql_mode = 'STRICT_TRANS_TABLES'",
+            'ALTER TABLE stock MODIFY name VARCHAR(2), ADD CONSTRAINT small CHECK (n < 1000)',
+            'ALTER TABLE stock MODIFY n TINYINT',
+            // And without it they refuse a new constraint that a row breaks: the engine cuts the text and does not look.
+            "SET SESSION sql_mode = ''",
+            'ALTER TABLE stock MODIFY name VARCHAR(2), ADD CONSTRAINT small CHECK (n < 1000)',
+            'SELECT id, name, n FROM stock ORDER BY id',
+        ],
+    ],
+    'a default that is longer than its column is refused' => [
+        'origin' => 'Limits: both servers answer 1067 to the CREATE TABLE and to the ALTER TABLE, and MariaDB also when only the spaces at the end of the default of a VARCHAR are too many',
+        'gaps' => ['servers-disagree'],
+        'steps' => [
+            "CREATE TABLE labels (id INT PRIMARY KEY, name VARCHAR(3) DEFAULT 'abcd')",
+            "CREATE TABLE labels (id INT PRIMARY KEY, code CHAR(3) DEFAULT 'ññññ')",
+            "CREATE TABLE labels (id INT PRIMARY KEY, hash VARBINARY(3) DEFAULT 'ññ')",
+            "CREATE TABLE labels (id INT PRIMARY KEY, name VARCHAR(3) DEFAULT 'abc', code CHAR(3) DEFAULT 'ñññ  ', hash VARBINARY(4) DEFAULT 'ññ')",
+            'INSERT INTO labels (id) VALUES (1)',
+            "ALTER TABLE labels ADD COLUMN extra VARCHAR(2) NOT NULL DEFAULT 'toolong'",
+            "ALTER TABLE labels ALTER COLUMN name SET DEFAULT 'toolong'",
+            "ALTER TABLE labels MODIFY name VARCHAR(2) DEFAULT 'abc'",
+            "ALTER TABLE labels CHANGE name title VARCHAR(3) DEFAULT 'toolong'",
+            "ALTER TABLE labels ALTER COLUMN name SET DEFAULT 'xyz'",
+            'INSERT INTO labels (id) VALUES (2)',
+            "SELECT id, CONCAT('[', name, ']') AS name, CONCAT('[', code, ']') AS code, HEX(hash) AS hash FROM labels ORDER BY id",
+            "CREATE TABLE spaced (id INT PRIMARY KEY, name VARCHAR(3) DEFAULT 'abc   ')",
+            'INSERT INTO spaced (id) VALUES (1)',
+            "SELECT CONCAT('[', name, ']') AS name FROM spaced",
+        ],
+    ],
+    'a number that is written into a text column' => [
+        'origin' => 'Limits: SQLite and MySQL do not write the same text for a number with decimals or an exponent, and the text is what is measured',
+        'gaps' => ['number-as-text'],
+        'steps' => [
+            'CREATE TABLE amounts (id INT PRIMARY KEY, shown VARCHAR(5))',
+            'INSERT INTO amounts VALUES (1, 1e3)',
+            'INSERT INTO amounts VALUES (2, 0.1 + 0.2)',
+            'INSERT INTO amounts VALUES (3, 100 / 4)',
+            'INSERT INTO amounts VALUES (4, 1.5), (5, 12345)',
+            'INSERT INTO amounts VALUES (6, 123456)',
+            'SELECT * FROM amounts ORDER BY id',
         ],
     ],
 ];

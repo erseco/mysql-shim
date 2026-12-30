@@ -31,6 +31,30 @@ final class ColumnLimits
     public static ?string $forgiven = null;
 
     /**
+     * A column with the DEFAULT that MySQL keeps, for the table that the translator writes for SQLite. MySQL
+     * refuses a DEFAULT that is longer than its column, and of a text it cuts the spaces at its end that are
+     * too many.
+     *
+     * @param array<string, mixed> $column What the translator wrote about the column.
+     *
+     * @return array<string, mixed>
+     */
+    public static function defined(array $column): array
+    {
+        [$length, $default, $kept] = [(int) $column['CHARACTER_MAXIMUM_LENGTH'], (string) $column['COLUMN_DEFAULT'], []];
+        $fits = match ($column['DATA_TYPE']) {
+            'char', 'varchar' => preg_match('~^(.{0,' . $length . '}) *\z~su', $default, $kept) === 1,
+            'binary', 'varbinary' => strlen(\WP_SQLite_Information_Schema_Builder::get_binary_default_bytes($default)) <= $length,
+            default => true,
+        };
+        if (!$fits) {
+            throw \WP_SQLite_Information_Schema_Exception::invalid_default_value($column['COLUMN_NAME']);
+        }
+
+        return ['COLUMN_DEFAULT' => $kept[1] ?? $default] + $column;
+    }
+
+    /**
      * What the translator adds to a column when it writes its table for SQLite: the CHECK constraint that
      * refuses a text that is longer than the column. It has no name, so that SQLite tells its text when a row
      * breaks it, where an ALTER TABLE ... RENAME COLUMN writes the new name of the column.
@@ -57,9 +81,10 @@ final class ColumnLimits
 
     /**
      * The columns of a table that do not take everything, in their order. For each one, what tells that a
-     * value fits and what makes it fit, both with %s for the value, and whether it is a number.
+     * value fits and what makes it fit, both with %s for the value, its type, and the smallest and the largest
+     * that it takes: of a text, its length.
      *
-     * @return array<string, array{0: string, 1: string, 2: bool}>
+     * @return array<string, array{0: string, 1: string, 2: string, 3: float, 4: float}>
      */
     public static function of(\PDO $pdo, bool $temporary, string $table): array
     {
@@ -76,12 +101,44 @@ final class ColumnLimits
     }
 
     /**
-     * Sees that the rows of a table fit the columns whose type an ALTER TABLE has just changed. MySQL cuts
+     * The columns that an ALTER TABLE made smaller: the ones whose type does not hold all that the one they
+     * had did. One that only has another name, or a longer or a wider type, is not among them, and so its rows
+     * are not looked at. For each one, what tells that a value fits, what makes it fit and what MySQL says of
+     * a row that does not: a text is truncated when the type is the same with less length, and too long for a
+     * type that is another one.
+     *
+     * @param array<string, array{0: string, 1: string, 2: string, 3: float, 4: float}> $before  What of() gave before, by the names in lower case.
+     * @param array<string, array{0: string, 1: string, 2: string, 3: float, 4: float}> $after   What of() gives now.
+     * @param array<string, string>                                                   $renamed The name that a column had, by the one that it has now, both in lower case.
+     *
+     * @return array<string, array{0: string, 1: string, 2: array{0: string, 1: string, 2: int}}>
+     */
+    public static function smaller(array $before, array $after, array $renamed): array
+    {
+        $smaller = [];
+        foreach ($after as $column => [$test, $cut, $type, $low, $high]) {
+            $name = strtolower($column);
+            $old = $before[$renamed[$name] ?? $name] ?? null;
+            if ($old !== null && self::counts($old[2]) === self::counts($type) && $low <= $old[3] && $high >= $old[4]) {
+                continue;
+            }
+            $smaller[$column] = [$test, $cut, match (true) {
+                self::counts($type) === 'a number' => ['Out of range value', '22003', 1264],
+                $type === ($old[2] ?? null) => ['Data truncated', '01000', 1265],
+                default => ['Data too long', '22001', 1406],
+            }];
+        }
+
+        return $smaller;
+    }
+
+    /**
+     * Sees that the rows of a table fit the columns that an ALTER TABLE has just made smaller. MySQL cuts
      * what they have when the mode is not strict. In strict mode the first row that does not fit is an error,
      * which the caller answers by undoing the change.
      *
-     * @param string                                              $from   The table, with its schema.
-     * @param array<string, array{0: string, 1: string, 2: bool}> $limits The columns that changed: see of().
+     * @param string                                                                              $from   The table, with its schema.
+     * @param array<string, array{0: string, 1: string, 2: array{0: string, 1: string, 2: int}}> $limits The columns: see smaller().
      */
     public static function fit(\PDO $pdo, string $from, array $limits, bool $strict): void
     {
@@ -107,10 +164,8 @@ final class ColumnLimits
             return;
         }
         $column = array_keys($tests)[array_search(1, array_slice($row, 1))];
-        if ($limits[$column][2]) {
-            throw new QueryException("Out of range value for column '$column' at row $row[0]", '22003', 1264);
-        }
-        throw new QueryException("Data truncated for column '$column' at row $row[0]", '01000', 1265);
+        [$message, $state, $number] = $limits[$column][2];
+        throw new QueryException("$message for column '$column' at row $row[0]", $state, $number);
     }
 
     /**
@@ -124,16 +179,15 @@ final class ColumnLimits
     {
         $forgiven = $strict ? self::$forgiven : self::EVERYTHING;
         $limit = $forgiven === null ? null : self::text($column['DATA_TYPE'], (int) $column['CHARACTER_MAXIMUM_LENGTH']);
-        if ($limit === null) {
+        // The spaces of a BINARY are bytes like the others.
+        if ($limit === null || ($forgiven === self::SPACES && self::counts($column['DATA_TYPE']) !== 'characters')) {
             return $value;
         }
         [$test, $cut] = $limit;
-        if ($forgiven === self::EVERYTHING) {
-            return sprintf($cut, $value);
-        }
+        $kept = sprintf($test, 'value') . ($forgiven === self::SPACES ? ' OR NOT (' . sprintf($test, 'rtrim(value)') . ')' : '');
 
-        // The spaces of a BINARY are bytes like the others.
-        return str_contains($column['DATA_TYPE'], 'char') ? 'CASE WHEN ' . sprintf($test, "rtrim($value)") . ' THEN ' . sprintf($cut, $value) . " ELSE $value END" : $value;
+        // What fits is written as it is: SQLite cuts a text at its first NUL character. The value is worked out once.
+        return "(SELECT CASE WHEN $kept THEN value ELSE " . sprintf($cut, 'value') . " END FROM (SELECT $value AS value))";
     }
 
     /**
@@ -152,16 +206,26 @@ final class ColumnLimits
         }
     }
 
+    /** What the limit of a type counts. The one of a type does not say what fits another one that counts something else. */
+    private static function counts(string $type): string
+    {
+        return match ($type) {
+            'char', 'varchar' => 'characters',
+            'binary', 'varbinary' => 'bytes',
+            default => 'a number',
+        };
+    }
+
     /**
      * A CHAR or a VARCHAR counts characters, and a BINARY or a VARBINARY bytes.
      *
-     * @return array{0: string, 1: string, 2: bool}|null
+     * @return array{0: string, 1: string, 2: string, 3: float, 4: float}|null
      */
     private static function text(string $type, int $length): ?array
     {
-        return match ($type) {
-            'char', 'varchar' => ["length(%s) <= $length", "substr(%s, 1, $length)", false],
-            'binary', 'varbinary' => ["length(CAST(%s AS BLOB)) <= $length", "substr(CAST(%s AS BLOB), 1, $length)", false],
+        return match (self::counts($type)) {
+            'characters' => ["length(%s) <= $length", "substr(%s, 1, $length)", $type, 0.0, (float) $length],
+            'bytes' => ["length(CAST(%s AS BLOB)) <= $length", "substr(CAST(%s AS BLOB), 1, $length)", $type, 0.0, (float) $length],
             default => null,
         };
     }
@@ -171,7 +235,7 @@ final class ColumnLimits
      *
      * @param string $written The type as MySQL shows it, which is where it says UNSIGNED.
      *
-     * @return array{0: string, 1: string, 2: bool}|null
+     * @return array{0: string, 1: string, 2: string, 3: float, 4: float}|null
      */
     private static function number(string $type, string $written, int $precision, int $scale): ?array
     {
@@ -189,7 +253,7 @@ final class ColumnLimits
         }
         $low = $unsigned ? '0' : $low;
 
-        return ["$value BETWEEN $low AND $high", "MAX($low, MIN($high, %s))", true];
+        return ["$value BETWEEN $low AND $high", "MAX($low, MIN($high, %s))", $type, (float) $low, (float) $high];
     }
 
     private static function quote(string $name): string

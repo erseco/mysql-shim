@@ -69,20 +69,6 @@ final class SchemaChanges
      */
     public function run(\WP_MySQL_On_SQLite $translator, string $verb, string $sql, string $skeleton): Result
     {
-        // What makes a table again copies its rows as they are, also the texts of an earlier version that are longer
-        // than their columns: ColumnLimits::fit() looks at the columns that changed. The rows that fill a new table
-        // are looked at, and so are the ones that a new CHECK constraint finds.
-        $looks = $verb === 'CREATE' || preg_match('~^\s*ALTER\b.*\bCHECK\b~is', $skeleton) === 1;
-        $this->pdo->exec('PRAGMA ignore_check_constraints = ' . ($looks ? 'OFF' : 'ON'));
-        try {
-            return $this->apply($translator, $verb, $sql, $skeleton);
-        } finally {
-            $this->pdo->exec('PRAGMA ignore_check_constraints = OFF');
-        }
-    }
-
-    private function apply(\WP_MySQL_On_SQLite $translator, string $verb, string $sql, string $skeleton): Result
-    {
         if (!self::commits($skeleton) || !$this->foreignKeysAreOn()) {
             return $this->change($translator, $verb, $sql, $skeleton);
         }
@@ -106,12 +92,13 @@ final class SchemaChanges
         if (preg_match(self::RENAME, $skeleton, $match) === 1) {
             preg_match_all('~(' . self::NAME . ')\s+TO\s+(' . self::NAME . ')~i', $match[1], $pairs, PREG_SET_ORDER);
 
-            return $this->renameTables($translator, $pairs);
+            // A table with another name has the rows that it had, also the ones of an earlier version.
+            return $this->unchecked(fn (): Result => $this->renameTables($translator, $pairs));
         }
         if (preg_match(self::ALTER_RENAME, $skeleton, $match) === 1) {
-            return $this->exists(self::name($match[1]), true)
+            return $this->unchecked(fn (): Result => $this->exists(self::name($match[1]), true)
                 ? $this->renameTemporaryTable($translator, self::name($match[1]), self::name($match[2]))
-                : $this->renameTables($translator, [$match]);
+                : $this->renameTables($translator, [$match]));
         }
         if (preg_match(self::RENAME_COLUMN, $skeleton, $match) === 1) {
             return $this->renameColumn($translator, $match[1], self::name($match[2]), self::name($match[3]));
@@ -135,27 +122,91 @@ final class SchemaChanges
 
             return Result::done();
         }
+        // MySQL does not look at the CHECK constraints when it checks a table.
+        return $verb === 'CHECK' ? $this->unchecked(static fn (): Result => self::answer($translator, $sql)) : $this->rebuild($translator, $sql);
+    }
+
+    private static function answer(\WP_MySQL_On_SQLite $translator, string $sql): Result
+    {
         $statement = $translator->query($sql);
 
         return $statement->columnCount() > 0 ? Result::read($statement) : Result::done();
     }
 
     /**
-     * Runs an ALTER TABLE and sees that the rows fit the columns that it gave another type: the translator
-     * copies them as they are. When they do not, the caller undoes it.
+     * Asks the translator for a change, which may make a table again. SQLite looks at the rows that it copies,
+     * as MySQL does with the CHECK constraints of the application. When one of them has a text that is longer
+     * than its column, of an earlier version or one that the change itself is about to cut, they are copied
+     * once more as they are: ColumnLimits::fit() looks at the columns that the change made smaller.
+     */
+    private function rebuild(\WP_MySQL_On_SQLite $translator, string $sql): Result
+    {
+        try {
+            $result = self::answer($translator, $sql);
+            // The translator tells the error of an OPTIMIZE TABLE or a REPAIR TABLE in a row of its answer.
+            if (array_filter(array_column($result->rows, 3), static fn (mixed $text): bool => ColumnLimits::refused((string) $text) !== null) === []) {
+                return $result;
+            }
+        } catch (\PDOException $e) {
+            if (ColumnLimits::refused($e->getMessage()) === null) {
+                throw $e;
+            }
+        }
+
+        return $this->unchecked(static fn (): Result => self::answer($translator, $sql));
+    }
+
+    /**
+     * Does something while SQLite does not look at the CHECK constraints, and leaves that as it was.
+     *
+     * @template T
+     *
+     * @param \Closure(): T $work
+     *
+     * @return T
+     */
+    private function unchecked(\Closure $work): mixed
+    {
+        $was = (int) $this->pdo->query('PRAGMA ignore_check_constraints')->fetchColumn();
+        $this->pdo->exec('PRAGMA ignore_check_constraints = ON');
+        try {
+            return $work();
+        } finally {
+            $this->pdo->exec('PRAGMA ignore_check_constraints = ' . $was);
+        }
+    }
+
+    /**
+     * Runs an ALTER TABLE and sees that the rows fit the columns that it made smaller: the translator copies
+     * them as they are. When they do not, the caller undoes it.
      */
     private function resize(\WP_MySQL_On_SQLite $translator, string $sql, string $table): void
     {
         $temporary = $this->exists($table, true);
-        $before = ColumnLimits::of($this->pdo, $temporary, $table);
-        $translator->query($sql);
-        $changed = array_filter(
-            ColumnLimits::of($this->pdo, $temporary, $table),
-            static fn (array $limit, string $column): bool => ($before[$column] ?? null) !== $limit,
-            ARRAY_FILTER_USE_BOTH,
-        );
+        $before = array_change_key_case(ColumnLimits::of($this->pdo, $temporary, $table));
+        $this->rebuild($translator, $sql);
+        $smaller = ColumnLimits::smaller($before, ColumnLimits::of($this->pdo, $temporary, $table), self::renamed($translator, $sql));
         $strict = $translator->is_sql_mode_active('STRICT_TRANS_TABLES') || $translator->is_sql_mode_active('STRICT_ALL_TABLES');
-        ColumnLimits::fit($this->pdo, ($temporary ? 'temp.' : 'main.') . self::quote($table), $changed, $strict);
+        ColumnLimits::fit($this->pdo, ($temporary ? 'temp.' : 'main.') . self::quote($table), $smaller, $strict);
+    }
+
+    /** @return array<string, string> The name that each column had before a CHANGE clause gave it another, by the new one, both in lower case. */
+    private static function renamed(\WP_MySQL_On_SQLite $translator, string $sql): array
+    {
+        $parser = $translator->create_parser($sql);
+        $parser->next_query();
+        $renamed = [];
+        foreach ($parser->get_query_ast()?->get_descendant_nodes('alterListItem') ?? [] as $item) {
+            if ($item->has_child_token(\WP_MySQL_Lexer::CHANGE_SYMBOL)) {
+                [$old, $new] = array_map(
+                    static fn (\WP_Parser_Node $node): string => strtolower(self::name(substr($sql, $node->get_start(), $node->get_length()))),
+                    [$item->get_first_child_node('fieldIdentifier'), $item->get_first_child_node('identifier')],
+                );
+                $renamed[$new] = $old;
+            }
+        }
+
+        return $renamed;
     }
 
     /** Runs some statements, and undoes them all when one fails. */

@@ -277,8 +277,7 @@ final class Engine
             return $this->translate($sql, $scan, $doubles, true);
         }
 
-        // MySQL cuts to its column a text that a statement with IGNORE writes. SQLite would leave the row out.
-        ColumnLimits::$forgiven = preg_match('~\b(?:INSERT|UPDATE)\s+(?:LOW_PRIORITY\s+)?IGNORE\b~i', $scan->skeleton) === 1 ? ColumnLimits::EVERYTHING : null;
+        ColumnLimits::$forgiven = stripos($scan->skeleton, 'IGNORE') !== false && $this->ignores($scan->skeleton) ? ColumnLimits::EVERYTHING : null;
         try {
             return $this->translate($sql, $scan, $doubles, false);
         } catch (QueryException $e) {
@@ -289,7 +288,7 @@ final class Engine
 
                 return $this->run($original, $originalScan);
             }
-            if ($e->errno === 1406) {
+            if ($e->errno === 1406 && preg_match('~^\s*(?:INSERT|REPLACE|UPDATE|WITH)\b~i', $scan->skeleton) === 1) {
                 // A column refused a text that is too long. MySQL takes it when only the spaces at its end are too
                 // many: the translator cuts them this time. The first time does not count.
                 --$this->stats['translated'];
@@ -317,6 +316,27 @@ final class Engine
         $this->schema->forget();
 
         return $this->query($sql);
+    }
+
+    /**
+     * Whether a statement has the IGNORE with which MySQL cuts to its column the text that it writes. SQLite
+     * would leave the row out. The lexer of the translator knows what is a name, and which comments with a
+     * version are part of the statement.
+     *
+     * @param string $skeleton The statement without its string literals.
+     */
+    private function ignores(string $skeleton): bool
+    {
+        $before = null;
+        foreach ($this->translator()->create_parser($skeleton)->get_tokens() as $token) {
+            // Other clauses have the word: IGNORE INDEX, IGNORE 1 LINES.
+            if ($token->id === \WP_MySQL_Lexer::IGNORE_SYMBOL && in_array($before, [\WP_MySQL_Lexer::INSERT_SYMBOL, \WP_MySQL_Lexer::UPDATE_SYMBOL, \WP_MySQL_Lexer::LOW_PRIORITY_SYMBOL], true)) {
+                return true;
+            }
+            $before = $token->id;
+        }
+
+        return false;
     }
 
     private function markersAreQuoted(string $sql): bool

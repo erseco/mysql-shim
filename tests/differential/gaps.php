@@ -20,7 +20,7 @@ return [
         'documented' => 'Trailing spaces count',
     ],
     'column-limits' => [
-        'title' => 'The range of a number is not enforced on a write, nor the bytes of a `TEXT` or a `BLOB`, nor a text after a NUL character, nor a `DEFAULT` that is longer than its column, and an `ALTER TABLE` to fewer decimals does not round the rows',
+        'title' => 'The range of a number is not enforced on a write, nor the bytes of a `TEXT` or a `BLOB`, nor a text after a NUL character, and an `ALTER TABLE` to fewer decimals does not round the rows',
         'documented' => 'The range of a number is not enforced when it is written',
     ],
     'copied-text' => [
@@ -30,6 +30,18 @@ return [
     'cut-then-read' => [
         'title' => 'When the mode is not strict and an `UPDATE` cuts a text to its column, the assignments after it read the whole text',
         'documented' => 'When the mode is not strict and an `UPDATE` cuts a text',
+    ],
+    'number-as-text' => [
+        'title' => 'A number with decimals or an exponent that is written into a text column is measured, and kept, as SQLite writes it',
+        'documented' => 'A text that is longer than its',
+    ],
+    'check-constraint-error' => [
+        'title' => 'A row that breaks a `CHECK` constraint is error 19 with SQLSTATE 23000, which are the ones of SQLite. MySQL answers 3819 with HY000, and MariaDB 4025 with 23000',
+        'documented' => 'A row that breaks a `CHECK` constraint',
+    ],
+    'new-check-unseen' => [
+        'title' => 'An `ALTER TABLE` that cuts a text, when the mode is not strict, and adds a `CHECK` constraint in the same statement does not look at the rows for the new constraint',
+        'documented' => 'An `ALTER TABLE` that makes a column smaller',
     ],
     'spatial-functions' => [
         'title' => 'The spatial functions that compare or build geometries, such as `ST_Buffer()` and `ST_Intersects()`, are errors',
