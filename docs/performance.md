@@ -38,7 +38,8 @@ explains where results can still be buffered and what recovery tests covered.
 ## Full-text search
 
 SQLite has no index for `MATCH … AGAINST` here. Each search of a statement reads the columns of the index
-from every row of the table, once, and keeps the relevance of each row until the statement ends. The time
+from every row of the table, once, and keeps the relevance of each row until the statement ends, or until a
+cursor that reads its rows is gone. A statement that writes reads them before it changes a row. The time
 grows with the table, and so does the memory.
 
 `tests/fulltext/bench.php` makes a table of documents of 66 words and times five statements on it. The numbers
@@ -47,21 +48,38 @@ PHP-WASM 8.4 on Node 26, for the library before the search and the relevance of 
 
 | Statement | 1,000 documents | 10,000 | 50,000 | 50,000 in PHP-WASM |
 |---|---:|---:|---:|---:|
-| Boolean search with groups, sorted by relevance | 8.7 → 4.4 | 86.0 → 41.8 | 449.0 → 216.2 | 1,364.9 → 404.8 |
-| Natural language, sorted by relevance | 4.9 → 3.1 | 49.1 → 28.9 | 255.5 → 151.8 | 723.5 → 257.8 |
-| `word*`, sorted by relevance | 1.9 → 1.9 | 17.0 → 15.8 | 90.6 → 84.1 | 196.9 → 182.1 |
-| Phrase, sorted by relevance | 2.3 → 2.7 | 15.3 → 16.5 | 81.8 → 88.2 | 172.1 → 177.8 |
-| `COUNT(*)` of a boolean search | 2.1 → 2.2 | 22.5 → 21.3 | 112.8 → 113.3 | 292.3 → 225.4 |
+| Boolean search with groups, sorted by relevance | 8.8 → 4.7 | 85.9 → 43.7 | 439.8 → 230.1 | 1,364.3 → 447.8 |
+| Natural language, sorted by relevance | 4.9 → 3.3 | 48.5 → 30.9 | 247.3 → 164.8 | 722.6 → 295.3 |
+| `word*`, sorted by relevance | 1.9 → 2.1 | 17.1 → 18.0 | 88.4 → 98.9 | 196.7 → 220.0 |
+| Phrase, sorted by relevance | 2.3 → 2.9 | 15.1 → 18.4 | 79.7 → 100.5 | 172.2 → 208.9 |
+| `COUNT(*)` of a boolean search | 2.1 → 2.4 | 21.3 → 23.3 | 111.8 → 127.2 | 292.1 → 263.1 |
 
-At 50,000 documents three statements are faster, by 7% to 52%, the count takes the same, and the phrase 8%
-more (18% at 1,000 documents): a phrase now also looks for each of its words, which the relevance needs. The
-two copies do not do the same work. The older one ignored the groups and had no relevance, so only the count
-returns the same rows in both.
+At 50,000 documents two statements are faster, by 33% and 48%, and three are slower: `word*` by 12%, the count
+by 14% and the phrase by 26%. A phrase now also looks for each of its words, which the relevance needs, and
+every search keeps and looks up the relevance of each row. The two copies do not do the same work. The older
+one ignored the groups and had no relevance, so only the count returns the same rows in both.
 
-The older copy kept nothing of a search. This one keeps a hash of 16 bytes and the relevance of every row of
-the table until the statement ends, and while the search runs, the rows that have each of its words. At its
-peak a search added 0.1 to 0.2 MB of PHP memory at 1,000 documents, 1.4 to 2.0 MB at 10,000 and 5.9 to
-11.1 MB at 50,000: about 120 bytes for each row of the table, and more for the rows that have a word.
+A search with a `LIMIT` and no `ORDER BY` gives the best rows, as the servers do, so it asks for the relevance
+of every row: on 100,000 short rows it took 124 ms, the same as with the `ORDER BY` written. The older copy
+stopped at the first ten rows that had the word, in 0.3 ms, and they were not the best ones.
+
+The older copy kept nothing of a search. This one keeps 24 bytes for every row of the table while the
+statement runs, a hash of 16 bytes and the relevance, and for the rows that have a word of the search what the
+relevance of InnoDB needs: how often each word is in the row, and its rank. All of it is freed when the
+statement ends, and when a cursor is gone. At its peak a search of the five above added 0.1 to 0.2 MB of PHP
+memory at 1,000 documents, 0.6 to 1.5 MB at 10,000, 1.6 to 8.3 MB at 50,000 and 4.6 to 17.8 MB at 100,000.
+
+The peak depends on how many rows have the words. On a table of rows of one sentence, a `COUNT(*)` added:
+
+| Rows of the table | A word that one row in a thousand has | One that a tenth of the rows have | Three words that nine rows in ten have |
+|---|---:|---:|---:|
+| 10,000 | 0.5 MB | 0.6 MB | 4.6 MB |
+| 100,000 | 2.8 MB | 3.7 MB | 37.1 MB |
+| 250,000 | 6.5 MB | 8.4 MB | 74.9 MB |
+
+That is 27 to 39 bytes for each row of a large table when few rows have the words, and 310 to 390 when most
+have them. There is no ceiling: the three statements ran at 250,000 rows with the default `memory_limit` of
+128 MB, and a search of common words on a larger table can pass it. They took 276, 306 and 993 ms there.
 
 ## Earlier comparison with WordPress alone
 
