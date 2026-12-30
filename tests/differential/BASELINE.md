@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 1789 statements in 91 scenarios, the engine answers 395 in another way than at least one of the two, in 66 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2187 statements in 111 scenarios, the engine answers 424 in another way than at least one of the two, in 73 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -23,14 +23,16 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="fulltext-deleted-rows"></a>The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-first-rows"></a>A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-unsupported"></a>`WITH QUERY EXPANSION`, and a distance after a phrase of a boolean search, are errors | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
-| <a id="decimal-display"></a>A `DECIMAL` shows without the zeros of its scale, and what is computed from it with all its digits | 3 | Under "Numbers follow SQLite" |
-| <a id="result-types"></a>A `DECIMAL`, and what the servers compute as one, such as `SUM()` and a division, is a number in PHP and not a text | 3 | No |
-| <a id="affected-rows"></a>An `UPDATE` counts the rows it matched, also the ones it left as they were | 2 | Under "Affected rows count what the statement matched" |
-| <a id="upsert-affected-rows"></a>`ON DUPLICATE KEY UPDATE` and `REPLACE` count 1 for a row that they change, and not 2, and 1 for a row that they leave as it was, and not 0 | 4 | Under "Affected rows count what the statement matched" |
-| <a id="alter-affected-rows"></a>An `ALTER TABLE` that rewrites a table counts no rows | 8 | No |
-| <a id="insert-id"></a>The id after an `INSERT` of several rows of which some are ignored, updated or bring their own, and after a `ROLLBACK` or an `INSERT` of several rows that failed, is not always the one of the servers | 5 | Under "After an `INSERT` where only some of the rows have an id of their own" |
+| <a id="decimal-display"></a>A `DECIMAL` has no zeros of its scale when it becomes a text inside the statement, as in `CONCAT()`, `CAST(… AS CHAR)` and `GROUP_CONCAT()`; with more than 15 digits it is the number that SQLite keeps; `IF()` and `CASE` show every row with their longest scale, as MariaDB does; next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 2 | Under "A `DECIMAL` is read with the digits of its scale" |
+| <a id="result-types"></a>A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
+| <a id="affected-rows"></a>An `UPDATE` counts the rows it matched, also the ones it left as they were, when a new value may not be the same if it is worked out twice, and with `ORDER BY`, `LIMIT`, `IGNORE`, an alias, a column given twice, a `BLOB`, the spaces that a `CHAR` drops, and a date, a time or a year that is given anything but `NULL` or a literal in the form of its type | 2 | Under "Affected rows are the rows that changed" |
+| <a id="upsert-affected-rows"></a>`ON DUPLICATE KEY UPDATE` counts 2, and gives its id, for a row that it leaves as it was, when a new value may not be the same if it is worked out twice | 1 | Under "Affected rows are the rows that changed" |
+| <a id="replace-affected-rows"></a>`REPLACE` counts 1 for each row that it writes, and not the rows that it deletes too | 3 | Under "Affected rows are the rows that changed" |
+| <a id="alter-affected-rows"></a>An `ALTER TABLE` that rewrites a table counts no rows | 10 | No |
+| <a id="insert-id"></a>`LAST_INSERT_ID()` keeps its value after an `INSERT` of several rows that fails, or whose first row brings an id that is not a plain number, and it may be the id of another row after an `INSERT IGNORE` of which some rows bring their own | 2 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="refused-row-id"></a>A row that a unique key refuses takes no `AUTO_INCREMENT` id, and the next row gets the one that the servers skip | 9 | Under "A row that a unique key refuses" |
-| <a id="row-count"></a>`ROW_COUNT()` is an error | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
+| <a id="upsert-insert-id"></a>`ON DUPLICATE KEY UPDATE` gives no id for the row when it gives the `AUTO_INCREMENT` column a value that is built from another assignment | 1 | Under "`ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0" |
+| <a id="unused-ids"></a>The ids that are taken and not used are not the same ones, so the next id may be another number: the servers lose some after rows that bring their own id and keep the ones of a `ROLLBACK`, and the engine loses the one of a row that is ignored or updated | 4 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 21 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
@@ -198,6 +200,8 @@ The engine can be like one of them at most. Each has its own file in `answers/`.
 | spatial: the groups of maps of Mapping, and what else measures, are refused | 11 <code>SELECT ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;Buffer(ST&#95;GeomFromText('LINESTR…</code> | rows | <code>&#91;&#91;"36"]]</code> | <code>&#91;&#91;"130"]]</code> |
 | spatial: the groups of maps of Mapping, and what else measures, are refused | 12 <code>SELECT ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;Buffer(ST&#95;GeomFromText('POLYGON…</code> | rows | <code>&#91;&#91;"37"]]</code> | <code>&#91;&#91;"133"]]</code> |
 | unicode: a table that changes keeps the collation of its columns | 18 <code>ALTER TABLE pages MODIFY title VARCHAR(40) COLLATE utf8mb4&#95;bin NOT NUL…</code> | affected | <code>2</code> | <code>0</code> |
+| writes: what a DECIMAL still shows in another way | 13 <code>SELECT IF(price &gt; 0, price, 0), IF(price &gt; 0, price, rate), CASE WHEN …</code> | rows | <code>&#91;&#91;"53.97","53.97","53.97"],&#91;"0","7.500000","0"],&#91;"0.10","0.10","0.10"]]</code> | <code>&#91;&#91;"53.97","53.970000","53.97"],&#91;"0.00","7.500000","0.00"],&#91;"0.10","0.100000","0.10"]]</code> |
+| writes: what a DECIMAL still shows in another way | 14 <code>SELECT ROUND(price, 4), TRUNCATE(price, 4), ROUND(1.2, 3) FROM amounts…</code> | rows | <code>&#91;&#91;"53.97","53.97","1.2"],&#91;"-15.00","-15.00","1.2"],&#91;"0.10","0.10","1.2"]]</code> | <code>&#91;&#91;"53.9700","53.9700","1.200"],&#91;"-15.0000","-15.0000","1.200"],&#91;"0.1000","0.1000","1.200"]]</code> |
 
 ## By scenario
 
@@ -274,31 +278,15 @@ Reasons: [servers-disagree](#servers-disagree).
 
 FacturaScripts 2026.85 plugins that declare numeric(12,2) amounts, and any application that stores money in DECIMAL.
 
-Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [column-limits](#column-limits), [servers-disagree](#servers-disagree).
+Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [column-limits](#column-limits).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 2 <code>SELECT importe, tasaconv, gastos FROM pagos ORDER BY id ASC;</code> | types | <code>&#91;"string","string","string"]</code> | <code>&#91;"string","string","string"]</code> | <code>&#91;"float","float","float"]</code> |
-| 2 <code>SELECT importe, tasaconv, gastos FROM pagos ORDER BY id ASC;</code> | rows | <code>&#91;&#91;"53.97","1.000000","0.00"],&#91;"1.23","1234.567891",null],&#91;"-15.00","7.500000","2.50"],&#91;"0.10","0.100000","0.10"],&#91;"100.00","1.000000","10.00"]]</code> | <code>&#91;&#91;"53.97","1.000000","0.00"],&#91;"1.23","1234.567891",null],&#91;"-15.00","7.500000","2.50"],&#91;"0.10","0.100000","0.10"],&#91;"100.00","1.000000","10.00"]]</code> | <code>&#91;&#91;"53.97","1","0"],&#91;"1.23","1234.567891",null],&#91;"-15","7.5","2.5"],&#91;"0.1","0.1","0.1"],&#91;"100","1","10"]]</code> |
-| 3 <code>SELECT SUM(importe) AS total, AVG(importe) AS media, MIN(importe) AS menor, MAX(tasaconv) AS mayor, SUM(gastos…</code> | types | <code>&#91;"string","string","string","string","string"]</code> | <code>&#91;"string","string","string","string","string"]</code> | <code>&#91;"float","float","float","float","float"]</code> |
-| 3 <code>SELECT SUM(importe) AS total, AVG(importe) AS media, MIN(importe) AS menor, MAX(tasaconv) AS mayor, SUM(gastos…</code> | rows | <code>&#91;&#91;"140.30","28.060000","-15.00","1234.567891","12.60"]]</code> | <code>&#91;&#91;"140.30","28.060000","-15.00","1234.567891","12.60"]]</code> | <code>&#91;&#91;"140.3","28.06","-15","1234.567891","12.6"]]</code> |
-| 4 <code>SELECT importe &#42; 2 AS doble, importe / 3 AS tercio, importe + tasaconv AS suma, importe &#42; tasaconv AS producto…</code> | types | <code>&#91;"string","string","string","string"]</code> | <code>&#91;"string","string","string","string"]</code> | <code>&#91;"float","float","float","float"]</code> |
-| 4 <code>SELECT importe &#42; 2 AS doble, importe / 3 AS tercio, importe + tasaconv AS suma, importe &#42; tasaconv AS producto…</code> | rows | <code>&#91;&#91;"107.94","17.990000","54.970000","53.97000000"],&#91;"2.46","0.410000","1235.797891","1518.51850593"],&#91;"-30.00","-5.000000","-7.500000","-112.50000000"]…</code> | <code>&#91;&#91;"107.94","17.990000","54.970000","53.97000000"],&#91;"2.46","0.410000","1235.797891","1518.51850593"],&#91;"-30.00","-5.000000","-7.500000","-112.50000000"]…</code> | <code>&#91;&#91;"107.94","17.99","54.97","53.97"],&#91;"2.46","0.41","1235.797891","1518.51850593"],&#91;"-30","-5","-7.5","-112.5"],&#91;"0.2","0.0333333333333333","0.2","0.01…</code> |
-| 5 <code>SELECT ROUND(importe &#42; tasaconv, 2) AS convertido, ROUND(importe / 3, 2) AS tercio, ROUND(importe) AS entero, …</code> | types | <code>&#91;"string","string","string","string"]</code> | <code>&#91;"string","string","string","string"]</code> | <code>&#91;"float","float","int","int"]</code> |
-| 5 <code>SELECT ROUND(importe &#42; tasaconv, 2) AS convertido, ROUND(importe / 3, 2) AS tercio, ROUND(importe) AS entero, …</code> | rows | <code>&#91;&#91;"53.97","17.99","54","54.0"],&#91;"1518.52","0.41","1","1.2"],&#91;"-112.50","-5.00","-15","-15.0"],&#91;"0.01","0.03","0","0.1"],&#91;"100.00","33.33","100","100.0…</code> | <code>&#91;&#91;"53.97","17.99","54","54.0"],&#91;"1518.52","0.41","1","1.2"],&#91;"-112.50","-5.00","-15","-15.0"],&#91;"0.01","0.03","0","0.1"],&#91;"100.00","33.33","100","100.0…</code> | <code>&#91;&#91;"53.97","17.99","54","54"],&#91;"1518.52","0.41","1","1.2"],&#91;"-112.5","-5","-15","-15"],&#91;"0.01","0.03","0","0.1"],&#91;"100","33.33","100","100"]]</code> |
-| 6 <code>SELECT SUM(importe) - SUM(COALESCE(gastos, 0)) AS saldo, SUM(importe - COALESCE(gastos, 0)) AS neto FROM pagos…</code> | types | <code>&#91;"string","string"]</code> | <code>&#91;"string","string"]</code> | <code>&#91;"float","float"]</code> |
-| 6 <code>SELECT SUM(importe) - SUM(COALESCE(gastos, 0)) AS saldo, SUM(importe - COALESCE(gastos, 0)) AS neto FROM pagos…</code> | rows | <code>&#91;&#91;"127.70","127.70"]]</code> | <code>&#91;&#91;"127.70","127.70"]]</code> | <code>&#91;&#91;"127.7","127.7"]]</code> |
-| 7 <code>SELECT CONCAT(importe, ' EUR') AS texto, CAST(importe AS CHAR) AS cadena, COALESCE(gastos, 0) AS gastos, IF(im…</code> | types | <code>&#91;"string","string","string","string"]</code> | <code>&#91;"string","string","string","string"]</code> | <code>&#91;"string","string","float","float"]</code> |
-| 7 <code>SELECT CONCAT(importe, ' EUR') AS texto, CAST(importe AS CHAR) AS cadena, COALESCE(gastos, 0) AS gastos, IF(im…</code> | rows | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.00 …</code> | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0.00"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.…</code> | <code>&#91;&#91;"53.97 EUR","53.97","0","53.97"],&#91;"1.23 EUR","1.23","0","1.23"],&#91;"-15.0 EUR","-15.0","2.5","0"],&#91;"0.1 EUR","0.1","0.1","0.1"],&#91;"100.0 EUR","100.0","…</code> |
-| 8 <code>SELECT importe FROM pagos WHERE importe = 53.97 OR importe = '0.1' ORDER BY id ASC;</code> | types | <code>&#91;"string"]</code> | <code>&#91;"string"]</code> | <code>&#91;"float"]</code> |
-| 8 <code>SELECT importe FROM pagos WHERE importe = 53.97 OR importe = '0.1' ORDER BY id ASC;</code> | rows | <code>&#91;&#91;"53.97"],&#91;"0.10"]]</code> | <code>&#91;&#91;"53.97"],&#91;"0.10"]]</code> | <code>&#91;&#91;"53.97"],&#91;"0.1"]]</code> |
-| 9 <code>SELECT ROUND(2.5) AS a, ROUND(-2.5) AS b, ROUND(1.005, 2) AS c, ROUND(2.675, 2) AS d, ROUND(1.45, 1) AS e, TRU…</code> | types | <code>&#91;"string","string","string","string","string","string","string","string","string"]</code> | <code>&#91;"string","string","string","string","string","string","string","string","string"]</code> | <code>&#91;"int","int","float","float","float","float","float","float","float"]</code> |
-| 9 <code>SELECT ROUND(2.5) AS a, ROUND(-2.5) AS b, ROUND(1.005, 2) AS c, ROUND(2.675, 2) AS d, ROUND(1.45, 1) AS e, TRU…</code> | rows | <code>&#91;&#91;"3","-3","1.01","2.68","1.5","1.99","0.3","2.5000","3.30"]]</code> | <code>&#91;&#91;"3","-3","1.01","2.68","1.5","1.99","0.3","2.5000","3.30"]]</code> | <code>&#91;&#91;"3","-3","1.01","2.68","1.5","1.99","0.3","2.5","3.3"]]</code> |
-| 11 <code>SELECT importe, tasaconv FROM pagos WHERE id &gt; 5 ORDER BY id ASC;</code> | types | <code>&#91;"string","string"]</code> | <code>&#91;"string","string"]</code> | <code>&#91;"float","float"]</code> |
-| 11 <code>SELECT importe, tasaconv FROM pagos WHERE id &gt; 5 ORDER BY id ASC;</code> | rows | <code>&#91;&#91;"1.01","1.000001"],&#91;"2.68","3.000000"],&#91;"3.10","4.500000"]]</code> | <code>&#91;&#91;"1.01","1.000001"],&#91;"2.68","3.000000"],&#91;"3.10","4.500000"]]</code> | <code>&#91;&#91;"1.01","1.000001"],&#91;"2.68","3"],&#91;"3.1","4.5"]]</code> |
+| 5 <code>SELECT ROUND(importe &#42; tasaconv, 2) AS convertido, ROUND(importe / 3, 2) AS tercio, ROUND(importe) AS entero, …</code> | types | <code>&#91;"string","string","string","string"]</code> | <code>&#91;"string","string","string","string"]</code> | <code>&#91;"string","string","int","string"]</code> |
+| 7 <code>SELECT CONCAT(importe, ' EUR') AS texto, CAST(importe AS CHAR) AS cadena, COALESCE(gastos, 0) AS gastos, IF(im…</code> | rows | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.00 …</code> | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0.00"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.…</code> | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.0 EUR","-15.0","2.50","0.00"],&#91;"0.1 EUR","0.1","0.10","0.10"],&#91;"100.0 EU…</code> |
+| 9 <code>SELECT ROUND(2.5) AS a, ROUND(-2.5) AS b, ROUND(1.005, 2) AS c, ROUND(2.675, 2) AS d, ROUND(1.45, 1) AS e, TRU…</code> | types | <code>&#91;"string","string","string","string","string","string","string","string","string"]</code> | <code>&#91;"string","string","string","string","string","string","string","string","string"]</code> | <code>&#91;"int","int","string","string","string","string","string","string","string"]</code> |
 | 12 <code>INSERT INTO pagos (importe) VALUES (12345678901.23);</code> | answer | error 1264 (22003) | error 1264 (22003) | 1 affected, id 9 |
 | 13 <code>UPDATE pagos SET gastos = 99999999999 WHERE id = 1;</code> | answer | error 1264 (22003) | error 1264 (22003) | 1 affected, id 0 |
-| 14 <code>SELECT COUNT(&#42;) AS total, SUM(importe) AS importe FROM pagos;</code> | types | <code>&#91;"int","string"]</code> | <code>&#91;"int","string"]</code> | <code>&#91;"int","float"]</code> |
 | 14 <code>SELECT COUNT(&#42;) AS total, SUM(importe) AS importe FROM pagos;</code> | rows | <code>&#91;&#91;"8","147.09"]]</code> | <code>&#91;&#91;"8","147.09"]]</code> | <code>&#91;&#91;"9","12345679048.32"]]</code> |
 
 ### fulltext: a boolean search and its operators
@@ -616,17 +604,6 @@ Reasons: [unicode-equality](#unicode-equality).
 | 9 <code>SELECT v0&#95;.value AS value&#95;0, COUNT(&#42;) AS sclr&#95;1 FROM value v0&#95; WHERE v0&#95;.property&#95;id = 1 GROUP BY v0&#95;.value OR…</code> | rows | <code>&#91;&#91;"Jose","3"],&#91;"Strasse","2"],&#91;"Josefa","1"],&#91;null,"1"]]</code> | <code>&#91;&#91;"Jose","3"],&#91;"Strasse","2"],&#91;"Josefa","1"],&#91;null,"1"]]</code> | <code>&#91;&#91;"Jose","2"],&#91;"José","1"],&#91;"Josefa","1"],&#91;"Strasse","1"],&#91;"Straße","1"],&#91;null,"1"]]</code> |
 | 10 <code>SELECT COUNT(DISTINCT v0&#95;.value) AS sclr&#95;0 FROM value v0&#95;</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"5"]]</code> |
 
-### omeka: the full-text search and its order
-
-Omeka S 4.3.0, FulltextSearch::save() and Module::searchFulltext(), which sorts by MATCH … AGAINST.
-
-Reasons: [upsert-affected-rows](#upsert-affected-rows).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 6 <code>INSERT INTO &#96;fulltext&#95;search&#96; (&#96;id&#96;, &#96;resource&#96;, &#96;owner&#95;id&#96;, &#96;is&#95;public&#96;, &#96;title&#96;, &#96;text&#96;) VALUES (?, ?, ?, ?,…</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-| 7 <code>INSERT INTO &#96;fulltext&#95;search&#96; (&#96;id&#96;, &#96;resource&#96;, &#96;owner&#95;id&#96;, &#96;is&#95;public&#96;, &#96;title&#96;, &#96;text&#96;) VALUES (?, ?, ?, ?,…</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
-
 ### shared: texts are equal under the collation of their column [scan]
 
 Shared: utf8mb4_unicode_ci is the collation of Moodle and Omeka S, and the other ones are what a site may have chosen.
@@ -679,14 +656,13 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 
 Shared: mdl_user.username, the titles of Omeka S vocabularies and the references of FacturaScripts are all unique texts.
 
-Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spaces), [upsert-affected-rows](#upsert-affected-rows), [refused-row-id](#refused-row-id).
+Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spaces), [replace-affected-rows](#replace-affected-rows), [refused-row-id](#refused-row-id).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 2 <code>INSERT INTO tags (name, code) VALUES ('jose', 'b')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 2 |
 | 3 <code>INSERT INTO tags (name, code) VALUES ('JOSÉ', 'c')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 3 |
 | 4 <code>INSERT INTO tags (name, code) VALUES ('José ', 'd')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 4 |
-| 8 <code>INSERT INTO tags (name, code) VALUES ('jose', 'g') ON DUPLICATE KEY UPDATE code = 'h'</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
 | 8 <code>INSERT INTO tags (name, code) VALUES ('jose', 'g') ON DUPLICATE KEY UPDATE code = 'h'</code> | id | <code>1</code> | <code>1</code> | <code>2</code> |
 | 9 <code>REPLACE INTO tags (name, code) VALUES ('JOSEFA', 'i')</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
 | 9 <code>REPLACE INTO tags (name, code) VALUES ('JOSEFA', 'i')</code> | id | <code>10</code> | <code>10</code> | <code>9</code> |
@@ -708,16 +684,10 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 
 Shared: mysqli::$affected_rows and $insert_id, PDOStatement::rowCount() and LAST_INSERT_ID() after each kind of write.
 
-Reasons: [affected-rows](#affected-rows), [insert-id](#insert-id), [row-count](#row-count).
+Reasons: [unused-ids](#unused-ids).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 5 <code>UPDATE counters SET v = 1 WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-| 7 <code>UPDATE counters SET v = 2 WHERE k IN ('a', 'b')</code> | affected | <code>1</code> | <code>1</code> | <code>2</code> |
-| 8 <code>SELECT ROW&#95;COUNT() AS changed</code> | answer | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | error 1305 (42000) |
-| 14 <code>INSERT INTO counters (id, k, v) VALUES (NULL, 'i', 1), (200, 'j', 1), (NULL, 'l', 1)</code> | id | <code>101</code> | <code>101</code> | <code>199</code> |
-| 15 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"101"]]</code> | <code>&#91;&#91;"101"]]</code> | <code>&#91;&#91;"199"]]</code> |
-| 17 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"101"]]</code> | <code>&#91;&#91;"101"]]</code> | <code>&#91;&#91;"199"]]</code> |
 | 18 <code>INSERT INTO counters (k, v) SELECT CONCAT(k, k), v FROM counters WHERE k IN ('a', 'b')</code> | id | <code>203</code> | <code>203</code> | <code>202</code> |
 | 19 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"203"]]</code> | <code>&#91;&#91;"203"]]</code> | <code>&#91;&#91;"202"]]</code> |
 | 20 <code>SELECT id, k, v FROM counters ORDER BY id</code> | rows | <code>&#91;&#91;"1","a","2"],&#91;"2","b","2"],&#91;"3","c","1"],&#91;"100","h","1"],&#91;"101","i","1"],&#91;"200","j","1"],&#91;"201","l","1"],&#91;"203","aa","2"],&#91;"204","bb","2"]]</code> | <code>&#91;&#91;"1","a","2"],&#91;"2","b","2"],&#91;"3","c","1"],&#91;"100","h","1"],&#91;"101","i","1"],&#91;"200","j","1"],&#91;"201","l","1"],&#91;"203","aa","2"],&#91;"204","bb","2"]]</code> | <code>&#91;&#91;"1","a","2"],&#91;"2","b","2"],&#91;"3","c","1"],&#91;"100","h","1"],&#91;"101","i","1"],&#91;"200","j","1"],&#91;"201","l","1"],&#91;"202","aa","2"],&#91;"203","bb","2"]]</code> |
@@ -726,18 +696,12 @@ Reasons: [affected-rows](#affected-rows), [insert-id](#insert-id), [row-count](#
 
 Shared: INSERT … ON DUPLICATE KEY UPDATE, REPLACE and INSERT IGNORE, as the caches and the settings of the three applications write.
 
-Reasons: [upsert-affected-rows](#upsert-affected-rows), [insert-id](#insert-id).
+Reasons: [replace-affected-rows](#replace-affected-rows), [unused-ids](#unused-ids).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 2 <code>INSERT INTO counters (k, v) VALUES ('a', 5) ON DUPLICATE KEY UPDATE v = VALUES(v)</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
-| 4 <code>INSERT INTO counters (k, v) VALUES ('a', 5) ON DUPLICATE KEY UPDATE v = VALUES(v)</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-| 4 <code>INSERT INTO counters (k, v) VALUES ('a', 5) ON DUPLICATE KEY UPDATE v = VALUES(v)</code> | id | <code>0</code> | <code>0</code> | <code>1</code> |
-| 7 <code>INSERT INTO counters (k, v) VALUES ('a', 6), ('y', 9) ON DUPLICATE KEY UPDATE v = VALUES(v)</code> | affected | <code>3</code> | <code>3</code> | <code>2</code> |
 | 7 <code>INSERT INTO counters (k, v) VALUES ('a', 6), ('y', 9) ON DUPLICATE KEY UPDATE v = VALUES(v)</code> | id | <code>6</code> | <code>6</code> | <code>7</code> |
 | 8 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"6"]]</code> | <code>&#91;&#91;"6"]]</code> | <code>&#91;&#91;"7"]]</code> |
-| 9 <code>INSERT INTO counters (k, v) VALUES ('a', 7) ON DUPLICATE KEY UPDATE v = VALUES(v), id = LAST&#95;INSERT&#95;ID(id)</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
-| 11 <code>INSERT INTO counters (k, v) VALUES ('b', 1) ON DUPLICATE KEY UPDATE v = v + 1</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
 | 12 <code>REPLACE INTO counters (k, v) VALUES ('a', 8)</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
 | 15 <code>REPLACE INTO counters (id, k, v) VALUES (2, 'b', 1)</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
 | 18 <code>INSERT IGNORE INTO counters (k, v) VALUES ('b', 3), ('w', 3)</code> | id | <code>13</code> | <code>13</code> | <code>14</code> |
@@ -748,7 +712,7 @@ Reasons: [upsert-affected-rows](#upsert-affected-rows), [insert-id](#insert-id).
 
 Shared: a request that fails after an INSERT, and the next one.
 
-Reasons: [insert-id](#insert-id).
+Reasons: [unused-ids](#unused-ids).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
@@ -757,50 +721,30 @@ Reasons: [insert-id](#insert-id).
 | 8 <code>INSERT INTO counters (k) VALUES ('d')</code> | id | <code>5</code> | <code>5</code> | <code>3</code> |
 | 9 <code>SELECT id, k FROM counters ORDER BY id</code> | rows | <code>&#91;&#91;"1","a"],&#91;"3","c"],&#91;"5","d"]]</code> | <code>&#91;&#91;"1","a"],&#91;"3","c"],&#91;"5","d"]]</code> | <code>&#91;&#91;"1","a"],&#91;"2","c"],&#91;"3","d"]]</code> |
 
-### shared: a write to a temporary table
-
-Shared: Moodle and the reports of FacturaScripts plugins fill temporary tables.
-
-Reasons: [upsert-affected-rows](#upsert-affected-rows), [affected-rows](#affected-rows).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 2 <code>INSERT INTO scratch (k, v) VALUES ('a', 3) ON DUPLICATE KEY UPDATE v = VALUES(v)</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
-| 4 <code>UPDATE scratch SET v = 3 WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-
 ### shared: the database is the same after it is opened again
 
 Shared: a Playground keeps the SQLite file of a site in the browser, and reads it again at the next visit.
 
-Reasons: [unicode-equality](#unicode-equality), [decimal-display](#decimal-display), [result-types](#result-types), [insert-id](#insert-id), [refused-row-id](#refused-row-id).
+Reasons: [unicode-equality](#unicode-equality), [refused-row-id](#refused-row-id).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 5 <code>SELECT id, name, code, amount, raw, ST&#95;AsText(shape) AS shape FROM kept ORDER BY id</code> | types | <code>&#91;"int","string","string","string","string","string"]</code> | <code>&#91;"int","string","string","string","string","string"]</code> | <code>&#91;"int","string","string","float","string","string"]</code> |
-| 5 <code>SELECT id, name, code, amount, raw, ST&#95;AsText(shape) AS shape FROM kept ORDER BY id</code> | rows | <code>&#91;&#91;"1","José","a","12.50","x'00ff10'","POINT(1 2)"],&#91;"2","Pena","A","0.10",null,null]]</code> | <code>&#91;&#91;"1","José","a","12.50","x'00ff10'","POINT(1 2)"],&#91;"2","Pena","A","0.10",null,null]]</code> | <code>&#91;&#91;"1","José","a","12.5","x'00ff10'","POINT(1 2)"],&#91;"2","Pena","A","0.1",null,null]]</code> |
 | 7 <code>INSERT INTO kept (name) VALUES ('jose')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 3 |
 | 9 <code>INSERT INTO kept (name, code) VALUES ('Zoë', 'a')</code> | id | <code>5</code> | <code>5</code> | <code>4</code> |
 | 10 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"5"]]</code> | <code>&#91;&#91;"5"]]</code> | <code>&#91;&#91;"4"]]</code> |
 | 11 <code>SELECT id FROM kept WHERE name = 'pena' OR code = 'a' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"5"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"5"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"4"]]</code> |
-| 14 <code>SELECT id, name, SUM(amount) AS total FROM kept GROUP BY id, name ORDER BY id</code> | types | <code>&#91;"int","string","string"]</code> | <code>&#91;"int","string","string"]</code> | <code>&#91;"int","string","float"]</code> |
-| 14 <code>SELECT id, name, SUM(amount) AS total FROM kept GROUP BY id, name ORDER BY id</code> | rows | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.5"],&#91;"2","Pena","0.1"],&#91;"3","jose","0"],&#91;"4","Zoë","0"]]</code> |
+| 14 <code>SELECT id, name, SUM(amount) AS total FROM kept GROUP BY id, name ORDER BY id</code> | rows | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"3","jose","0.00"],&#91;"4","Zoë","0.00"]]</code> |
 
 ### shared: the names and the types of the columns of a result
 
 Shared: the keys of the rows that mysqli and PDO give, which the applications read by name.
 
-Reasons: [result-types](#result-types), [decimal-display](#decimal-display).
+Reasons: [result-types](#result-types).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 2 <code>SELECT id, title, score, price, seen, made FROM notes ORDER BY id</code> | types | <code>&#91;"int","string","float","string","int","string"]</code> | <code>&#91;"int","string","float","string","int","string"]</code> | <code>&#91;"int","string","float","float","int","string"]</code> |
-| 2 <code>SELECT id, title, score, price, seen, made FROM notes ORDER BY id</code> | rows | <code>&#91;&#91;"1","a","1.5","2.50","1","2024-01-05 10:00:00"],&#91;"2","b","2","3.00","0","2024-02-29 23:59:59"]]</code> | <code>&#91;&#91;"1","a","1.5","2.50","1","2024-01-05 10:00:00"],&#91;"2","b","2","3.00","0","2024-02-29 23:59:59"]]</code> | <code>&#91;&#91;"1","a","1.5","2.5","1","2024-01-05 10:00:00"],&#91;"2","b","2","3","0","2024-02-29 23:59:59"]]</code> |
-| 3 <code>SELECT COUNT(&#42;), MAX(id), SUM(id), AVG(id), SUM(score), SUM(price), 'x', 1 + 1, id &#42; 2, n.title, n.title AS t,…</code> | types | <code>&#91;"int","int","string","string","float","string","string","int","int","string","string","string","null","int","int"]</code> | <code>&#91;"int","int","string","string","float","string","string","int","int","string","string","string","null","int","int"]</code> | <code>&#91;"int","int","int","float","float","float","string","int","int","string","string","string","null","int","int"]</code> |
-| 3 <code>SELECT COUNT(&#42;), MAX(id), SUM(id), AVG(id), SUM(score), SUM(price), 'x', 1 + 1, id &#42; 2, n.title, n.title AS t,…</code> | rows | <code>&#91;&#91;"1","1","1","1.0000","1.5","2.50","x","2","2","a","a","A",null,"1","1"],&#91;"1","2","2","2.0000","2","3.00","x","2","4","b","b","B",null,"0","1"]]</code> | <code>&#91;&#91;"1","1","1","1.0000","1.5","2.50","x","2","2","a","a","A",null,"1","1"],&#91;"1","2","2","2.0000","2","3.00","x","2","4","b","b","B",null,"0","1"]]</code> | <code>&#91;&#91;"1","1","1","1","1.5","2.5","x","2","2","a","a","A",null,"1","1"],&#91;"1","2","2","2","2","3","x","2","4","b","b","B",null,"0","1"]]</code> |
-| 4 <code>SELECT COUNT(&#42;) AS total, MIN(made) AS first, DATE(made) AS day, YEAR(made) AS year, CONCAT(title, id) AS code…</code> | types | <code>&#91;"int","string","string","string","string","string","string","int"]</code> | <code>&#91;"int","string","string","int","string","string","string","int"]</code> | <code>&#91;"int","string","string","int","string","string","float","int"]</code> |
-| 4 <code>SELECT COUNT(&#42;) AS total, MIN(made) AS first, DATE(made) AS day, YEAR(made) AS year, CONCAT(title, id) AS code…</code> | rows | <code>&#91;&#91;"1","2024-01-05 10:00:00","2024-01-05","2024","a1","1","0.5000","0"],&#91;"1","2024-02-29 23:59:59","2024-02-29","2024","b2","2","1.0000","1"]]</code> | <code>&#91;&#91;"1","2024-01-05 10:00:00","2024-01-05","2024","a1","1","0.5000","0"],&#91;"1","2024-02-29 23:59:59","2024-02-29","2024","b2","2","1.0000","1"]]</code> | <code>&#91;&#91;"1","2024-01-05 10:00:00","2024-01-05","2024","a1","1","0.5","0"],&#91;"1","2024-02-29 23:59:59","2024-02-29","2024","b2","2","1","1"]]</code> |
-| 6 <code>SELECT n.&#42;, m.id FROM notes n JOIN notes m ON m.id = n.id ORDER BY n.id</code> | types | <code>&#91;"int","string","float","string","int","string","int"]</code> | <code>&#91;"int","string","float","string","int","string","int"]</code> | <code>&#91;"int","string","float","float","int","string","int"]</code> |
-| 6 <code>SELECT n.&#42;, m.id FROM notes n JOIN notes m ON m.id = n.id ORDER BY n.id</code> | rows | <code>&#91;&#91;"1","a","1.5","2.50","1","2024-01-05 10:00:00","1"],&#91;"2","b","2","3.00","0","2024-02-29 23:59:59","2"]]</code> | <code>&#91;&#91;"1","a","1.5","2.50","1","2024-01-05 10:00:00","1"],&#91;"2","b","2","3.00","0","2024-02-29 23:59:59","2"]]</code> | <code>&#91;&#91;"1","a","1.5","2.5","1","2024-01-05 10:00:00","1"],&#91;"2","b","2","3","0","2024-02-29 23:59:59","2"]]</code> |
+| 3 <code>SELECT COUNT(&#42;), MAX(id), SUM(id), AVG(id), SUM(score), SUM(price), 'x', 1 + 1, id &#42; 2, n.title, n.title AS t,…</code> | types | <code>&#91;"int","int","string","string","float","string","string","int","int","string","string","string","null","int","int"]</code> | <code>&#91;"int","int","string","string","float","string","string","int","int","string","string","string","null","int","int"]</code> | <code>&#91;"int","int","int","string","float","string","string","int","int","string","string","string","null","int","int"]</code> |
+| 4 <code>SELECT COUNT(&#42;) AS total, MIN(made) AS first, DATE(made) AS day, YEAR(made) AS year, CONCAT(title, id) AS code…</code> | types | <code>&#91;"int","string","string","string","string","string","string","int"]</code> | <code>&#91;"int","string","string","int","string","string","string","int"]</code> | <code>&#91;"int","string","string","int","string","string","string","int"]</code> (as MariaDB 11.8) |
 
 ### spatial: the polygon around a point has 32 corners in MySQL
 
@@ -1234,10 +1178,153 @@ Reasons: [refused-row-id](#refused-row-id).
 | 5 <code>INSERT INTO codes (code) VALUES ('c')</code> | id | <code>5</code> | <code>5</code> | <code>4</code> |
 | 6 <code>SELECT id, code FROM codes ORDER BY id</code> | rows | <code>&#91;&#91;"1","a"],&#91;"3","b"],&#91;"5","c"]]</code> | <code>&#91;&#91;"1","a"],&#91;"3","b"],&#91;"5","c"]]</code> | <code>&#91;&#91;"1","a"],&#91;"2","b"],&#91;"4","c"]]</code> |
 
+### writes: an UPDATE that may not give the same value twice counts the rows that it matches
+
+The same manual page: each of these leaves its rows as they were, and the servers count none.
+
+Reasons: [affected-rows](#affected-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>UPDATE c SET v = (SELECT 1) WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 3 <code>UPDATE c SET v = 1 WHERE k IN ('a', 'b', 'c') ORDER BY id LIMIT 2</code> | affected | <code>0</code> | <code>0</code> | <code>2</code> |
+| 4 <code>UPDATE c SET v = 2 WHERE k = 'c' LIMIT 1</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 5 <code>UPDATE c SET v = IF(v = 1, 1, v)</code> | affected | <code>0</code> | <code>0</code> | <code>3</code> |
+| 6 <code>UPDATE c SET v = CASE WHEN k = 'a' THEN 1 ELSE v END</code> | affected | <code>0</code> | <code>0</code> | <code>3</code> |
+| 7 <code>UPDATE c SET v = v + 0, amount = v WHERE k = 'c'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 8 <code>UPDATE IGNORE c SET v = 1 WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 9 <code>UPDATE c AS x SET x.v = 1 WHERE x.k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 10 <code>UPDATE c SET v = 2, v = 1 WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 11 <code>UPDATE c SET b = 'bin' WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 12 <code>UPDATE c SET ch = 'a ' WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 14 <code>UPDATE c SET v = @one WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+
+### writes: an upsert that may not give the same value twice counts 2 for a row that it leaves
+
+The same page of the manual: the servers count none and give no id.
+
+Reasons: [upsert-affected-rows](#upsert-affected-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = (SELECT 11)</code> | affected | <code>0</code> | <code>0</code> | <code>2</code> |
+| 2 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = (SELECT 11)</code> | id | <code>0</code> | <code>0</code> | <code>1</code> |
+| 3 <code>SELECT ROW&#95;COUNT() AS n</code> | rows | <code>&#91;&#91;"0"]]</code> | <code>&#91;&#91;"0"]]</code> | <code>&#91;&#91;"2"]]</code> |
+| 4 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = IF(v &gt; 0, v, 0)</code> | affected | <code>0</code> | <code>0</code> | <code>2</code> |
+| 4 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = IF(v &gt; 0, v, 0)</code> | id | <code>0</code> | <code>0</code> | <code>1</code> |
+| 5 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = 12, v = 11</code> | affected | <code>0</code> | <code>0</code> | <code>2</code> |
+| 5 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = 12, v = 11</code> | id | <code>0</code> | <code>0</code> | <code>1</code> |
+
+### writes: REPLACE counts the rows that it deletes too
+
+MySQL manual, REPLACE Statement: "the affected-rows count is the sum of the rows deleted and inserted".
+
+Reasons: [replace-affected-rows](#replace-affected-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 3 <code>REPLACE INTO r (id, k, v) VALUES (1, 'a', 2)</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
+| 4 <code>SELECT ROW&#95;COUNT() AS n</code> | rows | <code>&#91;&#91;"2"]]</code> | <code>&#91;&#91;"2"]]</code> | <code>&#91;&#91;"1"]]</code> |
+| 5 <code>REPLACE INTO r (id, k, v) VALUES (1, 'a', 2)</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
+| 6 <code>REPLACE INTO r (id, k, v) VALUES (2, 'c', 3)</code> | affected | <code>3</code> | <code>3</code> | <code>1</code> |
+| 7 <code>REPLACE INTO r (id, k, v) VALUES (1, 'a', 4), (9, 'z', 1)</code> | affected | <code>3</code> | <code>3</code> | <code>2</code> |
+| 8 <code>SELECT ROW&#95;COUNT() AS n</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"2"]]</code> |
+
+### writes: the id of an upsert that gives its id a value built from another assignment
+
+The same rule: the servers give the id that the row is left with.
+
+Reasons: [upsert-insert-id](#upsert-insert-id).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>INSERT INTO u (k, n) VALUES ('y', 3) ON DUPLICATE KEY UPDATE n = n + 2, id = id + n</code> | id | <code>6</code> | <code>6</code> | <code>0</code> |
+
+### writes: the ids that are taken and not used are not the same ones
+
+MySQL manual, AUTO_INCREMENT Handling in InnoDB, "lost" auto-increment values of "mixed-mode inserts": the number of the next id is another one, but it is the id of the right row.
+
+Reasons: [unused-ids](#unused-ids).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 3 <code>INSERT INTO m (k) VALUES ('l')</code> | id | <code>304</code> | <code>304</code> | <code>303</code> |
+| 7 <code>INSERT INTO n (k) VALUES ('h'), ('i') ON DUPLICATE KEY UPDATE v = 1</code> | id | <code>2</code> | <code>2</code> | <code>3</code> |
+| 11 <code>INSERT IGNORE INTO o (k) VALUES ('h'), ('i')</code> | id | <code>2</code> | <code>2</code> | <code>3</code> |
+
+### writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers
+
+MySQL manual, LAST_INSERT_ID(): after a statement that fails its value is undefined; here it is left as it was.
+
+Reasons: [insert-id](#insert-id).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 4 <code>SELECT LAST&#95;INSERT&#95;ID()</code> | rows | <code>&#91;&#91;"102"]]</code> | <code>&#91;&#91;"102"]]</code> | <code>&#91;&#91;"101"]]</code> |
+| 7 <code>SELECT LAST&#95;INSERT&#95;ID()</code> | rows | <code>&#91;&#91;"202"]]</code> | <code>&#91;&#91;"202"]]</code> | <code>&#91;&#91;"101"]]</code> |
+| 10 <code>INSERT IGNORE INTO o (id, k) VALUES (NULL, 's'), (5, 't'), (NULL, 'h')</code> | id | <code>11</code> | <code>11</code> | <code>5</code> |
+| 11 <code>SELECT id, k FROM o WHERE id = LAST&#95;INSERT&#95;ID()</code> | rows | <code>&#91;&#91;"11","s"]]</code> | <code>&#91;&#91;"11","s"]]</code> | <code>&#91;&#91;"5","t"]]</code> |
+
+### writes: a DECIMAL column is read with the digits of its scale
+
+FacturaScripts 2026.85, the DECIMAL(10,2) amounts of a document, which came back as 1.5 and 1 and are 1.50 and 1.00; and any application that keeps money in a DECIMAL.
+
+Reasons: [alter-affected-rows](#alter-affected-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 20 <code>ALTER TABLE amounts MODIFY price DECIMAL(12,4)</code> | affected | <code>9</code> | <code>9</code> | <code>0</code> |
+
+### writes: what a DECIMAL still shows in another way
+
+MySQL manual, "Precision Math" and "Cast Functions": a DECIMAL has up to 65 digits and becomes a text with all of them; SQLite keeps it as a REAL, with 15.
+
+Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>SELECT CONCAT(price, ' EUR'), CAST(price AS CHAR), LENGTH(price), CONCAT(price &#42; 2, 'x'), CONCAT(ROUND(price, …</code> | rows | <code>&#91;&#91;"53.97 EUR","53.97","5","107.94x","54.0x"],&#91;"-15.00 EUR","-15.00","6","-30.00x","-15.0x"],&#91;"0.10 EUR","0.10","4","0.20x","0.1x"]]</code> | <code>&#91;&#91;"53.97 EUR","53.97","5","107.94x","54.0x"],&#91;"-15.00 EUR","-15.00","6","-30.00x","-15.0x"],&#91;"0.10 EUR","0.10","4","0.20x","0.1x"]]</code> | <code>&#91;&#91;"53.97 EUR","53.97","5","107.94x","54x"],&#91;"-15.0 EUR","-15.0","5","-30.0x","-15x"],&#91;"0.1 EUR","0.1","3","0.2x","0.1x"]]</code> |
+| 3 <code>SELECT GROUP&#95;CONCAT(price) FROM amounts</code> | rows | <code>&#91;&#91;"53.97,-15.00,0.10"]]</code> | <code>&#91;&#91;"53.97,-15.00,0.10"]]</code> | <code>&#91;&#91;"53.97,-15.0,0.1"]]</code> |
+| 4 <code>SELECT whole, ROUND(price), ROUND(price, -1), SUM(units), SUM(whole), TRUNCATE(price, 0) FROM amounts GROUP BY…</code> | types | <code>&#91;"string","string","string","string","string","string"]</code> | <code>&#91;"string","string","string","string","string","string"]</code> | <code>&#91;"float","int","int","int","float","int"]</code> |
+| 5 <code>SELECT big FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"1.5000000000"],&#91;"12345678901234567890.1234567891"],&#91;"123456.5000000000"]]</code> | <code>&#91;&#91;"1.5000000000"],&#91;"12345678901234567890.1234567891"],&#91;"123456.5000000000"]]</code> | <code>&#91;&#91;"1.5000000000"],&#91;"12345678901234567000"],&#91;"123456.5000000000"]]</code> |
+| 6 <code>SELECT price &#42; rate &#42; rate &#42; 1.000 FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"53.97000000000000000"],&#91;"-843.75000000000000000"],&#91;"0.00100000000000000"]]</code> | <code>&#91;&#91;"53.97000000000000000"],&#91;"-843.75000000000000000"],&#91;"0.00100000000000000"]]</code> | <code>&#91;&#91;"53.97000000000000000"],&#91;"-843.75000000000000000"],&#91;"0.001"]]</code> |
+| 7 <code>SELECT IFNULL(price, 'n/a'), IF(id = 1, price, 'x'), CASE WHEN id = 1 THEN price ELSE 'none' END FROM amounts …</code> | types | <code>&#91;"string","string","string"]</code> | <code>&#91;"string","string","string"]</code> | <code>&#91;"float","float","float"]</code> |
+| 7 <code>SELECT IFNULL(price, 'n/a'), IF(id = 1, price, 'x'), CASE WHEN id = 1 THEN price ELSE 'none' END FROM amounts …</code> | rows | <code>&#91;&#91;"53.97","53.97","53.97"],&#91;"-15.00","x","none"],&#91;"0.10","x","none"]]</code> | <code>&#91;&#91;"53.97","53.97","53.97"],&#91;"-15.00","x","none"],&#91;"0.10","x","none"]]</code> | <code>&#91;&#91;"53.97","53.97","53.97"],&#91;"-15","x","none"],&#91;"0.1","x","none"]]</code> |
+| 8 <code>SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT NULL</code> | types | <code>&#91;"string"]</code> | <code>&#91;"string"]</code> | <code>&#91;"float"]</code> |
+| 8 <code>SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT NULL</code> | rows | <code>&#91;&#91;"-15.00"],&#91;null]]</code> | <code>&#91;&#91;"-15.00"],&#91;null]]</code> | <code>&#91;&#91;"-15"],&#91;null]]</code> |
+| 9 <code>SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT 'x'</code> | types | <code>&#91;"string"]</code> | <code>&#91;"string"]</code> | <code>&#91;"float"]</code> |
+| 9 <code>SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT 'x'</code> | rows | <code>&#91;&#91;"-15.00"],&#91;"x"]]</code> | <code>&#91;&#91;"-15.00"],&#91;"x"]]</code> | <code>&#91;&#91;"-15"],&#91;"x"]]</code> |
+| 10 <code>SELECT (SELECT MAX(price) FROM amounts) + 1, (SELECT rate FROM amounts WHERE id = 1) &#42; 2</code> | types | <code>&#91;"string","string"]</code> | <code>&#91;"string","string"]</code> | <code>&#91;"float","float"]</code> |
+| 10 <code>SELECT (SELECT MAX(price) FROM amounts) + 1, (SELECT rate FROM amounts WHERE id = 1) &#42; 2</code> | rows | <code>&#91;&#91;"54.97","2.000000"]]</code> | <code>&#91;&#91;"54.97","2.000000"]]</code> | <code>&#91;&#91;"54.97","2"]]</code> |
+| 11 <code>SELECT units AS price, price AS units FROM amounts /&#42;!40100 FORCE INDEX (PRIMARY) &#42;/ ORDER BY id</code> | types | <code>&#91;"int","string"]</code> | <code>&#91;"int","string"]</code> | <code>&#91;"int","float"]</code> |
+| 11 <code>SELECT units AS price, price AS units FROM amounts /&#42;!40100 FORCE INDEX (PRIMARY) &#42;/ ORDER BY id</code> | rows | <code>&#91;&#91;"3","53.97"],&#91;"5","-15.00"],&#91;"6","0.10"]]</code> | <code>&#91;&#91;"3","53.97"],&#91;"5","-15.00"],&#91;"6","0.10"]]</code> | <code>&#91;&#91;"3","53.97"],&#91;"5","-15"],&#91;"6","0.1"]]</code> |
+| 12 <code>SELECT price / 3 AS q, SUM(price) AS s FROM amounts /&#42;!40100 FORCE INDEX (PRIMARY) &#42;/</code> | types | <code>&#91;"string","string"]</code> | <code>&#91;"string","string"]</code> | <code>&#91;"float","float"]</code> |
+| 12 <code>SELECT price / 3 AS q, SUM(price) AS s FROM amounts /&#42;!40100 FORCE INDEX (PRIMARY) &#42;/</code> | rows | <code>&#91;&#91;"17.990000","39.07"]]</code> | <code>&#91;&#91;"17.990000","39.07"]]</code> | <code>&#91;&#91;"17.99","39.07"]]</code> |
+| 13 <code>SELECT IF(price &gt; 0, price, 0), IF(price &gt; 0, price, rate), CASE WHEN price &gt; 0 THEN price ELSE 0 END FROM amo…</code> | rows | <code>&#91;&#91;"53.97","53.97","53.97"],&#91;"0","7.500000","0"],&#91;"0.10","0.10","0.10"]]</code> | <code>&#91;&#91;"53.97","53.970000","53.97"],&#91;"0.00","7.500000","0.00"],&#91;"0.10","0.100000","0.10"]]</code> | <code>&#91;&#91;"53.97","53.970000","53.97"],&#91;"0.00","7.500000","0.00"],&#91;"0.10","0.100000","0.10"]]</code> (as MariaDB 11.8) |
+| 14 <code>SELECT ROUND(price, 4), TRUNCATE(price, 4), ROUND(1.2, 3) FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"53.97","53.97","1.2"],&#91;"-15.00","-15.00","1.2"],&#91;"0.10","0.10","1.2"]]</code> | <code>&#91;&#91;"53.9700","53.9700","1.200"],&#91;"-15.0000","-15.0000","1.200"],&#91;"0.1000","0.1000","1.200"]]</code> | <code>&#91;&#91;"53.97","53.97","1.2"],&#91;"-15.00","-15.00","1.2"],&#91;"0.10","0.10","1.2"]]</code> (as MySQL 8.4) |
+| 16 <code>SELECT price, price &#42; 2 FROM amounts ORDER BY id</code> | types | <code>&#91;"string","string"]</code> | <code>&#91;"string","string"]</code> | <code>&#91;"float","float"]</code> |
+| 16 <code>SELECT price, price &#42; 2 FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"53.97","107.94"],&#91;"-15.00","-30.00"],&#91;"0.10","0.20"]]</code> | <code>&#91;&#91;"53.97","107.94"],&#91;"-15.00","-30.00"],&#91;"0.10","0.20"]]</code> | <code>&#91;&#91;"53.97","107.94"],&#91;"-15","-30"],&#91;"0.1","0.2"]]</code> |
+
+### writes: an UPDATE writes a date in the form of its type, also one that ALTER TABLE left in another
+
+MySQL manual, ALTER TABLE, "Changing the Column Data Type": the values are converted; an update of a plugin that makes a DATETIME a DATE and writes it back.
+
+Reasons: [affected-rows](#affected-rows), [alter-affected-rows](#alter-affected-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>ALTER TABLE a MODIFY x DATE</code> | affected | <code>1</code> | <code>1</code> | <code>0</code> |
+| 3 <code>UPDATE a SET x = x</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 8 <code>ALTER TABLE b MODIFY x DATETIME</code> | affected | <code>1</code> | <code>1</code> | <code>0</code> |
+| 9 <code>UPDATE b SET x = COALESCE(x, NULL)</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 13 <code>ALTER TABLE y MODIFY x YEAR</code> | affected | <code>1</code> | <code>1</code> | <code>0</code> |
+| 14 <code>UPDATE y SET x = y.x</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+| 19 <code>UPDATE d SET tm = '10:00', y = 24, ts = ts</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
+
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 395 statements, it then answers 128 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 424 statements, it then answers 129 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1246,7 +1333,7 @@ the collation that it has in MySQL. Of the 395 statements, it then answers 128 l
 | facturascripts: a reference that is longer than its column | 5 | 0 | 5 |
 | facturascripts: what does not fit is cut when the mode is not strict | 2 | 0 | 2 |
 | facturascripts: the totals of an invoice | 1 | 0 | 1 |
-| facturascripts: amounts in DECIMAL columns keep their scale | 12 | 0 | 12 |
+| facturascripts: amounts in DECIMAL columns keep their scale | 6 | 0 | 6 |
 | fulltext: a boolean search and its operators | 1 | 0 | 1 |
 | fulltext: what a boolean search takes for a word | 2 | 0 | 2 |
 | fulltext: a search in natural language, sorted by its relevance | 1 | 0 | 1 |
@@ -1272,17 +1359,15 @@ the collation that it has in MySQL. Of the 395 statements, it then answers 128 l
 | omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB | 5 | 0 | 5 |
 | omeka: a property that is exactly a text, or is not [scan] | 6 | 6 | 0 |
 | omeka: a property that is exactly a text, or is not [indexed] | 6 | 6 | 0 |
-| omeka: the full-text search and its order | 2 | 0 | 2 |
 | shared: texts are equal under the collation of their column [scan] | 15 | 15 | 0 |
 | shared: texts are equal under the collation of their column [indexed] | 15 | 15 | 0 |
-| shared: a unique key refuses what its collation takes for the same text | 6 | 3 | 5 |
+| shared: a unique key refuses what its collation takes for the same text | 6 | 4 | 4 |
 | shared: two literals are equal under the collation of the connection | 3 | 1 | 2 |
-| shared: what a write tells its caller | 9 | 0 | 9 |
-| shared: an upsert tells whether it inserted, changed or left the row | 11 | 0 | 11 |
+| shared: what a write tells its caller | 3 | 0 | 3 |
+| shared: an upsert tells whether it inserted, changed or left the row | 7 | 0 | 7 |
 | shared: an id that a transaction took is not given again | 4 | 0 | 4 |
-| shared: a write to a temporary table | 2 | 0 | 2 |
-| shared: the database is the same after it is opened again | 6 | 1 | 5 |
-| shared: the names and the types of the columns of a result | 4 | 0 | 4 |
+| shared: the database is the same after it is opened again | 5 | 1 | 4 |
+| shared: the names and the types of the columns of a result | 2 | 0 | 2 |
 | spatial: the polygon around a point has 32 corners in MySQL | 5 | 0 | 5 |
 | spatial: the radius of a buffer | 10 | 0 | 10 |
 | spatial: two numbers that differ in their last bit are the same for MySQL | 1 | 0 | 1 |
@@ -1307,6 +1392,15 @@ the collation that it has in MySQL. Of the 395 statements, it then answers 128 l
 | unicode: a text column next to one of another collation | 8 | 3 | 6 |
 | unicode: which letter comes first | 6 | 1 | 5 |
 | unicode: a row that a unique key refuses takes an id | 3 | 0 | 3 |
+| writes: an UPDATE that may not give the same value twice counts the rows that it matches | 12 | 0 | 12 |
+| writes: an upsert that may not give the same value twice counts 2 for a row that it leaves | 4 | 0 | 4 |
+| writes: REPLACE counts the rows that it deletes too | 6 | 0 | 6 |
+| writes: the id of an upsert that gives its id a value built from another assignment | 1 | 0 | 1 |
+| writes: the ids that are taken and not used are not the same ones | 3 | 0 | 3 |
+| writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers | 4 | 0 | 4 |
+| writes: a DECIMAL column is read with the digits of its scale | 1 | 0 | 1 |
+| writes: what a DECIMAL still shows in another way | 14 | 0 | 14 |
+| writes: an UPDATE writes a date in the form of its type, also one that ALTER TABLE left in another | 7 | 0 | 7 |
 
 The statements that the option answers in another way, and still not like the servers:
 
@@ -1318,16 +1412,13 @@ The statements that the option answers in another way, and still not like the se
 | facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 9 <code>SELECT idvariante, referencia FROM variantes ORDER BY idvariante ASC;</code> | rows | <code>&#91;&#91;"1","CAMISETA-ÑU"],&#91;"4","CAFÉ-01"],&#91;"6","CAFE-02"]]</code> | <code>&#91;&#91;"1","CAMISETA-ÑU"],&#91;"4","CAFÉ-01"],&#91;"6","CAFE-02"]]</code> | <code>&#91;&#91;"1","CAMISETA-ÑU"],&#91;"2","camiseta-ñu"],&#91;"3","Camiseta-Nu"],&#91;"4","CAFÉ-01"],&#91;"5","cafe-01"],&#91;"6","CAFE-02"]]</code> | <code>&#91;&#91;"1","CAMISETA-ÑU"],&#91;"2","CAFÉ-01"],&#91;"3","CAFE-02"]]</code> |
 | shared: a unique key refuses what its collation takes for the same text | 5 <code>INSERT INTO tags (name, code) VALUES ('Josefa', 'A')</code> | id | <code>5</code> | <code>5</code> | As the servers | <code>2</code> |
 | shared: a unique key refuses what its collation takes for the same text | 7 <code>INSERT IGNORE INTO tags (name, code) VALUES ('JOSE', 'e'), ('Pepe', 'f…</code> | id | <code>7</code> | <code>7</code> | As the servers | <code>4</code> |
-| shared: a unique key refuses what its collation takes for the same text | 8 <code>INSERT INTO tags (name, code) VALUES ('jose', 'g') ON DUPLICATE KEY UP…</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> | <code>1</code> |
-| shared: a unique key refuses what its collation takes for the same text | 8 <code>INSERT INTO tags (name, code) VALUES ('jose', 'g') ON DUPLICATE KEY UP…</code> | id | <code>1</code> | <code>1</code> | <code>2</code> | As the servers |
 | shared: a unique key refuses what its collation takes for the same text | 9 <code>REPLACE INTO tags (name, code) VALUES ('JOSEFA', 'i')</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> | <code>1</code> |
 | shared: a unique key refuses what its collation takes for the same text | 9 <code>REPLACE INTO tags (name, code) VALUES ('JOSEFA', 'i')</code> | id | <code>10</code> | <code>10</code> | <code>9</code> | <code>6</code> |
 | shared: a unique key refuses what its collation takes for the same text | 11 <code>SELECT id, name, code FROM tags ORDER BY id</code> | rows | <code>&#91;&#91;"1","José","h"],&#91;"7","Pepe","f"],&#91;"10","JOSEFA","i"]]</code> | <code>&#91;&#91;"1","José","h"],&#91;"7","Pepe","f"],&#91;"10","JOSEFA","i"]]</code> | <code>&#91;&#91;"1","José","a"],&#91;"2","jose","h"],&#91;"3","JOSÉ","c"],&#91;"4","José ","d"],&#91;"7","Pepe","f"],&#91;"9","JOSEFA","i"]]</code> | <code>&#91;&#91;"1","José","h"],&#91;"4","Pepe","f"],&#91;"6","JOSEFA","i"]]</code> |
 | shared: the database is the same after it is opened again | 9 <code>INSERT INTO kept (name, code) VALUES ('Zoë', 'a')</code> | id | <code>5</code> | <code>5</code> | <code>4</code> | <code>3</code> |
 | shared: the database is the same after it is opened again | 10 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"5"]]</code> | <code>&#91;&#91;"5"]]</code> | <code>&#91;&#91;"4"]]</code> | <code>&#91;&#91;"3"]]</code> |
 | shared: the database is the same after it is opened again | 11 <code>SELECT id FROM kept WHERE name = 'pena' OR code = 'a' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"5"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"5"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"4"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> |
-| shared: the database is the same after it is opened again | 14 <code>SELECT id, name, SUM(amount) AS total FROM kept GROUP BY id, name ORDE…</code> | types | <code>&#91;"int","string","string"]</code> | <code>&#91;"int","string","string"]</code> | <code>&#91;"int","string","float"]</code> | <code>&#91;"int","string","float"]</code> |
-| shared: the database is the same after it is opened again | 14 <code>SELECT id, name, SUM(amount) AS total FROM kept GROUP BY id, name ORDE…</code> | rows | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.5"],&#91;"2","Pena","0.1"],&#91;"3","jose","0"],&#91;"4","Zoë","0"]]</code> | <code>&#91;&#91;"1","José","12.5"],&#91;"2","Pena","0.1"],&#91;"3","Zoë","0"]]</code> |
+| shared: the database is the same after it is opened again | 14 <code>SELECT id, name, SUM(amount) AS total FROM kept GROUP BY id, name ORDE…</code> | rows | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"3","jose","0.00"],&#91;"4","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"3","Zoë","0.00"]]</code> |
 | unicode: a table that changes keeps the collation of its columns | 19 <code>INSERT INTO pages (title, slug) VALUES ('cafe', 'again')</code> | id | <code>5</code> | <code>5</code> | As the servers | <code>3</code> |
 | unicode: a table that changes keeps the collation of its columns | 19 <code>INSERT INTO pages (title, slug) VALUES ('cafe', 'again')</code> | answer | 1 affected, id 5 | 1 affected, id 5 | error 1062 (23000) | As the servers |
 | unicode: a table that changes keeps the collation of its columns | 22 <code>SELECT id, title, slug FROM pages ORDER BY id</code> | rows | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"3","cafe","other"],&#91;"4","Café ","padded"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"3","cafe","again"]]</code> |

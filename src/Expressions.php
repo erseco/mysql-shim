@@ -207,6 +207,8 @@ final class Expressions
     private array $items = [];
     /** @var list<bool> Whether each column of the result is a DOUBLE, up to the first star. */
     private array $doubles = [];
+    /** @var list<int|string|null> The scale() of each column that the statement gives, and "*" for a star whose columns are not known. */
+    private array $scales = [];
 
     /** Whether a name was used before the FROM that explains it. */
     private bool $early = false;
@@ -239,8 +241,11 @@ final class Expressions
      * @param bool         $roundIntegers Round what is assigned to an integer column. MySQL always does;
      *                                    SQLite only complains when the value has decimals.
      * @param list<bool>   $doubles       Gets whether each column of the result is a DOUBLE, up to the first star.
+     * @param list<int|string|null> $scales Gets the digits after the point of each column that the statement gives when MySQL
+     *                                    works it out as a DECIMAL, null when it is not known, and "*" for a star whose
+     *                                    columns are not known.
      */
-    public static function rewrite(string $sql, array &$literals, ?Schema $schema = null, bool $roundIntegers = false, array $names = [], array &$doubles = []): string
+    public static function rewrite(string $sql, array &$literals, ?Schema $schema = null, bool $roundIntegers = false, array $names = [], array &$doubles = [], array &$scales = []): string
     {
         // A string next to a word needs a space if it becomes a number: WHERE'5' < n. Not in _utf8mb4'a' or x'ff'.
         // So does a parenthesis that may become a call: AND(a)^(b).
@@ -263,6 +268,8 @@ final class Expressions
         }
 
         $doubles = $pass->doubles;
+        // A statement that was not read to its end may have more values.
+        $scales = $rewritten === null ? [] : $pass->scales;
 
         return $rewritten ?? $sql;
     }
@@ -286,10 +293,18 @@ final class Expressions
 
     private function statement(): ?string
     {
-        [$this->at, $this->clause, $this->wrapped, $this->target, $this->targetColumns, $this->joins, $this->assigned, $this->doubles] = [0, '', 0, '', null, [], [], []];
-        $text = $this->level(true)['text'];
+        [$this->at, $this->clause, $this->wrapped, $this->target, $this->targetColumns, $this->joins, $this->assigned, $this->doubles, $this->scales] = [0, '', 0, '', null, [], [], [], []];
+        $level = $this->level(true);
+        foreach ($this->columns(['selects' => $level['selects'], 'names' => []]) as [$name, $values]) {
+            // In a UNION it is the longest one. A star whose columns are not known hides how many there are.
+            $this->scales[] = str_starts_with($name, self::STAR) ? '*' : self::commonScale(array_map(fn (array $value): ?int => $this->scale($value) ?? $this->scaleOfQuery($value), $values));
+        }
+        if (count($level['selects']) > 1 && in_array('*', $this->scales, true)) {
+            // And in a UNION, also which of them go together.
+            $this->scales = [];
+        }
 
-        return $this->at === $this->count ? $text : null;
+        return $this->at === $this->count ? $level['text'] : null;
     }
 
     // ---------------------------------------------------------------- Tokens
@@ -580,6 +595,10 @@ final class Expressions
             case 'VALUES':
                 return [$this->row(), $other];
             case 'SELECT':
+                if ($this->token($this->at) === ';') {
+                    // The end of the statement is not a piece of its last value.
+                    return ['', $other];
+                }
                 $start = $this->at;
                 $value = $this->expression();
                 $written = strtr(implode('', array_slice($this->tokens, $start, $this->at - $start)), $this->names);
@@ -1192,7 +1211,7 @@ final class Expressions
             }
             $scales = [$this->scale($left), $this->scale($right)];
             $left = self::value($this->arithmetic($left, $gap, $operator, $after, $right), self::NUMERIC) + ['precedence' => $precedence, 'scale' => match ($operator) {
-                '+', '-', '%' => self::commonScale($scales),
+                '+', '-', '%', 'MOD' => self::commonScale($scales),
                 '*' => in_array(null, $scales, true) || min($scales) < 0 ? self::commonScale($scales) : array_sum($scales),
                 '/' => ($scale = self::commonScale($scales)) === null || $scale < 0 ? $scale : $scales[0] + self::DIVISION,
                 default => null,
@@ -2621,7 +2640,8 @@ final class Expressions
             return $value['scale'] ?? null;
         }
         if ($value['kind'] === self::NUMBER && isset($value['text'])) {
-            return stripos($value['text'], 'e') !== false ? -1 : strlen(substr((string) strrchr($value['text'], '.'), 1));
+            // The digits: it may be in parentheses.
+            return stripos($value['text'], 'e') !== false ? -1 : strspn(substr((string) strrchr($value['text'], '.'), 1), '0123456789');
         }
         if (!isset($value['name']) || $this->schema === null) {
             return null;
@@ -2631,6 +2651,14 @@ final class Expressions
             fn (array $source): ?int => isset($source['table']) ? $this->schema->scale($source['table'], $source['column']) : (isset($source['name']) ? null : $this->scale($source)),
             $this->sources($value),
         ));
+    }
+
+    /** The scale of the only value that a subquery gives, when the subquery is all there is. */
+    private function scaleOfQuery(array $value): ?int
+    {
+        $columns = isset($value['selects']) ? $this->columns(['selects' => $value['selects'], 'names' => []]) : [];
+
+        return count($columns) === 1 ? self::commonScale(array_map($this->scale(...), $columns[0][1])) : null;
     }
 
     /** @param list<int|null> $scales */
@@ -2654,17 +2682,23 @@ final class Expressions
             // The relevance of MATCH is a DOUBLE in the servers, with all its digits.
             return -1;
         }
-        if ($function === 'ROUND' || $function === 'FORMAT') {
+        $digits = null;
+        if ($function === 'ROUND' || $function === 'FORMAT' || $function === 'TRUNCATE') {
+            // MySQL shows no more digits than the ones it is asked for, when they are written as a number.
+            $digits = $function === 'FORMAT' ? null : $arguments[1]['text'] ?? '0';
             $arguments = array_slice($arguments, 0, 1);
         } elseif (isset(self::CHOOSERS[$function])) {
             $arguments = $function === 'ELT' ? [] : self::chosen($function, $arguments);
-        } elseif (!in_array($function, ['SUM', 'AVG', 'ABS'], true)) {
+        } elseif (!in_array($function, ['SUM', 'AVG', 'ABS', 'MOD', 'LAG', 'LEAD', 'FIRST_VALUE', 'LAST_VALUE', 'NTH_VALUE'], true)) {
             return null;
         }
         $scale = self::commonScale(array_map($this->scale(...), array_values(array_filter($arguments, static fn (?array $value): bool => $value === null || $value['kind'] !== self::NULL))));
 
         if ($function === 'ROUND' && $scale === -1) {
             return -2;
+        }
+        if ($digits !== null && $scale !== null && $scale > 0 && preg_match('~^\s*(-?)\s*(\d+)\s*$~D', $digits, $asked) === 1) {
+            return $asked[1] === '-' ? 0 : min($scale, (int) $asked[2]);
         }
 
         return $function === 'AVG' && $scale !== null && $scale >= 0 ? $scale + self::DIVISION : $scale;

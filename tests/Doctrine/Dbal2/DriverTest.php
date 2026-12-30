@@ -231,14 +231,68 @@ final class DriverTest extends TestCase
         }
     }
 
-    private static function dbal(): DbalConnection
+    /**
+     * What a statement reports through Doctrine when it leaves rows as they were: the rows that change, as MySQL does,
+     * or the ones that match with the option that pdo_mysql calls PDO::MYSQL_ATTR_FOUND_ROWS.
+     */
+    public function testFoundRowsIsADriverOption(): void
+    {
+        foreach ([
+            [[], 0, 0, 2, 0],
+            [['found_rows' => true], 2, 1, 2, 1],
+            // The number of the PDO constant, which pdo_mysql may not be there to name.
+            [[1005 => true], 2, 1, 2, 1],
+            [[1005 => 1, 'passthrough' => false], 2, 1, 2, 1],
+            [[1005 => false], 0, 0, 2, 0],
+            // As an INI file writes them.
+            [['found_rows' => 'off'], 0, 0, 2, 0],
+            [[1005 => 'false'], 0, 0, 2, 0],
+            [[1005 => 'on'], 2, 1, 2, 1],
+            // The name of the engine is the one that counts when both are there.
+            [[1005 => true, 'found_rows' => false], 0, 0, 2, 0],
+            [[1005 => false, 'found_rows' => true], 2, 1, 2, 1],
+        ] as [$options, $all, $one, $changed, $upsert]) {
+            $dbal = self::dbal($options);
+            $dbal->insert('item', ['title' => 'First', 'score' => 1.5]);
+            $dbal->insert('item', ['title' => 'Second', 'score' => 1.5]);
+            self::assertSame($all, $dbal->executeStatement('UPDATE item SET score = 1.5'), json_encode($options));
+            self::assertSame($one, $dbal->update('item', ['title' => 'First'], ['id' => 1]));
+            $statement = $dbal->prepare('UPDATE item SET score = ? WHERE id < ?');
+            self::assertSame($changed, $statement->executeStatement([2.5, 9]));
+            self::assertSame($upsert, $dbal->executeStatement("INSERT INTO item (title, score) VALUES ('First', 2.5) ON DUPLICATE KEY UPDATE score = VALUES(score)"));
+            // No row was added or changed, so there is no id in either case.
+            self::assertSame('0', $dbal->lastInsertId());
+            self::assertSame(2, $dbal->executeStatement("INSERT INTO item (title, score) VALUES ('First', 3) ON DUPLICATE KEY UPDATE score = VALUES(score)"));
+            self::assertSame('1', $dbal->lastInsertId());
+            self::assertSame(2, $dbal->fetchOne('SELECT ROW_COUNT()'));
+        }
+    }
+
+    /** @param array<int|string, mixed> $options */
+    /** A DECIMAL comes as the text that pdo_mysql gives, which is what the "decimal" type of Doctrine expects. */
+    public function testADecimalIsReadWithTheDigitsOfItsScale(): void
+    {
+        foreach ([[], ['passthrough' => false]] as $options) {
+            $dbal = self::dbal($options);
+            $dbal->executeStatement('CREATE TABLE price (id INT AUTO_INCREMENT NOT NULL, amount NUMERIC(10, 2) DEFAULT NULL, rate NUMERIC(15, 6) NOT NULL, PRIMARY KEY(id))');
+            $dbal->insert('price', ['amount' => '1.5', 'rate' => 1]);
+            $dbal->insert('price', ['amount' => 1, 'rate' => '1234.567891']);
+
+            self::assertSame([['id' => 1, 'amount' => '1.50', 'rate' => '1.000000'], ['id' => 2, 'amount' => '1.00', 'rate' => '1234.567891']], $dbal->fetchAllAssociative('SELECT * FROM price ORDER BY id'));
+            self::assertSame('2.50', $dbal->fetchOne('SELECT SUM(amount) FROM price'));
+            self::assertSame(['1.50000000', '1234.56789100'], $dbal->fetchFirstColumn('SELECT p.amount * p.rate AS converted FROM price p WHERE p.amount >= ? ORDER BY p.id', ['1.00']));
+            self::assertSame('1.50', $dbal->convertToPHPValue($dbal->fetchOne('SELECT amount FROM price WHERE id = 1'), 'decimal'));
+        }
+    }
+
+    private static function dbal(array $options = []): DbalConnection
     {
         $dbal = DriverManager::getConnection([
             'driverClass' => Driver::class,
             'path' => ':memory:',
             'dbname' => 'omeka',
             'platform' => new MySqlPlatform(),
-            'driverOptions' => ['translator' => MYSQL_SHIM_TRANSLATOR],
+            'driverOptions' => $options + ['translator' => MYSQL_SHIM_TRANSLATOR],
         ]);
         $dbal->executeStatement('CREATE TABLE item (id INT AUTO_INCREMENT NOT NULL, title VARCHAR(190) NOT NULL,'
             . ' body LONGTEXT DEFAULT NULL, score DOUBLE PRECISION DEFAULT NULL, is_public TINYINT(1) NOT NULL DEFAULT 0,'
@@ -369,7 +423,10 @@ final class DriverTest extends TestCase
         self::assertSame(1, $dbal->update('item', ['body' => 'changed'], ['id' => 2]));
         self::assertSame('0', $dbal->lastInsertId());
         self::assertSame(2, $dbal->fetchOne('SELECT LAST_INSERT_ID()'));
-        self::assertSame(2, $dbal->executeStatement('UPDATE item SET score = score'));
+        // The rows that change, like pdo_mysql without PDO::MYSQL_ATTR_FOUND_ROWS.
+        self::assertSame(0, $dbal->executeStatement('UPDATE item SET score = score'));
+        self::assertSame(0, $dbal->update('item', ['body' => 'changed'], ['id' => 2]));
+        self::assertSame(1, $dbal->executeStatement('UPDATE item SET score = ? WHERE id IN (1, 2)', [1.5]));
         self::assertSame(1, $dbal->delete('item', ['id' => 1]));
         self::assertSame(1, $dbal->exec("DELETE FROM item WHERE title = 'Second'"));
         self::assertSame(0, $dbal->fetchOne('SELECT COUNT(*) FROM item'));

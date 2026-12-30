@@ -124,10 +124,38 @@
   constraint that the same statement adds.
 - `rowid`, `oid` and `_rowid_` can be read in any table, because they are SQLite's names for
   its key. Assigning one is error 1054, as in MySQL.
-- Numbers follow SQLite: 64-bit signed integers, no unsigned types. Decimals
-  are stored with the digits of their column but shown without the final zeros
-  (`2.5`, not `2.50000`), and a division shows all its digits. What is written and
-  does not fit an integer or decimal column, or is not in an `ENUM`, is stored and not refused.
+- Numbers follow SQLite: 64-bit signed integers, no unsigned types. What does not fit an
+  integer or decimal column, or is not in an `ENUM`, is stored and not refused.
+- A `DECIMAL` is read with the digits of its scale, as a string, which is what MySQL gives:
+  `1.50`, `0.10` and `-15.00` from a `DECIMAL(10,2)`. **This is a change:** it was a number
+  in PHP, `1.5`, and code that tests it with `is_float()` or compares it with `===` to a number
+  has to change. So is what MySQL works out as a `DECIMAL` from columns and from numbers that
+  are written with decimals: `SUM(price)` gives `140.30`, `price * 2` gives `107.94`, `price / 3`
+  gives `17.990000` and `10 / 4` gives `2.5000`; and the same after `AVG()`, `MIN()`, `MAX()`,
+  `ROUND()`, `TRUNCATE()`, `ABS()`, `MOD()`, `COALESCE()`, `IFNULL()`, `NULLIF()`, `GREATEST()`, `LEAST()`,
+  `LAG()`, `LEAD()`, `FIRST_VALUE()`, `LAST_VALUE()`, `NTH_VALUE()` and `CAST(… AS DECIMAL(p,s))`,
+  through a subquery, a `UNION`, a star and another name. Half is
+  rounded away from zero. What is not the same:
+  it is stored as a `REAL` of SQLite, which has 15 digits. A column that shows more of them, such as
+  a `NUMERIC(32,16)`, still has the zeros of its scale when its number is written with 15 digits
+  or fewer, so 42 is read as `42.0000000000000000`; a number with more is read as the number that
+  SQLite keeps, and not as a string: `12345678901234567890.1234567891` in a `DECIMAL(30,10)` is
+  `12345678901234567000`, an integer above 2^53 loses its last digits, and a product that SQLite
+  does not work out exactly stays as it gives it, `0.0010000000000000002` where MySQL has
+  `0.00100000000000000`. One that SQLite rounded to a short number when it stored it looks exact and is not:
+  `99999999999999.999999` in a `DECIMAL(20,6)` is read as `100000000000000.000000`;
+  inside a statement it becomes a text without the zeros, so `CONCAT(price, ' EUR')` gives
+  `-15.0 EUR`, and the same goes for `CAST(price AS CHAR)`, `GROUP_CONCAT(price)` and
+  `LENGTH(price)`; without digits after the point it is a number in PHP and not a string, as a
+  `DECIMAL(10,0)`, `ROUND(price)` and the `SUM()` of integers; `IF()` and `CASE` whose values
+  have different scales show the longest one in every row, as MariaDB does, so
+  `IF(price > 0, price, 0)` gives `0.00` where MySQL gives `0`; `ROUND(price, 4)` of a
+  `DECIMAL(10,2)` gives `53.97`, as MySQL does, and MariaDB gives `53.9700`; next to a text it is a
+  number, as in `IFNULL(price, 'n/a')`, in an `IF()` or a `CASE` with a text in a branch and in a
+  `UNION` with a text or with `NULL`, and so is a subquery in a calculation,
+  `(SELECT MAX(price) FROM items) + 1`; and with `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode`, or
+  with an executable comment `/*! … */` in the statement, no scale is shown, and it is the number
+  `1.5`.
 - JSON is written without white space, and `->` compares its result as JSON text.
 - `UNION` may keep the last of two texts that are equal except for the case.
 - A string is a number for a comparison only when all of it is one. MySQL also
@@ -140,19 +168,54 @@
 - `SET foreign_key_checks` inside a transaction takes effect when it ends.
 - `autocommit(false)` of the global `mysqli` class does nothing: what is not between `START TRANSACTION` and
   `COMMIT` is committed. `SET autocommit = 0` does work.
-- After an `INSERT` where only some of the rows have an id of their own, `LAST_INSERT_ID()` may not be the first
-  one that was generated.
+- The id of an `INSERT` is the first one that it generated, as in MySQL, also when some of its rows bring
+  their own id as a plain number. The numbers may not be the ones of MySQL, because the ids that are taken and
+  not used are not the same: MySQL loses some after rows that bring their own id, and does not give again the
+  ones of a `ROLLBACK`. Here the id of a row that `INSERT IGNORE` skips or that `ON DUPLICATE KEY UPDATE` updates
+  is lost, and the ones of a `ROLLBACK` are given again. `LAST_INSERT_ID()` keeps its value after an `INSERT` of
+  several rows that fails, where MySQL leaves an id that no row has, and when the first row brings an id that
+  is not a plain number, such as `200 + 1` or `'301'`. After an `INSERT IGNORE` of several rows of which some
+  bring their own id, the id may be the one of another row of the statement. When only some rows bring their
+  id, the first generated one is looked for in the table after the statement: outside a transaction, a row that
+  another connection adds at that moment may be taken for it.
 - A row that a unique key refuses with an error takes no `AUTO_INCREMENT` id: the next row gets the id that
   MySQL skips. One that `INSERT IGNORE` leaves out does take it, as in MySQL. With the option `mysql_collations`
   a unique key refuses rows that it took without it, so the ids that follow are no longer the ones of MySQL
   there.
-- Affected rows count what the statement matched: an `UPDATE` that changes
-  nothing gives 1 and not 0, and `REPLACE` or `ON DUPLICATE KEY UPDATE` give 1
-  and not 2.
-- `ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0 when it
-  assigns the `AUTO_INCREMENT` column or writes to a temporary table.
-  Then `lastInsertId()` of the `PDO` object itself gives -1.
-  `VALUES (…) AS new` is an error.
+- Affected rows are the rows that changed, which is what MySQL counts unless the client asks for the rows that
+  match: an `UPDATE` does not count a row that it leaves as it was, and `ON DUPLICATE KEY UPDATE` counts 1 for
+  a row that it adds, 2 for one that it changes and 0 for one that it leaves. **This is a change:** an `UPDATE`
+  used to count every row that it matched, and an upsert 1 for each row. The option `found_rows` of
+  `Engine::open()` counts the rows that match, as `CLIENT_FOUND_ROWS`, `MYSQLI_CLIENT_FOUND_ROWS` and
+  `PDO::MYSQL_ATTR_FOUND_ROWS` do: then an upsert counts 1 for a row that it leaves. The Doctrine driver takes
+  it, or `PDO::MYSQL_ATTR_FOUND_ROWS`, in `driverOptions`; the global `mysqli` class has no place for it.
+  Without the option an `UPDATE` still counts the rows that match, and an upsert 2 for a row that it leaves
+  (with the option too, where MySQL counts 1), when a new value may not be the same if it is worked out twice:
+  one with a subquery, a variable, `CASE`, an operator other than `+`, `-`, `*`, `/` and `%` or a function
+  other than `ABS()`, `COALESCE()`, `CONCAT()`, `GREATEST()`, `IFNULL()`, `LEAST()`, `LOWER()`, `NULLIF()`,
+  `ROUND()`, `TRIM()`, `UPPER()` and `VALUES()`, or one that reads a column that the same statement assigns
+  before. `UPPER()` and `LOWER()` of a number, and `ROUND()` of a `DOUBLE`, are not known either, and neither
+  is what is given to a column whose name is in `"`, in the `ANSI_QUOTES` mode. So does an `UPDATE` with
+  `ORDER BY`, `LIMIT`, `IGNORE`, `LOW_PRIORITY`, an alias, a table with its database or in `"`, or several
+  tables, and one that gives a `BLOB` the bytes that it has, a `CHAR` its text with spaces at the end, or a
+  value to the same column twice. And so does one that gives a `DATE`, a `DATETIME`, a `TIMESTAMP`, a `TIME`
+  or a `YEAR` anything but `NULL` or a literal, as in `day = day`: `ALTER TABLE` leaves the text of such a
+  column as it was, and the `UPDATE` puts it in the form of its type, where MySQL has converted it before. A
+  row also counts as changed when it is given the value that it has, written in another way than it is kept:
+  the bytes of a `BINARY`, a `VARBINARY` or a `BIT`, a `YEAR` as `24`, a `TIME` as `'10:00'`, an `ENUM` or a
+  `SET` in other letters or in another order, a `JSON` with other spaces (which MariaDB counts too), 0.3 to
+  a `DOUBLE` that holds `0.1 + 0.2`, or a text that is cut to the length of its column. An `ENUM` or a `SET` that is given a number, and a `TIME` that is given
+  `100000`, do change: they keep the text `'2'`, and `12:00:00` for `10:00:00`. The other way round, a
+  `DOUBLE` that holds `-0.0` and is given 0 stays as it is and does not count, as in MariaDB; MySQL writes the
+  0. A row that an `UPDATE` leaves as it was is not written, so a trigger that was made in SQLite through
+  `pdo()` does not run for it, and in MySQL a trigger runs for every row that matches; with `found_rows` every
+  row is written. `REPLACE` counts 1 for each row that it writes, and not the rows that it deletes too.
+  `ROW_COUNT()` gives what the last statement counted.
+- `ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0 when it gives the `AUTO_INCREMENT`
+  column a value that reads a column that the same statement assigns before, as in `n = n + 1, id = id + n`, or
+  that has a function other than the ones above. MySQL gives the id that the row is left with, as is done here
+  for `id = id`, `id = id + 100` and `id = LAST_INSERT_ID(id)`, and in a temporary table. `VALUES (…) AS new` is
+  an error.
 - An `ENUM` or a `SET` is its position when it is compared with a number, in a calculation and in
   `CAST(kind AS UNSIGNED)`. Not when a value of the list may be the position of another one, as in
   `ENUM('0','1')`: `flag = 1` finds the `'1'` there, and MySQL the first value. A number that is written is

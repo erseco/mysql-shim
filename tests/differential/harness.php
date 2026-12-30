@@ -45,7 +45,7 @@ const NUMBERS = [
 /**
  * The scenarios of cases/, with the ones that have variants written once for each of them.
  *
- * @return array<string, array{base: string, origin: string, gaps: list<string>, mode: string, steps: list<string|array{string, list<int|string>}>}>
+ * @return array<string, array{base: string, origin: string, gaps: list<string>, mode: string, found_rows: bool, steps: list<string|array{string, list<int|string>}>}>
  */
 function scenarios(): array
 {
@@ -63,6 +63,7 @@ function scenarios(): array
                     'origin' => $scenario['origin'],
                     'gaps' => $scenario['gaps'] ?? [],
                     'mode' => $scenario['mode'] ?? SQL_MODE,
+                    'found_rows' => $scenario['found_rows'] ?? false,
                     'steps' => array_map(
                         static fn (string|array $step): string|array => is_array($step) ? [strtr($step[0], $replacements), $step[1]] : strtr($step, $replacements),
                         $scenario['steps'],
@@ -111,15 +112,18 @@ function answers(array $scenario, \Closure $open, \Closure $ask): array
  * The answers of a real server, through PDO as pdo_mysql is by default: the parameters are written into the
  * statement, as texts unless they are integers, which is how Doctrine DBAL 2 binds them.
  *
- * @param array{mode: string, steps: list<string|array{string, list<int|string>}>} $scenario
- * @param \Closure(): \PDO                                                         $connect  To the empty database, with PDO::ATTR_STRINGIFY_FETCHES.
+ * A scenario with "found_rows" connects with the flag that makes the server count the rows that a write matches.
+ *
+ * @param array{mode: string, found_rows?: bool, steps: list<string|array{string, list<int|string>}>} $scenario
+ * @param \Closure(bool): \PDO                                                                       $connect  To the empty database, with PDO::ATTR_STRINGIFY_FETCHES, and with
+ *                                                                                                             PDO::MYSQL_ATTR_FOUND_ROWS when it is given true.
  *
  * @return list<array<string, mixed>>
  */
 function fromServer(array $scenario, \Closure $connect): array
 {
     $open = static function () use ($connect, $scenario): \PDO {
-        $pdo = $connect();
+        $pdo = $connect($scenario['found_rows'] ?? false);
         $pdo->exec("SET SESSION time_zone = '+00:00', sql_mode = " . $pdo->quote($scenario['mode']));
 
         return $pdo;
@@ -178,9 +182,9 @@ function fromEngine(array $scenario, bool $passthrough, array $options = []): ar
  *
  * @template T of object
  *
- * @param array{mode: string, steps: list<string|array{string, list<int|string>}>} $scenario
- * @param \Closure(Engine): T                                                      $wrap
- * @param \Closure(T, string, list<int|string>): array<string, mixed>              $ask
+ * @param array{mode: string, found_rows?: bool, steps: list<string|array{string, list<int|string>}>} $scenario
+ * @param \Closure(Engine): T                                                                        $wrap
+ * @param \Closure(T, string, list<int|string>): array<string, mixed>                                $ask
  *
  * @return list<array<string, mixed>>
  */
@@ -190,7 +194,9 @@ function onEngine(array $scenario, bool $passthrough, \Closure $wrap, \Closure $
     try {
         return answers(
             $scenario,
-            static fn (): object => $wrap(Engine::open($file ?? ':memory:', ['database' => DATABASE, 'passthrough' => $passthrough, 'sql_mode' => $scenario['mode']] + $options)),
+            static fn (): object => $wrap(Engine::open($file ?? ':memory:', [
+                'database' => DATABASE, 'passthrough' => $passthrough, 'sql_mode' => $scenario['mode'], 'found_rows' => $scenario['found_rows'] ?? false,
+            ] + $options)),
             $ask,
         );
     } finally {

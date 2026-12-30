@@ -50,6 +50,44 @@ final class ConnectionTest extends TestCase
         self::assertSame(0, $connection->insert_id);
     }
 
+    /** The counters of mysqli on MySQL, where a row that is left as it was does not count. */
+    public function testTheCountersTellTheRowsThatChange(): void
+    {
+        foreach ([[], ['passthrough' => false]] as $options) {
+            $connection = new Connection(Engine::open(':memory:', $options + ['translator' => MYSQL_SHIM_TRANSLATOR]), '8.4.0-test');
+            $connection->query('CREATE TABLE c (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(20) NOT NULL UNIQUE, v INT NOT NULL DEFAULT 0)');
+            foreach ([
+                // Statement, affected_rows, insert_id.
+                ["INSERT INTO c (k, v) VALUES ('a', 1), ('b', 1), ('c', 2)", 3, 1],
+                ['UPDATE c SET v = 1', 1, 0],
+                ['UPDATE c SET v = 1', 0, 0],
+                ["INSERT INTO c (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = VALUES(v)", 0, 0],
+                ["INSERT INTO c (k, v) VALUES ('a', 5) ON DUPLICATE KEY UPDATE v = VALUES(v)", 2, 1],
+            ] as [$sql, $rows, $id]) {
+                self::assertTrue($connection->query($sql));
+                self::assertSame([$rows, $id], [$connection->affected_rows, $connection->insert_id], $sql);
+            }
+            // The id is the one of the first row that got one: the upserts took numbers, as they do in MySQL.
+            foreach ([
+                ["INSERT INTO c (k, v) VALUES ('a', 5), ('b', 6), ('d', 7) ON DUPLICATE KEY UPDATE v = VALUES(v)", 'd'],
+                ["INSERT INTO c (id, k) VALUES (NULL, 'e'), (50, 'f'), (NULL, 'g')", 'e'],
+            ] as [$sql, $k]) {
+                self::assertTrue($connection->query($sql));
+                self::assertSame(3, $connection->affected_rows);
+                self::assertSame([['3', $k]], $connection->query('SELECT ROW_COUNT(), k FROM c WHERE id = ' . $connection->insert_id)->fetch_all(), $sql);
+            }
+            self::assertSame([['-1']], $connection->query('SELECT ROW_COUNT()')->fetch_all());
+
+            $found = new Connection(Engine::open(':memory:', $options + ['translator' => MYSQL_SHIM_TRANSLATOR, 'found_rows' => true]), '8.4.0-test');
+            $found->query('CREATE TABLE c (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(20) NOT NULL UNIQUE, v INT NOT NULL DEFAULT 0)');
+            $found->query("INSERT INTO c (k, v) VALUES ('a', 1), ('b', 1)");
+            self::assertTrue($found->query('UPDATE c SET v = 1'));
+            self::assertSame(2, $found->affected_rows);
+            self::assertTrue($found->query("INSERT INTO c (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = VALUES(v)"));
+            self::assertSame(1, $found->affected_rows);
+        }
+    }
+
     public function testSelectReturnsAResultWithStringsLikeTheTextProtocol(): void
     {
         $connection = self::connection();
@@ -264,6 +302,23 @@ final class ConnectionTest extends TestCase
         self::assertSame($engine, (new Connection($engine, 'x'))->engine());
     }
 
+    /** As mysqli gives them from MySQL: FacturaScripts read 1.5 and 1 from a DECIMAL(10,2), and they are 1.50 and 1.00. */
+    public function testADecimalHasTheDigitsOfItsScale(): void
+    {
+        $connection = self::connection();
+        $connection->query('CREATE TABLE detail (id INT PRIMARY KEY, price DECIMAL(10,2), qty DECIMAL(10,3), ratio DOUBLE)');
+        $connection->query('INSERT INTO detail VALUES (1, 1.5, 2, 0.5), (2, 1, 0.125, 2), (3, NULL, NULL, NULL)');
+
+        self::assertSame([['1', '1.50', '2.000', '0.5'], ['2', '1.00', '0.125', '2'], ['3', null, null, null]], $connection->query('SELECT * FROM detail ORDER BY id')->fetch_all());
+        self::assertSame(['price' => '1.50', 'total' => '3.00000', 'tax' => '0.63'], $connection->query('SELECT price, price * qty AS total, ROUND(price * qty * 0.21, 2) AS tax FROM detail WHERE id = 1')->fetch_assoc());
+        self::assertSame(['2.50', '1.250000', '2.125', '2.5'], $connection->query('SELECT SUM(price), AVG(price), SUM(qty), SUM(ratio) FROM detail')->fetch_row());
+        $result = $connection->query('SELECT price FROM detail ORDER BY id', Connection::USE_RESULT);
+        self::assertSame(['1.50'], $result->fetch_row());
+        self::assertSame(['1.00'], $result->fetch_row());
+        self::assertSame([null], $result->fetch_row());
+        $result->free();
+    }
+
     /** Every digit is what MySQL 8.4 and MariaDB 11.8 give. An application rounds the sum to cents: 992.24, and not 992.25. */
     public function testDoublesAreAddedInOrderAndHaveEveryDigit(): void
     {
@@ -274,7 +329,8 @@ final class ConnectionTest extends TestCase
             'SELECT SUM(x), AVG(x), SUM(d), SUM(x) * 1, sum(x + 1) FROM l WHERE g = 1' => [['992.2449999999999', '496.12249999999995', '992.245', '992.2449999999999', '994.2449999999999']],
             'SELECT g, SUM(x), SUM(DISTINCT x), AVG(x) FROM l GROUP BY g ORDER BY SUM(x) DESC' => [['1', '992.2449999999999', '992.2449999999999', '496.12249999999995'], ['2', '0.30000000000000004', '0.30000000000000004', '0.15000000000000002'], ['3', null, null, null]],
             'SELECT id, SUM(x) OVER (ORDER BY id) AS w FROM l WHERE g = 1' => [['1', '752.56'], ['2', '992.2449999999999']],
-            'SELECT 0.1 + 0.2, 0.1e0 + 0.2e0, SUM(d) + 0.1 FROM l WHERE g = 2' => [['0.3', '0.30000000000000004', '0.4']],
+            // The sum of a DECIMAL(10,3) has its three digits.
+            'SELECT 0.1 + 0.2, 0.1e0 + 0.2e0, SUM(d) + 0.1 FROM l WHERE g = 2' => [['0.3', '0.30000000000000004', '0.400']],
             'SELECT q.s FROM (SELECT SUM(x) AS s FROM l WHERE g = 1) q' => [['992.2449999999999']],
             'SELECT SUM(x), ROUND(SUM(x), 2) FROM l WHERE id > 9' => [[null, null]],
             // An integer, which a function gets in 32 bits before PHP 8.4.

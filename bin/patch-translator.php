@@ -16,7 +16,7 @@ declare(strict_types=1);
 const TRANSLATOR_VERSION = '3.2.1';
 
 /** Section 2a of the GPL asks for a notice, with the date, in every file that changes. Move the date when a fix does. */
-const TRANSLATOR_NOTICE = "<?php\n// Changed by the authors of MySQL SQLite Bridge on 2026-12-29. See README.txt.\n";
+const TRANSLATOR_NOTICE = "<?php\n// Changed by the authors of MySQL SQLite Bridge on 2026-12-30. See README.txt.\n";
 
 const TRANSLATOR_PATCHES = [
     // Upstream creates every text column case-insensitive ("@TODO: Respect the actual
@@ -218,7 +218,7 @@ const TRANSLATOR_PATCHES = [
     'update-list-source' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\tprivate function translate_update_list( string \$table_name, WP_Parser_Node \$parent_node, ?string \$table_alias = null ): string {\n",
-        'to' => "\tprivate function translate_update_list( string \$table_name, WP_Parser_Node \$parent_node, ?string \$table_alias = null, ?string \$shim_source = null ): string {\n",
+        'to' => "\tprivate function translate_update_list( string \$table_name, WP_Parser_Node \$parent_node, ?string \$table_alias = null, ?string \$shim_source = null, ?array &\$shim_values = null ): string {\n",
     ],
     'update-list-value' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
@@ -226,6 +226,59 @@ const TRANSLATOR_PATCHES = [
         'to' => "\t\t\t// mysql-sqlite-bridge: update-list-value.\n"
             . "\t\t\tif ( null !== \$shim_source ) {\n\t\t\t\t\$value = '(SELECT ' . \$value . ' ' . \$shim_source . ')';\n\t\t\t}\n\n"
             . "\t\t\t// Compose the UPDATE list item.\n",
+    ],
+    // MySQL counts the rows that change. What tells them apart needs the new values, and here they are already in SQLite's
+    // words: in the statement they would be read and translated twice. See MysqlSqliteBridge\ChangedRows.
+    'changed-rows' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\tprivate \$last_insert_id = '0';\n",
+        'to' => "\tprivate \$last_insert_id = '0';\n\n"
+            . "\t/**\n\t * mysql-sqlite-bridge: changed-rows. A condition for each row of the next UPDATE or upsert.\n\t *\n"
+            . "\t * @var (Closure(list<array{string, string}>): string)|null It gets each column that is assigned and its value for SQLite.\n\t */\n"
+            . "\tpublic \$shim_condition = null;\n",
+    ],
+    'update-list-values' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\$value = \$this->translate( \$expr );\n\t\t\t}\n\n\t\t\t// Apply type casting.\n",
+        'to' => "\t\t\t\t\$value = \$this->translate( \$expr );\n\t\t\t}\n"
+            . "\t\t\t// mysql-sqlite-bridge: update-list-values.\n"
+            . "\t\t\t\$shim_values[] = array( \$column_name, \$value );\n\n\t\t\t// Apply type casting.\n",
+    ],
+    'update-changed-rows' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\$update_list = \$this->translate_update_list( \$update_target_table, \$node, \$update_target );\n",
+        'to' => "\t\t\$update_list = \$this->translate_update_list( \$update_target_table, \$node, \$update_target, null, \$shim_values );\n",
+    ],
+    'update-changed-rows-condition' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t// Compose the UPDATE query.\n",
+        'to' => "\t\t// mysql-sqlite-bridge: update-changed-rows-condition.\n"
+            . "\t\tif ( null !== \$this->shim_condition ) {\n"
+            . "\t\t\t\$shim_where   = \$where_clause ? '(' . substr( ltrim( \$where_clause ), strlen( 'WHERE ' ) ) . ') AND ' : '';\n"
+            . "\t\t\t\$where_clause = 'WHERE ' . \$shim_where . ( \$this->shim_condition )( \$shim_values );\n"
+            . "\t\t}\n\n\t\t// Compose the UPDATE query.\n",
+    ],
+    'upsert-changed-rows' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\$sqlite_version = \$this->get_sqlite_version();\n"
+            . "\t\t\t\tif ( version_compare( \$sqlite_version, '3.35.0', '<' ) ) {\n"
+            . "\t\t\t\t\t\$on_conflict_update_list = \$this->translate_update_list( \$table_name, \$child );\n"
+            . "\t\t\t\t} else {\n"
+            . "\t\t\t\t\t\$parts[] = 'ON CONFLICT DO UPDATE SET ';\n"
+            . "\t\t\t\t\t\$parts[] = \$this->translate_update_list( \$table_name, \$child );\n"
+            . "\t\t\t\t}\n",
+        'to' => "\t\t\t\t\$sqlite_version = \$this->get_sqlite_version();\n"
+            . "\t\t\t\t// mysql-sqlite-bridge: upsert-changed-rows.\n"
+            . "\t\t\t\t\$shim_list = \$this->translate_update_list( \$table_name, \$child, null, null, \$shim_values );\n"
+            . "\t\t\t\tif ( null !== \$this->shim_condition ) {\n"
+            . "\t\t\t\t\t\$shim_list .= ' WHERE ' . ( \$this->shim_condition )( \$shim_values );\n"
+            . "\t\t\t\t}\n"
+            . "\t\t\t\tif ( version_compare( \$sqlite_version, '3.35.0', '<' ) ) {\n"
+            . "\t\t\t\t\t\$on_conflict_update_list = \$shim_list;\n"
+            . "\t\t\t\t} else {\n"
+            . "\t\t\t\t\t\$parts[] = 'ON CONFLICT DO UPDATE SET ';\n"
+            . "\t\t\t\t\t\$parts[] = \$shim_list;\n"
+            . "\t\t\t\t}\n",
     ],
     // Upstream reads "AS a" as the alias, so it does not find the table that DELETE a FROM t AS a names.
     'delete-with-alias' => [

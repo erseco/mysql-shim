@@ -62,7 +62,7 @@ unset($collated);
 $engine->query("CREATE TABLE choice (kind ENUM('b','a'), flags SET('x','y'), amount DECIMAL(8,2))");
 $engine->query("INSERT INTO choice VALUES ('b','x',1.25), ('a','y',-3.75)");
 $engine->query('DELETE FROM choice WHERE kind < 1');
-$same([['2', '-2.5']], $rows($engine, 'SELECT COUNT(*), SUM(amount) FROM choice'), 'ENUM positions and signed amounts');
+$same([['2', '-2.50']], $rows($engine, 'SELECT COUNT(*), SUM(amount) FROM choice'), 'ENUM positions and signed amounts');
 $same([['a']], $rows($engine, 'SELECT kind FROM choice WHERE flags & 2'), 'SET mask');
 
 // A file, which another process reads later.

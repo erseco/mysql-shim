@@ -14,6 +14,8 @@ final class Cursor implements \IteratorAggregate
         private ?\PDOStatement $statement,
         public readonly array $columns,
         public readonly array $computed,
+        /** @var array<int, int> See Result::withDecimals(). */
+        private readonly array $decimals = [],
     ) {}
 
     public function fetch(): array|false
@@ -28,7 +30,7 @@ final class Cursor implements \IteratorAggregate
             throw $error instanceof \PDOException ? QueryException::from($error) : $error;
         }
         if ($row !== false) {
-            return $row;
+            return $this->decimals === [] ? $row : Result::withDecimals($row, $this->decimals);
         }
         // Before PHP 8.5 a failed SQLite step can look like the end of the result.
         $error = $this->statement->errorInfo();

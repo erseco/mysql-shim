@@ -68,36 +68,51 @@ return [
         'documented' => '`MATCH … AGAINST` searches and ranks as InnoDB does',
     ],
     'decimal-display' => [
-        'title' => 'A `DECIMAL` shows without the zeros of its scale, and what is computed from it with all its digits',
-        'documented' => 'Numbers follow SQLite',
+        'title' => 'A `DECIMAL` has no zeros of its scale when it becomes a text inside the statement, as in `CONCAT()`, `CAST(… AS CHAR)` and `GROUP_CONCAT()`;'
+            . ' with more than 15 digits it is the number that SQLite keeps; `IF()` and `CASE` show every row with their longest scale, as MariaDB does;'
+            . ' next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number;'
+            . ' and with `ANSI_QUOTES` or an executable comment it is a number without its scale',
+        'documented' => 'A `DECIMAL` is read with the digits of its scale',
     ],
     'result-types' => [
-        'title' => 'A `DECIMAL`, and what the servers compute as one, such as `SUM()` and a division, is a number in PHP and not a text',
-        'documented' => null,
+        'title' => 'A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text',
+        'documented' => 'A `DECIMAL` is read with the digits of its scale',
     ],
     'affected-rows' => [
-        'title' => 'An `UPDATE` counts the rows it matched, also the ones it left as they were',
-        'documented' => 'Affected rows count what the statement matched',
+        'title' => 'An `UPDATE` counts the rows it matched, also the ones it left as they were, when a new value may not be the same if it is worked out twice,'
+            . ' and with `ORDER BY`, `LIMIT`, `IGNORE`, an alias, a column given twice, a `BLOB`, the spaces that a `CHAR` drops,'
+            . ' and a date, a time or a year that is given anything but `NULL` or a literal in the form of its type',
+        'documented' => 'Affected rows are the rows that changed',
     ],
     'upsert-affected-rows' => [
-        'title' => '`ON DUPLICATE KEY UPDATE` and `REPLACE` count 1 for a row that they change, and not 2, and 1 for a row that they leave as it was, and not 0',
-        'documented' => 'Affected rows count what the statement matched',
+        'title' => '`ON DUPLICATE KEY UPDATE` counts 2, and gives its id, for a row that it leaves as it was, when a new value may not be the same if it is worked out twice',
+        'documented' => 'Affected rows are the rows that changed',
+    ],
+    'replace-affected-rows' => [
+        'title' => '`REPLACE` counts 1 for each row that it writes, and not the rows that it deletes too',
+        'documented' => 'Affected rows are the rows that changed',
     ],
     'alter-affected-rows' => [
         'title' => 'An `ALTER TABLE` that rewrites a table counts no rows',
         'documented' => null,
     ],
     'insert-id' => [
-        'title' => 'The id after an `INSERT` of several rows of which some are ignored, updated or bring their own, and after a `ROLLBACK` or an `INSERT` of several rows that failed, is not always the one of the servers',
-        'documented' => 'After an `INSERT` where only some of the rows have an id of their own',
+        'title' => '`LAST_INSERT_ID()` keeps its value after an `INSERT` of several rows that fails, or whose first row brings an id that is not a plain number, and it may be'
+            . ' the id of another row after an `INSERT IGNORE` of which some rows bring their own',
+        'documented' => 'The id of an `INSERT` is the first one that it generated',
     ],
     'refused-row-id' => [
         'title' => 'A row that a unique key refuses takes no `AUTO_INCREMENT` id, and the next row gets the one that the servers skip',
         'documented' => 'A row that a unique key refuses',
     ],
-    'row-count' => [
-        'title' => '`ROW_COUNT()` is an error',
-        'documented' => '`GROUP BY … WITH ROLLUP` is refused',
+    'upsert-insert-id' => [
+        'title' => '`ON DUPLICATE KEY UPDATE` gives no id for the row when it gives the `AUTO_INCREMENT` column a value that is built from another assignment',
+        'documented' => '`ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0',
+    ],
+    'unused-ids' => [
+        'title' => 'The ids that are taken and not used are not the same ones, so the next id may be another number: the servers lose some after rows that bring their own id'
+            . ' and keep the ones of a `ROLLBACK`, and the engine loses the one of a row that is ignored or updated',
+        'documented' => 'The id of an `INSERT` is the first one that it generated',
     ],
     'text-functions' => [
         'title' => '`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte',

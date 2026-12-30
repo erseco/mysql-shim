@@ -52,7 +52,10 @@ final class Schema
     public array $searches = [];
     /** Whether has() could read them for the last statement. */
     public bool $isKnown = true;
-    /** @var array<string, string> What the engine knows of the statements that it does not have to rewrite: see Rewriter::shape(). */
+    /**
+     * @var array<string, array{string, list<bool>, list<int|string|null>}> What the engine knows of the statements that it
+     *                                                                       does not have to rewrite, by their Rewriter::shape(): where each goes, and the doubles and the scales of what it reads.
+     */
     public array $plain = [];
     /** Whether translated cursors already know the collations used in this schema. */
     public bool $collationsKnown = false;
@@ -155,8 +158,9 @@ final class Schema
      * It is all the tables, and not the ones of the statement: a view, or a table that others made, is often a copy of one.
      * refresh() comes first, once for each statement.
      *
-     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'list' $kind  A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE; an ENUM or a SET.
-     * @param list<string>                            $names In lower case.
+     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'decimal'|'list'|'priced' $kind A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE;
+     *                                                                                           a DECIMAL; an ENUM or a SET. And "priced" is for the names of the tables that have a DECIMAL.
+     * @param list<string>                                                      $names In lower case.
      */
     public function has(string $kind, array $names): bool
     {
@@ -174,24 +178,30 @@ final class Schema
 
     /**
      * There may be thousands of columns, and each request reads them. LOWER() and LIKE are functions in PHP, which take
-     * most of the time when SQLite calls them for each one, so the work is done here.
+     * most of the time when SQLite calls them for each one, so the work is done here. Many tables have the same
+     * columns, and each one is looked at once; only the ones that are a DECIMAL need the name of their table.
      *
      * @return array<string, array<string, true>>
      */
     private function named(): array
     {
-        $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'list' => []];
+        $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'decimal' => [], 'list' => [], 'priced' => []];
         foreach ([self::SAVED, ...($this->isTemporary(substr(self::SAVED_TEMPORARY, 5) . 'columns') ? [self::SAVED_TEMPORARY] : [])] as $from) {
-            foreach ($this->pdo->query("SELECT column_name, data_type, collation_name FROM {$from}columns")->fetchAll(\PDO::FETCH_NUM) as [$name, $type, $collation]) {
-                $name = strtolower($name);
+            // One text for each column: SQLite gives it to PHP in less time than four values, and the equal ones are one key.
+            $columns = $this->pdo->query("SELECT data_type || '\x01' || COALESCE(SUBSTR(collation_name, -4), '') || '\x01' || CASE data_type WHEN 'decimal' THEN table_name ELSE '' END || '\x01' || column_name FROM {$from}columns");
+            foreach (array_flip($columns->fetchAll(\PDO::FETCH_COLUMN)) as $column => $_) {
+                [$type, $collation, $table, $name] = explode("\x01", strtolower($column), 4);
                 $found[self::KINDS[$type] ?? 'text'][$name] = true;
                 if ($type === 'double' || $type === 'float') {
                     $found['double'][$name] = true;
                 }
+                if ($type === 'decimal') {
+                    $found['decimal'][$name] = $found['priced'][$table] = true;
+                }
                 if ($type === 'enum' || $type === 'set') {
                     $found['list'][$name] = true;
                 }
-                if (strcasecmp(substr((string) $collation, -4), '_bin') === 0) {
+                if ($collation === '_bin') {
                     $found['binary'][$name] = true;
                 }
             }
