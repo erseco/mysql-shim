@@ -20,6 +20,7 @@
 #              of its own
 #   together   in the three browsers: several plugins on one site, and the whole browser
 #              closed and opened again
+#   cases      the statements of sql-cases.md, in the site (Chromium)
 #   baseline   baseline-<arm>.json from all of the above
 #
 # Environment:
@@ -30,7 +31,7 @@
 #                every arm from the same Moodle revisions as the first.
 #   DEPTH        The plugins of the depth step: the first five by rank that install, the ones
 #                chosen for their use of the database, and any whose verdict changed.
-#   BROWSERS     Of the depth step (default "firefox webkit") and of the together step
+#   BROWSERS     Of the identity (after Chromium) and depth steps (default "firefox webkit") and of the together step
 #                (default "chromium firefox webkit").
 #   B8_MYSQL_HOST, _PORT, _USER, _PASS, _NAME   a MySQL server and a database that is
 #                for this only; without them the phpunit step runs through the bridge only.
@@ -123,6 +124,9 @@ for STEP in "$@"; do
     identity)
       serve "$PLAY"
       node "$HERE/identity.mjs" --base "http://127.0.0.1:$PORT" --playground "$PLAY" --arm "$ARM" > "$EVIDENCE/identity.json"
+      for BROWSER in ${BROWSERS:-firefox webkit}; do
+        node "$HERE/identity.mjs" --browser "$BROWSER" --base "http://127.0.0.1:$PORT" --playground "$PLAY" --arm "$ARM" > "$EVIDENCE/identity-$BROWSER.json"
+      done
       unserve
       ;;
     plugins)
@@ -161,6 +165,13 @@ for STEP in "$@"; do
           --plugins "$HERE/plugins.json" --artifacts "$ROOT/artifacts/moodle" --out "$EVIDENCE/together-$BROWSER" 2> "$EVIDENCE/together-$BROWSER.log" || echo "run-arm: together in $BROWSER ended with an error"
         [ ! -f "$EVIDENCE/together-$BROWSER/together-$ARM.json" ] || node "$HERE/summary.mjs" "$EVIDENCE/together-$BROWSER/together-$ARM.json" > "$OUT/together-$ARM-$BROWSER.json"
       done
+      unserve
+      ;;
+    cases)
+      # The statements of sql-cases.md, in the site; sql-cases.php sends them natively.
+      serve "$PLAY"
+      node "$HERE/sql-cases.mjs" --base "http://127.0.0.1:$PORT" --playground "$PLAY" --bridge-sha "$(checksum)" > "$OUT/sql-cases-$ARM.json" 2> "$EVIDENCE/sql-cases.log" ||
+        echo "run-arm: the SQL cases ended with an error; see $EVIDENCE/sql-cases.log"
       unserve
       ;;
     baseline)

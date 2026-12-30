@@ -62,9 +62,6 @@ const stage = async (name, body) => {
 const start = async () => {
   site = await openSite(await launch(host, browserName, [], profile), base);
   await site.page.goto(address);
-  // The address box is enabled in the page as it is served, and disabled when the start begins:
-  // with a stored profile WebKit was seen in between.
-  await site.page.waitForFunction(() => document.querySelector("#site-frame")?.src.includes("remote.html"), null, { timeout: 60_000 });
   await ready(site);
 };
 const everything = async () => {

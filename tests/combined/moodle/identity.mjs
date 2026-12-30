@@ -4,9 +4,10 @@
 // they are in the site, and the bridge's own count of statements.
 //
 //   node identity.mjs --base http://127.0.0.1:8185 --playground <checkout> --arm b0 \
-//        [--sites 5.3:mysql,4.5:mysql,5.3:default] [--load-ddllib] > identity.json
+//        [--sites 5.3:mysql,4.5:mysql,5.3:default] [--load-ddllib] \
+//        [--browser chromium|firefox|webkit] > identity.json
 //
-// One fresh site per entry, one after another, in Chromium.
+// One fresh site per entry, one after another.
 //
 // --load-ddllib is a diagnostic for a bundle built with MYSQL_SNAPSHOT=0, and its result
 // is labelled: the host's installer loads lib/xmldb/xmldb_file.php without lib/ddllib.php
@@ -28,15 +29,15 @@ const SHOWN = [
   ["provisioningResult.output.slice(-1200)", "provisioningResult.output.slice(-4000)"],
 ];
 
-const options = parseArgs(process.argv.slice(2), { arm: "arm", sites: "5.3:mysql,4.5:mysql,5.3:default" });
+const options = parseArgs(process.argv.slice(2), { arm: "arm", sites: "5.3:mysql,4.5:mysql,5.3:default", browser: "chromium" });
 const artifacts = await serveArtifacts(".");
-const { browser, version } = await launch(options.playground);
+const { browser, version } = await launch(options.playground, { browser: options.browser });
 const out = [];
 for (const site of String(options.sites).split(",")) {
   const [moodle, db] = site.split(":");
   const webRoot = Number(moodle) >= 5.1 ? "/www/moodle/public" : "/www/moodle";
   const { context, page, log } = await newSite(browser, options.base, options.playground);
-  const entry = { arm: options.arm, moodle, mode: db === "mysql" ? "?db=mysql" : "default (SQLite driver, the bridge is not used)", browser: `chromium ${version}` };
+  const entry = { arm: options.arm, moodle, mode: db === "mysql" ? "?db=mysql" : "default (SQLite driver, the bridge is not used)", browser: `${options.browser} ${version}` };
   if (options["load-ddllib"]) {
     const body = readFileSync(join(options.playground, "dist/php-worker.bundle.js"), "utf8");
     const missing = SHOWN.filter(([from]) => !body.includes(from)).map(([from]) => from);

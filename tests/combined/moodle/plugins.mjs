@@ -22,7 +22,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { blueprint, differences, elapsed, encode, launch, look, moodleFrame, newSite, open, parseArgs, phpLog, probe, reload, serveArtifacts, shellLog, storeNow, visit } from "./lib.mjs";
+import { blueprint, differences, elapsed, encode, hostSaid, launch, look, moodleFrame, newSite, open, parseArgs, phpLog, probe, reload, serveArtifacts, shellLog, storeNow, visit } from "./lib.mjs";
 import { recipeFor } from "./recipes.mjs";
 
 const options = parseArgs(process.argv.slice(2), { moodle: "5.3", arm: "arm", browser: "chromium" });
@@ -145,6 +145,13 @@ async function runPlugin(browser, artifacts, row, group) {
       }
     }
     entry.seconds = elapsed(from);
+    if (["fail", "partial"].includes(entry.status)) {
+      // A timeout does not say what the page showed instead, nor which pages it had asked for.
+      entry.pageThen = await Promise.race([look(page).then(async (seen) => ({ path: seen.path.replace(/sesskey=[A-Za-z0-9]+/g, "sesskey=…"), title: seen.title, text: seen.text.replace(/\s+/g, " ").slice(0, 600), ready: await moodleFrame(page).evaluate(() => [document.readyState, document.querySelectorAll("#id_name").length, globalThis.M?.util?.pending_js?.join(",")]) })), new Promise((done) => setTimeout(done, 40_000, "not read"))]).catch((problem) => `not read: ${String(problem.message).slice(0, 200)}`);
+      entry.navigations = log.navigations.slice(-25);
+      // What the host says of its PHP runtime: a crash and a restart are only there.
+      entry.host = hostSaid(await shellLog(page)).slice(-25);
+    }
     result.stages.push(entry);
     process.stderr.write(`  ${title}: ${entry.status}${entry.error ? ` — ${entry.error.split("\n")[0].slice(0, 160)}` : ""} (${entry.seconds}s)\n`);
     return entry.status !== "fail";

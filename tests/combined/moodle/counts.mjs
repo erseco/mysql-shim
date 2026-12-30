@@ -86,6 +86,9 @@ for (const browser of BROWSERS) {
   }
   const together = mine(`together-${arm}-${browser}.json`);
   if (together) entry.together = { set: together.set, stages: together.stages.length, byStatus: tally(together.stages.map((s) => s.status)), sqlErrors: together.sqlErrors.length, notPassing: together.stages.filter((s) => s.status !== "pass").map((s) => ({ stage: s.stage, status: s.status, why: s.reason || s.error?.slice(0, 300) })), b0: "this check is new: it was not run on B0" };
+  // The same set in one page, where the host's PHP-WASM runs out of descriptors (open-files.mjs).
+  const whole = Object.fromEntries([arm, "b0"].map((one) => [one, mine(`together-${one}-${browser}-whole.json`)]).filter(([, run]) => run));
+  if (Object.keys(whole).length) entry.togetherInOnePage = Object.fromEntries(Object.entries(whole).map(([one, run]) => [one, { byStatus: tally(run.stages.map((s) => s.status)), phpOfTheHostRestarted: run.restarts.map((r) => ({ stage: r.stage, afterRequests: r.afterRequests, why: /No file descriptors/.test(r.line) ? "No file descriptors available" : r.line.slice(0, 200) })), notPassing: run.stages.filter((s) => ["fail", "partial"].includes(s.status)).map((s) => s.stage) }]));
   const first = mine(`together-${arm}-${browser}-first-try.json`);
   if (first) entry.together.earlierTry = { byStatus: tally(first.stages.map((s) => s.status)), notPassing: first.stages.filter((s) => s.status === "fail").map((s) => ({ stage: s.stage, why: s.error?.slice(0, 200) })) };
   if (Object.keys(entry).length) out.browsers[browser] = entry;

@@ -95,7 +95,9 @@ const ICU_FROM_THE_ARM = ([local, version]) => {
 // request that would leave the machine fails, and is recorded ("blocked").
 export async function newSite(browser, base, playground) {
   const context = await browser.newContext({ baseURL: base, viewport: { width: 1366, height: 900 } });
-  const log = { blocked: new Set(), answeredLocally: new Set(), console: [], pageErrors: [] };
+  // "navigations": the last pages that Moodle's frame asked for and got, with their moment,
+  // to say what happened when one that a stage waited for did not come.
+  const log = { blocked: new Set(), answeredLocally: new Set(), console: [], pageErrors: [], navigations: [] };
   const icu = join(playground, "node_modules/@php-wasm/web/shared/icu.dat");
   const version = JSON.parse(readFileSync(join(playground, "node_modules/@php-wasm/web/package.json"), "utf8")).version;
   await context.route(/^https:\/\/(unpkg\.com|cdn\.jsdelivr\.net)\/(npm\/)?@php-wasm\/web@[^/]+\/shared\/icu\.dat$/, (route) => {
@@ -118,6 +120,15 @@ export async function newSite(browser, base, playground) {
   page.on("console", (message) => {
     if (message.type() === "error") log.console.push(message.text().slice(0, 500));
   });
+  const site = (url) => /\/playground\/[^/]+\/[^/]+\//.test(url) && url.replace(/^.*?\/playground\/[^/]+\/[^/]+/, "").replace(/sesskey=[A-Za-z0-9]+/, "sesskey=…").slice(0, 200);
+  const note = (...what) => {
+    log.navigations.push(`${new Date().toISOString().slice(11, 23)} ${what.join(" ")}`);
+    if (log.navigations.length > 40) log.navigations.shift();
+  };
+  page.on("request", (request) => request.isNavigationRequest() && site(request.url()) && note("asked", request.method(), site(request.url())));
+  page.on("requestfailed", (request) => request.isNavigationRequest() && site(request.url()) && note("failed", request.method(), site(request.url()), request.failure()?.errorText));
+  page.on("response", (response) => response.request().isNavigationRequest() && site(response.url()) && note("answered", response.status(), site(response.url())));
+  page.on("framenavigated", (frame) => site(frame.url()) && note("shown", site(frame.url())));
   page.on("pageerror", (error) => log.pageErrors.push(String(error.message).slice(0, 500)));
   return { context, page, log };
 }
@@ -235,6 +246,25 @@ export async function open(page, query, timeout) {
 }
 
 export const shellLog = async (page) => (await page.locator("#log-panel").textContent().catch(() => "")) || "";
+
+// Chromium: lets a runner read the PHP runtime's table of open files. The browser gets the
+// worker with one line added; no file of the arm changes. Call it before the site is opened.
+export async function watchOpenFiles(context, page, playground) {
+  const body = readFileSync(join(playground, "dist/php-worker.bundle.js"), "utf8");
+  if (!body.includes("nextfd() {")) throw new Error("the worker has no nextfd() to add the line to");
+  const changed = body.replaceAll("nextfd() {", "nextfd() {\n globalThis.__openFiles = () => FS.streams.filter(Boolean).map((s) => s.path || (s.node && s.node.name) || '?');");
+  await context.route(/\/dist\/php-worker\.bundle\.js/, (route) => route.fulfill({ status: 200, contentType: "text/javascript", body: changed }));
+  return async () => {
+    for (const worker of page.workers()) {
+      const list = await worker.evaluate(() => globalThis.__openFiles?.() ?? null).catch(() => null);
+      if (list) return list;
+    }
+    return null;
+  };
+}
+
+// The lines of the shell's log about the PHP runtime itself: crashes, restarts, recoveries.
+export const hostSaid = (log) => log.split(/\n(?=\[\d{4}-)/).filter((line) => /\[runtime\]|\[cron\]|crash|recover|restart|fatal|out of memory|unreachable|stalled/i.test(line) && !/blueprint-perf/.test(line)).map((line) => line.slice(0, 600));
 
 // On a site built from an instrumented copy of the library (tests/workload/instrument.php
 // of the bridge): the tracer's names of the requests that were the probe's own.

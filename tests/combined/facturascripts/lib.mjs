@@ -178,6 +178,9 @@ export async function ready(site, timeout = 240_000) {
   })();
   try {
     await Promise.race([failed, (async () => {
+      // The address box is enabled in the page as it is served, and disabled when the start
+      // begins: on a busy machine, or with a stored profile, the page was seen in between.
+      await page.waitForFunction(() => document.querySelector("#site-frame")?.src.includes("remote.html"), null, { timeout });
       await page.locator("#runtime-id-value").filter({ hasNotText: /^-$/u }).waitFor({ state: "attached", timeout });
       await page.locator("#address-input:enabled").waitFor({ state: "attached", timeout });
     })()]);

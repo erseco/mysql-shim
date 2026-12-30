@@ -70,12 +70,13 @@ const mod = {
     const title = `Renamed ${t.name}`;
     clean(await t.visit(`/course/modedit.php?update=${t.memo.cmid}&return=1`), "The form of the activity");
     await t.frame().locator("#id_name").fill(title);
-    const moved = t.frame().waitForNavigation({ waitUntil: "load", timeout: 45_000 }).then(() => true, () => false);
+    let why = "";
+    const moved = t.frame().waitForNavigation({ waitUntil: "load", timeout: 45_000 }).then(() => true, (error) => ((why = String(error.message).split("\n")[0].slice(0, 200)), false));
     await t.frame().locator("#id_submitbutton2, #id_submitbutton").first().click();
     if (!(await moved)) {
       // The browser kept the form: the plugin's own checks in the page want something more.
       const wanted = await t.frame().locator(".invalid-feedback:visible, .form-control-feedback:visible, .alert-danger:visible").allInnerTexts().catch(() => []);
-      return { status: "partial", reason: `the form of the activity did not submit in the browser, so the change was not made (the page says: ${JSON.stringify(wanted.filter(Boolean).slice(0, 4))})` };
+      return { status: "partial", reason: `the form of the activity did not submit in the browser, so the change was not made (the page says: ${JSON.stringify(wanted.filter(Boolean).slice(0, 4))}; the browser: ${why})` };
     }
     const [[row]] = await t.sql([`SELECT name FROM {${t.name}} WHERE id = ${t.memo.instance}`]);
     must(row?.[0] === title, `The name is still "${row?.[0]}"`);

@@ -108,6 +108,11 @@ const saveButton = async (form) => {
   return (await plain.count()) ? plain.first() : form.locator('button[type="submit"]').last();
 };
 
+// A forced click does not wait until the page is still: in Firefox the button was seen to move
+// 361 px in between, and the click fell beside it. So force it only when it cannot be clicked,
+// as on a tab that is not shown.
+const press = (button) => button.click({ timeout: 5_000 }).catch(() => button.click({ force: true }));
+
 // When the blueprint could not install a plugin, FacturaScripts' own upload form tells why:
 // on a site without it, upload the ZIP there and read the messages. Then try to enable it.
 async function uploadThroughForm(browser, plugin, zip, probeZip) {
@@ -192,7 +197,7 @@ async function runPlugin(browser, plugin, holder) {
     fill: (form, options, marker) => fillForm(remote(site), form, options, marker),
     submit: async (form, text = /correctamente|successfully/u) => {
       const button = await saveButton(form);
-      return save(site, () => button.click({ force: true }), text, 20_000);
+      return save(site, () => press(button), text, 20_000);
     } });
   const collect = (answer) => {
     for (const item of answer?.logged ?? []) (item.channel === "database" ? record.sql_errors : record.app_errors).push({ stage: "probe", channel: item.channel, level: item.level, message: item.message, sql: item.context?.sql ?? null });
@@ -316,7 +321,7 @@ async function runPlugin(browser, plugin, holder) {
       // A field that the browser holds back stops the form before it is sent.
       const invalid = await form.evaluate((element) => [...element.querySelectorAll(":invalid")].map((field) => field.name || field.dataset.field || field.id).filter(Boolean));
       const button = await saveButton(form);
-      const saved = await save(site, () => button.click({ force: true }), /correctamente|successfully/u, 20_000);
+      const saved = await save(site, () => press(button), /correctamente|successfully/u, 20_000);
       code = /[?&]code=([^&\s]+)/u.exec(saved.responses.map((entry) => `${entry.refresh ?? ""} ${entry.path}`).join(" "))?.[1] ?? null;
       if (code) code = decodeURIComponent(code);
       if (code) {
@@ -370,7 +375,7 @@ async function runPlugin(browser, plugin, holder) {
       if (created1.options) await field.selectOption(value, { force: true });
       else await field.fill(value, { force: true });
       const button = await saveButton(form);
-      const saved = await save(site, () => button.click({ force: true }), /correctamente|successfully/u, 20_000);
+      const saved = await save(site, () => press(button), /correctamente|successfully/u, 20_000);
       rowAfter = collect(await probe(site, { row: model, code })).row ?? null;
       const stored = rowAfter?.[label];
       const same = created1.numeric ? Number(stored) === Number(value) : stored === value;

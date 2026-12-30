@@ -10,7 +10,7 @@
 
 import { readFileSync } from "node:fs";
 
-const LEFT_OUT = /^(seconds|started|finished|bootSeconds|base|arm|mode|statements|statementsAtBoot|engineStatementsBeforeReload|statementsAfterReload|trace|php|browser|bridgeSha256|installedSha256|identity|driver|server|engineFile|network|consoleErrors|answeredLocally|blockedRequests|pageErrors|phpLog|shellLogTail|shellComplaints|stylesheetSeconds|bytes)$/;
+const LEFT_OUT = /^(seconds|started|finished|bootSeconds|base|arm|mode|statements|statementsAtBoot|engineStatementsBeforeReload|statementsAfterReload|trace|php|browser|bridgeSha256|installedSha256|identity|driver|server|engineFile|network|consoleErrors|answeredLocally|blockedRequests|pageErrors|phpLog|shellLogTail|shellComplaints|stylesheetSeconds|bytes|pageThen|navigations|host)$/;
 const sides = Object.fromEntries(process.argv.slice(2).map((pair) => pair.split(/=(.*)/s).slice(0, 2)).map(([name, file]) => [name, JSON.parse(readFileSync(file, "utf8"))]));
 const flat = (value, path = "", out = new Map()) => {
   if (value && typeof value === "object") {

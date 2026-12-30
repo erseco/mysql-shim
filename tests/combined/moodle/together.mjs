@@ -5,14 +5,15 @@
 //
 //   node together.mjs --base http://127.0.0.1:8186 --arm final --playground <checkout> \
 //        --bridge-sha <checksum> --plugins plugins.json --artifacts <dir> --out <dir> \
-//        [--browser chromium|firefox|webkit] [--set report_coursesize,tool_trigger,...]
+//        [--browser chromium|firefox|webkit] [--set report_coursesize,tool_trigger,...] \
+//        [--reload-every <number of plugins>] [--open-files]
 //
 // The recipes are those of plugins.mjs, one plugin after another on the same site. Then one
 // of them is uninstalled, and the others must read the same. Writes <out>/together-<arm>.json.
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { blueprint, differences, elapsed, encode, launch, look, moodleFrame, newSite, open, parseArgs, phpLog, probe, serveArtifacts, shellLog, storeNow, visit } from "./lib.mjs";
+import { blueprint, differences, elapsed, encode, hostSaid, launch, look, moodleFrame, newSite, open, parseArgs, phpLog, probe, reload, serveArtifacts, shellLog, storeNow, visit, watchOpenFiles } from "./lib.mjs";
 import { recipeFor } from "./recipes.mjs";
 
 // report_coursesize first: its recipe knows how many bytes the course has.
@@ -29,7 +30,7 @@ const inventory = JSON.parse(readFileSync(options.plugins, "utf8"));
 const known = new Map([...inventory.cohort, ...inventory.additions, ...inventory.manualAdditions, ...inventory.prerequisites].filter((r) => r.eligible).map((r) => [r.component, r]));
 const rows = String(options.set).split(",").map((name) => known.get(name) ?? (() => { throw new Error(`not in the plugin list: ${name}`); })());
 mkdirSync(options.out, { recursive: true });
-const result = { arm: options.arm, base: options.base, moodle: options.moodle, bridgeSha256: options["bridge-sha"], browser: options.browser, set: rows.map((r) => `${r.component} ${r.artifactVersion}`), stages: [], sqlErrors: [], phpLog: [], started: new Date().toISOString() };
+const result = { arm: options.arm, base: options.base, moodle: options.moodle, bridgeSha256: options["bridge-sha"], browser: options.browser, set: rows.map((r) => `${r.component} ${r.artifactVersion}`), stages: [], sqlErrors: [], restarts: [], phpLog: [], started: new Date().toISOString() };
 const save = () => writeFileSync(join(options.out, `together-${options.arm}.json`), `${JSON.stringify(result, null, 1)}\n`);
 const must = (condition, message) => {
   if (!condition) throw new Error(message);
@@ -56,6 +57,9 @@ let course;
 const start = async () => {
   const { browser } = await launch(options.playground, { browser: options.browser, profile });
   site = await newSite(browser, options.base, options.playground);
+  if (options["open-files"]) site.openFiles = await watchOpenFiles(site.context, site.page, options.playground);
+  site.requests = 0;
+  site.page.on("request", (request) => /\/playground\/[^/]+\/[^/]+\//.test(request.url()) && site.requests++);
   await open(site.page, query, 900_000);
 };
 const ask = async (body, timeout) => {
@@ -87,6 +91,18 @@ const stage = async (title, run) => {
     }
   }
   entry.seconds = elapsed(from);
+  // A restart of PHP can hide in a stage that passes: the host repeats the request on the new one.
+  for (const line of hostSaid(await shellLog(site?.page).catch(() => ""))) if (/\[runtime\] restart/.test(line) && !result.restarts.some((one) => one.line === line)) result.restarts.push({ stage: title, afterRequests: site.requests, line });
+  entry.requestsUntilHere = site?.requests;
+  const files = await site?.openFiles?.().catch(() => null);
+  if (files) entry.openFiles = { all: files.length, ofTheRequests: files.filter((path) => /^\/request\/std(out|err)$/.test(path)).length, others: [...new Set(files.filter((path) => !/^\/request\/std(out|err)$/.test(path)))].slice(0, 20) };
+  if (["fail", "partial"].includes(entry.status)) {
+    // A timeout does not say what the page showed instead, nor which pages it had asked for.
+    entry.pageThen = await Promise.race([look(site.page).then(async (seen) => ({ path: seen.path.replace(/sesskey=[A-Za-z0-9]+/g, "sesskey=…"), title: seen.title, text: seen.text.replace(/\s+/g, " ").slice(0, 600), ready: await moodleFrame(site.page).evaluate(() => [document.readyState, document.querySelectorAll("#id_name").length, globalThis.M?.util?.pending_js?.join(",")]) })), new Promise((done) => setTimeout(done, 40_000, "not read"))]).catch((problem) => `not read: ${String(problem.message).slice(0, 200)}`);
+    entry.navigations = site.log.navigations.slice(-25);
+    // What the host says of its PHP runtime: a crash and a restart are only there.
+    entry.host = hostSaid(await shellLog(site.page)).slice(-25);
+  }
   result.stages.push(entry);
   save();
   process.stderr.write(`  ${title}: ${entry.status}${entry.error ? ` — ${entry.error.split("\n")[0].slice(0, 200)}` : ""} (${entry.seconds}s)\n`);
@@ -133,9 +149,20 @@ try {
     return { tables: Object.keys(tables).length };
   }));
   if (go) {
-    for (const row of rows) {
+    for (const [number, row] of rows.entries()) {
       const recipe = recipeFor(row);
       let on = true;
+      // The PHP-WASM of the host leaves two files open at each request (/request/stdout and
+      // /request/stderr, see open-files.mjs) and has 4096: after some 2000 requests it crashes,
+      // on any library. With --reload-every 3, the page is loaded again after each three plugins.
+      if (options["reload-every"] && number > 0 && number % Number(options["reload-every"]) === 0) {
+        await stage(`page loaded again before ${row.component}`, async () => {
+          await storeNow(site.page);
+          await logs();
+          await reload(site.page, 900_000);
+          site.requests = 0;
+        });
+      }
       for (const title of ["operate", "list", "update"]) on = on && (await stage(`${row.component} ${title}`, () => recipe[title](kits.get(row))));
     }
     const kept = await stage("closed and opened again", async () => {
@@ -170,6 +197,7 @@ try {
   }
 } finally {
   await logs().catch(() => {});
+  result.runtimeOfTheHost = hostSaid(await shellLog(site.page).catch(() => ""));
   result.blockedRequests = [...(site?.log.blocked ?? [])].slice(0, 40);
   result.answeredLocally = [...(site?.log.answeredLocally ?? [])];
   result.finished = new Date().toISOString();

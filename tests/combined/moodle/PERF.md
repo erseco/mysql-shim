@@ -117,11 +117,12 @@ those of the files as the build packed them.
 | baseline (B0) | 87,607,335 | 67,454,961 | 53 | 1,286,192 | `5079306f…2d88` |
 | pre-candidate P1 (cc5d2ef, not the candidate) | 87,648,140 | 67,495,766 | 59 | 1,415,035 | `acf821d0…4574` |
 | final candidate (c4680b0) | 87,668,234 | 67,515,860 | 62 | 1,524,404 | `684e2978…22c6` |
+| definitive candidate (441edfe) | 87,668,731 | 67,516,357 | 62 | 1,524,740 | `dbbece22…8b3a` |
 
 The bundle has files that a round does not ask for (`snapshot/install.sq3`, of the default mode), so it is not
 part of the served set as a whole. The arm of P1 was deleted after its functional
-runs, and no round was run on it. The arm of the final candidate is
-`arms/final/moodle-playground`; no round was run on it yet.
+runs, and no round was run on it. The arm of the definitive
+candidate is `arms/final2/moodle-playground`; the one of the candidate before it was deleted.
 
 ## How long a round takes
 
@@ -144,3 +145,6 @@ other work: nine earlier Chromium rounds took from 21.7 to 24.7 s in all. The da
 - Moodle's page about its login is drawn again by a script of its own (the password field); the script waits
   for that before it types. One login in sixty was sent with an empty password before it did.
 - Global search is not in the round: the protocol names the course and the quiz attempt for Moodle.
+- The host's PHP-WASM leaves two files open at each request to PHP (`/request/stdout`, `/request/stderr`) and has
+  4096 descriptors: a page that makes some 2,000 of them loses its PHP, which the host starts again. It is the same on
+  every arm (`open-files.mjs`). A round is far from it: some 250 requests in a page.
