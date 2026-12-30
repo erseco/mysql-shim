@@ -64,9 +64,13 @@ All of it is in [the experiment](../experiments/unicode-comparison.md), with the
   8.1, 8.3 and 8.5. With mbstring there are three digests in those five, and a database written by 8.3 and read by
   8.4 has 28 problems in `integrity_check` and 54 lookups that find other rows through the index. With the table
   there are none, both ways.
-- **Loud for anyone else.** `sqlite3`, PDO alone and release 0.3.0 can count and read by id a table with
-  `COLLATE mysql_unicode_ci`, and `.dump` works. A lookup by the text, an `INSERT` and `integrity_check` fail with
-  `no such collation sequence: mysql_unicode_ci`. Nothing is read or written wrong in silence.
+- **Loud for anyone else, but for one thing.** `sqlite3`, PDO alone and release 0.3.0 can count and read by id a
+  table with `COLLATE mysql_unicode_ci`, and `.dump` works. A lookup by the text, a write of a text that has an index
+  and `integrity_check` fail with `no such collation sequence: mysql_unicode_ci`. A write of a text without an index
+  works, and is right. But `ALTER TABLE`, `OPTIMIZE TABLE` and `RENAME TABLE` of release 0.3.0 write the table again
+  from what its translator knows, with `NOCASE` and `BINARY`, and answer that all went well: the migration of that
+  table is undone in silence, with the foreign keys that only the collation of MySQL satisfies. The way to give a
+  file back to that release is `migrateCollations(false)`, which looks for them.
 - **Nothing is lost when a migration stops.** In a database of the release with 100,000 rows and three pairs that
   become one text, the query without the index finds exactly the three in 58 ms, 172 ms in PHP-WASM. The rebuild
   with the pairs in place fails with `UNIQUE constraint failed`, and the rows and the schema are the ones of
@@ -135,7 +139,8 @@ rebuild an existing database, which stops when two rows have become the same tex
 - The rows that become one text are found first, with
   `GROUP BY column COLLATE mysql_<family> HAVING COUNT(*) > 1` and no index, for every table before any of them
   changes. The application or its owner decides which one stays; the library does not.
-- Release 0.3.0 cannot use a migrated table, and says so: `no such collation sequence`. Going back is the reverse
+- Release 0.3.0 cannot compare the texts of a migrated table, and says so: `no such collation sequence`. It does
+  write the table again without its collations when it alters it, and says nothing. Going back is the reverse
   migration, `migrateCollations(false)`. It needs no search for two rows that become one: the collations of the
   release only do that to two texts that differ after a NUL, and the unique key then refuses the second one. It
   can leave a row that references another one without it, because fewer texts are the same, so it stops at the

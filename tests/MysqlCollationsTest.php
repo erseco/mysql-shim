@@ -750,12 +750,18 @@ final class MysqlCollationsTest extends TestCase
         self::assertSame([[1, 'José']], self::rows($this->open($passthrough, false), "SELECT id, name FROM people WHERE name = 'jose'"));
     }
 
-    /** SQLite without the library, and release 0.3.0, do not have the collation: they say so and answer nothing. */
-    public function testAnotherProgramIsToldThatItDoesNotKnowTheCollation(): void
+    /**
+     * PDO without the library does not have the collation. What compares a text fails and says so, and what does not
+     * compare one works. Release 0.3.0 is another matter, and is not tried here: its ALTER TABLE takes the collation
+     * away without a word. See "Going back to an older release" in docs/how-it-works.md.
+     */
+    public function testPdoAloneCannotCompareATextButCanWriteOneThatHasNoIndex(): void
     {
         $engine = $this->open(true, true);
         $engine->query(self::PEOPLE);
         $engine->query("INSERT INTO people (name, code, n) VALUES ('José', 'a', 1)");
+        $engine->query('CREATE TABLE notes (id INT PRIMARY KEY, body VARCHAR(40) COLLATE utf8mb4_unicode_ci)');
+        $engine->query("INSERT INTO notes VALUES (1, 'x')");
         unset($engine);
         gc_collect_cycles();
 
@@ -763,7 +769,7 @@ final class MysqlCollationsTest extends TestCase
         $plain->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
         self::assertSame([[1, 'José']], $plain->query('SELECT id, name FROM people WHERE id = 1')->fetchAll(\PDO::FETCH_NUM));
         // Counting reads the index of the names, which is the smallest.
-        foreach (["SELECT id FROM people WHERE name = 'José'", 'SELECT id FROM people ORDER BY name', "INSERT INTO people (name) VALUES ('x')", "UPDATE people SET name = 'x'", 'SELECT COUNT(*) FROM people', 'PRAGMA integrity_check'] as $sql) {
+        foreach (["SELECT id FROM people WHERE name = 'José'", 'SELECT id FROM people ORDER BY name', "INSERT INTO people (name) VALUES ('x')", "UPDATE people SET name = 'x'", 'SELECT COUNT(*) FROM people', 'PRAGMA integrity_check', "SELECT id FROM notes WHERE body = 'x'", "DELETE FROM notes WHERE body = 'x'"] as $sql) {
             try {
                 $plain->query($sql);
                 self::fail($sql);
@@ -773,5 +779,10 @@ final class MysqlCollationsTest extends TestCase
         }
         // A column with RTRIM is of SQLite.
         self::assertSame([[1]], $plain->query("SELECT id FROM people WHERE code = 'a  '")->fetchAll(\PDO::FETCH_NUM));
+
+        // No index has to know where these texts go, so they are written, and written right.
+        $plain->exec("INSERT INTO notes VALUES (2, 'José')");
+        $plain->exec("UPDATE notes SET body = 'Peña' WHERE id = 1");
+        self::assertSame([[1], [2]], self::rows($this->open(true, true), "SELECT id FROM notes WHERE body IN ('jose', 'pena') ORDER BY id"));
     }
 }

@@ -85,9 +85,8 @@ The option only decides how a table is created:
   connection that adds it asks for, as in a new table.
 - Every connection has the comparators, with or without the option, so any connection of this library reads and
   writes a table of either kind.
-- Another program does not have them. `sqlite3`, PDO alone and release 0.3.0 of this library can read such a
-  table by its id, but anything that compares or writes one of its texts fails with
-  `no such collation sequence: mysql_unicode_ci`. Nothing is read or written wrong without an error.
+- Another program does not have them, and neither has an older release of this library:
+  see [below](#going-back-to-an-older-release) before one of them opens the file.
 
 `$engine->migrateCollations()` gives these collations to the tables that do not have them, and returns their
 names. `$engine->migrateCollations(false)` gives every table the collations of release 0.3.0 again, which is the
@@ -137,3 +136,19 @@ two texts for the same one from then on, so a `DELETE` with a `WHERE` would dele
   written.
 - A PHP without one of the three functions has no comparators, and SQLite answers
   `no such collation sequence: mysql_unicode_ci` to whatever would need one.
+
+### Going back to an older release
+
+Call `$engine->migrateCollations(false)` with this release first. It gives every table the collations of release
+0.3.0 again, which that release, `sqlite3` and PDO alone understand. They do not have the comparators, and this is
+what happens when one of them opens a file that still has a table with the collations of MySQL:
+
+- What compares a text of such a table fails with `no such collation sequence: mysql_unicode_ci`: `=`, `IN`,
+  `GROUP BY`, `DISTINCT`, a foreign key, and `PRAGMA integrity_check` of the whole file. So does a write of a text
+  that has an index, or the removal of its row.
+- What compares none works, as reading by a number, and so does a write of a text in a column without an index. The
+  text is written right.
+- **Release 0.3.0 changes such a table without an error.** Its `ALTER TABLE`, `OPTIMIZE TABLE` and `RENAME TABLE`
+  write the table again with `NOCASE` and `BINARY`, and answer that all went well. That undoes the migration for that
+  table, and does not look for the rows that then reference nothing. `migrateCollations()` of this release migrates
+  it again.
