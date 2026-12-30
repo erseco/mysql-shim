@@ -340,6 +340,10 @@ final class Engine
      */
     private function ignores(string $skeleton): bool
     {
+        // Nearly every one is written like this, and an import has thousands of rows after it.
+        if (preg_match('~^\s*(?:INSERT|UPDATE)\s+(?:LOW_PRIORITY\s+)?IGNORE\s~i', $skeleton) === 1) {
+            return true;
+        }
         $before = null;
         foreach ($this->translator()->create_parser($skeleton)->get_tokens() as $token) {
             // Other clauses have the word: IGNORE INDEX, IGNORE 1 LINES.
