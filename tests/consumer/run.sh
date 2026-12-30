@@ -86,6 +86,7 @@ for MODE in "$@"; do
   if [ "$KIND" = dist ]; then
     test ! -e "$PROJECT/vendor/$NAME/tests"
     test ! -e "$PROJECT/vendor/$NAME/.github"
+    test ! -e "$PROJECT/vendor/$NAME/site"
   fi
   test -s "$PROJECT/vendor/$NAME/translator/LICENSE"
   test -s "$PROJECT/vendor/$NAME/THIRD-PARTY-NOTICES.txt"
