@@ -384,6 +384,10 @@ return [
             'SELECT code, SUM(price) AS total, MAX(qty) FROM amounts GROUP BY code HAVING total > -20 ORDER BY total DESC',
             'SELECT price * 2, price / 3, price + rate, price - qty, price * rate, -price, price % 2, price + 1, price * units, units / 4, units * 1.10 FROM amounts ORDER BY id',
             'SELECT MOD(price, 2), price MOD 2, MOD(qty, 0.5), MOD(price, 4), MOD(price, 0.125) + 1 FROM amounts ORDER BY id',
+            // A window gives the value of another row. MariaDB has no third argument for LAG() and LEAD().
+            'SELECT LAG(price) OVER (ORDER BY id), LEAD(price, 1) OVER (ORDER BY id), FIRST_VALUE(price) OVER w, LAST_VALUE(price) OVER w, NTH_VALUE(price, 2) OVER w FROM amounts WINDOW w AS (ORDER BY id) ORDER BY id',
+            'SELECT LAG(units) OVER (ORDER BY id), LAG(ratio) OVER (ORDER BY id), LAG(code) OVER (ORDER BY id), price - LAG(price) OVER (ORDER BY id), ROUND(LAG(price) OVER (ORDER BY id), 1) FROM amounts ORDER BY id',
+            'SELECT x FROM (SELECT id, FIRST_VALUE(price * rate) OVER (PARTITION BY code ORDER BY id) AS x FROM amounts) w ORDER BY id',
             // Seventeen digits after the point, of numbers that are short ones.
             'SELECT price * rate * rate * 1.000 FROM amounts WHERE id IN (3, 5) ORDER BY id',
             'SELECT price * ratio, price + ratio FROM amounts WHERE id < 3 ORDER BY id',

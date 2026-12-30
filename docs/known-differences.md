@@ -131,8 +131,9 @@
   has to change. So is what MySQL works out as a `DECIMAL` from columns and from numbers that
   are written with decimals: `SUM(price)` gives `140.30`, `price * 2` gives `107.94`, `price / 3`
   gives `17.990000` and `10 / 4` gives `2.5000`; and the same after `AVG()`, `MIN()`, `MAX()`,
-  `ROUND()`, `TRUNCATE()`, `ABS()`, `MOD()`, `COALESCE()`, `IFNULL()`, `NULLIF()`, `GREATEST()`, `LEAST()` and
-  `CAST(… AS DECIMAL(p,s))`, through a subquery, a `UNION`, a star and another name. Half is
+  `ROUND()`, `TRUNCATE()`, `ABS()`, `MOD()`, `COALESCE()`, `IFNULL()`, `NULLIF()`, `GREATEST()`, `LEAST()`,
+  `LAG()`, `LEAD()`, `FIRST_VALUE()`, `LAST_VALUE()`, `NTH_VALUE()` and `CAST(… AS DECIMAL(p,s))`,
+  through a subquery, a `UNION`, a star and another name. Half is
   rounded away from zero. What is not the same:
   it is stored as a `REAL` of SQLite, which has 15 digits. A column that shows more of them, such as
   a `NUMERIC(32,16)`, still has the zeros of its scale when its number is written with 15 digits
@@ -140,7 +141,8 @@
   SQLite keeps, and not as a string: `12345678901234567890.1234567891` in a `DECIMAL(30,10)` is
   `12345678901234567000`, an integer above 2^53 loses its last digits, and a product that SQLite
   does not work out exactly stays as it gives it, `0.0010000000000000002` where MySQL has
-  `0.00100000000000000`;
+  `0.00100000000000000`. One that SQLite rounded to a short number when it stored it looks exact and is not:
+  `99999999999999.999999` in a `DECIMAL(20,6)` is read as `100000000000000.000000`;
   inside a statement it becomes a text without the zeros, so `CONCAT(price, ' EUR')` gives
   `-15.0 EUR`, and the same goes for `CAST(price AS CHAR)`, `GROUP_CONCAT(price)` and
   `LENGTH(price)`; without digits after the point it is a number in PHP and not a string, as a

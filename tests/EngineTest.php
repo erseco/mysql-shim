@@ -2570,6 +2570,16 @@ final class EngineTest extends TestCase
             ],
             // Seventeen digits after the point, of numbers that are short ones.
             'SELECT price * rate * rate * 1.000 FROM amounts WHERE id IN (3, 5) ORDER BY id' => [['-843.75000000000000000'], ['53.97000000000000000']],
+            // A window gives the value of another row, and LAG() and LEAD() the longest scale of the value and of what there is without one.
+            'SELECT LAG(price) OVER (ORDER BY id), LEAD(price, 1) OVER (ORDER BY id), FIRST_VALUE(price) OVER w, LAST_VALUE(price) OVER w, NTH_VALUE(price, 2) OVER w FROM amounts WHERE id IN (1, 3, 5) WINDOW w AS (ORDER BY id) ORDER BY id' => [
+                [null, '-15.00', '1.50', '1.50', null], ['1.50', '53.97', '1.50', '-15.00', '-15.00'], ['-15.00', null, '1.50', '53.97', '-15.00'],
+            ],
+            'SELECT LAG(price, 1, 0) OVER (ORDER BY id), LAG(price, 1, 0.125) OVER (ORDER BY id), LEAD(price, 1, rate) OVER (ORDER BY id), LAG(units, 1, 0.5) OVER (ORDER BY id), LAG(price, 1, NULL) OVER (ORDER BY id) FROM amounts WHERE id IN (1, 3) ORDER BY id' => [
+                ['0.00', '0.125', '-15.000000', '0.5', null], ['1.50', '1.500', '7.500000', '3.0', '1.50'],
+            ],
+            'SELECT LAG(units) OVER (ORDER BY id), LAG(ratio) OVER (ORDER BY id), LAG(code) OVER (ORDER BY id), price - LAG(price) OVER (ORDER BY id), ROUND(LAG(price) OVER (ORDER BY id), 1) FROM amounts WHERE id IN (1, 3) ORDER BY id' => [
+                [null, null, null, null, null], [3, 1.5, 'a', '-16.50', '1.5'],
+            ],
             'SELECT price * 2, price / 3, price + rate, price - qty, price * rate, -price, price % 2, price + 1, price * units, units / 4, units * 1.10 FROM amounts WHERE id IN (2, 3, 4, 6) ORDER BY id' => [
                 ['2.00', '0.333333', '1235.567891', '-1.500', '1234.56789100', '-1.00', '1.00', '2.00', '4.00', '1.0000', '4.40'],
                 ['-30.00', '-5.000000', '-7.500000', '-15.000', '-112.50000000', '15.00', '-1.00', '-14.00', '-75.00', '1.2500', '5.50'],
@@ -2713,6 +2723,10 @@ final class EngineTest extends TestCase
             // More digits than a REAL holds: MySQL gives "9007199254740993.0000000000000000" and "1234567890123456.1234567890123456".
             'SELECT value FROM numeric_value WHERE id IN (2, 4) ORDER BY id' => [[9007199254740992.0], [1234567890123456.0]],
         ]);
+        // SQLite rounds this one to a short number when it stores it, so it looks exact. MySQL gives "99999999999999.999999".
+        $engine->query('CREATE TABLE near (price DECIMAL(20, 6))');
+        $engine->query('INSERT INTO near VALUES (99999999999999.999999)');
+        self::assertAnswers($engine, ['SELECT price FROM near' => [['100000000000000.000000']]]);
     }
 
     public static function pathProvider(): iterable

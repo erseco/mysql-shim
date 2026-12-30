@@ -2689,7 +2689,7 @@ final class Expressions
             $arguments = array_slice($arguments, 0, 1);
         } elseif (isset(self::CHOOSERS[$function])) {
             $arguments = $function === 'ELT' ? [] : self::chosen($function, $arguments);
-        } elseif (!in_array($function, ['SUM', 'AVG', 'ABS', 'MOD'], true)) {
+        } elseif (!in_array($function, ['SUM', 'AVG', 'ABS', 'MOD', 'LAG', 'LEAD', 'FIRST_VALUE', 'LAST_VALUE', 'NTH_VALUE'], true)) {
             return null;
         }
         $scale = self::commonScale(array_map($this->scale(...), array_values(array_filter($arguments, static fn (?array $value): bool => $value === null || $value['kind'] !== self::NULL))));
