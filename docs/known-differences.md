@@ -39,15 +39,33 @@
 - `SELECT *` from `a JOIN b USING (x)`, or from a `NATURAL JOIN`, gives the columns
   in the order of the tables. MySQL puts first the ones that they share.
 - A text that is longer than its `CHAR`, `VARCHAR`, `BINARY` or `VARBINARY` column is refused, or cut when the
-  mode is not strict or the statement has `IGNORE`, as in MySQL. The error does not say which row it was
-  (`at row 2`), and `SHOW WARNINGS` has no row for what was cut. A text is measured up to its first NUL character.
+  mode is not strict or the statement has `IGNORE`, as in MySQL. The message of the error names the column and
+  not the row: it is `Data too long for column 'name'`, and MySQL adds ` at row 2`, which SQLite does not tell.
+  `SHOW WARNINGS` has no row for what was cut. A text is measured up to its first NUL character: one that fits
+  up to there is written whole, whatever comes after it. A number with decimals or an exponent is measured as
+  the text that SQLite writes for it, which is not always the one of MySQL: `1e3` is `1000.0` here and `1000`
+  there, and `100 / 4` is `25.0` and `25.0000`. A `VARCHAR(5)` refuses the first and takes the second, and in
+  MySQL it is the other way.
 - The range of a number is not enforced when it is written: a `TINYINT` keeps 300. A `DOUBLE(20,8)` or a
-  `FLOAT(7,3)` keeps every digit. Nor are the bytes that a `TEXT` or a `BLOB` type may have. A table with a
-  `DEFAULT` that is longer than its column is created, and the row that takes it is refused.
+  `FLOAT(7,3)` keeps every digit. Nor are the bytes that a `TEXT` or a `BLOB` type may have.
+- A `DEFAULT` that is longer than its `CHAR`, `VARCHAR`, `BINARY` or `VARBINARY` column is error 1067, as in
+  MySQL. The spaces at the end of the default of a text that are too many are cut, which MariaDB refuses for a
+  `VARCHAR`, and `SHOW CREATE TABLE` still shows them. A default that is a number out of the range of its
+  column, or an expression, is not looked at. A table of an earlier version of this library that has such a
+  default answers that error to whatever makes it again, until `ALTER TABLE … ALTER COLUMN … SET DEFAULT` gives
+  the column another one.
 - An `ALTER TABLE` that makes a column smaller than what its rows hold is refused, or cuts them when the mode is
   not strict, as in MySQL: for the lengths of those four types and for the range of an integer or a `DECIMAL`.
   The row that the error tells is counted in the order in which SQLite keeps the rows, which is not always the
-  one of the key. To fewer decimals, the rows keep the ones they have, and MySQL rounds them.
+  one of the key. To fewer decimals, the rows keep the ones they have, and MySQL rounds them. One that only
+  gives a column another name, or a type that holds all that its type did, does not look at its rows, so a
+  number that is out of the range of its column stays as it is. When the mode is not strict and the statement
+  that cuts a text also adds a `CHECK` constraint, the rows are not looked at for the new constraint. MySQL
+  refuses the statement when one of them breaks it.
+- A row that breaks a `CHECK` constraint is error 19 with SQLSTATE 23000, as SQLite says it. In MySQL it is
+  3819 with HY000, and in MariaDB 4025 with 23000. It is also the error of an `ALTER TABLE` that writes the rows
+  again when one of them does not pass a constraint of the table, or would not once it is cut to its new type.
+  `CHECK TABLE` does not look at the constraints, as in MySQL.
 - MySQL, and not MariaDB, answers 1265 and not 1406 to a text that it copies from a column, or from the temporary
   table of a query, into a shorter column, also when only the spaces at its end do not fit. Here it is 1406, and
   those spaces are cut.
@@ -55,8 +73,15 @@
   the whole text, and in MySQL the one that was cut.
 - A table that an earlier version of this library created is not measured until it is made again: by an
   `ALTER TABLE` that changes its columns or its indexes, a `RENAME TABLE`, an `OPTIMIZE TABLE` or a `REPAIR TABLE`.
-  The last two change nothing else. Its rows keep what they have, also a text that is longer than its column,
-  until that column is written again. While it holds such a text, the table cannot get a `CHECK` constraint.
+  The last two change nothing else. Until then it takes a text that is longer than its column, but for what
+  MySQL cuts: when the mode is not strict or the statement has `IGNORE`, the text is cut for this table too.
+  Its rows keep what they have, also a text that is longer than its column. Once the table is made again, such
+  a row cannot be written with that text: an `UPDATE` that names the column is error 1406, also when it gives
+  the column the text that it has, as an application that saves whole records does. Find those rows with
+  `SELECT … WHERE CHAR_LENGTH(col) > n`, or `LENGTH(col)` for a `BINARY` or a `VARBINARY`, and shorten them.
+  `PRAGMA integrity_check` on the file tells of them too, as `CHECK constraint failed in` the table. While a
+  table holds one, an `ALTER TABLE` copies its rows as they are, and so does not look at them for a `CHECK`
+  constraint that the same statement adds.
 - `rowid`, `oid` and `_rowid_` can be read in any table, because they are SQLite's names for
   its key. Assigning one is error 1054, as in MySQL.
 - Numbers follow SQLite: 64-bit signed integers, no unsigned types. Decimals
