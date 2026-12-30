@@ -391,12 +391,12 @@ final class SchemaChanges
         }
         $lost = array_values(array_diff($this->orphans($children), $orphans));
         if ($lost !== []) {
-            throw new QueryException($asItWas . $lost[0] . ' would reference nothing. Give it the text that it references, as it is written there, and migrate again.', '23000', 1452);
+            throw new QueryException($asItWas . $lost[0] . '. Write the text as it is there and migrate again.', '23000', 1452);
         }
     }
 
     /**
-     * The rows of some tables that reference a row that is not there, each one with the first column of the foreign key.
+     * The rows of some tables that reference a row that is not there, each one with its foreign key.
      *
      * @param list<string> $tables
      *
@@ -407,8 +407,15 @@ final class SchemaChanges
         $orphans = [];
         foreach ($tables as $table) {
             $name = $this->pdo->quote($table);
-            array_push($orphans, ...$this->pdo->query("SELECT '''' || o.\"table\" || '.' || k.\"from\" || ''' of the row with rowid ' || o.rowid"
-                . " FROM pragma_foreign_key_check($name, 'main') o CROSS JOIN pragma_foreign_key_list($name, 'main') k WHERE k.id = o.fkid AND k.seq = 0")->fetchAll(\PDO::FETCH_COLUMN));
+            try {
+                array_push($orphans, ...$this->pdo->query("SELECT 'the row of ''' || o.\"table\" || ''' with rowid ' || o.rowid || ' would not find what it references in ''' || o.parent"
+                    . " || ''' with (' || (SELECT group_concat(\"from\", ', ') FROM pragma_foreign_key_list($name, 'main') WHERE id = o.fkid) || ')' FROM pragma_foreign_key_check($name, 'main') o")->fetchAll(\PDO::FETCH_COLUMN));
+            } catch (\PDOException $e) {
+                // A key whose parent is not unique. SQLite refuses every write to the table for it, so it reaches no row.
+                if (!str_contains($e->getMessage(), 'foreign key mismatch')) {
+                    throw $e;
+                }
+            }
         }
 
         return $orphans;
