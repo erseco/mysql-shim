@@ -164,7 +164,7 @@ final class ChangedRowsTest extends TestCase
     public static function dateProvider(): iterable
     {
         foreach ([
-            'date' => [["'2024-01-05'", 'NULL', 'null'], ["'2024-1-5'", "'20240105'", "'2024-01-05 00:00:00'", "'2024-02-30'", "'0000-00-00'", "''", '20240105', '2024-01-05', 'x', 'COALESCE(x, x)', "('2024-01-05')", 'CONCAT(x)']],
+            'date' => [["'2024-01-05'", 'NULL', 'null'], ["'2024-1-5'", "'20240105'", "'2024-01-05 00:00:00'", "'2024-02-30'", "'0000-00-00'", "''", '20240105', '2024-01-05', 'x', 'COALESCE(x, x)', "('2024-01-05')", "'2024-01-05' + 0", "0 + '2024-01-05'", 'CONCAT(x)']],
             'datetime' => [["'2024-01-05 10:00:00'", 'NULL'], ["'2024-01-05'", "'2024-01-05T10:00:00'", "'2024-01-05 10:00:00.5'", "'0000-00-00 00:00:00'", 'x', 'TRIM(x)']],
             'timestamp' => [["'2024-01-05 10:00:00'"], ["'2024-01-05'", 'x']],
             'time' => [["'00:00:00'", "'10:00:00'", "'19:59:59'", "'23:00:00'", 'NULL'], ["'10:00'", "'24:00:00'", "'10:60:00'", "'10:00:60'", "'10:00:00.5'", "'110:00:00'", "'-10:00:00'", '100000', 'x']],
@@ -182,7 +182,8 @@ final class ChangedRowsTest extends TestCase
     #[DataProvider('dateProvider')]
     public function testADateIsComparedWithAValueInTheFormOfItsType(string $type, string $value, bool $isCompared): void
     {
-        $scan = SqlScanner::scan("UPDATE d SET n = 1, x = $value");
+        // The name of a column has no case.
+        $scan = SqlScanner::scan("UPDATE d SET n = 1, X = $value");
         foreach ([true, false] as $forSqlite) {
             self::assertSame($isCompared, ChangedRows::update($scan, self::dates($type), $forSqlite) !== null);
         }
