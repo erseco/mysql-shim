@@ -46,8 +46,8 @@ final class Schema
     private array $lists = [];
     /** @var array<string, array<string, true>>|null The columns of all the tables, by kind: see has(). */
     private ?array $names = null;
-    /** @var array<string, list<string>>|null The tables with a FULLTEXT index, by its columns: see indexed(). */
-    private ?array $fulltext = null;
+    /** @var array<string, array<string, true>> The columns of each FULLTEXT index of a table: see isIndexed(). */
+    private array $fulltext = [];
     /** Whether has() could read them for the last statement. */
     public bool $isKnown = true;
     /** @var array<string, string> What the engine knows of the statements that it does not have to rewrite: see Rewriter::shape(). */
@@ -227,33 +227,36 @@ final class Schema
     }
 
     /**
-     * The tables that have a FULLTEXT index on exactly these columns, in any order.
+     * Whether a table has a FULLTEXT index on exactly these columns, in any order.
      *
      * @param list<string> $columns In lower case.
-     *
-     * @return list<string>
      */
-    public function indexed(array $columns): array
+    public function isIndexed(string $table, array $columns): bool
     {
-        if ($this->fulltext === null) {
-            $this->fulltext = $indexes = [];
+        $table = strtolower($table);
+        if (!isset($this->fulltext[$table])) {
+            $this->fulltext[$table] = $indexes = [];
             try {
-                $parts = $this->pdo->query('SELECT table_name, index_name, column_name FROM ' . self::SAVED . "statistics WHERE index_type = 'FULLTEXT'")->fetchAll(\PDO::FETCH_NUM);
+                // A temporary table hides the one with its name, and has its indexes apart.
+                $parts = $this->pdo->query(
+                    'SELECT index_name, column_name FROM ' . ($this->isTemporary($table) ? self::SAVED_TEMPORARY : self::SAVED)
+                    . "statistics WHERE index_type = 'FULLTEXT' AND table_name = " . $this->pdo->quote($table) . ' COLLATE NOCASE',
+                )->fetchAll(\PDO::FETCH_NUM);
             } catch (\PDOException) {
                 // The translator has not made its tables yet: there is no index.
                 $parts = [];
             }
-            foreach ($parts as [$table, $index, $column]) {
-                $indexes[$table . "\0" . $index][] = strtolower($column);
+            foreach ($parts as [$index, $column]) {
+                $indexes[$index][] = strtolower($column);
             }
-            foreach ($indexes as $name => $indexed) {
+            foreach ($indexes as $indexed) {
                 sort($indexed);
-                $this->fulltext[implode("\0", $indexed)][] = explode("\0", $name)[0];
+                $this->fulltext[$table][implode("\0", $indexed)] = true;
             }
         }
         sort($columns);
 
-        return $this->fulltext[implode("\0", $columns)] ?? [];
+        return isset($this->fulltext[$table][implode("\0", $columns)]);
     }
 
     /**
@@ -359,7 +362,7 @@ final class Schema
         $this->binary = [];
         $this->lists = [];
         $this->names = null;
-        $this->fulltext = null;
+        $this->fulltext = [];
         $this->plain = [];
         $this->collationsKnown = false;
         $this->answers = [];

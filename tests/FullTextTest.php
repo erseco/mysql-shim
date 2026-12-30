@@ -895,16 +895,146 @@ final class FullTextTest extends TestCase
             // Two tables have the columns in an index: the one that is named before them.
             self::assertSame([[2, 2]], $engine->query("SELECT p.id, f.id FROM plain p JOIN ft f ON f.id = p.id WHERE MATCH (p.title, p.body) AGAINST ('kiwi') AND MATCH (f.title, f.body) AGAINST ('pie')")->rows);
             self::assertSame([[1, 1]], $engine->query("SELECT plain.id, ft.id FROM plain JOIN ft ON ft.id = plain.id WHERE MATCH (plain.title, plain.body) AGAINST ('apple') AND MATCH (ft.title, ft.body) AGAINST ('kiwi')")->rows);
+            // Each search is of a table that its own query reads: of the subquery, the one that it names before the columns.
+            self::assertSame([[1]], $engine->query("SELECT id FROM plain WHERE MATCH (title, body) AGAINST ('apple') AND id IN (SELECT id FROM ft WHERE MATCH (title, body) AGAINST ('kiwi'))")->rows);
+            self::assertSame([[1]], $engine->query("SELECT x.id FROM (SELECT p.id, p.title, p.body FROM plain p JOIN ft f ON f.id = p.id) x WHERE MATCH (x.title, x.body) AGAINST ('apple')")->rows);
+            self::assertSame([[2]], $engine->query("SELECT x.id FROM (SELECT f.id, f.title, f.body FROM plain p JOIN ft f ON f.id = p.id) x WHERE MATCH (x.title, x.body) AGAINST ('pie')")->rows);
             self::assertSame(
                 [1235, '42000', "This version of MySQL on SQLite doesn't yet support 'MATCH on columns that several tables index, without the name of one'"],
-                self::answer($engine, "SELECT id FROM plain WHERE MATCH (title, body) AGAINST ('apple') AND id IN (SELECT id FROM ft WHERE MATCH (title, body) AGAINST ('kiwi'))"),
-            );
-            self::assertSame(
-                [1235, '42000', "This version of MySQL on SQLite doesn't yet support 'MATCH on columns that several tables index, without the name of one'"],
-                self::answer($engine, "SELECT x.id FROM (SELECT p.id, p.title, p.body FROM plain p JOIN ft f ON f.id = p.id) x WHERE MATCH (x.title, x.body) AGAINST ('apple')"),
+                self::answer($engine, "SELECT p.id FROM plain p JOIN ft f ON f.id = p.id WHERE MATCH (title, body) AGAINST ('apple')"),
             );
             $engine->query('ALTER TABLE ft DROP INDEX ft_title');
             self::assertSame($missing, self::answer($engine, "SELECT id FROM ft WHERE MATCH (title) AGAINST ('apple')"));
+        }
+    }
+
+    public function testTheTableOfASearchIsOneThatItsQueryReads(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR, 'passthrough' => $passthrough]);
+            $engine->query('CREATE TABLE posts (id INT PRIMARY KEY, title VARCHAR(200), FULLTEXT KEY (title))');
+            $engine->query('CREATE TABLE pages (id INT PRIMARY KEY, title VARCHAR(200), FULLTEXT KEY (title))');
+            $engine->query('CREATE TABLE other (id INT PRIMARY KEY, n INT)');
+            $engine->query("INSERT INTO posts VALUES (1, 'apple pie'), (2, 'banana split'), (3, 'apple tart')");
+            $engine->query("INSERT INTO pages VALUES (1, 'apple crumble'), (2, 'cherry cake'), (5, 'kiwi')");
+            $engine->query('INSERT INTO other VALUES (1, 10), (3, 30)');
+            // The other table has the same columns in an index, and is only named somewhere else.
+            foreach ([
+                "SELECT id FROM posts WHERE MATCH (title) AGAINST ('apple') UNION ALL SELECT id FROM pages WHERE MATCH (title) AGAINST ('apple') ORDER BY id" => [[1], [1], [3]],
+                "(SELECT id FROM posts WHERE MATCH (title) AGAINST ('apple')) UNION ALL (SELECT id + 10 FROM pages WHERE MATCH (title) AGAINST ('cherry')) ORDER BY id" => [[1], [3], [12]],
+                "SELECT id FROM posts WHERE MATCH (title) AGAINST ('apple') AND id NOT IN (SELECT id FROM pages) ORDER BY id" => [[3]],
+                "SELECT id, (SELECT COUNT(*) FROM pages) AS pages FROM posts WHERE MATCH (title) AGAINST ('apple') ORDER BY id" => [[1, 3], [3, 3]],
+                "SELECT (SELECT COUNT(*) FROM pages WHERE MATCH (title) AGAINST ('cherry')) AS n, id FROM posts WHERE MATCH (title) AGAINST ('apple') ORDER BY id" => [[1, 1], [1, 3]],
+                "SELECT id AS pages FROM posts WHERE MATCH (title) AGAINST ('apple') ORDER BY id" => [[1], [3]],
+                "SELECT pages.id FROM posts AS pages WHERE MATCH (title) AGAINST ('apple') ORDER BY 1" => [[1], [3]],
+                "SELECT id FROM posts WHERE EXISTS (SELECT 1 FROM pages WHERE pages.id = posts.id AND MATCH (title) AGAINST ('apple')) ORDER BY id" => [[1]],
+                // A table with the index and others without it, however they are joined.
+                "SELECT p.id FROM posts p JOIN pages g ON g.id = p.id WHERE MATCH (p.title) AGAINST ('apple')" => [[1]],
+                "SELECT p.id FROM posts p JOIN pages g ON g.id = p.id WHERE MATCH (g.title) AGAINST ('cherry')" => [[2]],
+                "SELECT id FROM (posts JOIN other USING (id)) WHERE MATCH (title) AGAINST ('apple') ORDER BY id" => [[1], [3]],
+                "SELECT posts.id FROM other, posts WHERE other.id = posts.id AND MATCH (title) AGAINST ('apple') ORDER BY 1" => [[1], [3]],
+                "SELECT posts.id FROM other STRAIGHT_JOIN posts ON other.id = posts.id WHERE MATCH (title) AGAINST ('tart')" => [[3]],
+                "SELECT posts.id FROM other LEFT JOIN posts ON other.id = posts.id AND MATCH (title) AGAINST ('tart') ORDER BY 1" => [[null], [3]],
+                // A name that WITH gives to the rows of the table.
+                "WITH c AS (SELECT id, title FROM posts) SELECT c.id FROM c WHERE MATCH (c.title) AGAINST ('apple') ORDER BY id" => [[1], [3]],
+                "WITH c AS (SELECT id FROM pages) SELECT posts.id FROM posts JOIN c ON c.id = posts.id WHERE MATCH (title) AGAINST ('apple')" => [[1]],
+            ] as $sql => $rows) {
+                self::assertSame($rows, self::answer($engine, $sql), $sql);
+            }
+            // In the statements that write too.
+            self::assertSame(2, $engine->query("INSERT INTO pages SELECT id + 10, title FROM posts WHERE MATCH (title) AGAINST ('apple')")->affectedRows);
+            self::assertSame(1, $engine->query("DELETE FROM pages WHERE MATCH (title) AGAINST ('kiwi') AND id NOT IN (SELECT id FROM posts)")->affectedRows);
+            self::assertSame([[1], [2], [11], [13]], $engine->query('SELECT id FROM pages ORDER BY id')->rows);
+            self::assertSame(1, $engine->query("UPDATE posts SET title = 'pear' WHERE MATCH (title) AGAINST ('banana') AND id IN (SELECT id FROM pages)")->affectedRows);
+            self::assertSame(1, $engine->query("UPDATE IGNORE other JOIN posts ON posts.id = other.id SET other.n = 1 WHERE MATCH (title) AGAINST ('tart')")->affectedRows);
+            self::assertSame(1, $engine->query("DELETE other FROM other JOIN posts ON posts.id = other.id WHERE MATCH (posts.title) AGAINST ('tart')")->affectedRows);
+            self::assertSame([[1, 'apple pie', 10], [2, 'pear', null], [3, 'apple tart', null]], $engine->query('SELECT p.id, title, n FROM posts p LEFT JOIN other o ON o.id = p.id ORDER BY 1')->rows);
+
+            // Two tables of one query have the index, and no name says which: the servers do not answer either.
+            $several = [1235, '42000', "This version of MySQL on SQLite doesn't yet support 'MATCH on columns that several tables index, without the name of one'"];
+            self::assertSame($several, self::answer($engine, "SELECT p.id FROM posts p JOIN pages g ON g.id = p.id WHERE MATCH (title) AGAINST ('apple')"));
+            self::assertSame($several, self::answer($engine, "SELECT p.id FROM posts p JOIN posts g ON g.id = p.id WHERE MATCH (title) AGAINST ('apple')"));
+            // The table of a query around the one of the MATCH is not searched: as in MySQL, and MariaDB searches it.
+            $outer = [1210, 'HY000', 'Incorrect arguments to MATCH'];
+            self::assertSame($outer, self::answer($engine, "SELECT id FROM posts WHERE EXISTS (SELECT 1 FROM pages WHERE pages.id = posts.id AND MATCH (posts.title) AGAINST ('apple'))"));
+            self::assertSame($outer, self::answer($engine, "SELECT id FROM posts WHERE id IN (SELECT id FROM other WHERE MATCH (title) AGAINST ('apple'))"));
+            self::assertSame($outer, self::answer($engine, "SELECT id FROM posts WHERE id IN (SELECT id FROM other WHERE n IN (SELECT 1 FROM other o WHERE MATCH (title) AGAINST ('apple')))"));
+            // A table of its own query has the column, and no index on it.
+            $missing = [1191, 'HY000', "Can't find FULLTEXT index matching the column list"];
+            $engine->query('CREATE TABLE notes (id INT PRIMARY KEY, title VARCHAR(200))');
+            self::assertSame($missing, self::answer($engine, "SELECT id FROM posts WHERE id IN (SELECT id FROM notes WHERE MATCH (title) AGAINST ('apple'))"));
+            self::assertSame($missing, self::answer($engine, "SELECT id FROM posts WHERE id IN (SELECT id FROM notes WHERE MATCH (notes.title) AGAINST ('apple'))"));
+            // The rows of a subquery are searched when they are the rows of a table, and it gives the column.
+            foreach ([
+                "SELECT x.id FROM (SELECT id, title FROM posts UNION ALL SELECT id, title FROM pages) x WHERE MATCH (x.title) AGAINST ('apple')",
+                "SELECT x.id FROM (SELECT DISTINCT id, title FROM posts) x WHERE MATCH (x.title) AGAINST ('apple')",
+                "SELECT x.id FROM (SELECT id, title FROM posts LIMIT 10) x WHERE MATCH (x.title) AGAINST ('apple')",
+                "SELECT x.id FROM (SELECT id, title FROM posts GROUP BY id, title) x WHERE MATCH (title) AGAINST ('apple')",
+                "SELECT x.id FROM (SELECT n.id, n.title FROM notes n JOIN posts p ON p.id = n.id) x WHERE MATCH (x.title) AGAINST ('apple')",
+                "WITH c AS (SELECT id FROM posts) SELECT c.id FROM c JOIN notes ON notes.id = c.id WHERE MATCH (title) AGAINST ('apple')",
+                // The name of a subquery that reads itself is not one.
+                "WITH c AS (SELECT id, title FROM c) SELECT id FROM c WHERE MATCH (title) AGAINST ('apple')",
+                "WITH a AS (SELECT id, title FROM b), b AS (SELECT id, title FROM a) SELECT id FROM a WHERE MATCH (title) AGAINST ('apple')",
+                "INSERT INTO other (id, n) VALUES (9, MATCH (title) AGAINST ('apple'))",
+            ] as $sql) {
+                self::assertSame($missing, self::answer($engine, $sql), $sql);
+            }
+            self::assertSame([[1], [3]], $engine->query("SELECT id FROM (SELECT id, title AS t, title FROM posts) x WHERE MATCH (title) AGAINST ('apple') ORDER BY id")->rows);
+            self::assertSame([[1], [3]], $engine->query("SELECT id FROM (SELECT * FROM (SELECT * FROM posts) y) x WHERE MATCH (x.title) AGAINST ('apple') ORDER BY id")->rows);
+        }
+    }
+
+    public function testATableWithTwoIndexesOnTheSameColumnsIsSearched(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR, 'passthrough' => $passthrough]);
+            $engine->query('CREATE TABLE dup (id INT PRIMARY KEY, t VARCHAR(100), u VARCHAR(100), FULLTEXT KEY f1 (t), FULLTEXT KEY f2 (t), FULLTEXT KEY f3 (u, t))');
+            $engine->query("INSERT INTO dup VALUES (1, 'apple', 'kiwi'), (2, 'pear', 'apple')");
+            self::assertSame([[1]], $engine->query("SELECT id FROM dup WHERE MATCH (t) AGAINST ('apple')")->rows);
+            self::assertSame([[1], [2]], $engine->query("SELECT id FROM dup WHERE MATCH (t, u) AGAINST ('apple') ORDER BY id")->rows);
+            self::assertSame([1191, 'HY000', "Can't find FULLTEXT index matching the column list"], self::answer($engine, "SELECT id FROM dup WHERE MATCH (u) AGAINST ('apple')"));
+        }
+    }
+
+    public function testATemporaryTableIsSearchedWhenItHasTheIndex(): void
+    {
+        $missing = [1191, 'HY000', "Can't find FULLTEXT index matching the column list"];
+        foreach ([true, false] as $passthrough) {
+            $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR, 'passthrough' => $passthrough]);
+            $engine->query('CREATE TEMPORARY TABLE tmpmy (id INT PRIMARY KEY, body TEXT, FULLTEXT KEY f (body)) ENGINE=MyISAM');
+            $engine->query("INSERT INTO tmpmy VALUES (1, 'apple pie'), (2, 'pear tart'), (3, 'plum')");
+            self::assertSame([[1]], $engine->query("SELECT id FROM tmpmy WHERE MATCH (body) AGAINST ('apple')")->rows);
+            self::assertSame([[2]], $engine->query("SELECT id FROM tmpmy WHERE MATCH (body) AGAINST ('+pear -plum' IN BOOLEAN MODE)")->rows);
+            self::assertSame($missing, self::answer($engine, "SELECT id FROM tmpmy WHERE MATCH (id) AGAINST ('apple')"));
+
+            // A temporary table without the index hides the one that has it, and its index.
+            $engine->query('CREATE TABLE hid (id INT PRIMARY KEY, body TEXT, FULLTEXT KEY f (body))');
+            $engine->query("INSERT INTO hid VALUES (1, 'apple pie'), (2, 'pear tart')");
+            self::assertSame([[1]], $engine->query("SELECT id FROM hid WHERE MATCH (body) AGAINST ('apple')")->rows);
+            $engine->query('CREATE TEMPORARY TABLE hid (id INT PRIMARY KEY, body TEXT)');
+            $engine->query("INSERT INTO hid VALUES (7, 'apple strudel')");
+            self::assertSame($missing, self::answer($engine, "SELECT id FROM hid WHERE MATCH (body) AGAINST ('apple')"));
+            $engine->query('DROP TEMPORARY TABLE hid');
+            self::assertSame([[1]], $engine->query("SELECT id FROM hid WHERE MATCH (body) AGAINST ('apple')")->rows);
+            // And one with the index is searched for its own rows.
+            $engine->query('CREATE TEMPORARY TABLE hid (id INT PRIMARY KEY, body TEXT, FULLTEXT KEY g (body)) ENGINE=MyISAM');
+            $engine->query("INSERT INTO hid VALUES (7, 'apple strudel'), (8, 'pear'), (9, 'plum')");
+            self::assertSame([[7]], $engine->query("SELECT id FROM hid WHERE MATCH (body) AGAINST ('apple')")->rows);
+        }
+    }
+
+    public function testANameInQuotesThatLooksLikeASearchIsAName(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine($passthrough, [[1, 'apple banana', 'kiwi'], [2, 'pear', 'plum']]);
+            $result = $engine->query('SELECT id AS `MATCH (nope) AGAINST (x)` FROM ft ORDER BY id');
+            self::assertSame([['MATCH (nope) AGAINST (x)'], [[1], [2]]], [$result->columns, $result->rows]);
+            $result = $engine->query("SELECT `MATCH (title, body) AGAINST ('apple')` FROM (SELECT id, MATCH (title, body) AGAINST ('apple') FROM ft) d ORDER BY 1");
+            self::assertSame([["MATCH (title, body) AGAINST ('apple')"], [[0.0], [0.0906190574169159]]], [$result->columns, $result->rows]);
+            // And a column with a parenthesis in its name is one of the search.
+            $engine->query('CREATE TABLE odd (id INT PRIMARY KEY, `a)b` TEXT, FULLTEXT KEY (`a)b`))');
+            $engine->query("INSERT INTO odd VALUES (1, 'apple'), (2, 'pear')");
+            self::assertSame([[1]], $engine->query("SELECT id FROM odd WHERE MATCH (`a)b`) AGAINST ('apple')")->rows);
         }
     }
 

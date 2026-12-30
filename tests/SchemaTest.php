@@ -27,30 +27,45 @@ final class SchemaTest extends TestCase
         self::assertSame('REAL', $schema->storage('od"d', 'nope'));
     }
 
-    public function testTablesWithAFullTextIndexOnSomeColumns(): void
+    public function testWhetherATableHasAFullTextIndexOnSomeColumns(): void
     {
         $describe = static fn (string $table): array => throw new \LogicException('Not needed.');
         // Before the translator has made its tables, no table has an index.
-        self::assertSame([], (new Schema(mysql_shim_test_pdo(), $describe))->indexed(['title']));
+        self::assertFalse((new Schema(mysql_shim_test_pdo(), $describe))->isIndexed('a', ['title']));
 
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
-        $engine->query('CREATE TABLE a (id INT PRIMARY KEY, Title VARCHAR(50), body TEXT, note TEXT, FULLTEXT KEY a_ft (Title, body), FULLTEXT KEY a_note (note), KEY a_title (Title))');
+        $engine->query('CREATE TABLE a (id INT PRIMARY KEY, Title VARCHAR(50), body TEXT, note TEXT, FULLTEXT KEY a_ft (Title, body), FULLTEXT KEY a_note (note), FULLTEXT KEY a_more (note), KEY a_title (Title))');
         $engine->query('CREATE TABLE b (id INT PRIMARY KEY, body TEXT, title VARCHAR(50), FULLTEXT KEY b_ft (body, title))');
         $schema = new Schema($engine->pdo(), $describe);
-        // Whatever the order of the columns, in the index and in the question.
-        self::assertSame(['a', 'b'], $schema->indexed(['title', 'body']));
-        self::assertSame(['a', 'b'], $schema->indexed(['body', 'title']));
-        self::assertSame(['a'], $schema->indexed(['note']));
+        // Whatever the order of the columns, in the index and in the question, and the case of the table.
+        self::assertTrue($schema->isIndexed('a', ['title', 'body']));
+        self::assertTrue($schema->isIndexed('A', ['body', 'title']));
+        self::assertTrue($schema->isIndexed('b', ['title', 'body']));
+        // Each table has its own indexes, and two of them may have the same columns.
+        self::assertTrue($schema->isIndexed('a', ['note']));
+        self::assertFalse($schema->isIndexed('b', ['note']));
+        self::assertFalse($schema->isIndexed('c', ['note']));
         // An index of another kind is not one, nor one with more columns or with fewer.
-        self::assertSame([], $schema->indexed(['title']));
-        self::assertSame([], $schema->indexed(['body']));
-        self::assertSame([], $schema->indexed(['body', 'note', 'title']));
+        self::assertFalse($schema->isIndexed('a', ['title']));
+        self::assertFalse($schema->isIndexed('a', ['body']));
+        self::assertFalse($schema->isIndexed('a', ['body', 'note', 'title']));
 
         $engine->query('CREATE FULLTEXT INDEX b_body ON b (body)');
-        self::assertSame([], $schema->indexed(['body']));
+        self::assertFalse($schema->isIndexed('b', ['body']));
         $schema->forget();
-        self::assertSame(['b'], $schema->indexed(['body']));
-        self::assertSame(['a', 'b'], $schema->indexed(['body', 'title']));
+        self::assertTrue($schema->isIndexed('b', ['body']));
+        self::assertTrue($schema->isIndexed('b', ['body', 'title']));
+
+        // A temporary table hides the one with its name, with the indexes that it has itself.
+        $engine->query('CREATE TEMPORARY TABLE b (id INT PRIMARY KEY, body TEXT, note TEXT, FULLTEXT KEY t_note (note)) ENGINE=MyISAM');
+        $schema->forget();
+        self::assertFalse($schema->isIndexed('b', ['body']));
+        self::assertTrue($schema->isIndexed('b', ['note']));
+        self::assertTrue($schema->isIndexed('a', ['note']));
+        $engine->query('DROP TEMPORARY TABLE b');
+        $schema->forget();
+        self::assertTrue($schema->isIndexed('b', ['body']));
+        self::assertFalse($schema->isIndexed('b', ['note']));
     }
 
     public function testColumnsAreDescribedOnceInTheirOrder(): void
