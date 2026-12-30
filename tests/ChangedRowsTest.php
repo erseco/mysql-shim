@@ -25,6 +25,11 @@ final class ChangedRowsTest extends TestCase
     /** How the translator is asked whether a column already has a value. */
     private static function same(string $column, string $value): string
     {
+        // A number or a text is never NULL, so it is asked in a shorter way.
+        if (preg_match('~^(?:-?[\d.]+|\'(?:[^\'\\\\]|\\\\.|\'\')*\')$~Ds', $value) === 1) {
+            return "`$column` IS NOT NULL AND `$column` = ($value) COLLATE `BINARY`";
+        }
+
         return "COALESCE(`$column` = (+($value)) COLLATE `BINARY`, `$column` IS NULL AND (+($value)) COLLATE `BINARY` IS NULL)";
     }
 
@@ -35,6 +40,12 @@ final class ChangedRowsTest extends TestCase
             "UPDATE c SET v = 1 WHERE k = 'a'",
             "UPDATE c SET v = 1 WHERE (k = 'a') AND NOT (`v` IS (+(1)) COLLATE `BINARY`)",
             "UPDATE c SET v = 1 WHERE (k = 'a') AND NOT (" . self::same('v', '1') . ')',
+        ];
+        yield 'a value that starts as a number, and a number with a sign and decimals' => [
+            'UPDATE c SET v = 2 * v, amount = -1.5',
+            'UPDATE c SET v = 2 * v, amount = -1.5 WHERE NOT (`v` IS (+(2 * v)) COLLATE `BINARY` AND `amount` IS (+(-1.5)) COLLATE `BINARY`)',
+            'UPDATE c SET v = 2 * v, amount = -1.5 WHERE NOT (COALESCE(`v` = (+(2 * v)) COLLATE `BINARY`, `v` IS NULL AND (+(2 * v)) COLLATE `BINARY` IS NULL)'
+                . ' AND `amount` IS NOT NULL AND `amount` = (-1.5) COLLATE `BINARY`)',
         ];
         yield 'no condition, a name with its table, and what comes after the statement' => [
             "UPDATE `c` SET `c`.`v` = v + 1,\n note = NULL ;\n",

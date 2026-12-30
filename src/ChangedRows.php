@@ -138,6 +138,12 @@ final class ChangedRows
             // operator for. The sign makes it a value and not a column, so SQLite compares it as the type of the column
             // that it is written to, which is how it would be stored: next to a column of numbers it would read the
             // text '05' as 5. And with it TRUE is 1, and not the test of what is true.
+            if (!$forSqlite && preg_match('~^(?:-?[\d.]+|\x00\d+\x00)$~D', $value) === 1) {
+                // A number or a text is never NULL, and it is not a column. The translator takes long to read what
+                // is not needed, and a call most of all: twice as long for the statement.
+                $same[] = '`' . $column . '` IS NOT NULL AND `' . $column . '` = (' . $value . ') COLLATE `BINARY`';
+                continue;
+            }
             $value = '(+(' . $value . ')) COLLATE `BINARY`';
             $same[] = $forSqlite ? '`' . $column . '` IS ' . $value : 'COALESCE(`' . $column . '` = ' . $value . ', `' . $column . '` IS NULL AND ' . $value . ' IS NULL)';
         }
