@@ -46,6 +46,10 @@ final class Schema
     private array $lists = [];
     /** @var array<string, array<string, true>>|null The columns of all the tables, by kind: see has(). */
     private ?array $names = null;
+    /** @var array<string, array<string, true>> The columns of each FULLTEXT index of a table: see isIndexed(). */
+    private array $fulltext = [];
+    /** @var array<string, array{string, string, string}|null> The searches of the statement that runs: see Searches. For one that writes, the mode, the SELECT of the rows and the words: see FullText::read(). */
+    public array $searches = [];
     /** Whether has() could read them for the last statement. */
     public bool $isKnown = true;
     /** @var array<string, string> What the engine knows of the statements that it does not have to rewrite: see Rewriter::shape(). */
@@ -64,8 +68,15 @@ final class Schema
     /**
      * @param \Closure(string): list<array{0: mixed, 1: mixed, 2: mixed, 3: mixed}> $describe
      *        Gives the name, MySQL type, scale and extra attributes of each column of a table.
+     * @param (\Closure(string): ?\WP_Parser_Node)|null $parse Gives the tree of a statement. Without it no MATCH is rewritten: see Searches.
+     * @param (\Closure(string): mixed)|null             $ask   Gives the value of a SELECT that has one.
      */
-    public function __construct(private readonly \PDO $pdo, private readonly \Closure $describe) {}
+    public function __construct(
+        private readonly \PDO $pdo,
+        private readonly \Closure $describe,
+        public readonly ?\Closure $parse = null,
+        public readonly ?\Closure $ask = null,
+    ) {}
 
     /** How SQLite stores a column: TEXT, INTEGER, REAL or BLOB. Null when there is no such column. */
     public function storage(string $table, string $column): ?string
@@ -225,6 +236,39 @@ final class Schema
     }
 
     /**
+     * Whether a table has a FULLTEXT index on exactly these columns, in any order.
+     *
+     * @param list<string> $columns In lower case.
+     */
+    public function isIndexed(string $table, array $columns): bool
+    {
+        $table = strtolower($table);
+        if (!isset($this->fulltext[$table])) {
+            $this->fulltext[$table] = $indexes = [];
+            try {
+                // A temporary table hides the one with its name, and has its indexes apart.
+                $parts = $this->pdo->query(
+                    'SELECT index_name, column_name FROM ' . ($this->isTemporary($table) ? self::SAVED_TEMPORARY : self::SAVED)
+                    . "statistics WHERE index_type = 'FULLTEXT' AND table_name = " . $this->pdo->quote($table) . ' COLLATE NOCASE',
+                )->fetchAll(\PDO::FETCH_NUM);
+            } catch (\PDOException) {
+                // The translator has not made its tables yet: there is no index.
+                $parts = [];
+            }
+            foreach ($parts as [$index, $column]) {
+                $indexes[$index][] = strtolower($column);
+            }
+            foreach ($indexes as $indexed) {
+                sort($indexed);
+                $this->fulltext[$table][implode("\0", $indexed)] = true;
+            }
+        }
+        sort($columns);
+
+        return isset($this->fulltext[$table][implode("\0", $columns)]);
+    }
+
+    /**
      * Whether a column tells "a" from "A": one with bytes, or a text that was declared with a binary collation,
      * which is BINARY, or RTRIM when the table has the collations of MySQL.
      * It is in the definition that SQLite keeps.
@@ -327,6 +371,7 @@ final class Schema
         $this->binary = [];
         $this->lists = [];
         $this->names = null;
+        $this->fulltext = [];
         $this->plain = [];
         $this->collationsKnown = false;
         $this->answers = [];

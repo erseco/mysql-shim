@@ -66,6 +66,12 @@ final class QueryException extends \RuntimeException
      */
     public static function from(\PDOException $e, string $verb = 'DELETE'): self
     {
+        for ($cause = $e->getPrevious(); $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof self) {
+                // A function of the engine threw it while the translator ran the statement, and the translator wrapped it.
+                return $cause;
+            }
+        }
         $info = $e->errorInfo;
         $message = isset($info[2]) ? (string) $info[2] : $e->getMessage();
         $message = ColumnLimits::refused($message) ?? $message;

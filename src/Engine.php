@@ -67,7 +67,7 @@ final class Engine
         $this->schema = new Schema($pdo, fn (string $table): array => $this->translator()->query(
             'SELECT COLUMN_NAME, DATA_TYPE, NUMERIC_SCALE, EXTRA FROM information_schema.columns'
             . ' WHERE table_schema = DATABASE() AND table_name = ' . $this->pdo->quote($table) . ' ORDER BY ORDINAL_POSITION',
-        )->fetchAll(\PDO::FETCH_NUM));
+        )->fetchAll(\PDO::FETCH_NUM), $this->parse(...), $this->value(...));
         // Until the translator is loaded and tells.
         $this->schema->zeroInDate = $this->sqlMode !== null && preg_match('~\b(?:NO_ZERO_IN_DATE|TRADITIONAL|DEFAULT)\b~i', $this->sqlMode) !== 1;
         $this->changes = new SchemaChanges(
@@ -154,6 +154,8 @@ final class Engine
             return $this->answer($sql);
         } catch (\PDOException $e) {
             throw QueryException::from($e);
+        } finally {
+            $this->endSearches();
         }
     }
 
@@ -178,9 +180,33 @@ final class Engine
             throw new QueryException('A cursor requires one SELECT statement', '42000', 1235);
         }
         try {
-            return $this->answer($sql, true);
+            $answer = $this->answer($sql, true);
+            if ($answer instanceof Cursor) {
+                // It is read while other statements run: what its searches find lives as long as it.
+                $this->endSearches($answer);
+            }
+
+            return $answer;
         } catch (\PDOException $error) {
             throw QueryException::from($error);
+        } finally {
+            $this->endSearches();
+        }
+    }
+
+    /** What the searches of a statement found is not kept when it ends, or when its cursor does. */
+    private function endSearches(?Cursor $cursor = null): void
+    {
+        [$searches, $this->schema->searches] = [$this->schema->searches, []];
+        if ($searches === []) {
+            // Most statements have none, and then the class is not loaded.
+            return;
+        }
+        if ($cursor === null) {
+            FullText::forget($this->pdo, $searches);
+        } else {
+            $pdo = $this->pdo;
+            $cursor->atEnd = static fn () => FullText::forget($pdo, $searches);
         }
     }
 
@@ -241,7 +267,7 @@ final class Engine
             $shape = $this->schema->refresh() ? Rewriter::shape($scan) : null;
             $kind = $this->schema->plain[$shape ?? ''] ?? null;
             if ($kind === null) {
-                $sql = Rewriter::rewrite($original, $scan, $this->schema, false, $doubles, $isPlain);
+                $sql = $this->rewrite($original, $scan, false, $doubles, $isPlain);
                 if ($sql !== $original) {
                     $scan = SqlScanner::scan($sql);
                 }
@@ -313,11 +339,47 @@ final class Engine
             }
             // MySQL rounds what does not fit an integer column. Few statements need it, so they pay for it.
             $this->ids->start();
-            $rounded = Rewriter::rewrite($original, $originalScan, $this->schema, true);
+            $rounded = $this->rewrite($original, $originalScan, true);
 
             return $this->translate($rounded, SqlScanner::scan($rounded), [], false);
         } finally {
             ColumnLimits::$forgiven = null;
+        }
+    }
+
+    /**
+     * Rewrites a statement. One that writes has the rows of its full-text searches read first: SQLite may change a row
+     * before it asks for the relevance of another one.
+     *
+     * @param list<bool> $doubles See Rewriter::rewrite().
+     */
+    private function rewrite(string $sql, ScannedSql $scan, bool $roundIntegers, array &$doubles = [], bool &$isPlain = false): string
+    {
+        $rewritten = Rewriter::rewrite($sql, $scan, $this->schema, $roundIntegers, $doubles, $isPlain);
+        if ($this->schema->searches !== []) {
+            FullText::read($this->pdo, $this->schema->searches);
+        }
+
+        return $rewritten;
+    }
+
+    /** The tree of a statement, or null when the translator cannot read it. */
+    private function parse(string $sql): ?\WP_Parser_Node
+    {
+        $parser = $this->translator()->create_parser($sql);
+        $parser->next_query();
+
+        return $parser->get_query_ast();
+    }
+
+    /** What a SELECT of one value gives. It is a part of the statement that runs, and does not count as another one. */
+    private function value(string $sql): mixed
+    {
+        $stats = $this->stats;
+        try {
+            return $this->run($sql, SqlScanner::scan($sql))->rows[0][0];
+        } finally {
+            $this->stats = $stats;
         }
     }
 

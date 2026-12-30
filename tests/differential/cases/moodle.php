@@ -74,7 +74,6 @@ return [
     ],
     'the full-text search of the simple search engine' => [
         'origin' => 'Moodle 5.3, search/engine/simpledb/classes/engine.php, execute_query() for MySQL: MATCH (…) AGAINST (? IN BOOLEAN MODE)',
-        'gaps' => ['fulltext-boolean'],
         'steps' => [
             'CREATE TABLE mdl_search_simpledb_index (id BIGINT(10) NOT NULL AUTO_INCREMENT, docid VARCHAR(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT \'\','
                 . ' title LONGTEXT COLLATE utf8mb4_unicode_ci, content LONGTEXT COLLATE utf8mb4_unicode_ci, description1 LONGTEXT COLLATE utf8mb4_unicode_ci,'

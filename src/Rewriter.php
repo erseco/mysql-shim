@@ -15,7 +15,7 @@ namespace MysqlSqliteBridge;
 final class Rewriter
 {
     /** A cheap test for the constructs that this class rewrites by itself. */
-    private const TRIGGER = '~18446744073709551615|\b(?:HIGH_PRIORITY|SQL_\w*(?:CACHE|RESULT))\b|\bGROUP_CONCAT\s*\(|\b(?:POSITION|EXTRACT)\s*\(|\bCOLLATE\b|\bESCAPE\b|\bAGAINST\b~i';
+    private const TRIGGER = '~18446744073709551615|\b(?:HIGH_PRIORITY|SQL_\w*(?:CACHE|RESULT))\b|\bGROUP_CONCAT\s*\(|\b(?:POSITION|EXTRACT)\s*\(|\bCOLLATE\b|\bESCAPE\b|\bAGAINST\s*\(~i';
 
     /** The statements that have expressions. Never a table definition: a schema must not depend on our functions. */
     private const STATEMENT = '~^\s*(?:\(|(SELECT|DELETE|WITH|(INSERT|REPLACE|UPDATE))\b)~i';
@@ -128,7 +128,7 @@ final class Rewriter
         $literals = $scan->literals;
         // What the constructs were, by what they have become: a column without an alias is called like that.
         $names = [];
-        $rewritten = $constructs ? self::constructs($numbered, $literals, $names) : $numbered;
+        $rewritten = $constructs ? self::constructs($numbered, $literals, $names, $schema) : $numbered;
         if ($hasTexts) {
             $rewritten = Accents::ignore($rewritten, $literals, $schema, $names);
         }
@@ -140,11 +140,7 @@ final class Rewriter
         }
         $isPlain = false;
 
-        return (string) preg_replace_callback(
-            '~' . self::LITERAL . '~',
-            static fn (array $m): string => SqlScanner::quote($literals[(int) substr($m[0], 1, -1)]),
-            $rewritten,
-        );
+        return self::spelled($rewritten, $literals);
     }
 
     /**
@@ -258,8 +254,13 @@ final class Rewriter
     }
 
     /** @param list<string> $literals Changed in place when a pattern is rewritten. */
-    private static function constructs(string $sql, array &$literals, array &$names): string
+    private static function constructs(string $sql, array &$literals, array &$names, ?Schema $schema): string
     {
+        if ($schema?->parse !== null && preg_match('~\bAGAINST\s*\(~i', $sql) === 1) {
+            // Before anything else changes: the parser of the translator reads it.
+            $sql = Searches::rewrite($sql, $literals, $names, $schema);
+        }
+
         // LIKE 'a|%' ESCAPE '|' becomes LIKE 'a\%': the backslash is the only escape the translator knows.
         $sql = (string) preg_replace_callback(
             '~\bLIKE\s+\x00(\d+)\x00(\s+COLLATE\s+[A-Za-z0-9_]+)?\s+ESCAPE\s*\x00(\d+)\x00~i',
@@ -321,8 +322,6 @@ final class Rewriter
             );
         }
 
-        $sql = self::fulltext($sql, $names);
-
         // POSITION(a IN b) is LOCATE(a, b).
         $sql = self::eachCall($sql, 'POSITION', static function (string $arguments): ?string {
             $in = self::topLevel($arguments, '~\bIN\b~i');
@@ -365,38 +364,17 @@ final class Rewriter
     }
 
     /**
-     * MATCH (a, b) AGAINST (words [IN BOOLEAN MODE]) becomes a call to our fulltext_match().
+     * A piece of the numbered statement as it was written: two copies of one expression number their literals differently.
+     *
+     * @param list<string> $literals
      */
-    private static function fulltext(string $sql, array &$names): string
+    public static function spelled(string $sql, array $literals): string
     {
-        $offset = 0;
-        while (preg_match('~\bMATCH\s*\(~i', $sql, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
-            $start = $match[0][1];
-            $open = $start + strlen($match[0][0]);
-            $offset = $open;
-            $close = self::closing($sql, $open);
-            if ($close === null || preg_match('~\G\s*AGAINST\s*\(~i', $sql, $against, 0, $close + 1) !== 1) {
-                continue;
-            }
-            $from = $close + 1 + strlen($against[0]);
-            $end = self::closing($sql, $from);
-            if ($end === null) {
-                continue;
-            }
-            $query = substr($sql, $from, $end - $from);
-            $mode = 'NATURAL';
-            $modifier = self::topLevel($query, '~\s+(?:IN\s+(?:BOOLEAN|NATURAL\s+LANGUAGE)\s+MODE|WITH\s+QUERY\s+EXPANSION)\b~i');
-            if ($modifier !== null) {
-                $mode = preg_match('~\bBOOLEAN\b~i', substr($query, $modifier)) === 1 ? 'BOOLEAN' : 'NATURAL';
-                $query = substr($query, 0, $modifier);
-            }
-            $replacement = 'fulltext_match(' . $query . ", '" . $mode . "', " . substr($sql, $open, $close - $open) . ')';
-            $names[$replacement] = substr($sql, $start, $end + 1 - $start);
-            $sql = substr($sql, 0, $start) . $replacement . substr($sql, $end + 1);
-            $offset = $start + strlen($replacement);
-        }
-
-        return $sql;
+        return (string) preg_replace_callback(
+            '~' . self::LITERAL . '~',
+            static fn (array $m): string => SqlScanner::quote($literals[(int) substr($m[0], 1, -1)]),
+            $sql,
+        );
     }
 
     /**
@@ -407,12 +385,7 @@ final class Rewriter
      */
     private static function groupConcatDistinct(string $arguments, array &$literals): ?string
     {
-        // Two copies of one expression number their literals differently: compare what they say.
-        $text = static fn (string $sql): string => (string) preg_replace_callback(
-            '~' . self::LITERAL . '~',
-            static fn (array $m): string => SqlScanner::quote($literals[(int) substr($m[0], 1, -1)]),
-            trim($sql, self::BLANKS),
-        );
+        $text = static fn (string $sql): string => self::spelled(trim($sql, self::BLANKS), $literals);
 
         $pattern = '~^\s*DISTINCT\s+(.+?)(?:\s+ORDER\s+BY\s+(.+?)(?:\s+(ASC|DESC))?)?(?:\s+SEPARATOR\s+(\x00\d+\x00))?\s*$~is';
         if (preg_match($pattern, $arguments, $m, PREG_UNMATCHED_AS_NULL) !== 1) {

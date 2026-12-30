@@ -234,8 +234,52 @@
   PHP, as they can in `ST_AsText()`.
 - There are no views, triggers, routines or events. `information_schema` has
   their tables, empty.
-- `MATCH … AGAINST` finds the words that InnoDB finds with its default settings, for which `de` or `la`
-  are nothing, with `+`, `-`, `word*` and quoted phrases in boolean mode. It ignores the case and
-  the accents, also in a column with a `_bin` collation, where MySQL does not. `ß` is not `ss`, nor `œ`
-  the same as `oe`. There is no relevance weighting, so rows may come in another order. Parentheses, `>`, `<`
-  and `~` are ignored, and a query with a mistake is not an error.
+- `MATCH … AGAINST` searches and ranks as InnoDB does with its default settings, in natural language and in
+  boolean mode: words of 3 to 84 letters that are not in its list of stop words, `+`, `-`, `~`, `<`, `>`,
+  parentheses, `word*` and quoted phrases. A search with a mistake is error 1064, one with more than 32 groups
+  is error 209, a phrase with more than 128 words of the index is error 191, columns that no `FULLTEXT` index
+  has exactly are error 1191, and words that depend on a column are error 1210. The rows that match are the ones
+  that match in MySQL 8.4, and the relevance is the same `DOUBLE`, digit by digit, while every row of the table
+  is as it was inserted. Where the number is not the same, or the rows are not, or their order:
+  - After a `DELETE` or an `UPDATE`, InnoDB goes on counting the row as it was among the rows that have a
+    word, until `OPTIMIZE TABLE`, in every search but that of a single word. The engine counts the rows that
+    the table has. The same rows are found, a search of one word sorts them alike, and one of several words
+    may sort them in another way, because the words do not weigh the same.
+  - MySQL takes the number of rows of the table from the statistics of InnoDB, which are an estimate after
+    an `INSERT` of several rows or an `ALTER TABLE`, until `ANALYZE TABLE`. The engine counts the rows, as
+    MariaDB does.
+  - For `word*`, in a row with several words that start like that, InnoDB counts how often the row has the
+    one that its index gives first, which depends on what the index has in memory. The engine counts the
+    first one in alphabetical order.
+  - In MySQL, and not in MariaDB, `word*` in a search that also has a phrase does not find the rows that the
+    index still has in memory. The engine finds them.
+  - The rows that a transaction has written and not committed are searched, and InnoDB does not search them.
+  - Without an `ORDER BY`, the servers give the rows best first whenever they read them from the index of the
+    search. The engine does it for a `SELECT` of one table whose `WHERE` has the search as one of the conditions
+    that `AND` joins, alone or as `MATCH … > number` (also `>=`, and the number first with `<` or `<=`); the
+    first such search sorts. It does not where the servers also do: a join that they start at the searched
+    table, a derived table, an `IN (SELECT …)`, a part of a `UNION` without parentheses, `DISTINCT`,
+    `GROUP_CONCAT()`, a `HAVING` without groups, an index hint that leaves them that index, and in MySQL a
+    window function and the groups of a `GROUP BY`. There the rows come as SQLite reads the table, and a
+    `LIMIT` may keep others. Rows with the same relevance come as SQLite reads them, which is the order of the
+    table or of another index, and on the servers in the order in which they were indexed.
+  - With a `LIMIT`, those are the best rows here and in MariaDB. MySQL 8.4 does not give them for a search in
+    boolean mode without `+`, `-` or a phrase that is the whole `WHERE` and whose relevance the statement does
+    not use anywhere else: it takes the first rows that it indexed, as many as the `LIMIT` needs, and sorts only
+    those.
+  - The table of a `MATCH` is one that the `FROM` of its own query reads, also through a derived table or a
+    `WITH` name that gives its columns, by any name. A subquery with `UNION`, `EXCEPT`, `INTERSECT`, `DISTINCT`,
+    `GROUP BY`, `HAVING`, `LIMIT`, a total or a window function is error 1214, as in MySQL; MariaDB gives 1191 or
+    1214. A `MATCH` on the columns of a table of an enclosing query is error 1210 as in MySQL; MariaDB answers it.
+  - In `INSERT … VALUES … ON DUPLICATE KEY UPDATE` the relevance is the one of the row that is there; the servers
+    give -1 whatever it has. A `MATCH` in the `VALUES` themselves is error 1054, and -1 on the servers.
+  - The relevance that a scalar subquery gives, `SELECT (SELECT MATCH … FROM …)`, is written with 15 digits, and
+    with all of them on the servers.
+  - A table of another engine is searched with the rules of InnoDB. MyISAM, which a temporary table needs for
+    a `FULLTEXT` index in MySQL, has its own relevance, takes words from 4 letters, and in natural language
+    leaves out a word that half of the rows have.
+  - The same column twice in a `MATCH` is error 1191; the servers take it. A `MATCH` in `HAVING` on columns
+    that the query does not select is answered; the servers give error 1054.
+  - `WITH QUERY EXPANSION`, and a distance after a phrase (`"some words" @4`), are error 1235. So is a phrase
+    with thousands of words that the index does not have between two that it has (the servers find nothing).
+  - `ß` is not `ss`, nor `œ` the same as `oe`.

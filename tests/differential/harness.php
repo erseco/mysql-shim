@@ -49,7 +49,11 @@ const NUMBERS = [
  */
 function scenarios(): array
 {
-    $scenarios = [];
+    // Once: PHP keeps the memory that it takes to compile a file until it ends.
+    static $scenarios = [];
+    if ($scenarios !== []) {
+        return $scenarios;
+    }
     foreach (glob(__DIR__ . '/cases/*.php') ?: [] as $file) {
         foreach (require $file as $name => $scenario) {
             $base = basename($file, '.php') . ': ' . $name;

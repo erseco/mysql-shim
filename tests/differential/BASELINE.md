@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 1059 statements in 71 scenarios, the engine answers 387 in another way than at least one of the two, in 58 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 1789 statements in 91 scenarios, the engine answers 395 in another way than at least one of the two, in 66 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -19,8 +19,10 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint is error 19 with SQLSTATE 23000, which are the ones of SQLite. MySQL answers 3819 with HY000, and MariaDB 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
 | <a id="new-check-unseen"></a>An `ALTER TABLE` that cuts a text, when the mode is not strict, and adds a `CHECK` constraint in the same statement does not look at the rows for the new constraint | 1 | Under "An `ALTER TABLE` that makes a column smaller" |
 | <a id="spatial-functions"></a>The spatial functions that measure or build geometries, such as `ST_Distance()`, `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, with a reference system other than 0, both it and `ST_Intersects()` | 4 | Under "These fail with an error" |
-| <a id="fulltext-boolean"></a>A boolean full-text search ignores parentheses, `>`, `<` and `~`, and takes a query with a mistake | 1 | Under "`MATCH … AGAINST` finds the words that InnoDB finds" |
-| <a id="fulltext-relevance"></a>`MATCH … AGAINST` as a value is not the relevance of InnoDB, so rows sorted by it may come in another order | 1 | Under "`MATCH … AGAINST` finds the words that InnoDB finds" |
+| <a id="fulltext-prefix"></a>A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
+| <a id="fulltext-deleted-rows"></a>The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
+| <a id="fulltext-first-rows"></a>A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
+| <a id="fulltext-unsupported"></a>`WITH QUERY EXPANSION`, and a distance after a phrase of a boolean search, are errors | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="decimal-display"></a>A `DECIMAL` shows without the zeros of its scale, and what is computed from it with all its digits | 3 | Under "Numbers follow SQLite" |
 | <a id="result-types"></a>A `DECIMAL`, and what the servers compute as one, such as `SUM()` and a division, is a number in PHP and not a text | 3 | No |
 | <a id="affected-rows"></a>An `UPDATE` counts the rows it matched, also the ones it left as they were | 2 | Under "Affected rows count what the statement matched" |
@@ -30,7 +32,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="refused-row-id"></a>A row that a unique key refuses takes no `AUTO_INCREMENT` id, and the next row gets the one that the servers skip | 9 | Under "A row that a unique key refuses" |
 | <a id="row-count"></a>`ROW_COUNT()` is an error | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
-| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 16 | No |
+| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 21 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
 
 ## Where MySQL and MariaDB do not agree
@@ -41,6 +43,16 @@ The engine can be like one of them at most. Each has its own file in `answers/`.
 | --- | --- | --- | --- | --- |
 | facturascripts: the totals of an invoice | 10 <code>SELECT ROUND(pvptotal &#42; iva / 100, 2) AS cuota, ROUND(cantidad &#42; pvpun…</code> | rows | <code>&#91;&#91;"11.33","53.973"],&#91;"0.12","1.23457"],&#91;"-0.6","-15"],&#91;"0.02","0.1"],&#91;"0.04","0.2"]]</code> | <code>&#91;&#91;"11.33","53.97300"],&#91;"0.12","1.23457"],&#91;"-0.60","-15.00000"],&#91;"0.02","0.10000"],&#91;"0.04","0.20000"]]</code> |
 | facturascripts: amounts in DECIMAL columns keep their scale | 7 <code>SELECT CONCAT(importe, ' EUR') AS texto, CAST(importe AS CHAR) AS cade…</code> | rows | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.00 …</code> | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0.00"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.…</code> |
+| fulltext: a boolean search and its operators | 57 <code>SELECT id, ROUND(MATCH (title, body) AGAINST (? IN BOOLEAN MODE), 4) A…</code> | rows | <code>&#91;&#91;"1","1.295"],&#91;"3","0.9998"],&#91;"2","0.3999"],&#91;"7","0.3999"],&#91;"8","0.2"]]</code> | <code>&#91;&#91;"1","1.2950"],&#91;"3","0.9998"],&#91;"2","0.3999"],&#91;"7","0.3999"],&#91;"8","0.2000"]]</code> |
+| fulltext: what a boolean search takes for a word | 26 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FR…</code> | rows | <code>&#91;]</code> | <code>&#91;&#91;"5","1.3136094808578491"]]</code> |
+| fulltext: what a boolean search takes for a word | 27 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FR…</code> | rows | <code>&#91;&#91;"8","0.8880301117897034"],&#91;"2","0.5920200943946838"],&#91;"4","0.5920200943946838"],&#91;"5","0.2960100471973419"]]</code> | <code>&#91;&#91;"5","0.7141907215118408"]]</code> |
+| fulltext: a search in natural language, sorted by its relevance | 48 <code>SELECT id, ROUND(MATCH (title, body) AGAINST (?), 4) AS score FROM art…</code> | rows | <code>&#91;&#91;"1","1.295"],&#91;"3","0.9998"],&#91;"4","0.8951"]]</code> | <code>&#91;&#91;"1","1.2950"],&#91;"3","0.9998"],&#91;"4","0.8951"]]</code> |
+| fulltext: the mistakes of a search | 50 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FR…</code> | answer | error 209 (HY000) | <code>&#91;&#91;"3","5.739017486572266"],&#91;"1","2.295606851577759"],&#91;"2","2.295606851577759"],&#91;"7","2.295606851577759"],&#91;"8","1.1478034257888794"]]</code> |
+| fulltext: the mistakes of a search | 51 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FR…</code> | error | <code>209</code> | <code>128</code> |
+| fulltext: the start of a word that a row has in several words | 19 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FR…</code> | rows | <code>&#91;&#91;"1","1.5674073696136475"]]</code> | <code>&#91;&#91;"9","1.6311430931091309"],&#91;"1","1.5674073696136475"],&#91;"4","0.8155715465545654"]]</code> |
+| fulltext: the start of a word that a row has in several words | 20 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FR…</code> | rows | <code>&#91;&#91;"3","1.2758824825286865"],&#91;"1","0.5103530287742615"],&#91;"2","0.5103530287742615"],&#91;"7","0.5103530287742615"],&#91;"8","0.25517651438713074"]]</code> | <code>&#91;&#91;"3","1.2758824825286865"],&#91;"1","0.5103530287742615"],&#91;"7","0.5103530287742615"]]</code> |
+| fulltext: the columns that a search cannot have | 27 <code>SELECT id FROM posts WHERE EXISTS (SELECT 1 FROM plain WHERE plain.id …</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"1"],&#91;"3"]]</code> |
+| fulltext: a boolean search with a limit and without an order | 9 <code>SELECT id FROM picked WHERE MATCH (body) AGAINST (? IN BOOLEAN MODE) L…</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"8"]]</code> |
 | limits: a text that is copied from a column into a shorter one | 2 <code>UPDATE drafts SET short = title WHERE id = 1</code> | answer | error 1265 (01000) | 1 affected, id 0 |
 | limits: a text that is copied from a column into a shorter one | 3 <code>UPDATE drafts SET short = title WHERE id = 2</code> | error | <code>1265</code> | <code>1406</code> |
 | limits: a text that is copied from a column into a shorter one | 3 <code>UPDATE drafts SET short = title WHERE id = 2</code> | state | <code>"01000"</code> | <code>"22001"</code> |
@@ -289,6 +301,105 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [co
 | 14 <code>SELECT COUNT(&#42;) AS total, SUM(importe) AS importe FROM pagos;</code> | types | <code>&#91;"int","string"]</code> | <code>&#91;"int","string"]</code> | <code>&#91;"int","float"]</code> |
 | 14 <code>SELECT COUNT(&#42;) AS total, SUM(importe) AS importe FROM pagos;</code> | rows | <code>&#91;&#91;"8","147.09"]]</code> | <code>&#91;&#91;"8","147.09"]]</code> | <code>&#91;&#91;"9","12345679048.32"]]</code> |
 
+### fulltext: a boolean search and its operators
+
+Shared: MATCH (…) AGAINST (? IN BOOLEAN MODE) as a filter and as a value, as Moodle and a search form send it.
+
+Reasons: [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 57 <code>SELECT id, ROUND(MATCH (title, body) AGAINST (? IN BOOLEAN MODE), 4) AS score FROM articles WHERE MATCH (title…</code> | rows | <code>&#91;&#91;"1","1.295"],&#91;"3","0.9998"],&#91;"2","0.3999"],&#91;"7","0.3999"],&#91;"8","0.2"]]</code> | <code>&#91;&#91;"1","1.2950"],&#91;"3","0.9998"],&#91;"2","0.3999"],&#91;"7","0.3999"],&#91;"8","0.2000"]]</code> | <code>&#91;&#91;"1","1.295"],&#91;"3","0.9998"],&#91;"2","0.3999"],&#91;"7","0.3999"],&#91;"8","0.2"]]</code> (as MySQL 8.4) |
+
+### fulltext: what a boolean search takes for a word
+
+Shared: the texts that a visitor types in a search box, with their punctuation, digits and other alphabets.
+
+Reasons: [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 26 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | rows | <code>&#91;]</code> | <code>&#91;&#91;"5","1.3136094808578491"]]</code> | <code>&#91;]</code> (as MySQL 8.4) |
+| 27 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | rows | <code>&#91;&#91;"8","0.8880301117897034"],&#91;"2","0.5920200943946838"],&#91;"4","0.5920200943946838"],&#91;"5","0.2960100471973419"]]</code> | <code>&#91;&#91;"5","0.7141907215118408"]]</code> | <code>&#91;&#91;"8","0.8880301117897034"],&#91;"2","0.5920200943946838"],&#91;"4","0.5920200943946838"],&#91;"5","0.2960100471973419"]]</code> (as MySQL 8.4) |
+
+### fulltext: a search in natural language, sorted by its relevance
+
+Omeka S and a site of its own: MATCH (…) AGAINST (?) in the WHERE and in the ORDER BY, with the id to break a tie.
+
+Reasons: [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 48 <code>SELECT id, ROUND(MATCH (title, body) AGAINST (?), 4) AS score FROM articles WHERE MATCH (title, body) AGAINST …</code> | rows | <code>&#91;&#91;"1","1.295"],&#91;"3","0.9998"],&#91;"4","0.8951"]]</code> | <code>&#91;&#91;"1","1.2950"],&#91;"3","0.9998"],&#91;"4","0.8951"]]</code> | <code>&#91;&#91;"1","1.295"],&#91;"3","0.9998"],&#91;"4","0.8951"]]</code> (as MySQL 8.4) |
+
+### fulltext: the mistakes of a search
+
+Shared: what the servers refuse of a search, also when no row is looked at.
+
+Reasons: [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 50 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | answer | error 209 (HY000) | <code>&#91;&#91;"3","5.739017486572266"],&#91;"1","2.295606851577759"],&#91;"2","2.295606851577759"],&#91;"7","2.295606851577759"],&#91;"8","1.1478034257888794"]]</code> | error 209 (HY000) (as MySQL 8.4) |
+| 51 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | error | <code>209</code> | <code>128</code> | <code>209</code> (as MySQL 8.4) |
+
+### fulltext: the relevance after each write
+
+Omeka S, FulltextSearch::save() and delete(): the same search before and after the rows of the table change.
+
+Reasons: [fulltext-deleted-rows](#fulltext-deleted-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 15 <code>SELECT id, MATCH (title, body) AGAINST (?) AS score FROM pages WHERE MATCH (title, body) AGAINST (?) ORDER BY …</code> | rows | <code>&#91;&#91;"2","0.7249524593353271"],&#91;"4","0.0906190574169159"]]</code> | <code>&#91;&#91;"2","0.7249524593353271"],&#91;"4","0.0906190574169159"]]</code> | <code>&#91;&#91;"2","0.7249524593353271"],&#91;"4","0.3624762296676636"]]</code> |
+| 18 <code>SELECT id, MATCH (title, body) AGAINST (?) AS score FROM pages WHERE MATCH (title, body) AGAINST (?) ORDER BY …</code> | rows | <code>&#91;&#91;"2","0.45528939366340637"],&#91;"1","0.000000003771856604828372"],&#91;"4","0.000000001885928302414186"]]</code> | <code>&#91;&#91;"2","0.45528939366340637"],&#91;"1","0.000000003771856604828372"],&#91;"4","0.000000001885928302414186"]]</code> | <code>&#91;&#91;"2","0.45528939366340637"],&#91;"1","0.062016263604164124"],&#91;"4","0.031008131802082062"]]</code> |
+
+### fulltext: the start of a word that a row has in several words
+
+Shared: word* on rows with several words that start like that, and in a search that also has a phrase.
+
+Reasons: [fulltext-prefix](#fulltext-prefix).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 17 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | rows | <code>&#91;&#91;"16","0.7655295133590698"],&#91;"15","0.25517651438713074"]]</code> | <code>&#91;&#91;"16","0.7655295133590698"],&#91;"15","0.25517651438713074"]]</code> | <code>&#91;&#91;"15","0.25517651438713074"],&#91;"16","0.25517651438713074"]]</code> |
+| 19 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | rows | <code>&#91;&#91;"1","1.5674073696136475"]]</code> | <code>&#91;&#91;"9","1.6311430931091309"],&#91;"1","1.5674073696136475"],&#91;"4","0.8155715465545654"]]</code> | <code>&#91;&#91;"9","1.6311430931091309"],&#91;"1","1.5674073696136475"],&#91;"4","0.8155715465545654"]]</code> (as MariaDB 11.8) |
+| 20 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | rows | <code>&#91;&#91;"3","1.2758824825286865"],&#91;"1","0.5103530287742615"],&#91;"2","0.5103530287742615"],&#91;"7","0.5103530287742615"],&#91;"8","0.25517651438713074"]]</code> | <code>&#91;&#91;"3","1.2758824825286865"],&#91;"1","0.5103530287742615"],&#91;"7","0.5103530287742615"]]</code> | <code>&#91;&#91;"3","1.2758824825286865"],&#91;"1","0.5103530287742615"],&#91;"7","0.5103530287742615"]]</code> (as MariaDB 11.8) |
+
+### fulltext: the columns that a search cannot have
+
+Shared: a table or a column that is not there, one that two tables have, the columns of two tables, an expression, and the rows of a subquery that are not the ones of a table.
+
+Reasons: [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 27 <code>SELECT id FROM posts WHERE EXISTS (SELECT 1 FROM plain WHERE plain.id = posts.id AND MATCH (posts.title) AGAIN…</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"1"],&#91;"3"]]</code> | error 1210 (HY000) (as MySQL 8.4) |
+
+### fulltext: a boolean search with a limit and without an order
+
+Shared: MySQL 8.4 gives the rows that it indexed first when the search is all the WHERE and has no "+", "-" or phrase, and MariaDB the best ones.
+
+Reasons: [fulltext-first-rows](#fulltext-first-rows).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 9 <code>SELECT id FROM picked WHERE MATCH (body) AGAINST (? IN BOOLEAN MODE) LIMIT 1 ← &#91;"apple"]</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"8"]]</code> | <code>&#91;&#91;"8"]]</code> (as MariaDB 11.8) |
+
+### fulltext: what a search cannot do yet
+
+Shared: the words that a search adds on its own, and the words that only have to be near each other.
+
+Reasons: [fulltext-unsupported](#fulltext-unsupported).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 15 <code>SELECT id FROM articles WHERE MATCH (title, body) AGAINST (? WITH QUERY EXPANSION) ORDER BY id ← &#91;"kiwi"]</code> | answer | <code>&#91;&#91;"1"],&#91;"2"],&#91;"4"],&#91;"5"],&#91;"8"],&#91;"9"],&#91;"13"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"4"],&#91;"5"],&#91;"8"],&#91;"9"],&#91;"13"]]</code> | error 1235 (42000) |
+| 16 <code>SELECT id FROM articles WHERE MATCH (title, body) AGAINST (? IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION) OR…</code> | answer | <code>&#91;&#91;"1"],&#91;"2"],&#91;"4"],&#91;"5"],&#91;"8"],&#91;"9"],&#91;"13"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"4"],&#91;"5"],&#91;"8"],&#91;"9"],&#91;"13"]]</code> | error 1235 (42000) |
+| 17 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | answer | <code>&#91;&#91;"1","1.2950408458709717"]]</code> | <code>&#91;&#91;"1","1.2950408458709717"]]</code> | error 1235 (42000) |
+| 18 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | answer | <code>&#91;&#91;"1","1.114091396331787"]]</code> | <code>&#91;&#91;"1","1.114091396331787"]]</code> | error 1235 (42000) |
+| 19 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | answer | <code>&#91;&#91;"7","3.0271196365356445"]]</code> | <code>&#91;&#91;"7","3.0271196365356445"]]</code> | error 1235 (42000) |
+
 ### limits: spaces after the length are cut, and IGNORE cuts the rest
 
 Limits: a form field that is pasted with spaces, and the INSERT IGNORE of an import.
@@ -461,24 +572,6 @@ Reasons: [alter-affected-rows](#alter-affected-rows).
 | 8 <code>ALTER TABLE mdl&#95;test&#95;table1 MODIFY COLUMN userid TINYINT(2) NOT NULL DEFAULT 0</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
 | 9 <code>ALTER TABLE mdl&#95;test&#95;table1 MODIFY COLUMN userid MEDIUMINT(6)</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
 
-### moodle: the full-text search of the simple search engine
-
-Moodle 5.3, search/engine/simpledb/classes/engine.php, execute_query() for MySQL: MATCH (…) AGAINST (? IN BOOLEAN MODE).
-
-Reasons: [fulltext-boolean](#fulltext-boolean).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 9 <code>SELECT docid FROM mdl&#95;search&#95;simpledb&#95;index WHERE MATCH (title, content, description1, description2) AGAINST (…</code> | rows | <code>&#91;&#91;"d1"],&#91;"d2"],&#91;"d8"]]</code> | <code>&#91;&#91;"d1"],&#91;"d2"],&#91;"d8"]]</code> | <code>&#91;&#91;"d1"],&#91;"d2"],&#91;"d3"],&#91;"d7"],&#91;"d8"]]</code> |
-| 10 <code>SELECT docid FROM mdl&#95;search&#95;simpledb&#95;index WHERE MATCH (title, content, description1, description2) AGAINST (…</code> | rows | <code>&#91;&#91;"d1"],&#91;"d2"],&#91;"d8"]]</code> | <code>&#91;&#91;"d1"],&#91;"d2"],&#91;"d8"]]</code> | <code>&#91;&#91;"d1"],&#91;"d2"],&#91;"d3"],&#91;"d7"],&#91;"d8"]]</code> |
-| 11 <code>SELECT docid FROM mdl&#95;search&#95;simpledb&#95;index WHERE MATCH (title, content, description1, description2) AGAINST (…</code> | rows | <code>&#91;&#91;"d1"],&#91;"d3"],&#91;"d7"]]</code> | <code>&#91;&#91;"d1"],&#91;"d3"],&#91;"d7"]]</code> | <code>&#91;&#91;"d1"],&#91;"d2"],&#91;"d3"],&#91;"d4"],&#91;"d7"],&#91;"d8"],&#91;"d9"]]</code> |
-| 13 <code>SELECT docid FROM mdl&#95;search&#95;simpledb&#95;index WHERE MATCH (title, content, description1, description2) AGAINST (…</code> | rows | <code>&#91;&#91;"d1"],&#91;"d4"]]</code> | <code>&#91;&#91;"d1"],&#91;"d4"]]</code> | <code>&#91;&#91;"d1"],&#91;"d2"],&#91;"d3"],&#91;"d4"],&#91;"d7"],&#91;"d8"]]</code> |
-| 14 <code>SELECT docid FROM mdl&#95;search&#95;simpledb&#95;index WHERE MATCH (title, content, description1, description2) AGAINST (…</code> | answer | error 1064 (42000) | error 1064 (42000) | <code>&#91;]</code> |
-| 15 <code>SELECT docid FROM mdl&#95;search&#95;simpledb&#95;index WHERE MATCH (title, content, description1, description2) AGAINST (…</code> | answer | error 1064 (42000) | error 1064 (42000) | <code>&#91;&#91;"d1"],&#91;"d2"],&#91;"d3"],&#91;"d7"],&#91;"d8"]]</code> |
-| 16 <code>SELECT docid FROM mdl&#95;search&#95;simpledb&#95;index WHERE MATCH (title, content, description1, description2) AGAINST (…</code> | answer | error 1064 (42000) | error 1064 (42000) | <code>&#91;&#91;"d1"],&#91;"d2"],&#91;"d3"],&#91;"d7"],&#91;"d8"]]</code> |
-| 17 <code>SELECT docid FROM mdl&#95;search&#95;simpledb&#95;index WHERE MATCH (title, content, description1, description2) AGAINST (…</code> | answer | error 1064 (42000) | error 1064 (42000) | <code>&#91;&#91;"d1"],&#91;"d2"],&#91;"d3"],&#91;"d7"],&#91;"d8"]]</code> |
-| 18 <code>SELECT docid FROM mdl&#95;search&#95;simpledb&#95;index WHERE MATCH (title, content, description1, description2) AGAINST (…</code> | answer | error 1064 (42000) | error 1064 (42000) | <code>&#91;&#91;"d2"],&#91;"d3"],&#91;"d7"],&#91;"d8"]]</code> |
-
 ### omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB
 
 Omeka S 4.3.0 with Mapping 2.4.2: a feature next to the edge of the radius. MySQL draws the circle with 32 points and MariaDB with more.
@@ -527,13 +620,12 @@ Reasons: [unicode-equality](#unicode-equality).
 
 Omeka S 4.3.0, FulltextSearch::save() and Module::searchFulltext(), which sorts by MATCH … AGAINST.
 
-Reasons: [fulltext-relevance](#fulltext-relevance), [upsert-affected-rows](#upsert-affected-rows).
+Reasons: [upsert-affected-rows](#upsert-affected-rows).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 6 <code>INSERT INTO &#96;fulltext&#95;search&#96; (&#96;id&#96;, &#96;resource&#96;, &#96;owner&#95;id&#96;, &#96;is&#95;public&#96;, &#96;title&#96;, &#96;text&#96;) VALUES (?, ?, ?, ?,…</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
 | 7 <code>INSERT INTO &#96;fulltext&#95;search&#96; (&#96;id&#96;, &#96;resource&#96;, &#96;owner&#95;id&#96;, &#96;is&#95;public&#96;, &#96;title&#96;, &#96;text&#96;) VALUES (?, ?, ?, ?,…</code> | affected | <code>2</code> | <code>2</code> | <code>1</code> |
-| 11 <code>SELECT f0&#95;.id AS id&#95;0 FROM fulltext&#95;search f0&#95; WHERE f0&#95;.resource = ? AND MATCH(f0&#95;.title, f0&#95;.text) AGAINST (…</code> | rows | <code>&#91;&#91;"5"],&#91;"2"],&#91;"1"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"5"],&#91;"2"],&#91;"1"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"5"],&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> |
 
 ### shared: texts are equal under the collation of their column [scan]
 
@@ -1145,7 +1237,7 @@ Reasons: [refused-row-id](#refused-row-id).
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 387 statements, it then answers 128 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 395 statements, it then answers 128 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1155,6 +1247,15 @@ the collation that it has in MySQL. Of the 387 statements, it then answers 128 l
 | facturascripts: what does not fit is cut when the mode is not strict | 2 | 0 | 2 |
 | facturascripts: the totals of an invoice | 1 | 0 | 1 |
 | facturascripts: amounts in DECIMAL columns keep their scale | 12 | 0 | 12 |
+| fulltext: a boolean search and its operators | 1 | 0 | 1 |
+| fulltext: what a boolean search takes for a word | 2 | 0 | 2 |
+| fulltext: a search in natural language, sorted by its relevance | 1 | 0 | 1 |
+| fulltext: the mistakes of a search | 2 | 0 | 2 |
+| fulltext: the relevance after each write | 2 | 0 | 2 |
+| fulltext: the start of a word that a row has in several words | 3 | 0 | 3 |
+| fulltext: the columns that a search cannot have | 1 | 0 | 1 |
+| fulltext: a boolean search with a limit and without an order | 1 | 0 | 1 |
+| fulltext: what a search cannot do yet | 5 | 0 | 5 |
 | limits: spaces after the length are cut, and IGNORE cuts the rest | 2 | 0 | 2 |
 | limits: a text that is copied from a column into a shorter one | 5 | 0 | 5 |
 | limits: a text is cut to its column when the mode is not strict | 1 | 0 | 1 |
@@ -1168,11 +1269,10 @@ the collation that it has in MySQL. Of the 387 statements, it then answers 128 l
 | moodle: sql_equal() with and without the case and the accents [scan] | 3 | 3 | 0 |
 | moodle: sql_equal() with and without the case and the accents [indexed] | 3 | 3 | 0 |
 | moodle: change_field_precision() refuses to cut what a column holds | 5 | 0 | 5 |
-| moodle: the full-text search of the simple search engine | 9 | 0 | 9 |
 | omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB | 5 | 0 | 5 |
 | omeka: a property that is exactly a text, or is not [scan] | 6 | 6 | 0 |
 | omeka: a property that is exactly a text, or is not [indexed] | 6 | 6 | 0 |
-| omeka: the full-text search and its order | 3 | 0 | 3 |
+| omeka: the full-text search and its order | 2 | 0 | 2 |
 | shared: texts are equal under the collation of their column [scan] | 15 | 15 | 0 |
 | shared: texts are equal under the collation of their column [indexed] | 15 | 15 | 0 |
 | shared: a unique key refuses what its collation takes for the same text | 6 | 3 | 5 |

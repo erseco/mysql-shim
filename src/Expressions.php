@@ -1410,8 +1410,9 @@ final class Expressions
         }
         $opening = $text;
         [$named, $assigned] = [$this->named, $this->assigned];
-        if ($word === 'VALUES') {
-            // The row that an INSERT could not add.
+        if ($word === 'VALUES' || $word === 'FULLTEXT_MATCH') {
+            // The row that an INSERT could not add, and the row as the index of a search has it: the servers do not
+            // index what a statement assigns before it ends.
             $this->assigned = [];
         }
         if (isset(self::AGGREGATES[$word]) || $word === 'GROUP_CONCAT') {
@@ -2648,6 +2649,10 @@ final class Expressions
     {
         if ($function === 'COUNT') {
             return 0;
+        }
+        if ($function === 'FULLTEXT_MATCH') {
+            // The relevance of MATCH is a DOUBLE in the servers, with all its digits.
+            return -1;
         }
         if ($function === 'ROUND' || $function === 'FORMAT') {
             $arguments = array_slice($arguments, 0, 1);
