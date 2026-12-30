@@ -130,24 +130,39 @@
   Mapping ask for. The column keeps the
   bytes that MySQL keeps, but it does not refuse a text. Of the reference systems that
   have the latitude first, only 4326 does here. `ST_SRID()` with a second argument, which MariaDB
-  does not have, changes the number as MySQL does, and no coordinate. It takes any number: there
-  is no list of reference systems here, and MySQL refuses the ones that it does not know.
+  does not have, changes the number as MySQL does, and no coordinate. For 4326 it refuses a
+  longitude or a latitude out of range with the errors 3731 and 3732 of MySQL, which stop the whole
+  `UPDATE`. It takes any other number: there is no list of reference systems here, and MySQL refuses
+  the ones that it does not know, and looks at the range for every geographic one, such as 4269.
+  `ST_GeomFromText('POINT(200 100)', 4326)` is not refused, which it is in MySQL.
   Bytes with a coordinate that is not a finite number have no text, and what computes with them
   is error 3037, as in MySQL, which writes a 0 for one in the ring of a polygon.
 - `ST_Buffer()` and `ST_Intersects()` answer in the plane, for geometries without a reference
   system, which is how the Mapping module of Omeka S looks for the features around a place. With
-  another reference system they are error 1235, because MySQL measures on the ellipsoid there,
-  with the radius in metres. `ST_Buffer()` takes a point, and not a line or a polygon, nor a third
-  argument or `ST_Buffer_Strategy()`. It gives the polygon of MySQL 8.4, with its 32 corners and
+  another reference system they are error 1235, because MySQL measures on the ellipsoid in the
+  geographic ones, with the radius in metres, and which ones are is not known here. `ST_Buffer()`
+  takes a point, and not a line or a polygon. A third argument is error 1582, as in MariaDB: MySQL
+  builds the polygon of an `ST_Buffer_Strategy()` and says 1210 for anything else, as in
+  `ST_Buffer(g, 1, 2)`. It gives the polygon of MySQL 8.4, with its 32 corners and
   the same bytes, and not the one of 126 corners of MariaDB: a feature next to the edge of a radius
   is found or not as in MySQL, which is not always as in MariaDB. As in MySQL, a radius of
   0.00000000001 or less gives the point back, a negative one is error 1210, and one under
   0.000000008435, or lost in the rounding of the coordinates, is error 3035, because the polygon
-  has no area. `ST_Intersects()` takes points, lines and polygons, with holes, and many of them in
+  has no area. So is one so large that a corner is beyond the numbers of a `DOUBLE`. A radius or a
+  reference system written as `0x02` or `b'10'` is read as 0, as in any calculation here, so
+  `ST_Buffer(g, 0x02)` gives the point back; MySQL reads 2. Through the Doctrine driver, a radius
+  that is a float keeps its 17 digits, and `pdo_mysql` sends 14 of them: the last bits of the
+  corners can differ from the ones of a site on MySQL.
+  `ST_Intersects()` takes points, lines and polygons, with holes, and many of them in
   one geometry. Like MySQL, and unlike MariaDB, it takes two numbers that differ in their last bit
   for the same one, and it is error 3033 for two different reference systems. It may not answer as
   MySQL for shapes smaller than 0.00000001, or for a line with two consecutive points that differ
-  in their last bit only: of random pairs of those, about one answer in 6,000 was another.
+  in their last bit only: of random pairs of those, about one answer in 6,000 was another. It
+  compares every segment with every segment. Against the 32 sides of a buffer, a row whose polygon
+  has 1,000 corners takes about 0.02 seconds and one with 10,000 about 0.2, but two polygons of
+  1,000 corners take half a second, and ten times the corners in both a hundred times as long.
+  Collections one inside another some 20,000 times are error 1105, and bytes with many more can end
+  PHP, as they can in `ST_AsText()`.
 - There are no views, triggers, routines or events. `information_schema` has
   their tables, empty.
 - `MATCH … AGAINST` finds the words that InnoDB finds with its default settings, for which `de` or `la`

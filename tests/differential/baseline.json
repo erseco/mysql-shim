@@ -275,6 +275,18 @@
         "8": {"rows":{"both":{"is":[["1","4326","POINT(28.4636 -16.2518)","0101000000F46C567DAE763C40FF21FDF6754030C0"],["2","4326","POLYGON((28.4 -16.4,28.4 -16.2,28.6 -16.2,28.6 -16.4,28.4 -16.4))","010300000001000000050000006666666666663C4066666666666630C06666666666663C4033333333333330C09A99999999993C4033333333333330C09A99999999993C4066666666666630C06666666666663C4066666666666630C0"],["3","0","LINESTRING(-16.32 28.48,-16.3 28.5)","01020000000200000052B81E85EB5130C07B14AE47E17A3C40CDCCCCCCCC4C30C00000000000803C40"]],"unlike":["mariadb-11.8"]}}},
         "9": {"rows":{"both":{"is":[["28.4636","-16.2518"]],"unlike":["mariadb-11.8"]}}}
     },
+    "spatial: DataTypeGeometry gives the reference system 4326 to a geography that is not on the globe": {
+        "5": {"error":{"both":{"is":3732,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22S03","unlike":["mariadb-11.8"]}}},
+        "6": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
+        "7": {"error":{"both":{"is":3731,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22S02","unlike":["mariadb-11.8"]}}},
+        "8": {"rows":{"both":{"is":[["1","0","POINT(-16.2518 28.4636)"],["2","0","POINT(100 200)"],["3","4326","POINT(90 180)"],["4","0","LINESTRING(0 0,200 0)"]],"unlike":["mariadb-11.8"]}}},
+        "9": {"answer":{"both":{"is":{"columns":["the_last","the_west"],"types":["string","string"],"rows":[["E6100000010100000006000000008066400600000000805640","E6100000010100000000000000008066C000000000008056C0"]],"tx":false},"unlike":["mariadb-11.8"]}}},
+        "10": {"error":{"both":{"is":3731,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22S02","unlike":["mariadb-11.8"]}}},
+        "11": {"error":{"both":{"is":3731,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22S02","unlike":["mariadb-11.8"]}}},
+        "12": {"error":{"both":{"is":3732,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22S03","unlike":["mariadb-11.8"]}}},
+        "13": {"error":{"both":{"is":3732,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22S03","unlike":["mariadb-11.8"]}}},
+        "14": {"answer":{"both":{"is":{"columns":["of_the_plane"],"types":["string"],"rows":[["110F0000010100000000000000000059400000000000006940"]],"tx":false},"unlike":["mariadb-11.8"]}}}
+    },
     "spatial: the reference system, the points of a line and the ring of a polygon": {
         "3": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
         "4": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
@@ -305,6 +317,41 @@
         "6": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
         "7": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}}
     },
+    "spatial: a ring that bytes leave open has its last side": {
+        "3": {"rows":{"both":{"is":[["square","1","1"],["slope","1","1"],["hole","1","1"]],"unlike":["mariadb-11.8"]}}},
+        "4": {"rows":{"both":{"is":[["square","1","1"],["slope","0","0"],["hole","1","1"]],"unlike":["mariadb-11.8"]}}},
+        "5": {"rows":{"both":{"is":[["square","1","1"],["slope","1","1"],["hole","1","1"]],"unlike":["mariadb-11.8"]}}},
+        "6": {"rows":{"both":{"is":[["square","1","1"],["slope","0","0"],["hole","1","1"]],"unlike":["mariadb-11.8"]}}},
+        "8": {"rows":{"both":{"is":[["square","0","0"],["slope","0","0"],["hole","0","0"]],"unlike":["mariadb-11.8"]}}},
+        "10": {"rows":{"both":{"is":[["square","0","0"],["slope","0","0"],["hole","0","0"]],"unlike":["mariadb-11.8"]}}}
+    },
+    "spatial: a multi-geometry with a member of another kind": [
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"error":{"both":{"is":3037,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22023","unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"error":{"both":{"is":3037,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22023","unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"error":{"both":{"is":3037,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22023","unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"error":{"both":{"is":3037,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22023","unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}},
+        {"error":{"both":{"is":3037,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22023","unlike":["mariadb-11.8"]}}},
+        {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}}
+    ],
     "spatial: the searches of DataTypeGeometry are refused": {
         "3": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
         "5": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},

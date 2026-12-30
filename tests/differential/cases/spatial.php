@@ -47,7 +47,8 @@ $fixed = static fn (int $resource): array => ['UPDATE `data_type_geography` SET 
 $found = static fn (string $table, string $where): string => "SELECT d2_.resource_id AS id_0 FROM $table d2_ WHERE $where GROUP BY d2_.resource_id ORDER BY d2_.resource_id ASC LIMIT 100";
 $text = static fn (string $point): string => "ST_AsText(ST_GeomFromText('POINT($point)'))";
 // The bytes of a geometry without a reference system: its kind, and what comes after it.
-$bytes = static fn (int $kind, string $rest): string => "x'" . strtoupper(bin2hex(pack('V', 0) . "\1" . pack('V', $kind) . $rest)) . "'";
+$member = static fn (int $kind, string $rest): string => "\1" . pack('V', $kind) . $rest;
+$bytes = static fn (int $kind, string $rest): string => "x'" . strtoupper(bin2hex(pack('V', 0) . $member($kind, $rest))) . "'";
 $count = static fn (int $count): string => pack('V', $count);
 $xy = static fn (float ...$numbers): string => pack('e*', ...$numbers);
 
@@ -259,6 +260,28 @@ return [
             'SELECT ST_X(value) AS x, ST_Y(value) AS y FROM data_type_geography WHERE id = 1',
         ],
     ],
+    'DataTypeGeometry gives the reference system 4326 to a geography that is not on the globe' => [
+        'origin' => 'Omeka S 4.3.0 with DataTypeGeometry 3.4.10, Module::fixSridInDatabase(), over a value whose latitude is no latitude. MySQL refuses the whole UPDATE, and no row of it changes; MariaDB has no ST_SRID() of two arguments',
+        'gaps' => ['servers-disagree'],
+        'steps' => [
+            $geographies,
+            $geography(1, 'POINT(-16.2518 28.4636)'),
+            $geography(1, 'POINT(100 200)'),
+            $geography(2, 'POINT(180 90)'),
+            $geography(3, 'LINESTRING(0 0,200 0)'),
+            $fixed(1),
+            $fixed(2),
+            $fixed(3),
+            'SELECT id, ST_SRID(value) AS srid, ST_AsText(value) AS as_text FROM data_type_geography ORDER BY id',
+            // MySQL compares in radians: these are the last doubles that it takes, and the first that it does not.
+            "SELECT HEX(ST_SRID(ST_GeomFromText('POINT(180.00000000000017 90.000000000000085)'), 4326)) AS the_last, HEX(ST_SRID(ST_GeomFromText('POINT(-180 -90)'), 4326)) AS the_west",
+            "SELECT ST_SRID(ST_GeomFromText('POINT(180.0000000000002 0)'), 4326) AS east",
+            "SELECT ST_SRID(ST_GeomFromText('POINT(-180.00000000000017 0)'), 4326) AS west",
+            "SELECT ST_SRID(ST_GeomFromText('POINT(0 90.000000000000099)'), 4326) AS north",
+            "SELECT ST_SRID(ST_GeomFromText('POINT(0 -90.000000000000099)'), 4326) AS south",
+            "SELECT HEX(ST_SRID(ST_GeomFromText('POINT(100 200)'), 3857)) AS of_the_plane",
+        ],
+    ],
     'the reference system, the points of a line and the ring of a polygon' => [
         'origin' => 'Shared: what an application reads from a geometry, and ST_SRID() with a second argument, which only MySQL has',
         'gaps' => ['servers-disagree'],
@@ -311,6 +334,37 @@ return [
             'SELECT ST_AsText(' . $bytes(3, $count(1) . $count(4) . $xy(0, 0, 4, 0, 4, 4, 0, 4)) . ') AS a_ring_left_open, ST_Intersects(' . $bytes(3, $count(1) . $count(4) . $xy(0, 0, 4, 0, 4, 4, 0, 4)) . ", ST_GeomFromText('POINT(1 1)')) AS meets",
             'SELECT ST_AsText(' . $bytes(7, $count(0)) . ') AS a_collection_with_nothing',
         ],
+    ],
+    'a ring that bytes leave open has its last side' => [
+        'origin' => 'Shared: a value that did not come from ST_GeomFromText(), such as one of a dump. MySQL reads it as it is and compares it as if it were closed',
+        'gaps' => ['servers-disagree'],
+        'steps' => [
+            'CREATE TABLE open_rings (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20) NOT NULL, g GEOMETRY NOT NULL)',
+            // Without the side on the left, with a slope for a last side, and with a hole without its left side.
+            "INSERT INTO open_rings (name, g) VALUES ('square', " . $bytes(3, $count(1) . $count(4) . $xy(0, 0, 4, 0, 4, 4, 0, 4)) . "), ('slope', " . $bytes(3, $count(1) . $count(4) . $xy(0, 0, 4, 0, 4, 4, 2, 4))
+                . "), ('hole', " . $bytes(3, $count(2) . $count(5) . $xy(0, 0, 10, 0, 10, 10, 0, 10, 0, 0) . $count(4) . $xy(4, 4, 6, 4, 6, 6, 4, 6)) . ')',
+            'SELECT name, ST_AsText(g) AS as_text, ST_NumPoints(ST_ExteriorRing(g)) AS points FROM open_rings ORDER BY id',
+            ...array_map(static fn (string $wkt): array => ['SELECT name, ST_Intersects(g, ST_GeomFromText(?)) AS a_b, ST_Intersects(ST_GeomFromText(?), g) AS b_a FROM open_rings ORDER BY id', [$wkt, $wkt]], [
+                'LINESTRING(-1 2,1 2)', 'LINESTRING(-1 2,0 2)', 'POLYGON((-1 1,0.5 1,0.5 3,-1 3,-1 1))', 'POINT(0.5 3)', 'LINESTRING(0 2,2 2)', 'POINT(5 5)', 'LINESTRING(3.5 5,4.5 5)', 'LINESTRING(4.5 5,5.5 5)',
+            ]),
+        ],
+    ],
+    'a multi-geometry with a member of another kind' => [
+        'origin' => 'Shared: a value that did not come from ST_GeomFromText(), such as one of a dump. MySQL refuses it wherever it reads it',
+        'gaps' => ['servers-disagree'],
+        'steps' => array_merge(...array_map(static fn (string $value, string $name): array => [
+            "SELECT ST_Intersects($value, ST_GeomFromText('POINT(1 1)')) AS $name",
+            "SELECT ST_GeometryType($value) AS $name",
+            "SELECT ST_NumPoints($value) AS $name",
+            "SELECT ST_SRID($value, 4326) AS $name",
+            "SELECT ST_AsText($value) AS $name",
+        ], [
+            $bytes(4, $count(1) . $member(4, $count(1) . $member(1, $xy(1, 1)))),
+            $bytes(4, $count(1) . $member(2, $count(2) . $xy(0, 0, 2, 2))),
+            $bytes(4, $count(1) . $member(3, $count(1) . $count(4) . $xy(0, 0, 4, 0, 4, 4, 0, 0))),
+            $bytes(6, $count(1) . $member(7, $count(1) . $member(1, $xy(1, 1)))),
+            $bytes(6, $count(1) . $member(2, $count(2) . $xy(0, 0, 2, 2))),
+        ], ['points_of_points', 'points_of_a_line', 'points_of_a_polygon', 'polygons_of_a_collection', 'polygons_of_a_line'])),
     ],
     'the searches of DataTypeGeometry are refused' => [
         'origin' => 'Omeka S 4.3.0 with DataTypeGeometry 3.4.10, QueryGeometryTrait and ConfigForm, reduced to the tables they read; Cartography 3.4.5 searches its annotations with the same ones. On MySQL the geographies are of 4326 by then and are read latitude first, so that what the module asks longitude first finds nothing, and on MariaDB it finds rows. The engine has none of these functions and says so',

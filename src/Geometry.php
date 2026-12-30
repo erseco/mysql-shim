@@ -29,6 +29,9 @@ final class Geometry
      */
     private const LATITUDE_FIRST = 4326;
 
+    /** A degree of 4326 in radians, with the digits that MySQL has for it. */
+    private const DEGREE = 0.017453292519943278;
+
     private const NUMBER = '[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?';
 
     /**
@@ -85,16 +88,31 @@ final class Geometry
             return null;
         }
         // MySQL rounds a number, and of a text it reads the whole number at its start. It looks at the number before the geometry.
-        $srid = is_string($srid) ? (float) preg_replace('~^\s*([+-]?\d*).*~s', '$1', $srid) : round((float) $srid);
+        $srid = is_string($srid) ? (float) preg_replace('~\s*([+-]?\d*).*~s', '$1', $srid) : round($srid);
         if ($srid < 0 || $srid > 0xFFFFFFFF) {
             throw new \PDOException("SRID value is out of range in 'st_srid'");
         }
+        $srid = (int) $srid;
         if ($value === null) {
             return null;
         }
-        self::finite(self::raw($value)) || throw self::invalid();
+        $geometry = self::raw($value);
+        if (!self::finite($geometry)) {
+            throw self::invalid();
+        }
+        // Nor does MySQL take what it does not compare: a line of one point, a ring of three.
+        self::simple($geometry);
+        if ($srid === self::LATITUDE_FIRST) {
+            // The one geographic system that is known here. MySQL compares in radians: the last bits after 180 and 90 pass, and so does -180.
+            array_walk_recursive($geometry, static function (mixed $number, int $axis): void {
+                // The names of the kinds are in the geometry too.
+                if (is_float($number) && ($axis === 0 ? $number * self::DEGREE <= -M_PI || $number * self::DEGREE > M_PI : abs($number * self::DEGREE) > M_PI_2)) {
+                    throw new \PDOException(sprintf('A parameter of function st_srid contains a geometry with %s %F, which is out of range. It must be within %s.', ...($axis === 0 ? ['longitude', $number, '(-180.000000, 180.000000]'] : ['latitude', $number, '[-90.000000, 90.000000]'])));
+                }
+            });
+        }
 
-        return pack('V', (int) $srid) . substr($value, 4);
+        return pack('V', $srid) . substr($value, 4);
     }
 
     /**
@@ -114,7 +132,9 @@ final class Geometry
             return $value;
         }
         [$kind, $parts] = self::raw($value);
-        self::finite($parts) || throw self::invalid();
+        if (!self::finite($parts)) {
+            throw self::invalid();
+        }
         if ($kind !== 'POINT' || self::number($value, 0) !== 0) {
             throw self::unsupported('ST_Buffer() of a ' . $kind . ' in the reference system ' . self::number($value, 0));
         }
@@ -126,8 +146,9 @@ final class Geometry
         // Boost keeps a ring whose area is larger than nothing, which starts at a radius of 8.435e-9, and MySQL has
         // nothing to give without it. An area that is not a number, as so far away that the sums overflow, is not larger.
         // Written without a negation: the optimizer of PHP 8.5 takes "not larger" for "smaller or equal", which a NAN is not.
+        // Nor is there a polygon when a corner is beyond the doubles: its bytes would be refused by what reads them.
         $area = self::area($ring);
-        if (is_nan($area) || $area <= PHP_FLOAT_EPSILON) {
+        if (!self::finite($ring) || is_nan($area) || $area <= PHP_FLOAT_EPSILON) {
             throw new \PDOException('Unknown GIS error occurred in function st_buffer.');
         }
 
@@ -196,10 +217,10 @@ final class Geometry
         return match ($kind) {
             'POINT' => [self::shape(0, [$parts])],
             'LINESTRING' => [self::shape(1, [$parts])],
-            'POLYGON' => [self::shape(2, self::walked($parts))],
+            'POLYGON' => [self::shape(2, $parts)],
             'MULTIPOINT' => array_map(static fn (array $point): array => self::shape(0, [[$point]]), $parts),
             'MULTILINESTRING' => array_map(static fn (array $line): array => self::shape(1, [$line]), $parts),
-            'MULTIPOLYGON' => array_map(static fn (array $rings): array => self::shape(2, self::walked($rings)), $parts),
+            'MULTIPOLYGON' => array_map(static fn (array $rings): array => self::shape(2, $rings), $parts),
             default => array_merge(...array_map(self::simple(...), $parts)),
         };
     }
@@ -219,7 +240,7 @@ final class Geometry
         }
         $xs = array_column(array_merge(...$lines), 0);
 
-        return [$dimension, $lines, min($xs), max($xs)];
+        return [$dimension, $dimension === 2 ? self::walked($lines) : $lines, min($xs), max($xs)];
     }
 
     /** Whether a number is under another one, and not the same one for Boost. */
@@ -241,6 +262,10 @@ final class Geometry
     private static function walked(array $rings): array
     {
         foreach ($rings as $hole => $ring) {
+            // Bytes can leave a ring open, which a text cannot: MySQL compares it as if its last side were there.
+            if ($ring[0] !== end($ring)) {
+                $ring[] = $ring[0];
+            }
             $area = self::area($ring);
             $rings[$hole] = ($hole === 0 ? $area < 0 : $area > 0) ? $ring : array_reverse($ring);
         }
@@ -715,7 +740,7 @@ final class Geometry
 
             return array_values($numbers);
         };
-        $list = static function (callable $item, int $least = 1) use ($value, &$at): array {
+        $list = static function (callable $item, bool $orNone = false) use ($value, &$at): array {
             $list = [];
             for ($left = self::number($value, $at), $at += 4; $left > 0; --$left) {
                 if ($at >= strlen($value)) {
@@ -725,10 +750,13 @@ final class Geometry
             }
 
             // Only a collection may have nothing in it.
-            return count($list) < $least ? throw self::invalid() : $list;
+            return $list === [] && !$orNone ? throw self::invalid() : $list;
         };
-        $inside = static function () use ($value, &$at): array {
-            return self::parse($value, $at);
+        // A member of a multi-geometry is of its kind, and a collection takes any.
+        $inside = static function () use ($value, &$at, $kind): array {
+            $member = self::parse($value, $at);
+
+            return $kind === 'GEOMETRYCOLLECTION' || 'MULTI' . $member[0] === $kind ? $member : throw self::invalid();
         };
 
         return [$kind, match ($kind) {
@@ -737,7 +765,7 @@ final class Geometry
             'POLYGON' => $list(static fn (): array => $list($point)),
             'MULTIPOINT' => $list(static fn (): array => $inside()[1][0]),
             'MULTILINESTRING', 'MULTIPOLYGON' => $list(static fn (): array => $inside()[1]),
-            default => $list($inside, 0),
+            default => $list($inside, true),
         }];
     }
 
