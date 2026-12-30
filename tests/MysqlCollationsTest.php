@@ -569,6 +569,48 @@ final class MysqlCollationsTest extends TestCase
         self::assertSame(['name' => 'mysql_unicode_ci'], Collations::columns($engine->pdo(), 'owners'));
     }
 
+    /** A statement finds the temporary table and not the one behind it, so its rows would be the ones looked at and written. */
+    #[DataProvider('paths')]
+    public function testMigratingDoesNotStartWhileATemporaryTableHidesOne(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, false);
+        $engine->query('CREATE TABLE a_first (id INT PRIMARY KEY, name VARCHAR(9) COLLATE utf8mb4_unicode_ci)');
+        $engine->query('CREATE TABLE numbers (id INT PRIMARY KEY)');
+        $engine->query(self::PEOPLE);
+        $engine->query("INSERT INTO people (name) VALUES ('José'), ('jose')");
+        // This one hides a table that has no text, and stays as it is.
+        $engine->query('CREATE TEMPORARY TABLE numbers (name VARCHAR(9) COLLATE utf8mb4_unicode_ci)');
+        $engine->query('CREATE TEMPORARY TABLE People (id INT, name VARCHAR(9) COLLATE utf8mb4_unicode_ci, UNIQUE KEY (name))');
+        $engine->query("INSERT INTO people VALUES (1, 'x')");
+
+        foreach ([1, 2] as $time) {
+            try {
+                $engine->migrateCollations();
+                self::fail('It started.');
+            } catch (QueryException $e) {
+                self::assertSame(
+                    ["A temporary table hides the table 'people': drop it, or migrate from another connection. No table has changed.", 1105, 'HY000'],
+                    [$e->getMessage(), $e->errno, $e->sqlState],
+                    (string) $time,
+                );
+            }
+            self::assertSame(['name' => 'NOCASE'], Collations::columns($engine->pdo(), 'a_first'));
+            self::assertSame(self::RELEASE, Collations::columns($engine->pdo(), 'people'));
+            self::assertSame(['name' => 'NOCASE'], Collations::columns($engine->pdo(), 'People', true));
+        }
+
+        $engine->query('DROP TEMPORARY TABLE people');
+        try {
+            $engine->migrateCollations();
+            self::fail('There are two rows for one text.');
+        } catch (QueryException $e) {
+            self::assertSame(1062, $e->errno);
+        }
+        $engine->query('DELETE FROM people WHERE id = 2');
+        self::assertSame(['a_first', 'people'], $engine->migrateCollations());
+        self::assertSame(['name' => 'NOCASE'], Collations::columns($engine->pdo(), 'numbers', true));
+    }
+
     /** @return iterable<string, array{bool, \Closure(Engine): mixed, \Closure(Engine): mixed}> */
     public static function transactions(): iterable
     {

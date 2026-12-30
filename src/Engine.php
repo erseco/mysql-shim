@@ -405,7 +405,8 @@ final class Engine
      * @return list<string> The tables that changed.
      *
      * @throws QueryException With number 1062, the table, the key and the two texts, when two rows would be one for
-     *                        a key, and with number 1192 inside a transaction. No table has changed then.
+     *                        a key, and with number 1192 inside a transaction. No table has changed then, nor when
+     *                        a temporary table hides one of them.
      */
     public function migrateCollations(bool $mysql = true): array
     {
@@ -448,6 +449,9 @@ final class Engine
         // PHP makes a number of a table that is called 2024.
         $names = array_map(strval(...), array_keys($tables));
         foreach ($names as $table) {
+            if ($this->changes->exists($table, true)) {
+                throw new QueryException("A temporary table hides the table '" . $table . "': drop it, or migrate from another connection. No table has changed.");
+            }
             $changed = $tables[$table];
             foreach ($keys[$table] ?? [] as $key => $columns) {
                 $quoted = array_map(self::name(...), $columns);

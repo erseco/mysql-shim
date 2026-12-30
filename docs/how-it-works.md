@@ -108,7 +108,8 @@ way back for a file that such a program has to open.
   So does a table that a view reads. Drop it, migrate, and make it again. The rest of a definition that another
   program wrote is not looked at: a `DEFAULT` that is an expression becomes a text.
 - It looks at the tables that the engine created. It may not know one that was made in another way: that table
-  stays as it is, and is not in the list that the call returns.
+  stays as it is, and is not in the list that the call returns. Temporary tables are not migrated. While one has
+  the name of a table that the call would migrate, the call throws and changes nothing.
 - It does not run inside a transaction, whoever opened it: the engine, with `START TRANSACTION` or with
   `autocommit` off, or the application through `$engine->pdo()`. It then throws a `QueryException` with number
   1192, no table has changed, and the transaction is still open.

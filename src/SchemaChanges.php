@@ -722,7 +722,7 @@ final class SchemaChanges
         return $type ?? 'LONGTEXT';
     }
 
-    private function exists(string $table, bool $temporary): bool
+    public function exists(string $table, bool $temporary): bool
     {
         return $this->pdo->query(
             'SELECT 1 FROM ' . ($temporary ? 'sqlite_temp_master' : 'sqlite_master')
