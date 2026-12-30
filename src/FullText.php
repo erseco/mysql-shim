@@ -165,8 +165,27 @@ final class FullText
             throw new QueryException('Incorrect arguments to AGAINST', 'HY000', 1210);
         }
         $text = implode("\0", $columns);
+        $hash = hash('xxh128', $text, true);
+        $ranks = $found['ranks'][ord($hash[0]) << 4 | ord($hash[1]) >> 4] ?? '';
+        for ($at = strpos($ranks, $hash); $at !== false && $at % 24 !== 0; $at = strpos($ranks, $hash, $at + 1)) {
+            // These bytes are the end of a row and the start of the next one.
+        }
 
-        return $found['ranks'][hash('xxh128', $text, true)] ?? self::rankOf($found, $text);
+        return $at === false ? self::rankOf($found, $text) : unpack('e', $ranks, $at + 16)[1];
+    }
+
+    /**
+     * Keeps the relevance of a row in 24 bytes: the hash of its text and the number, next to the rows whose hash starts
+     * with the same 12 bits. An array with a key for each row took four times as much.
+     * ponytail: 4,096 strings, which a table of many millions of rows makes long; more of them then.
+     *
+     * @param array<int, string> $ranks
+     */
+    private static function put(array &$ranks, string $hash, float $rank): void
+    {
+        $start = ord($hash[0]) << 4 | ord($hash[1]) >> 4;
+        $ranks[$start] ??= '';
+        $ranks[$start] .= $hash . pack('e', $rank);
     }
 
     /**
@@ -179,23 +198,30 @@ final class FullText
      */
     private static function search(iterable $table, array $parsed): array
     {
-        $rows = $hashes = [];
+        $rows = $ranks = [];
+        // The hashes of the rows that have a word of the search, one after another: only they have a number in it.
+        $hashes = '';
+        $total = 0;
         foreach ($table as $row) {
             $text = implode("\0", $row);
-            foreach (self::patterns($parsed, $text) as $pattern => $times) {
-                $rows[$pattern][count($hashes)] = $times;
+            $found = self::patterns($parsed, $text);
+            foreach ($found as $pattern => $times) {
+                $rows[$pattern][strlen($hashes) >> 4] = $times;
             }
-            $hashes[] = hash('xxh128', $text, true);
+            if ($found === []) {
+                self::put($ranks, hash('xxh128', $text, true), 0.0);
+            } else {
+                $hashes .= hash('xxh128', $text, true);
+            }
+            ++$total;
         }
         $run = new self($parsed['nodes'], $rows);
         $ignored = false;
         $run->visit('', $parsed['root'], $ignored);
-        $total = count($hashes);
         // The inverse document frequency. Zero would hide a word that every row has.
         $weights = array_map(static fn (int $count): float => $count === 0 ? 0.0 : log10($count === $total ? 1.0001 : $total / $count), $run->count);
-        $ranks = array_fill_keys($hashes, 0.0);
-        foreach ($run->rank as $row => $rank) {
-            $ranks[$hashes[$row]] = $run->relevance($row, $run->order, $weights);
+        for ($row = strlen($hashes) >> 4; $row-- > 0;) {
+            self::put($ranks, substr($hashes, $row << 4, 16), isset($run->rank[$row]) ? $run->relevance($row, $run->order, $weights) : 0.0);
         }
 
         return ['ranks' => $ranks, 'parsed' => $parsed, 'order' => $run->order, 'weights' => $weights];
