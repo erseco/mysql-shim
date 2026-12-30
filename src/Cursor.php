@@ -7,12 +7,10 @@ namespace MysqlSqliteBridge;
 /** One SQLite statement, consumed once without retaining earlier rows. */
 final class Cursor implements \IteratorAggregate
 {
-    /** @param \Closure(): void|null $ended Runs when the last row has been read, and throws if the rows were not all of them. */
     public function __construct(
         private ?\PDOStatement $statement,
         public readonly array $columns,
         public readonly array $computed,
-        private readonly ?\Closure $ended = null,
     ) {}
 
     public function fetch(): array|false
@@ -34,9 +32,6 @@ final class Cursor implements \IteratorAggregate
         $this->close();
         if (($error[0] ?? \PDO::ERR_NONE) !== \PDO::ERR_NONE) {
             throw new QueryException((string) ($error[2] ?? 'The row could not be read'), (string) $error[0], (int) ($error[1] ?? 1105));
-        }
-        if ($this->ended !== null) {
-            ($this->ended)();
         }
 
         return false;

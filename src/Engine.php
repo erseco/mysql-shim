@@ -46,6 +46,8 @@ final class Engine
     private bool $informationSchema = false;
     /** Whether SQLite has the functions of Geometry, which few applications use. */
     private bool $hasGeometry = false;
+    /** Whether a write is running. It stays when PHP does not come back from it: see guarded(). */
+    private bool $writing = false;
     /** @var array<string, true> The collations that SQLite has asked for. */
     private array $collations = [];
     /** @var array{direct: int, translated: int, canned: int} */
@@ -152,33 +154,6 @@ final class Engine
             return $this->answer($sql);
         } catch (\PDOException $e) {
             throw QueryException::from($e);
-        } finally {
-            // Whatever the statement answered, when it is the one that found out.
-            if (Collations::$hasFailed) {
-                $this->refuseAfterABrokenCollation();
-            }
-        }
-    }
-
-    /**
-     * A comparator of this connection could not read its table of keys, and compares by the bytes from then on: see
-     * Collations::exact(). The statement that found it out may have missed rows, and SQLite has told nothing. Its
-     * transaction is undone, the one that the comparator opened too, and the connection runs no more statements.
-     *
-     * @throws QueryException
-     */
-    private function refuseAfterABrokenCollation(): void
-    {
-        $failure = Collations::failure($this->pdo);
-        if ($failure !== null) {
-            $this->endLostTransaction();
-            try {
-                // Before PHP 8.4, the translator only knows of the transactions that it began.
-                $this->pdo->exec('ROLLBACK');
-            } catch (\PDOException) {
-            }
-
-            throw new QueryException('A collation of MySQL could not be loaded, so this connection runs no more statements: ' . $failure->getMessage(), 'HY000', 2019, $failure);
         }
     }
 
@@ -206,17 +181,15 @@ final class Engine
             return $this->answer($sql, true);
         } catch (\PDOException $error) {
             throw QueryException::from($error);
-        } finally {
-            if (Collations::$hasFailed) {
-                $this->refuseAfterABrokenCollation();
-            }
         }
     }
 
     private function answer(string $sql, bool $stream = false): Result|Cursor
     {
-        if (Collations::$hasFailed) {
-            $this->refuseAfterABrokenCollation();
+        if ($this->writing) {
+            // PHP did not come back from a write, and this is what runs at shutdown. What the write left is not whole.
+            $this->writing = false;
+            $this->endLostTransaction();
         }
         $this->ids->start();
         $sql = self::withoutVersion($sql);
@@ -352,6 +325,8 @@ final class Engine
     private function fill(string $sql): Result
     {
         $this->schema->forget();
+        // This is a write inside another one, which has come back so far.
+        $this->writing = false;
 
         return $this->query($sql);
     }
@@ -429,12 +404,13 @@ final class Engine
         } catch (\PDOException $e) {
             throw new QueryException('migrateCollations() does not run inside a transaction: commit it or roll it back first. No table has changed.', 'HY000', 1192, $e);
         }
+        $this->writing = true;
         try {
             return $this->migrateTables($this->translator(), $mysql);
         } catch (\PDOException $e) {
             throw QueryException::from($e);
         } finally {
-            $this->refuseAfterABrokenCollation();
+            $this->writing = false;
         }
     }
 
@@ -564,12 +540,14 @@ final class Engine
             try {
                 $statement->execute();
 
-                return Result::read($statement, $doubles, $names, true, $this->refuseAfterABrokenCollation(...));
+                return Result::read($statement, $doubles, $names, true);
             } catch (\PDOException $error) {
                 throw QueryException::from($error);
             }
         }
-        $statement = $this->pdo->query($sqlite);
+        // A statement may also name a collation.
+        $statement = $kind !== PassthroughPolicy::SELECT && ($this->schema->comparesInPhp() || ($kind !== PassthroughPolicy::INSERT && stripos($scan->skeleton, 'COLLATE') !== false))
+            ? $this->guarded($sqlite) : $this->pdo->query($sqlite);
         if ($kind === PassthroughPolicy::SELECT) {
             if ($scan->sqlite !== $sql && !self::hasItsNames($statement, $names, $sql)) {
                 return null;
@@ -580,6 +558,37 @@ final class Engine
         $rows = $statement->rowCount();
 
         return Result::done($rows, $kind === PassthroughPolicy::INSERT ? $this->ids->after($scan->skeleton, $rows) : $this->ids->given());
+    }
+
+    /**
+     * Runs a write that may compare two texts in PHP: see Collations::exact(). If PHP does not come back from there,
+     * SQLite ends the statement with a wrong answer, and nobody has said yet that it is to be committed. A savepoint is a
+     * transaction when there is none.
+     *
+     * After exit() and the limits of PHP nothing here runs, and the connection undoes the write when it closes. What runs
+     * at shutdown may use it before: answer() looks at $writing. The translator has a transaction for each write.
+     */
+    private function guarded(string $sqlite): \PDOStatement
+    {
+        $this->writing = true;
+        try {
+            $this->pdo->exec('SAVEPOINT bridge_write');
+            $statement = $this->pdo->query($sqlite);
+            $this->pdo->exec('RELEASE bridge_write');
+
+            return $statement;
+        } catch (\Throwable $e) {
+            try {
+                $this->pdo->exec('ROLLBACK TO bridge_write');
+                $this->pdo->exec('RELEASE bridge_write');
+            } catch (\PDOException) {
+                // SQLite has undone the whole transaction, or cannot end this one because another connection reads.
+                $this->endLostTransaction();
+            }
+            throw $e;
+        } finally {
+            $this->writing = false;
+        }
     }
 
     /**
@@ -602,12 +611,14 @@ final class Engine
 
     /**
      * The translator would run the statement again outside the transaction that SQLite has undone. Undoing it here
-     * does no harm if it was, and tells the translator, which only asks SQLite from PHP 8.4.
+     * does no harm if it was, and tells the translator, which only asks SQLite from PHP 8.4. Before, it does not know of
+     * a transaction that it did not begin.
      */
     private function endLostTransaction(): void
     {
         try {
             $this->translator?->query('ROLLBACK');
+            $this->pdo->exec('ROLLBACK');
         } catch (\PDOException) {
         }
     }
@@ -651,6 +662,7 @@ final class Engine
         }
 
         ++$this->stats['translated'];
+        $this->writing = $verb !== 'SELECT';
         try {
             if (in_array($verb, ['CHECK', 'OPTIMIZE', 'REPAIR'], true) || (SchemaChanges::handles($verb) && preg_match('~\bRENAME\b~i', $skeleton) === 1)) {
                 // The first ones give the error as a row. With RENAME, half of it may be done when a table needs a collation.
@@ -671,6 +683,7 @@ final class Engine
         } catch (\PDOException $e) {
             throw QueryException::from($e, $verb);
         } finally {
+            $this->writing = false;
             if (SchemaChanges::handles($verb) || $verb === 'ROLLBACK') {
                 // SQLite undoes a temporary table too.
                 $this->schema->forget();
@@ -691,7 +704,7 @@ final class Engine
         }
 
         if ($statement->columnCount() > 0) {
-            return Result::read($statement, $doubles, [], $stream, $this->refuseAfterABrokenCollation(...));
+            return Result::read($statement, $doubles, [], $stream);
         }
 
         $rows = $statement->rowCount();

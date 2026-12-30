@@ -368,14 +368,7 @@ final class SchemaChanges
         $this->pdo->exec('PRAGMA foreign_keys = OFF');
         try {
             foreach ($tables as $table) {
-                $translator->query('START TRANSACTION');
-                try {
-                    Collations::writing($mysql, fn () => $this->writeOneAgain($translator, $database, $table, $children[strtolower($table)] ?? []));
-                } catch (\Throwable $e) {
-                    $translator->query('ROLLBACK');
-                    throw $e;
-                }
-                $translator->query('COMMIT');
+                self::atomically($translator, fn () => Collations::writing($mysql, fn () => $this->writeOneAgain($translator, $database, $table, $children[strtolower($table)] ?? [])));
             }
         } finally {
             $this->pdo->exec('PRAGMA foreign_keys = ' . $foreignKeys);
@@ -458,9 +451,11 @@ final class SchemaChanges
             }
             $tables[strtolower($to)] = true;
         }
-        foreach ($pairs as [, $from, $to]) {
-            $this->renameTable($translator, self::name($from), self::name($to));
-        }
+        self::atomically($translator, function () use ($translator, $pairs): void {
+            foreach ($pairs as [, $from, $to]) {
+                $this->renameTable($translator, self::name($from), self::name($to));
+            }
+        });
 
         return Result::done();
     }
@@ -479,12 +474,7 @@ final class SchemaChanges
 
         // With the collations that it has, and not the ones that this connection gives to a new table.
         Collations::writing(Collations::isMysql($this->pdo, $from), static fn () => $translator->query('CREATE TABLE `' . $to . '`' . self::body($definition)));
-        try {
-            $this->pdo->exec('INSERT INTO `' . $to . '` SELECT * FROM `' . $from . '`');
-        } catch (\PDOException $e) {
-            $translator->query('DROP TABLE IF EXISTS `' . $to . '`');
-            throw $e;
-        }
+        $this->pdo->exec('INSERT INTO `' . $to . '` SELECT * FROM `' . $from . '`');
         $children = array_diff(array_unique(array_column($this->references($translator, $from), 1)), [$from]);
         foreach ($children as $table) {
             foreach (self::foreignKeys(self::definition($translator, $table), $from, $to) as $name => $constraint) {
@@ -505,9 +495,11 @@ final class SchemaChanges
             throw new QueryException("Table '" . $to . "' already exists", '42S01', 1050);
         }
         $create = 'CREATE TEMPORARY TABLE ' . self::quote($to) . self::body(self::definition($translator, $from));
-        Collations::writing(Collations::isMysql($this->pdo, $from, true), static fn () => $translator->query($create));
-        $this->pdo->exec('INSERT INTO temp.' . self::quote($to) . ' SELECT * FROM temp.' . self::quote($from));
-        $translator->query('DROP TEMPORARY TABLE ' . self::quote($from));
+        self::atomically($translator, function () use ($translator, $create, $from, $to): void {
+            Collations::writing(Collations::isMysql($this->pdo, $from, true), static fn () => $translator->query($create));
+            $this->pdo->exec('INSERT INTO temp.' . self::quote($to) . ' SELECT * FROM temp.' . self::quote($from));
+            $translator->query('DROP TEMPORARY TABLE ' . self::quote($from));
+        });
 
         return Result::done();
     }

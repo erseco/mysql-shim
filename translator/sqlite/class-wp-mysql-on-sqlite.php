@@ -1210,11 +1210,6 @@ class WP_MySQL_On_SQLite extends PDO {
 			$this->execute_mysql_query( $ast );
 
 			if ( $wrap_in_transaction ) {
-				// mysql-sqlite-bridge: broken-collation.
-				$shim_failure = \MysqlSqliteBridge\Collations::failure( $this->connection->get_pdo() );
-				if ( null !== $shim_failure ) {
-					throw $shim_failure;
-				}
 				$this->commit_wrapper_transaction();
 			}
 

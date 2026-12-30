@@ -101,7 +101,7 @@ names of the other sixteen collations say again for every connection, which give
 PHP-WASM 8.3. Creating a table of twenty text columns, and fifty writes and reads of it, take what they took,
 within the 1% that five rounds differ by. `tests/unicode/connect.php` measures it in two checkouts.
 
-A connection with the option reads the five files when it opens, so that no comparator can fail later. The first one
+A connection with the option reads the five files when it opens, so that a missing one is an error there. The first one
 of a process takes 0.29 ms in PHP 8.3, 0.27 ms in PHP 8.4 and 1.0 ms in PHP-WASM 8.3, without OPcache. The next ones
 take 1 µs more than a connection without the option, and 3 µs in PHP-WASM. A web server that starts every request
 with nothing in memory pays for the first one in every request.
