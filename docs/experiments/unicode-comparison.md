@@ -113,6 +113,13 @@ the `AUTO_INCREMENT` id of an `INSERT` that a unique key refused, and SQLite doe
 rows, so the ids were the same by chance. Any strategy that makes the unique key right shows this. S1 has those 8
 and `spanish = 'pena'` twice.
 
+These counts, and every time in this document, were taken with the library and the 29 scenarios of pull request
+[#58](https://github.com/erseco/mysql-sqlite-bridge/pull/58), at commit `5c315ce`. This branch also has the
+scenarios of #66 and #67, and there the same command reads 806 statements, of which 79 differ with S0. The
+strategies fix the same statements, 0, 59, 66 and 68. S2 leaves 13 and 11 unlike and makes 5 unlike, and not 11, 9
+and 8, because of one scenario, "the database is the same after it is opened again": #66 refuses its row that is
+too long, as the servers do, so three of its ids already differ with S0.
+
 Of the 9 that stay unlike with S2: 2 are ids again, 2 are the rows that an upsert and a `REPLACE` say they changed,
 2 are the comparisons of two literals, and 3 are types and an error of the scenario that opens the database again,
 which are not comparisons.
