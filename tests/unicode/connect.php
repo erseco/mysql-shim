@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 /**
  * What a connection that never compares with a collation of collations/ pays for having them: the time to register
- * the collations, to open an engine, to create a table of the release, and to write and read it. Run it in two
- * checkouts of the library, one before the change and one after it, and compare:
+ * the collations, to open an engine, to create a table of the release, and to write and read it. "first" and "asked"
+ * are for a connection with the option: the first one of a process, which reads the files of collations/, and the
+ * ones that come after it. Run it in two checkouts of the library, one before the change and one after it, and compare:
  *
  *     php tests/unicode/connect.php
  *     node tests/unicode/wasm.mjs 8.3 connect.php
@@ -52,6 +53,8 @@ echo json_encode([
         return static fn () => Collations::register($pdo);
     }),
     'open' => $median(2000, static fn (): \Closure => static fn (): Engine => Engine::open(':memory:', ['database' => 'app'])),
+    'first' => $median(1, static fn (): \Closure => static fn (): Engine => Engine::open(':memory:', ['database' => 'app', 'mysql_collations' => true])),
+    'asked' => $median(2000, static fn (): \Closure => static fn (): Engine => Engine::open(':memory:', ['database' => 'app', 'mysql_collations' => true])),
     'create' => $median(300, static function () use ($engine, $table): \Closure {
         $open = $engine();
 
