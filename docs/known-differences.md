@@ -14,6 +14,13 @@
 - A letter that is not another one with an accent, such as `ß`, `œ`, `æ`, `đ`, `ł` or `ø`, sorts after the `z`.
   With `utf8mb4_unicode_ci` MySQL sorts it with `ss`, `oe`, `ae`, `d`, `l` or `o`, so that `Straße` stands next to
   `Strasse`. The option `mysql_collations` does not change it.
+- `ORDER BY` minds the accents when the name that it sorts by is also an alias of the statement, or looks like one:
+  `SELECT GROUP_CONCAT(name ORDER BY name) AS name` gives `alba,Zoe,Álvaro`, and so does a column that comes after
+  `BINARY`, `LIKE`, `REGEXP`, `DIV`, `MOD` or `XOR` in the list, as in `SELECT id, BINARY name FROM people ORDER BY name`.
+  Give the alias another name.
+- `LIKE` ignores the accents also with a `COLLATE` that minds them, such as `utf8mb4_0900_as_ci`, except one that ends in
+  `_bin`. A `LIKE` that is selected without an alias and has a letter outside of ASCII is called with a function of this
+  library in its name: `mysql_fold(name) LIKE 'zoe'`.
 - With the option `mysql_collations`, the text columns of the tables that are created with it compare as in MySQL
   with `=`, `<>`, `IN`, joins, `GROUP BY`, `DISTINCT` and in a unique key: see
   [the collations of MySQL](how-it-works.md#the-collations-of-mysql). What this list says about `=` and about

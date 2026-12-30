@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2298 statements in 123 scenarios, the engine answers 464 in another way than at least one of the two, in 82 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2310 statements in 124 scenarios, the engine answers 468 in another way than at least one of the two, in 83 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -44,6 +44,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="show-create-table"></a>`SHOW CREATE TABLE` writes a `SPATIAL KEY` with a length, and before the keys that were declared before it. Like MariaDB, and unlike MySQL, it leaves out the collation of a text column that has the one of its table | 1 | Under "`SHOW CREATE TABLE` writes a `SPATIAL KEY`" |
 | <a id="decimal-digits"></a>A `DECIMAL` is a `REAL` of SQLite, which has 15 digits: a longer number is read, compared and added as the nearest one that fits | 1 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="letters-order"></a>`ORDER BY` puts a letter that is not another one with an accent, such as `ß`, `œ`, `æ`, `đ`, `ł` and `ø`, after the `z`, and `utf8mb4_unicode_ci` puts it with `ss`, `oe`, `ae`, `d`, `l` and `o` | 1 | Under "A letter that is not another one with an accent" |
+| <a id="accents-by-name"></a>`ORDER BY` minds the accents when its name is also an alias of the statement, or comes after an operator that is a word, such as `BINARY`; `LIKE` ignores them with any `COLLATE` but a `_bin` one, and shows `mysql_fold()` in the name of its column | 1 | Under "`ORDER BY` minds the accents when the name that it sorts by is also an alias" |
 | <a id="autocommit-transaction"></a>With `SET autocommit = 0` a transaction is open after the next statement, whatever it does. For the servers it opens with the first one that reads or writes a table | 1 | Under "`autocommit(false)` of the global `mysqli` class does nothing" |
 
 ## Where MySQL and MariaDB do not agree
@@ -353,6 +354,19 @@ Reasons: [autocommit-transaction](#autocommit-transaction).
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 2 <code>SELECT @@autocommit</code> | tx | <code>false</code> | <code>false</code> | <code>true</code> |
+
+### audit: a name that is an alias too, and what comes after an operator that is a word
+
+Shared: lists of names in a report, such as the authors of an item or the groups of a user, under the name of their column.
+
+Reasons: [accents-by-name](#accents-by-name).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 3 <code>SELECT GROUP&#95;CONCAT(name ORDER BY name) AS name FROM people</code> | rows | <code>&#91;&#91;"alba,Álvaro,Zoe"]]</code> | <code>&#91;&#91;"alba,Álvaro,Zoe"]]</code> | <code>&#91;&#91;"alba,Zoe,Álvaro"]]</code> |
+| 5 <code>SELECT id, BINARY name FROM people ORDER BY name</code> | rows | <code>&#91;&#91;"3","alba"],&#91;"2","Álvaro"],&#91;"1","Zoe"]]</code> | <code>&#91;&#91;"3","alba"],&#91;"2","Álvaro"],&#91;"1","Zoe"]]</code> | <code>&#91;&#91;"3","alba"],&#91;"1","Zoe"],&#91;"2","Álvaro"]]</code> |
+| 8 <code>SELECT id FROM people WHERE name LIKE 'zóe' COLLATE utf8mb4&#95;0900&#95;as&#95;ci</code> | rows | <code>&#91;]</code> | <code>&#91;]</code> | <code>&#91;&#91;"1"]]</code> |
+| 11 <code>SELECT 'José' LIKE 'jose'</code> | columns | <code>&#91;"'José' LIKE 'jose'"]</code> | <code>&#91;"'José' LIKE 'jose'"]</code> | <code>&#91;"mysql&#95;fold('José') LIKE 'jose'"]</code> |
 
 ### facturascripts: the reference of a product is unique whatever its case and its accents [unique]
 
@@ -1473,7 +1487,7 @@ Reasons: [affected-rows](#affected-rows), [alter-affected-rows](#alter-affected-
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 464 statements, it then answers 129 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 468 statements, it then answers 131 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1486,6 +1500,7 @@ the collation that it has in MySQL. Of the 464 statements, it then answers 129 l
 | audit: letters that are not another one with an accent, in the order of a list | 4 | 0 | 4 |
 | audit: a distance and a box on the globe, with the latitude first and the longitude first | 5 | 0 | 5 |
 | audit: a write that nobody commits with autocommit off | 1 | 0 | 1 |
+| audit: a name that is an alias too, and what comes after an operator that is a word | 4 | 2 | 2 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 10 | 9 | 4 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [scan] | 6 | 6 | 0 |
 | facturascripts: a reference that is longer than its column | 5 | 0 | 5 |

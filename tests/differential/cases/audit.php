@@ -226,4 +226,22 @@ return [
             'SELECT id FROM logs ORDER BY id',
         ],
     ],
+    'a name that is an alias too, and what comes after an operator that is a word' => [
+        'origin' => 'Shared: lists of names in a report, such as the authors of an item or the groups of a user, under the name of their column',
+        'gaps' => ['accents-by-name'],
+        'steps' => [
+            'CREATE TABLE people (id INT PRIMARY KEY, name VARCHAR(40), town VARCHAR(40)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+            "INSERT INTO people VALUES (1, 'Zoe', 'Úbeda'), (2, 'Álvaro', 'zamora'), (3, 'alba', 'Ávila')",
+            'SELECT GROUP_CONCAT(name ORDER BY name) AS names FROM people',
+            'SELECT GROUP_CONCAT(name ORDER BY name) AS name FROM people',
+            'SELECT id, name FROM people ORDER BY name',
+            'SELECT id, BINARY name FROM people ORDER BY name',
+            'SELECT id, name REGEXP town AS same FROM people ORDER BY town',
+            "SELECT id FROM people WHERE name LIKE 'zóe'",
+            "SELECT id FROM people WHERE name LIKE 'zóe' COLLATE utf8mb4_0900_as_ci",
+            "SELECT id FROM people WHERE name LIKE 'zóe' COLLATE utf8mb4_bin",
+            "SELECT 'José' LIKE 'jose' AS alike",
+            "SELECT 'José' LIKE 'jose'",
+        ],
+    ],
 ];
