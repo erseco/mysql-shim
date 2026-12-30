@@ -142,7 +142,7 @@ foreach ($methods as $class => $probes) {
         }
     }
 }
-$replace('src/Engine', '$this->pdo->query(', 'Profile::query($this->pdo, ');
+$replace('src/Engine', '$statement = $this->pdo->query($sqlite);', '$statement = Profile::query($this->pdo, $sqlite);');
 $replace('src/Engine', '// SQLite undoes a failed statement.', 'Profile::count("refused"); // SQLite undoes a failed statement.');
 $replace('src/Functions', '->createFunction($name, $function,', '->createFunction($name, Profile::callback("fn:$name", $function),');
 $replace('src/Functions', '->sqliteCreateFunction($name, $function,', '->sqliteCreateFunction($name, Profile::callback("fn:$name", $function),');
