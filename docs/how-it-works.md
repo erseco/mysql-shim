@@ -141,7 +141,7 @@ the statement, so a `DELETE` with a `WHERE` would delete every row.
   files may change or go away under a process that is running.
 - A connection without the option reads nothing when it opens, and a file when it first compares two different
   texts of a column that needs it. While that file cannot be read, a statement that needs it is a `QueryException`
-  with number 2019, and the other ones work.
+  with number 2019, and the other ones work. PHP 8.1 also writes a warning for each comparison that was left.
 - What the application runs itself through `$engine->pdo()` is not looked after. The exception comes out of `exec()` or
   `query()`, and SQLite has already committed the statement when there was no transaction. In one that the application
   began, with `beginTransaction()` or `BEGIN`, the wrong rows are there until it rolls them back, and a `COMMIT` keeps

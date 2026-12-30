@@ -417,9 +417,9 @@ final class BrokenCollationsTest extends TestCase
 
             PHP . $scenario . "\necho json_encode(\$out);\n");
 
-        // A warning or a notice of the other PHP would not be JSON.
+        // A warning or a notice of the other PHP would not be JSON. PHP 8.1 has one for each comparison after an exception.
         exec(implode(' ', array_map(escapeshellarg(...), [
-            PHP_BINARY, '-d', 'display_errors=1', '-d', 'error_reporting=-1', '-d', 'xdebug.mode=off', $this->library . '/run.php',
+            PHP_BINARY, '-d', 'display_errors=' . (PHP_VERSION_ID < 80200 ? '0' : '1'), '-d', 'error_reporting=-1', '-d', 'xdebug.mode=off', $this->library . '/run.php',
             $this->library, dirname(__DIR__) . '/autoload.php', MYSQL_SHIM_TRANSLATOR, $this->file, (string) (int) $passthrough, $source,
         ])), $output);
 
@@ -480,6 +480,9 @@ final class BrokenCollationsTest extends TestCase
                 // For SQLite the statement is still running, so nothing that runs at shutdown can write, and it is told.
                 $kept = 0;
                 self::assertSame($after !== '', str_contains(implode($output), 'SQL statements in progress'));
+            } elseif ($how === 'the memory limit' && $output === []) {
+                // PHP 8.1 runs nothing at shutdown.
+                $kept = 0;
             } else {
                 self::assertSame($answers, trim(implode("\n", $output)));
             }

@@ -106,6 +106,12 @@ of a process takes 0.29 ms in PHP 8.3, 0.27 ms in PHP 8.4 and 1.0 ms in PHP-WASM
 take 1 µs more than a connection without the option, and 3 µs in PHP-WASM. A web server that starts every request
 with nothing in memory pays for the first one in every request.
 
+A comparator is PHP, and PHP can end inside it. So a write that may ask one is between a savepoint and its release, or
+in the transaction that the translator has for each write, which five rounds of a write do not tell from the one
+without it: 0.13 ms for an `INSERT` and 0.10 ms for an `UPDATE` by the key, without waiting for the disk. A file that has
+no such table has no savepoint. To know it, the first direct write of a connection asks for it, and again when a table
+has changed: 0.02 ms in a file with one table, and 0.5 ms in one with 450, where that first write takes 2.8 ms.
+
 This is why it is opt-in. The protocol flagged, in PHP-WASM with ASCII data, a common shape more than 1.5 times
 slower or with any call of PHP, and any other shape more than 3 times slower: S2 has 29 flags in 34 cells. The
 protocol also asked that a strategy for every database needs no action of the user, and every strategy has to
