@@ -6,6 +6,9 @@ namespace MysqlSqliteBridge\Tests;
 
 use MysqlSqliteBridge\Accents;
 use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\Rewriter;
+use MysqlSqliteBridge\Schema;
+use MysqlSqliteBridge\SqlScanner;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -89,7 +92,10 @@ final class AccentsTest extends TestCase
     /** The servers do not know which one it is. SQLite takes the first. */
     public function testTheFirstOfTwoItemsWithTheSameName(): void
     {
-        self::assertSame([1, 2, 3], array_column(self::engine()->query("SELECT CONCAT(id, 'x') AS k, id, name AS k FROM p ORDER BY k")->rows, 1));
+        $engine = self::engine();
+        foreach (['k', 'K', '`k`'] as $name) {
+            self::assertSame([1, 2, 3], array_column($engine->query("SELECT CONCAT(id, 'x') AS k, id, name AS k FROM p ORDER BY $name")->rows, 1), $name);
+        }
     }
 
     public function testAnOrderOfAUnionStays(): void
@@ -156,5 +162,132 @@ final class AccentsTest extends TestCase
 
         self::assertSame([["name LIKE 'alv%'", 'name'], [[1, 'Álvaro']]], [$result->columns, $result->rows]);
         self::assertSame([[1]], self::engine()->query("SELECT 'José' LIKE 'jose'")->rows);
+    }
+
+    /** Texts with accents, columns with bytes, and names that are a text in one table and a number, or a table, in another place. */
+    private static function town(): Engine
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE p (id INT PRIMARY KEY, name VARCHAR(40), town VARCHAR(40), nickname VARCHAR(20) COLLATE utf8mb4_bin, note VARCHAR(20), n INT, data BLOB, `as` VARCHAR(20))');
+        $engine->query('CREATE TABLE z (id INT, name VARCHAR(20), n INT, note INT)');
+        $engine->query('CREATE TABLE town (id INT)');
+        $engine->query('CREATE TABLE l (id INT, code VARCHAR(20)) DEFAULT CHARSET=latin1 COLLATE=latin1_bin');
+        $engine->query("INSERT INTO p VALUES (1, 'Zoe', 'Úbeda', 'Zoé', 'x', 1, 'x', 'z'), (2, 'Álvaro', 'zamora', 'á', 'á', 2, 'xy', 'á'), (3, 'alba', 'Ávila', 'a', 'y', 10, '', 'a')");
+        $engine->query("INSERT INTO z VALUES (1, 'uno', 3, 1), (2, 'Último', 2, 2), (3, 'dos', 1, 3)");
+        $engine->query('INSERT INTO town VALUES (1), (2)');
+        $engine->query("INSERT INTO l VALUES (1, 'á'), (2, 'A'), (3, 'a')");
+
+        return $engine;
+    }
+
+    /**
+     * What MySQL 8.4 and MariaDB 11.8 answer. By their names the rows are 3, 2, 1, and 3, 1, 2 where the accents count.
+     *
+     * @return iterable<string, array{string, list<list<mixed>>}>
+     */
+    public static function answers(): iterable
+    {
+        yield 'two queries in parentheses' => ["(SELECT id FROM p WHERE name LIKE 'alv%') UNION (SELECT id FROM p WHERE name LIKE 'ZÓ%') ORDER BY id", [[1], [2]]];
+        yield 'a pattern in two pieces inside a call' => ["SELECT id FROM p WHERE name LIKE LOWER('ÁL' 'VA%')", [[2]]];
+        yield 'a collation in capitals before the one of the column' => ["SELECT id FROM p WHERE nickname LIKE 'Á' COLLATE UTF8MB4_UNICODE_CI ORDER BY id", [[2], [3]]];
+        // For a client in latin1. In utf8mb4 the servers do not take this collation.
+        yield 'a collation of latin1 that minds the accents' => ["SELECT id FROM l WHERE code LIKE 'a' COLLATE latin1_general_ci ORDER BY id", [[2], [3]]];
+        yield 'a text with the length of some bytes' => ["SELECT id FROM p WHERE CONCAT('José ', LENGTH(data)) LIKE 'jose 2'", [[2]]];
+
+        yield 'a position, in small letters' => ['select id from p order by 1 desc', [[3], [2], [1]]];
+        yield 'the position of a text, in small letters' => ['select id, name from p order by 2', [[3, 'alba'], [2, 'Álvaro'], [1, 'Zoe']]];
+        yield 'a position without a space after SELECT' => ['SELECT`name` FROM p ORDER BY 1', [['alba'], ['Álvaro'], ['Zoe']]];
+        yield 'a position without a space after the comma' => ['SELECT id,name FROM p ORDER BY 2', [[3, 'alba'], [2, 'Álvaro'], [1, 'Zoe']]];
+        yield 'a position before a star' => ['SELECT p.name, z.* FROM p JOIN z ON p.id = z.id ORDER BY 1', [['alba', 3, 'dos', 1, 3], ['Álvaro', 2, 'Último', 2, 2], ['Zoe', 1, 'uno', 3, 1]]];
+        yield 'an alias in capitals' => ["SELECT CONCAT(name, 'x') AS K FROM p ORDER BY k", [['albax'], ['Álvarox'], ['Zoex']]];
+        yield 'an order in capitals' => ["SELECT CONCAT(name, 'x') AS k FROM p ORDER BY K", [['albax'], ['Álvarox'], ['Zoex']]];
+        yield 'an alias in quotes' => ["SELECT CONCAT(name, 'x') AS `k` FROM p ORDER BY k", [['albax'], ['Álvarox'], ['Zoex']]];
+        yield 'an alias after a small as' => ["SELECT CONCAT(name, 'x') as k FROM p ORDER BY k", [['albax'], ['Álvarox'], ['Zoex']]];
+        yield 'an alias of two lines' => ["SELECT CONCAT(name,\n'x') AS k FROM p ORDER BY k", [['albax'], ['Álvarox'], ['Zoex']]];
+        yield 'an operator in small letters before a name' => ['SELECT id, 1 or name FROM p ORDER BY name', [[3, 1], [2, 1], [1, 1]]];
+        yield 'a column called like the word before an alias' => ['SELECT id AS k FROM p ORDER BY `as`', [[2], [3], [1]]];
+        yield 'a table with an alias before a comma' => ['SELECT x.id FROM p AS x, z AS y WHERE x.id = y.id ORDER BY x.name', [[3], [2], [1]]];
+        yield 'two tables with the name, in small letters' => ['select z.* from z join p on p.id = z.id order by name', [[3, 'dos', 1, 3], [2, 'Último', 2, 2], [1, 'uno', 3, 1]]];
+        yield 'a number of one of two tables, twice' => ['SELECT p.n, p.n FROM p JOIN z ON p.id = z.id ORDER BY `N`', [[1, 1], [2, 2], [10, 10]]];
+        yield 'the order of a list next to a query' => ['SELECT (SELECT y.name FROM p y WHERE y.id = 1), GROUP_CONCAT(name ORDER BY name) FROM p', [['Zoe', 'alba,Álvaro,Zoe']]];
+
+        yield 'the last one of a group, in small letters' => ['SELECT id FROM p GROUP BY id ORDER BY max(name)', [[3], [2], [1]]];
+        yield 'the last one of a group, with spaces' => ['SELECT id FROM p GROUP BY id ORDER BY MAX( name )', [[3], [2], [1]]];
+        // The collation is the one of the comparison, and has to stay.
+        yield 'a comparison with the last one of a group' => ["SELECT id FROM p GROUP BY id ORDER BY MAX(name) = 'alvaro' COLLATE utf8mb4_unicode_ci DESC, id", [[2], [1], [3]]];
+        yield 'a comparison with a call' => ["SELECT id FROM p ORDER BY LOWER(name) = 'alvaro' COLLATE utf8mb4_unicode_ci DESC, id", [[2], [1], [3]]];
+    }
+
+    /** @param list<list<mixed>> $rows */
+    #[DataProvider('answers')]
+    public function testTheAnswerIsTheOneOfTheServers(string $sql, array $rows): void
+    {
+        self::assertSame($rows, self::town()->query($sql)->rows);
+    }
+
+    /** @return iterable<string, array{string, list<string>, list<mixed>}> */
+    public static function names(): iterable
+    {
+        yield 'a search in small letters' => ["select max(name like 'alv%') from p", ["max(name like 'alv%')"], [1]];
+        yield 'an order that starts like another one' => [
+            "SELECT GROUP_CONCAT(id ORDER BY name SEPARATOR ';'), GROUP_CONCAT(id ORDER BY name, town SEPARATOR ';') FROM p",
+            ["GROUP_CONCAT(id ORDER BY name SEPARATOR ';')", "GROUP_CONCAT(id ORDER BY name, town SEPARATOR ';')"],
+            ['3;2;1', '3;2;1'],
+        ];
+        yield 'a column whose name ends like another one' => [
+            "SELECT GROUP_CONCAT(nickname LIKE TRIM(name) SEPARATOR ';'), MAX(name LIKE TRIM(name)) FROM p",
+            ["GROUP_CONCAT(nickname LIKE TRIM(name) SEPARATOR ';')", 'MAX(name LIKE TRIM(name))'],
+            ['0;0;0', 1],
+        ];
+        yield 'a line that ends after the order' => [
+            "SELECT POSITION('a' IN (SELECT name FROM p ORDER BY name\nLIMIT 1))",
+            ["POSITION('a' IN (SELECT name FROM p ORDER BY name\nLIMIT 1))"],
+            [1],
+        ];
+        yield 'a search in a list' => [
+            "SELECT GROUP_CONCAT(name ORDER BY id SEPARATOR ';') LIKE 'zoe;alv%' FROM p",
+            ["GROUP_CONCAT(name ORDER BY id SEPARATOR ';') LIKE 'zoe;alv%'"],
+            [1],
+        ];
+    }
+
+    /**
+     * A column without an alias is called like the statement says, and not like what it becomes.
+     *
+     * @param list<string> $names
+     * @param list<mixed>  $row
+     */
+    #[DataProvider('names')]
+    public function testTheNameOfAColumnIsWhatTheStatementSays(string $sql, array $names, array $row): void
+    {
+        $result = self::town()->query($sql);
+
+        self::assertSame([$names, [$row]], [$result->columns, $result->rows]);
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function rewritten(): iterable
+    {
+        yield 'a pattern in a call is folded once, and not for each row' => ["SELECT id FROM p WHERE name LIKE lower('%ÁLV%')", "SELECT id FROM p WHERE mysql_fold(name) LIKE '%alv%'"];
+        yield 'a number has no letters' => ["SELECT id FROM p WHERE id LIKE CONCAT('1', '%')", "SELECT id FROM p WHERE id LIKE mysql_fold(CONCAT('1', '%'))"];
+        yield 'a number of a table that is called like a text' => ["SELECT town.id FROM town WHERE town.id LIKE CONCAT('1', '%')", "SELECT town.id FROM town WHERE town.id LIKE mysql_fold(CONCAT('1', '%'))"];
+        // Only before PHP 8.4 a function gets a number in 32 bits, and what a function gives is a text in every PHP.
+        yield 'a text with the name of a number' => ["SELECT id FROM p WHERE note LIKE 'Á%'", 'SELECT id FROM p WHERE mysql_fold(' . (PHP_VERSION_ID < 80400 ? 'CAST(note AS CHAR)' : 'note') . ") LIKE 'a%'"];
+        yield 'a call with the name of a number' => ["SELECT id FROM p WHERE LOWER(note) LIKE 'Á%'", "SELECT id FROM p WHERE mysql_fold(LOWER(note)) LIKE 'a%'"];
+        // What is selected needs a pass of Expressions, to keep its name, and that one also gives the order a collation.
+        yield 'a search and an order that are not selected' => ["SELECT id FROM p WHERE name LIKE 'Á%' ORDER BY name", "SELECT id FROM p WHERE mysql_fold(name) LIKE 'a%' ORDER BY mysql_fold(name)"];
+        yield 'an order alone' => ['SELECT id FROM p ORDER BY name', 'SELECT id FROM p ORDER BY mysql_fold(name)'];
+        yield 'a search in another line' => ["SELECT id\nFROM p\nWHERE name LIKE 'Á%' ORDER BY name", "SELECT id\nFROM p\nWHERE mysql_fold(name) LIKE 'a%' ORDER BY mysql_fold(name)"];
+        yield 'a search after a query with a group' => ["SELECT id FROM p WHERE EXISTS (SELECT (1)) AND name LIKE 'Á%' ORDER BY name", "SELECT id FROM p WHERE EXISTS (SELECT (1)) AND mysql_fold(name) LIKE 'a%' ORDER BY mysql_fold(name)"];
+        yield 'a number of one of two tables' => ['SELECT p.n FROM p JOIN z ON p.id = z.id ORDER BY n', 'SELECT p.n FROM p JOIN z ON p.id = z.id ORDER BY n'];
+    }
+
+    /** The rows are the same either way: this is what each one costs. */
+    #[DataProvider('rewritten')]
+    public function testNothingIsDoneInVain(string $sql, string $expected): void
+    {
+        $schema = new Schema(self::town()->pdo(), static fn (string $table): array => []);
+
+        self::assertSame($expected, Rewriter::rewrite($sql, SqlScanner::scan($sql), $schema));
     }
 }
