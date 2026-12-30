@@ -237,10 +237,9 @@
   boolean mode: words of 3 to 84 letters that are not in its list of stop words, `+`, `-`, `~`, `<`, `>`,
   parentheses, `word*` and quoted phrases. A search with a mistake is error 1064, one with more than 32 groups
   is error 209, a phrase with more than 128 words of the index is error 191, columns that no `FULLTEXT` index
-  has exactly are error 1191, and words that change from row to row are error 1210, though only when two rows
-  give different ones. The rows that match are the ones that match in MySQL 8.4, and the relevance is the same
-  `DOUBLE`, digit by digit, while every row of the table is as it was inserted. Where the number is not the
-  same, or the rows are not, or their order:
+  has exactly are error 1191, and words that depend on a column are error 1210. The rows that match are the ones
+  that match in MySQL 8.4, and the relevance is the same `DOUBLE`, digit by digit, while every row of the table
+  is as it was inserted. Where the number is not the same, or the rows are not, or their order:
   - After a `DELETE` or an `UPDATE`, InnoDB goes on counting the row as it was among the rows that have a
     word, until `OPTIMIZE TABLE`, in every search but that of a single word. The engine counts the rows that
     the table has. The same rows are found, a search of one word sorts them alike, and one of several words
@@ -255,26 +254,31 @@
     index still has in memory. The engine finds them.
   - The rows that a transaction has written and not committed are searched, and InnoDB does not search them.
   - Without an `ORDER BY`, the servers give the rows best first whenever they read them from the index of the
-    search, so a `LIMIT` keeps the best ones. The engine does it for a `SELECT` of one table whose `WHERE` has
-    the search as one of the conditions that `AND` joins, alone or as `MATCH … > number` (also `>=`, and the
-    number first with `<` or `<=`); the first such search sorts. It does not where the servers also do: a
-    join that they start at the searched table, a derived table, an `IN (SELECT …)`, a part of a `UNION`
-    without parentheses, `DISTINCT`, `GROUP_CONCAT()`, a `HAVING` without groups, an index hint that leaves
-    them that index, and in MySQL a window function and the groups of a `GROUP BY`. There the rows come as
-    SQLite reads the table, and a `LIMIT` may keep others. Rows with the same relevance follow the order of
-    the table, and on the servers the order in which they were indexed.
+    search. The engine does it for a `SELECT` of one table whose `WHERE` has the search as one of the conditions
+    that `AND` joins, alone or as `MATCH … > number` (also `>=`, and the number first with `<` or `<=`); the
+    first such search sorts. It does not where the servers also do: a join that they start at the searched
+    table, a derived table, an `IN (SELECT …)`, a part of a `UNION` without parentheses, `DISTINCT`,
+    `GROUP_CONCAT()`, a `HAVING` without groups, an index hint that leaves them that index, and in MySQL a
+    window function and the groups of a `GROUP BY`. There the rows come as SQLite reads the table, and a
+    `LIMIT` may keep others. Rows with the same relevance come as SQLite reads them, which is the order of the
+    table or of another index, and on the servers in the order in which they were indexed.
+  - With a `LIMIT`, those are the best rows here and in MariaDB. MySQL 8.4 does not give them for a search in
+    boolean mode without `+`, `-` or a phrase that is the whole `WHERE` and whose relevance the statement does
+    not use anywhere else: it takes the first rows that it indexed, as many as the `LIMIT` needs, and sorts only
+    those.
   - The table of a `MATCH` is one that the `FROM` of its own query reads, also through a derived table or a
-    `WITH` name that gives the columns as they are. One that gives another expression under the name of the
-    column (`UPPER(title) AS title`) is searched as the column, where the servers give error 1210. One with
-    `UNION`, `DISTINCT`, `GROUP BY`, `HAVING` or `LIMIT` is error 1191, and 1214 in MySQL. A `MATCH` on the
-    columns of a table of an enclosing query is error 1210 as in MySQL; MariaDB answers it.
+    `WITH` name that gives its columns, by any name. A subquery with `UNION`, `EXCEPT`, `INTERSECT`, `DISTINCT`,
+    `GROUP BY`, `HAVING`, `LIMIT`, a total or a window function is error 1214, as in MySQL; MariaDB gives 1191 or
+    1214. A `MATCH` on the columns of a table of an enclosing query is error 1210 as in MySQL; MariaDB answers it.
+  - In `INSERT … VALUES … ON DUPLICATE KEY UPDATE` the relevance is the one of the row that is there; the servers
+    give -1 whatever it has. A `MATCH` in the `VALUES` themselves is error 1054, and -1 on the servers.
+  - The relevance that a scalar subquery gives, `SELECT (SELECT MATCH … FROM …)`, is written with 15 digits, and
+    with all of them on the servers.
   - A table of another engine is searched with the rules of InnoDB. MyISAM, which a temporary table needs for
     a `FULLTEXT` index in MySQL, has its own relevance, takes words from 4 letters, and in natural language
     leaves out a word that half of the rows have.
   - The same column twice in a `MATCH` is error 1191; the servers take it. A `MATCH` in `HAVING` on columns
     that the query does not select is answered; the servers give error 1054.
-  - `WITH QUERY EXPANSION`, and a distance after a phrase (`"some words" @4`), are error 1235. So is a
-    `MATCH` without the name of a table when two tables of its query have its columns in an index (the
-    servers: error 1052), and a phrase with thousands of words that the index does not have between two that
-    it has (the servers find nothing).
+  - `WITH QUERY EXPANSION`, and a distance after a phrase (`"some words" @4`), are error 1235. So is a phrase
+    with thousands of words that the index does not have between two that it has (the servers find nothing).
   - `ß` is not `ss`, nor `œ` the same as `oe`.

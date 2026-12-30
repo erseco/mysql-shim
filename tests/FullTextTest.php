@@ -1239,7 +1239,7 @@ final class FullTextTest extends TestCase
                 $engine->query('DELETE FROM gone');
             }
             self::assertSame([[2]], $engine->query('SELECT id FROM copies')->rows);
-            // The row that an INSERT finds there is the one of its own table. The servers assign -1 or 0, which is no relevance.
+            // The row that an INSERT finds there is the one of its own table. The servers assign -1, whatever it has.
             $engine->query('CREATE TABLE seen (id INT PRIMARY KEY, title VARCHAR(200), w DOUBLE, FULLTEXT KEY (title))');
             $engine->query("INSERT INTO seen VALUES (1, 'apple', 5), (2, 'pear', 5)");
             foreach ([1, 2] as $id) {

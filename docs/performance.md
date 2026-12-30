@@ -39,8 +39,9 @@ explains where results can still be buffered and what recovery tests covered.
 
 SQLite has no index for `MATCH … AGAINST` here. Each search of a statement reads the columns of the index
 from every row of the table, once, and keeps the relevance of each row until the statement ends, or until a
-cursor that reads its rows is gone. A statement that writes reads them before it changes a row. The time
-grows with the table, and so does the memory.
+cursor gives its last row, is closed or is gone. A statement that writes reads them before it changes a row.
+Words that are not a literal, such as a variable or `CONCAT()`, are asked with a `SELECT` of their own before
+that, so no statement holds the text of the table. The time grows with the table, and so does the memory.
 
 `tests/fulltext/bench.php` makes a table of documents of 66 words and times five statements on it. The numbers
 are the median of seven passes in milliseconds, five in PHP-WASM, on an Apple M4 with PHP 8.4.29 and with
@@ -62,14 +63,15 @@ one ignored the groups and had no relevance, so only the count returns the same 
 The phrase grows faster than the table: from 50,000 to 100,000 documents it went from 101 to 386 ms, and in the
 older copy from 80 to 230 ms. Why was not looked into, so take it as a ceiling for large tables.
 
-A search with a `LIMIT` and no `ORDER BY` gives the best rows, as the servers do, so it asks for the relevance
-of every row: on 100,000 short rows it took 124 ms, the same as with the `ORDER BY` written. The older copy
+A search with a `LIMIT` and no `ORDER BY` gives the best rows, as MariaDB does, and as MySQL does but for some
+searches in boolean mode (see the [known differences](known-differences.md)). So it asks for the relevance of
+every row: on 100,000 short rows it took 124 ms, the same as with the `ORDER BY` written. The older copy
 stopped at the first ten rows that had the word, in 0.3 ms, and they were not the best ones.
 
 The older copy kept nothing of a search. This one keeps 24 bytes for every row of the table while the
 statement runs, a hash of 16 bytes and the relevance, and for the rows that have a word of the search what the
 relevance of InnoDB needs: how often each word is in the row, and its rank. All of it is freed when the
-statement ends, and when a cursor is gone. At its peak a search of the five above added 0.1 to 0.2 MB of PHP
+statement ends, and with a cursor. At its peak a search of the five above added 0.1 to 0.2 MB of PHP
 memory at 1,000 documents, 0.6 to 1.5 MB at 10,000, 1.6 to 8.3 MB at 50,000 and 4.6 to 17.8 MB at 100,000.
 
 The peak depends on how many rows have the words. On a table of rows of one sentence, a `COUNT(*)` added:
