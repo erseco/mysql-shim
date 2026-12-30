@@ -28,83 +28,66 @@ final class ChangedRowsTest extends TestCase
         return new Schema(mysql_shim_test_pdo(), static fn (): array => [['n', 'int', '0', ''], ['x', $type, null, '']]);
     }
 
-    /** How the translator is asked whether a column already has a value. */
+    /** How SQLite is asked whether a column already has a value. */
     private static function same(string $column, string $value): string
     {
-        // A number or a text is never NULL, so it is asked in a shorter way.
-        if (preg_match('~^(?:-?[\d.]+|\'(?:[^\'\\\\]|\\\\.|\'\')*\')$~Ds', $value) === 1) {
-            return "`$column` IS NOT NULL AND `$column` = ($value) COLLATE `BINARY`";
-        }
-
-        return "COALESCE(`$column` = (+($value)) COLLATE `BINARY`, `$column` IS NULL AND (+($value)) COLLATE `BINARY` IS NULL)";
+        return "`$column` IS (+($value)) COLLATE `BINARY`";
     }
 
-    /** @return iterable<string, array{string, string, string}> The statement, and what SQLite and the translator get. */
+    /** @return iterable<string, array{string, string}> The statement, and what SQLite gets. */
     public static function updateProvider(): iterable
     {
         yield 'a number' => [
             "UPDATE c SET v = 1 WHERE k = 'a'",
             "UPDATE c SET v = 1 WHERE (k = 'a') AND NOT (`v` IS (+(1)) COLLATE `BINARY`)",
-            "UPDATE c SET v = 1 WHERE (k = 'a') AND NOT (" . self::same('v', '1') . ')',
         ];
         yield 'a value that starts as a number, and a number with a sign and decimals' => [
             'UPDATE c SET v = 2 * v, amount = -1.5',
             'UPDATE c SET v = 2 * v, amount = -1.5 WHERE NOT (`v` IS (+(2 * v)) COLLATE `BINARY` AND `amount` IS (+(-1.5)) COLLATE `BINARY`)',
-            'UPDATE c SET v = 2 * v, amount = -1.5 WHERE NOT (COALESCE(`v` = (+(2 * v)) COLLATE `BINARY`, `v` IS NULL AND (+(2 * v)) COLLATE `BINARY` IS NULL)'
-                . ' AND `amount` IS NOT NULL AND `amount` = (-1.5) COLLATE `BINARY`)',
         ];
         yield 'no condition, a name with its table, and what comes after the statement' => [
             "UPDATE `c` SET `c`.`v` = v + 1,\n note = NULL ;\n",
             "UPDATE `c` SET `c`.`v` = v + 1,\n note = NULL  WHERE NOT (`v` IS (+(v + 1)) COLLATE `BINARY` AND `note` IS (+(NULL)) COLLATE `BINARY`);\n",
-            "UPDATE `c` SET `c`.`v` = v + 1,\n note = NULL  WHERE NOT (" . self::same('v', 'v + 1') . ' AND ' . self::same('note', 'NULL') . ");\n",
         ];
         yield 'a text with quotes, and one in double quotes' => [
             'UPDATE c SET note = \'it\\\'s a \\\\ "x"\' WHERE k = "a" OR id = 2',
             'UPDATE c SET note = \'it\'\'s a \\ "x"\' WHERE (k = \'a\' OR id = 2) AND NOT (`note` IS (+(\'it\'\'s a \\ "x"\')) COLLATE `BINARY`)',
-            'UPDATE c SET note = \'it\'\'s a \\\\ "x"\' WHERE (k = \'a\' OR id = 2) AND NOT (' . self::same('note', '\'it\'\'s a \\\\ "x"\'') . ')',
         ];
         yield 'functions that give the same twice' => [
             "update c set note = CONCAT(UPPER(note), ' ', trim(k)), v = GREATEST(0, ABS(v) - 1), k = LOWER(COALESCE(IFNULL(NULLIF(k, ''), note), LEAST(k, note), ROUND(v, 2))) where id = 2",
             "update c set note = CONCAT(UPPER(note), ' ', trim(k)), v = GREATEST(0, ABS(v) - 1), k = LOWER(COALESCE(IFNULL(NULLIF(k, ''), note), LEAST(k, note), ROUND(v, 2))) WHERE (id = 2) AND NOT ("
                 . "`note` IS (+(CONCAT(UPPER(note), ' ', trim(k)))) COLLATE `BINARY` AND `v` IS (+(GREATEST(0, ABS(v) - 1))) COLLATE `BINARY`"
                 . " AND `k` IS (+(LOWER(COALESCE(IFNULL(NULLIF(k, ''), note), LEAST(k, note), ROUND(v, 2))))) COLLATE `BINARY`)",
-            "update c set note = CONCAT(UPPER(note), ' ', trim(k)), v = GREATEST(0, ABS(v) - 1), k = LOWER(COALESCE(IFNULL(NULLIF(k, ''), note), LEAST(k, note), ROUND(v, 2))) WHERE (id = 2) AND NOT ("
-                . self::same('note', "CONCAT(UPPER(note), ' ', trim(k))") . ' AND ' . self::same('v', 'GREATEST(0, ABS(v) - 1)')
-                . ' AND ' . self::same('k', "LOWER(COALESCE(IFNULL(NULLIF(k, ''), note), LEAST(k, note), ROUND(v, 2)))") . ')',
         ];
         yield 'numbers, signs and words that are values' => [
             'UPDATE c SET v = -V % 2 * 1e3 / .5, `año` = año + 0x1F, note = True, k = false',
             'UPDATE c SET v = -V % 2 * 1e3 / .5, `año` = año + 0x1F, note = True, k = false WHERE NOT (`v` IS (+(-V % 2 * 1e3 / .5)) COLLATE `BINARY` AND `año` IS (+(año + 0x1F)) COLLATE `BINARY`'
                 . ' AND `note` IS (+(True)) COLLATE `BINARY` AND `k` IS (+(false)) COLLATE `BINARY`)',
-            'UPDATE c SET v = -V % 2 * 1e3 / .5, `año` = año + 0x1F, note = True, k = false WHERE NOT (' . self::same('v', '-V % 2 * 1e3 / .5') . ' AND ' . self::same('año', 'año + 0x1F')
-                . ' AND ' . self::same('note', 'True') . ' AND ' . self::same('k', 'false') . ')',
         ];
         yield 'a column twice, and spaces around the values' => [
             'UPDATE c SET v =  1 , v = (2) ',
             'UPDATE c SET v =  1 , v = (2) WHERE NOT (`v` IS (+(1)) COLLATE `BINARY` AND `v` IS (+((2))) COLLATE `BINARY`) ',
-            'UPDATE c SET v =  1 , v = (2) WHERE NOT (' . self::same('v', '1') . ' AND ' . self::same('v', '(2)') . ') ',
         ];
         yield 'columns with their table as a value' => [
             'UPDATE c SET v = c.v, note = CONCAT(`c` . `k`, c.note)',
             'UPDATE c SET v = c.v, note = CONCAT(`c` . `k`, c.note) WHERE NOT (`v` IS (+(c.v)) COLLATE `BINARY` AND `note` IS (+(CONCAT(`c` . `k`, c.note))) COLLATE `BINARY`)',
-            'UPDATE c SET v = c.v, note = CONCAT(`c` . `k`, c.note) WHERE NOT (' . self::same('v', 'c.v') . ' AND ' . self::same('note', 'CONCAT(`c` . `k`, c.note)') . ')',
         ];
         yield 'a column in quotes as a value, and a comment for some versions in the condition' => [
             'UPDATE c SET v = `V` + 1 WHERE id = 1 /*!40000 OR id = 2 */',
             'UPDATE c SET v = `V` + 1 WHERE (id = 1 /*!40000 OR id = 2 */) AND NOT (`v` IS (+(`V` + 1)) COLLATE `BINARY`)',
-            'UPDATE c SET v = `V` + 1 WHERE (id = 1 /*!40000 OR id = 2 */) AND NOT (' . self::same('v', '`V` + 1') . ')',
         ];
     }
 
     #[DataProvider('updateProvider')]
-    public function testAnUpdateLeavesAloneTheRowsThatAlreadyHaveItsValues(string $sql, string $sqlite, string $mysql): void
+    public function testAnUpdateLeavesAloneTheRowsThatAlreadyHaveItsValues(string $sql, string $sqlite): void
     {
         $scan = SqlScanner::scan($sql);
 
-        self::assertSame($sqlite, ChangedRows::update($scan, self::schema(), true));
-        self::assertSame($mysql, ChangedRows::update($scan, self::schema(), false));
-        // What it gives to the translator is read as it was written.
-        self::assertSame($scan->literals, array_slice(SqlScanner::scan($mysql)->literals, 0, count($scan->literals)));
+        self::assertSame($sqlite, ChangedRows::update($scan, self::schema()));
+        // The translator asks the same, with the values that it has translated.
+        $condition = ChangedRows::condition($scan, self::schema());
+        self::assertNotNull($condition);
+        self::assertSame("NOT (`v` IS (+(`c`.`v` + 1)) COLLATE `BINARY` AND `note` IS (+('it''s')) COLLATE `BINARY`)", $condition([['v', '`c`.`v` + 1'], ['note', "'it''s'"]]));
     }
 
     /** @return iterable<string, array{string}> */
@@ -156,8 +139,8 @@ final class ChangedRowsTest extends TestCase
     {
         $scan = SqlScanner::scan($sql);
 
-        self::assertNull(ChangedRows::update($scan, self::schema(), true));
-        self::assertNull(ChangedRows::update($scan, self::schema(), false));
+        self::assertNull(ChangedRows::update($scan, self::schema()));
+        self::assertNull(ChangedRows::condition($scan, self::schema()));
     }
 
     /** @return iterable<string, array{string, string, bool}> The type of a column, a value that it is given, and whether the rows that have it are left out. */
@@ -184,9 +167,7 @@ final class ChangedRowsTest extends TestCase
     {
         // The name of a column has no case.
         $scan = SqlScanner::scan("UPDATE d SET n = 1, X = $value");
-        foreach ([true, false] as $forSqlite) {
-            self::assertSame($isCompared, ChangedRows::update($scan, self::dates($type), $forSqlite) !== null);
-        }
+        self::assertSame($isCompared, ChangedRows::condition($scan, self::dates($type)) !== null);
     }
 
     /** With the mode that takes a date of zeros, that is a form too. No other one with zeros. */
@@ -197,114 +178,60 @@ final class ChangedRowsTest extends TestCase
             ['datetime', '0000-00-00 00:00:00', true], ['timestamp', '0000-00-00 00:00:00', true], ['datetime', '0000-00-00', false],
         ] as [$type, $text, $isCompared]) {
             $schema = self::dates($type);
-            self::assertNull(ChangedRows::update(SqlScanner::scan("UPDATE d SET x = '$text'"), $schema, false));
+            self::assertNull(ChangedRows::condition(SqlScanner::scan("UPDATE d SET x = '$text'"), $schema));
             $schema->zeroInDate = true;
-            self::assertSame($isCompared, ChangedRows::update(SqlScanner::scan("UPDATE d SET x = '$text'"), $schema, false) !== null, "$type $text");
+            self::assertSame($isCompared, ChangedRows::condition(SqlScanner::scan("UPDATE d SET x = '$text'"), $schema) !== null, "$type $text");
         }
     }
 
     public function testAColumnOfATableThatIsNotKnownIsNotAValue(): void
     {
-        self::assertNull(ChangedRows::update(SqlScanner::scan('UPDATE d SET v = v + 1'), self::schema(), true));
-        self::assertSame('UPDATE d SET v = 1 WHERE NOT (`v` IS (+(1)) COLLATE `BINARY`)', ChangedRows::update(SqlScanner::scan('UPDATE d SET v = 1'), self::schema(), true));
+        self::assertNull(ChangedRows::update(SqlScanner::scan('UPDATE d SET v = v + 1'), self::schema()));
+        self::assertSame('UPDATE d SET v = 1 WHERE NOT (`v` IS (+(1)) COLLATE `BINARY`)', ChangedRows::update(SqlScanner::scan('UPDATE d SET v = 1'), self::schema()));
     }
 
-    /** @return iterable<string, array{string, string|null, string|null}> The statement, the id column, and what the translator gets. */
+    /**
+     * The list, the AUTO_INCREMENT column, the assignments as the translator gives them, and the two things that the
+     * condition tells: the id that the row is left with, and whether it stays as it was.
+     *
+     * @return iterable<string, array{string, string|null, list<array{string, string}>, string, string}>
+     */
     public static function upsertProvider(): iterable
     {
-        $insert = "INSERT INTO c (k, v) VALUES ('it''s', 1) ON DUPLICATE KEY UPDATE ";
-        yield 'the value of the row' => [
-            $insert . 'v = VALUES(v)', 'id',
-            $insert . '`v` = CASE WHEN mysql_updated_id(`id`, ' . self::same('v', 'VALUES(v)') . ') THEN VALUES(v) END',
-        ];
-        yield 'what comes after the statement, and words in lower case with comments' => [
-            "insert into c (k)\nvalues ('a') on /* a */ duplicate\nkey  update v = v + 1 ; ", 'id',
-            "insert into c (k)\nvalues ('a') on   duplicate\nkey  update `v` = CASE WHEN mysql_updated_id(`id`, " . self::same('v', 'v + 1') . ') THEN v + 1 END; ',
-        ];
-        yield 'the id is given a value' => [
-            $insert . 'id = id + 100, note = \'x\'', 'id',
-            $insert . '`id` = id + 100, `note` = CASE WHEN mysql_updated_id((id + 100), ' . self::same('id', 'id + 100') . ' AND ' . self::same('note', "'x'") . ") THEN 'x' END",
-        ];
-        yield 'the id is given a value that is not known' => [
-            $insert . 'v = 2, ID = id + RAND()', 'id',
-            $insert . '`v` = 2, `ID` = CASE WHEN mysql_updated_id(NULL, 0) THEN id + RAND() END',
-        ];
-        yield 'the id is the one that the function keeps' => [
-            $insert . 'v = 2, `id` = last_insert_id( `id` )', 'id',
-            $insert . '`v` = 2, `id` = CASE WHEN mysql_updated_id(NULL, ' . self::same('v', '2') . ') THEN last_insert_id( `id` ) END',
-        ];
-        yield 'the function keeps another value' => [
-            $insert . 'id = LAST_INSERT_ID(v)', 'id',
-            $insert . '`id` = CASE WHEN mysql_updated_id(NULL, 0) THEN LAST_INSERT_ID(v) END',
-        ];
-        yield 'the function gives the id to another column' => [
-            $insert . 'v = LAST_INSERT_ID(id)', 'id',
-            $insert . '`v` = CASE WHEN mysql_updated_id(`id`, 0) THEN LAST_INSERT_ID(id) END',
-        ];
-        yield 'the function is a part of the value' => [
-            $insert . 'id = LAST_INSERT_ID(id) + 1, v = 1', 'id',
-            $insert . '`id` = LAST_INSERT_ID(id) + 1, `v` = CASE WHEN mysql_updated_id(NULL, 0) THEN 1 END',
-        ];
-        yield 'the function is the end of the value' => [
-            $insert . 'id = 1 + LAST_INSERT_ID(id), v = 1', 'id',
-            $insert . '`id` = 1 + LAST_INSERT_ID(id), `v` = CASE WHEN mysql_updated_id(NULL, 0) THEN 1 END',
-        ];
-        yield 'only the id that the function keeps' => [
-            $insert . 'id = LAST_INSERT_ID(id)', 'id',
-            $insert . '`id` = CASE WHEN mysql_updated_id(NULL, 1) THEN LAST_INSERT_ID(id) END',
-        ];
-        yield 'a column with its table as a value' => [
-            $insert . 'v = c.v', 'id',
-            $insert . '`v` = CASE WHEN mysql_updated_id(`id`, ' . self::same('v', 'c.v') . ') THEN c.v END',
-        ];
-        yield 'a value that may not be the same twice' => [
-            $insert . 'v = (SELECT MAX(v) FROM c), note = note', 'id',
-            $insert . '`v` = (SELECT MAX(v) FROM c), `note` = CASE WHEN mysql_updated_id(`id`, 0) THEN note END',
-        ];
-        yield 'a table without an id' => [
-            $insert . 'v = 1', null,
-            $insert . '`v` = CASE WHEN mysql_updated_id(NULL, ' . self::same('v', '1') . ') THEN 1 END',
-        ];
-        yield 'a date goes without the call, which the last of the other values has' => [
-            $insert . "v = 1, note = 'n', MADE = '2024-01-05 10:00:00', day = '2024-01-05'", 'id',
-            $insert . '`v` = 1, `note` = CASE WHEN mysql_updated_id(`id`, ' . self::same('v', '1') . ' AND ' . self::same('note', "'n'") . ' AND ' . self::same('MADE', "'2024-01-05 10:00:00'")
-                . ' AND ' . self::same('day', "'2024-01-05'") . ") THEN 'n' END, `MADE` = '2024-01-05 10:00:00', `day` = '2024-01-05'",
-        ];
-        yield 'only dates: a column that is not one carries the call' => [
-            $insert . 'made = NOW()', 'id',
-            $insert . '`id` = CASE WHEN mysql_updated_id(`id`, 0) THEN `id` END, `made` = NOW()',
-        ];
-        yield 'a comment for some versions' => [$insert . 'v = 1 /*!40000 + 1 */', 'id', null];
-        yield 'a list that cannot be read' => [$insert . 'v = (1', 'id', null];
-        yield 'two statements' => [$insert . 'v = 1; DELETE FROM c', 'id', null];
-        yield 'no upsert' => ["INSERT INTO c (k) VALUES ('ON DUPLICATE KEY UPDATE v = 1')", 'id', null];
-        yield 'a question mark that is not a literal' => [$insert . '`what?` = 1', 'id', null];
+        yield 'the value of the row' => ['v = VALUES(v)', 'id', [['v', '`excluded`.`v`']], '`id`', self::same('v', '`excluded`.`v`')];
+        yield 'what comes after the statement' => ['v = v + 1 ; ', 'id', [['v', '`v` + 1']], '`id`', self::same('v', '`v` + 1')];
+        yield 'the id is given a value' => ["id = id + 100, note = 'x'", 'id', [['id', '`id` + 100'], ['note', "'x'"]], '(`id` + 100)', self::same('id', '`id` + 100') . ' AND ' . self::same('note', "'x'")];
+        yield 'the id is given a value that is not known' => ['v = 2, ID = id + RAND()', 'id', [['v', '2'], ['ID', '`id` + RAND()']], 'NULL', '0'];
+        yield 'the id is the one that the function keeps' => ['v = 2, `id` = last_insert_id( `id` )', 'id', [['v', '2'], ['id', 'mysql_give_insert_id(`id`)']], 'NULL', self::same('v', '2')];
+        yield 'the id is kept before another value' => ['ID = LAST_INSERT_ID(ID), v = 2', 'id', [['ID', 'mysql_give_insert_id(`ID`)'], ['v', '2']], 'NULL', self::same('v', '2')];
+        yield 'only the id that the function keeps' => ['id = LAST_INSERT_ID(id)', 'id', [['id', 'mysql_give_insert_id(`id`)']], 'NULL', '1'];
+        yield 'the function keeps another value' => ['id = LAST_INSERT_ID(v)', 'id', [['id', 'mysql_give_insert_id(`v`)']], 'NULL', '0'];
+        yield 'the function gives the id to another column' => ['v = LAST_INSERT_ID(id)', 'id', [['v', 'mysql_give_insert_id(`id`)']], '`id`', '0'];
+        yield 'the function keeps a column that is not the id' => ['v = LAST_INSERT_ID(v)', 'id', [['v', 'mysql_give_insert_id(`v`)']], '`id`', '0'];
+        yield 'the function is a part of the value' => ['id = LAST_INSERT_ID(id) + 1, v = 1', 'id', [['id', 'mysql_give_insert_id(`id`) + 1'], ['v', '1']], 'NULL', '0'];
+        yield 'the function is the end of the value' => ['id = 1 + LAST_INSERT_ID(id), v = 1', 'id', [['id', '1 + mysql_give_insert_id(`id`)'], ['v', '1']], 'NULL', '0'];
+        yield 'a column with its table as a value' => ['v = c.v', 'id', [['v', '`c`.`v`']], '`id`', self::same('v', '`c`.`v`')];
+        yield 'a value that may not be the same twice, and one that is' => ['v = (SELECT MAX(v) FROM c), note = note', 'id', [['v', '(SELECT MAX(`v`) FROM `c`)'], ['note', '`note`']], '`id`', '0'];
+        yield 'a table without an id' => ['v = 1', null, [['v', '1']], 'NULL', self::same('v', '1')];
+        yield 'a date, which an upsert always writes' => ["made = made, day = '2024-1-5'", 'id', [['made', '`made`'], ['day', "'2024-01-05'"]], '`id`', self::same('made', '`made`') . ' AND ' . self::same('day', "'2024-01-05'")];
+        // What cannot be read is not known.
+        yield 'a comment for some versions' => ['v = 1 /*!40000 + 1 */', 'id', [['v', '1 + 1']], '`id`', '0'];
+        yield 'a comment that has another assignment' => ['v = 1 /*!40000 , id = 5 */', 'id', [['v', '1'], ['id', '5']], '(5)', '0'];
+        yield 'a comment that is for another version' => ['v = 1 /*!99999 , id = 5 */', 'id', [['v', '1']], '`id`', '0'];
+        yield 'a list that cannot be read' => ['v = (1', 'id', [['v', '1']], '`id`', '0'];
+        yield 'two statements' => ['v = 1; DELETE FROM c', 'id', [['v', '1']], '`id`', '0'];
+        yield 'a question mark that is not a literal' => ['`what?` = 1', 'id', [['what?', '1']], '`id`', '0'];
+        yield 'the id in a list that cannot be read' => ['id = id /*!40000 + 1 */', 'id', [['id', '`id` + 1']], 'NULL', '0'];
     }
 
+    /** @param list<array{string, string}> $assigned */
     #[DataProvider('upsertProvider')]
-    public function testAnUpsertTellsWhichRowsItUpdatesAndWhetherTheyChange(string $sql, ?string $generated, ?string $expected): void
+    public function testAnUpsertTellsWhichRowsItUpdatesAndWhetherTheyChange(string $list, ?string $generated, array $assigned, string $id, string $same): void
     {
         $columns = self::schema()->columns('c');
-        if ($generated === null) {
-            unset($columns['id']);
+        // Words in lower case, with comments between them, and a literal that looks like them.
+        foreach (["INSERT INTO c (k, v) VALUES ('it''s', 1) ON DUPLICATE KEY UPDATE ", "insert into c (k)\nvalues ('ON DUPLICATE KEY UPDATE v = 1') on /* a */ duplicate\nkey  update "] as $insert) {
+            self::assertSame("mysql_updated_id($id, $same)", ChangedRows::upsert(SqlScanner::scan($insert . $list), $columns, $generated)($assigned));
         }
-
-        self::assertSame($expected, ChangedRows::upsert(SqlScanner::scan($sql), $columns, $generated));
-    }
-
-    public function testAnUpsertOfATableThatOnlyHasDatesHasNoPlaceForTheCall(): void
-    {
-        $dates = ['day' => ['type' => 'date'], 'made' => ['type' => 'timestamp'], 'hour' => ['type' => 'time'], 'year' => ['type' => 'year'], 'at' => ['type' => 'datetime']];
-        $scan = SqlScanner::scan("INSERT INTO d (day) VALUES ('2024-01-05') ON DUPLICATE KEY UPDATE made = '2024-01-05 10:00:00', hour = '10:00:00', year = 2024, at = made, day = day");
-
-        self::assertNull(ChangedRows::upsert($scan, $dates, null));
-        // With one more column that is not a date, that one carries it.
-        self::assertStringContainsString(
-            'UPDATE `n` = CASE WHEN mysql_updated_id(NULL, ' . self::same('made', "'2024-01-05 10:00:00'") . ' AND ' . self::same('hour', "'10:00:00'") . ' AND ' . self::same('year', '2024')
-                . ' AND ' . self::same('at', 'made') . ' AND ' . self::same('day', 'day') . ') THEN `n` END, `made` = ',
-            (string) ChangedRows::upsert($scan, $dates + ['n' => ['type' => 'int']], null),
-        );
-        // A table that is not known: the first value is not known to be a date.
-        self::assertStringContainsString('`day` = CASE WHEN mysql_updated_id(NULL, 0) THEN day END', (string) ChangedRows::upsert($scan, [], null));
     }
 }

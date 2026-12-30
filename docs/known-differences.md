@@ -193,30 +193,28 @@
   one with a subquery, a variable, `CASE`, an operator other than `+`, `-`, `*`, `/` and `%` or a function
   other than `ABS()`, `COALESCE()`, `CONCAT()`, `GREATEST()`, `IFNULL()`, `LEAST()`, `LOWER()`, `NULLIF()`,
   `ROUND()`, `TRIM()`, `UPPER()` and `VALUES()`, or one that reads a column that the same statement assigns
-  before. `UPPER()` and `LOWER()` of a number, and `ROUND()` of a `DOUBLE`, are not known either. So does an
-  `UPDATE` with `ORDER BY`, `LIMIT`, `IGNORE`, `LOW_PRIORITY`, an alias, a table with its database or several
-  tables, or with a `"` in the `ANSI_QUOTES` mode, and one that gives a `BLOB` the bytes that it has, a `CHAR`
-  its text with spaces at the end, or a value to the same column twice. And so does one that gives a `DATE`, a
-  `DATETIME`, a `TIMESTAMP`, a `TIME` or a `YEAR` anything but `NULL` or a literal, as in `day = day`:
-  `ALTER TABLE` leaves the text of such a column as it was, and the `UPDATE` puts it in the form of its type,
-  where MySQL has converted it before. A row also counts as changed when it is given the value that it has,
-  written in another way than it is kept: the bytes of a `BINARY`, a `VARBINARY` or a `BIT`, a `YEAR` as `24`,
-  a `TIME` as `'10:00'`, an `ENUM` or a `SET` in other letters or in another order, a `JSON` with other spaces
-  (which MariaDB counts too), or 0.3 to a `DOUBLE` that holds `0.1 + 0.2`. An `ENUM` or a `SET` that is given
-  a number, and a `TIME` that is given `100000`, do change: they keep the text `'2'`, and `12:00:00` for
-  `10:00:00`. The other way round, a `DOUBLE` that holds `-0.0` and is given 0 stays as it is and does not
-  count, as in MariaDB; MySQL writes the 0. A row that an `UPDATE` leaves as it was is not written, so a
-  trigger that was made in SQLite through `pdo()` does not run for it, and in MySQL a trigger runs for every
-  row that matches; with `found_rows` every row is written. `REPLACE` counts 1 for each row that it writes,
-  and not the rows that it deletes too. `ROW_COUNT()` gives what the last statement counted.
+  before. `UPPER()` and `LOWER()` of a number, and `ROUND()` of a `DOUBLE`, are not known either, and neither
+  is what is given to a column whose name is in `"`, in the `ANSI_QUOTES` mode. So does an `UPDATE` with
+  `ORDER BY`, `LIMIT`, `IGNORE`, `LOW_PRIORITY`, an alias, a table with its database or in `"`, or several
+  tables, and one that gives a `BLOB` the bytes that it has, a `CHAR` its text with spaces at the end, or a
+  value to the same column twice. And so does one that gives a `DATE`, a `DATETIME`, a `TIMESTAMP`, a `TIME`
+  or a `YEAR` anything but `NULL` or a literal, as in `day = day`: `ALTER TABLE` leaves the text of such a
+  column as it was, and the `UPDATE` puts it in the form of its type, where MySQL has converted it before. A
+  row also counts as changed when it is given the value that it has, written in another way than it is kept:
+  the bytes of a `BINARY`, a `VARBINARY` or a `BIT`, a `YEAR` as `24`, a `TIME` as `'10:00'`, an `ENUM` or a
+  `SET` in other letters or in another order, a `JSON` with other spaces (which MariaDB counts too), or 0.3 to
+  a `DOUBLE` that holds `0.1 + 0.2`. An `ENUM` or a `SET` that is given a number, and a `TIME` that is given
+  `100000`, do change: they keep the text `'2'`, and `12:00:00` for `10:00:00`. The other way round, a
+  `DOUBLE` that holds `-0.0` and is given 0 stays as it is and does not count, as in MariaDB; MySQL writes the
+  0. A row that an `UPDATE` leaves as it was is not written, so a trigger that was made in SQLite through
+  `pdo()` does not run for it, and in MySQL a trigger runs for every row that matches; with `found_rows` every
+  row is written. `REPLACE` counts 1 for each row that it writes, and not the rows that it deletes too.
+  `ROW_COUNT()` gives what the last statement counted.
 - `ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0 when it gives the `AUTO_INCREMENT`
   column a value that reads a column that the same statement assigns before, as in `n = n + 1, id = id + n`, or
   that has a function other than the ones above. MySQL gives the id that the row is left with, as is done here
-  for `id = id`, `id = id + 100` and `id = LAST_INSERT_ID(id)`, and in a temporary table. An upsert of a table
-  that only has date and time columns, or with a `"` in the `ANSI_QUOTES` mode, counts 1 for each row and leaves
-  an `insert_id` of 0 when it adds no row.
-  Then `lastInsertId()` of the `PDO` object itself gives -1.
-  `VALUES (…) AS new` is an error.
+  for `id = id`, `id = id + 100` and `id = LAST_INSERT_ID(id)`, and in a temporary table. `VALUES (…) AS new` is
+  an error.
 - An `ENUM` or a `SET` is its position when it is compared with a number, in a calculation and in
   `CAST(kind AS UNSIGNED)`. Not when a value of the list may be the position of another one, as in
   `ENUM('0','1')`: `flag = 1` finds the `'1'` there, and MySQL the first value. A number that is written is

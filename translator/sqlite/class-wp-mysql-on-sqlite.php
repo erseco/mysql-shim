@@ -1,5 +1,5 @@
 <?php
-// Changed by the authors of MySQL SQLite Bridge on 2026-12-29. See README.txt.
+// Changed by the authors of MySQL SQLite Bridge on 2026-12-30. See README.txt.
 
 /*
  * The SQLite driver uses PDO. Enable PDO function calls:
@@ -638,6 +638,13 @@ class WP_MySQL_On_SQLite extends PDO {
 	 * @var string
 	 */
 	private $last_insert_id = '0';
+
+	/**
+	 * mysql-sqlite-bridge: changed-rows. A condition for each row of the next UPDATE or upsert.
+	 *
+	 * @var (Closure(list<array{string, string}>): string)|null It gets each column that is assigned and its value for SQLite.
+	 */
+	public $shim_condition = null;
 
 	/**
 	 * User-defined functions registered on the SQLite connection.
@@ -2593,11 +2600,16 @@ class WP_MySQL_On_SQLite extends PDO {
 				 * See below at "Handle ON CONFLICT clause for SQLite < 3.35.0".
 				 */
 				$sqlite_version = $this->get_sqlite_version();
+				// mysql-sqlite-bridge: upsert-changed-rows.
+				$shim_list = $this->translate_update_list( $table_name, $child, null, null, $shim_values );
+				if ( null !== $this->shim_condition ) {
+					$shim_list .= ' WHERE ' . ( $this->shim_condition )( $shim_values );
+				}
 				if ( version_compare( $sqlite_version, '3.35.0', '<' ) ) {
-					$on_conflict_update_list = $this->translate_update_list( $table_name, $child );
+					$on_conflict_update_list = $shim_list;
 				} else {
 					$parts[] = 'ON CONFLICT DO UPDATE SET ';
-					$parts[] = $this->translate_update_list( $table_name, $child );
+					$parts[] = $shim_list;
 				}
 			} else {
 				$parts[] = $this->translate( $child );
@@ -2906,7 +2918,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		}
 
 		// Translate UPDATE list, applying relevant type casting and IMPLICIT DEFAULT values.
-		$update_list = $this->translate_update_list( $update_target_table, $node, $update_target );
+		$update_list = $this->translate_update_list( $update_target_table, $node, $update_target, null, $shim_values );
 
 		// Translate WHERE, ORDER BY, and LIMIT clauses.
 		if ( $where_subquery ) {
@@ -2926,6 +2938,12 @@ class WP_MySQL_On_SQLite extends PDO {
 			// mysql-sqlite-bridge: update-join-condition.
 			$shim_where   = $where_clause ? array( substr( ltrim( $where_clause ), strlen( 'WHERE ' ) ) ) : array();
 			$where_clause = ' WHERE (' . implode( ') AND (', array_merge( $shim_where, array_values( $join_exprs ) ) ) . ')';
+		}
+
+		// mysql-sqlite-bridge: update-changed-rows-condition.
+		if ( null !== $this->shim_condition ) {
+			$shim_where   = $where_clause ? '(' . substr( ltrim( $where_clause ), strlen( 'WHERE ' ) ) . ') AND ' : '';
+			$where_clause = 'WHERE ' . $shim_where . ( $this->shim_condition )( $shim_values );
 		}
 
 		// Compose the UPDATE query.
@@ -6756,7 +6774,7 @@ class WP_MySQL_On_SQLite extends PDO {
 	 * @param  string|null    $table_alias Optional. The target table alias. Defaults to the table name.
 	 * @return string                      The translated UPDATE list.
 	 */
-	private function translate_update_list( string $table_name, WP_Parser_Node $parent_node, ?string $table_alias = null, ?string $shim_source = null ): string {
+	private function translate_update_list( string $table_name, WP_Parser_Node $parent_node, ?string $table_alias = null, ?string $shim_source = null, ?array &$shim_values = null ): string {
 		$node = $parent_node->get_first_child_node( 'updateList' );
 
 		// This method is always used with the main database.
@@ -6820,6 +6838,8 @@ class WP_MySQL_On_SQLite extends PDO {
 			} else {
 				$value = $this->translate( $expr );
 			}
+			// mysql-sqlite-bridge: update-list-values.
+			$shim_values[] = array( $column_name, $value );
 
 			// Apply type casting.
 			$target_column = $this->quote_sqlite_identifier( $table_alias ?? $table_name ) . '.' . $this->translate( end( $column_ref_parts ) );

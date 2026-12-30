@@ -42,7 +42,9 @@ The mysqli adapter records errors on the connection and returns `false`.
    `InsertIds` tracks the session's `LAST_INSERT_ID()` separately from the
    adapter's statement insert ID. `ChangedRows` gives an `UPDATE` a condition that
    skips the rows that already hold its values, so that the affected rows are the
-   rows that changed, in the same single statement.
+   rows that changed, in the same single statement. When the
+   translator writes the statement, it asks for that condition with the values that
+   it has already translated, and an upsert reports its rows in the same way.
 5. The ordinary result holds column metadata and buffered rows. For an eligible
    read, `cursor()` keeps the original statement open and fetches one row at a time.
    An error after execution starts must propagate without replaying the cursor.

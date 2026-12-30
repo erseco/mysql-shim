@@ -16,9 +16,6 @@ final class InsertIds
     /** A statement that may not add all its rows. */
     private const LEAVES_GAPS = '~\b(?:DUPLICATE|IGNORE)\b~i';
 
-    /** The last id of the connection when no row was added since mark(). MySQL has no negative ids of its own. */
-    private const MARK = -1;
-
     /** The state before a statement. */
     private const NOTHING = ['given' => null, 'updated' => 0, 'same' => 0, 'row' => 0];
 
@@ -41,7 +38,7 @@ final class InsertIds
 
             return $id;
         }, 1, false);
-        // True, so that the statement can ask for it before the value that it writes: see ChangedRows::upsert().
+        // True, so that it can be the condition to update a row: see ChangedRows::upsert().
         Functions::define($pdo, 'mysql_updated_id', static function (mixed $id, mixed $isSame) use ($current): int {
             ++$current['updated'];
             $current['same'] += (int) (bool) $isSame;
@@ -60,16 +57,16 @@ final class InsertIds
     /**
      * SQLite does not tell which rows an upsert updated, so have the statement report them.
      *
-     * @param bool $isRead Whether the scanner read the statement as MySQL does: see Engine::isRead().
+     * @return (\Closure(list<array{string, string}>): string)|null For the translator: see ChangedRows::upsert().
      */
-    public function track(string $sql, ScannedSql $scan, bool $isRead): string
+    public function track(ScannedSql $scan): ?\Closure
     {
-        if (stripos($scan->skeleton, 'DUPLICATE') === false || preg_match(self::TARGET, $scan->skeleton, $match) !== 1) {
-            return $sql;
+        if (stripos($scan->skeleton, 'DUPLICATE') === false) {
+            return null;
         }
-        $columns = $this->schema->columns($match[1]);
+        $columns = preg_match(self::TARGET, $scan->skeleton, $match) === 1 ? $this->schema->columns($match[1]) : [];
 
-        return ($isRead ? ChangedRows::upsert($scan, $columns, self::generated($columns)) : null) ?? $this->mark($sql);
+        return ChangedRows::upsert($scan, $columns, self::generated($columns));
     }
 
     /**
@@ -81,15 +78,6 @@ final class InsertIds
     public function counted(int $rows, bool $foundRows): int
     {
         return $rows + $this->current['updated'] - ($foundRows ? 1 : 2) * $this->current['same'];
-    }
-
-    /** Give the connection a last id that no insert gives, to know afterwards whether the statement added a row. */
-    private function mark(string $sql): string
-    {
-        $this->pdo->exec('CREATE TEMPORARY TABLE IF NOT EXISTS _mysql_shim_mark (id INTEGER PRIMARY KEY)');
-        $this->pdo->exec('REPLACE INTO temp._mysql_shim_mark VALUES (' . self::MARK . ')');
-
-        return $sql;
     }
 
     /** @param array<string, array{extra: string}> $columns */
@@ -135,10 +123,6 @@ final class InsertIds
             $isReported = $this->current['same'] < $this->current['updated'] && preg_match('~^\s*\(?\s*SELECT\b~i', $rest) !== 1;
 
             return $this->current['given'] ?? ($isReported ? $this->current['row'] : 0);
-        }
-        if ($id === self::MARK) {
-            // The upsert added no row, and which one it updated is not known.
-            return $this->given();
         }
         // One row has nothing to tell apart, and with rows that were not added it is not known which ones were.
         $own = $generated === null || $rows < 2 || preg_match(self::LEAVES_GAPS, $skeleton) === 1 ? [] : self::own($generated, array_keys($columns), $match[2] ?? '', $rest);

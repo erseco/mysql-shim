@@ -20,8 +20,8 @@ final class ChangedRows
         'LOWER' => true, 'NULLIF' => true, 'ROUND' => true, 'TRIM' => true, 'UPPER' => true, 'VALUES' => true,
     ];
 
-    /** The types whose value the translator writes more than once in the statement for SQLite: see cast_value_for_saving(). */
-    private const WRITTEN_TWICE = ['date' => true, 'time' => true, 'datetime' => true, 'timestamp' => true, 'year' => true];
+    /** The types whose value the translator converts to store it: see cast_value_for_saving(). */
+    private const CONVERTED = ['date' => true, 'time' => true, 'datetime' => true, 'timestamp' => true, 'year' => true];
 
     /** Words that are a value. */
     private const CONSTANTS = ['NULL' => true, 'TRUE' => true, 'FALSE' => true];
@@ -44,14 +44,81 @@ final class ChangedRows
      */
     private const WORDS = '~(?:\x00\d+\x00|\d[\w$.]*|(?:`[^`]+`|[A-Za-z_$\x80-\xff][\w$\x80-\xff]*)\s*\.)(*SKIP)(*FAIL)|`([^`]+)`|([A-Za-z_$\x80-\xff][\w$\x80-\xff]*)(\s*\()?~';
 
+    /** An UPDATE for SQLite that skips the rows that it would leave as they are. Null when condition() is. */
+    public static function update(ScannedSql $scan, Schema $schema): ?string
+    {
+        $read = self::read($scan, $schema);
+        if ($read === null) {
+            return null;
+        }
+        [$match, $assignments] = $read;
+        $where = ($match[4] ?? '') === '' ? '' : '(' . $match[4] . ') AND ';
+
+        return (string) preg_replace_callback(
+            '~\x00(\d+)\x00~',
+            static fn (array $m): string => "'" . str_replace("'", "''", $scan->literals[(int) $m[1]]) . "'",
+            $match[1] . $match[3] . ' WHERE ' . $where . 'NOT (' . self::same($assignments) . ')' . $match[5],
+        );
+    }
+
     /**
-     * An UPDATE that skips the rows that it would leave as they are.
+     * What the translator adds to the WHERE of an UPDATE, to do the same. It has the values in SQLite's words.
      *
-     * @param bool $forSqlite Whether SQLite runs it as it is. The translator reads MySQL.
-     *
-     * @return string|null Null when it is not known that the new values can be worked out twice.
+     * @return (\Closure(list<array{string, string}>): string)|null Null when it is not known that the new values can be worked out twice.
      */
-    public static function update(ScannedSql $scan, Schema $schema, bool $forSqlite): ?string
+    public static function condition(ScannedSql $scan, Schema $schema): ?\Closure
+    {
+        return self::read($scan, $schema) === null ? null : static fn (array $assigned): string => 'NOT (' . self::same($assigned) . ')';
+    }
+
+    /**
+     * What the translator puts in the WHERE of the DO UPDATE of an upsert: it is always true, and tells InsertIds, for each
+     * row that is updated, the id that the row is left with and whether it stays as it was.
+     *
+     * @param array<string, array{type: string}> $columns   The ones of the table, by name in lower case.
+     * @param string|null                        $generated The AUTO_INCREMENT column.
+     *
+     * @return \Closure(list<array{string, string}>): string
+     */
+    public static function upsert(ScannedSql $scan, array $columns, ?string $generated): \Closure
+    {
+        $isList = preg_match('~\bON\s+DUPLICATE\s+KEY\s+UPDATE\s([^;]+?);?\s*$~iD', (string) self::numbered($scan), $match) === 1;
+        $isPure = [];
+        $kept = null;
+        foreach (($isList ? self::assignments($match[1]) : null) ?? [] as $i => [$column, $value]) {
+            $isPure[$i] = self::isPure($value, $columns);
+            if (strcasecmp($column, (string) $generated) === 0 && preg_match('~^LAST_INSERT_ID\s*\(\s*`?' . preg_quote($column, '~') . '`?\s*\)$~Di', $value) === 1) {
+                $kept = $i;
+            }
+        }
+
+        return static function (array $assigned) use ($generated, $isPure, $kept): string {
+            $id = $generated === null ? 'NULL' : '`' . $generated . '`';
+            $isKnown = true;
+            foreach ($assigned as $i => [$column, $value]) {
+                $isPureValue = $isPure[$i] ?? false;
+                if (strcasecmp($column, (string) $generated) === 0) {
+                    // The id that the statement gives to the row, when it is known.
+                    $id = $isPureValue ? '(' . $value . ')' : 'NULL';
+                }
+                if ($i === $kept) {
+                    // The row keeps its id.
+                    unset($assigned[$i]);
+                } elseif (!$isPureValue) {
+                    $isKnown = false;
+                }
+            }
+
+            return 'mysql_updated_id(' . $id . ', ' . ($isKnown ? self::same($assigned) : '0') . ')';
+        };
+    }
+
+    /**
+     * The pieces of an UPDATE and its assignments, with numbered literals: see numbered().
+     *
+     * @return array{array<int, string>, non-empty-list<array{string, string}>}|null Null when it is not known that the new values can be worked out twice.
+     */
+    private static function read(ScannedSql $scan, Schema $schema): ?array
     {
         $numbered = self::numbered($scan);
         // "a--1" is a comment for SQLite.
@@ -62,103 +129,26 @@ final class ChangedRows
         $columns = $schema->columns($match[2]);
         foreach ($assignments ?? [] as [$column, $value]) {
             $type = $columns[strtolower($column)]['type'] ?? '';
-            if (isset(self::WRITTEN_TWICE[$type]) && !self::isKept($type, $value, $scan->literals, $schema->zeroInDate)) {
+            if (!self::isPure($value, $columns) || (isset(self::CONVERTED[$type]) && !self::isKept($type, $value, $scan->literals, $schema->zeroInDate))) {
                 return null;
             }
         }
-        $same = $assignments === null ? null : self::same($assignments, $columns, $forSqlite);
-        if ($same === null) {
-            return null;
-        }
-        $where = ($match[4] ?? '') === '' ? '' : '(' . $match[4] . ') AND ';
 
-        return self::written($match[1] . $match[3] . ' WHERE ' . $where . 'NOT (' . $same . ')' . $match[5], $scan->literals, $forSqlite);
+        return $assignments === null ? null : [$match, $assignments];
     }
 
     /**
-     * An upsert that tells InsertIds, for each row that it updates, the id that the row is left with and whether it
-     * stays as it was. The call goes before a value, which does not go through PHP: that would not give back every number.
+     * The condition that a row already has what it is given.
      *
-     * @param array<string, array{type: string}> $columns   The ones of the table, by name in lower case.
-     * @param string|null                        $generated The AUTO_INCREMENT column.
+     * Byte by byte: a text that only changes its case is another one. The sign makes it a value and not a column, so SQLite
+     * compares it as the type of the column that it is written to, which is how it would be stored: next to a column of
+     * numbers it would read the text '05' as 5. And with it TRUE is 1, and not the test of what is true.
      *
-     * @return string|null Null when the list of assignments cannot be read, or has no place for the call.
+     * @param array<array{string, string}> $assigned Each column and its value.
      */
-    public static function upsert(ScannedSql $scan, array $columns, ?string $generated): ?string
+    private static function same(array $assigned): string
     {
-        $numbered = self::numbered($scan);
-        // What a comment for some versions holds may be a part of the list.
-        if ($numbered === null || str_contains($numbered, '/*') || preg_match('~(.*\bON\s+DUPLICATE\s+KEY\s+UPDATE\s)([^;]+?)(;?\s*)$~isD', $numbered, $match) !== 1) {
-            return null;
-        }
-        $assignments = self::assignments($match[2]);
-        if ($assignments === null) {
-            return null;
-        }
-        $id = $generated === null ? 'NULL' : '`' . $generated . '`';
-        // The translator writes the value of a date several times, so the call cannot go with it. The last value that a
-        // column is given is the one that SQLite works out.
-        $carrier = null;
-        foreach ($assignments as $i => [$column, $value]) {
-            if ($generated !== null && strcasecmp($column, $generated) === 0) {
-                // The id that the statement gives to the row, when it is known.
-                $id = self::isPure($value, $columns) ? '(' . $value . ')' : 'NULL';
-            }
-            if (!isset(self::WRITTEN_TWICE[$columns[strtolower($column)]['type'] ?? ''])) {
-                $carrier = $i;
-            }
-        }
-        $call = 'CASE WHEN mysql_updated_id(' . $id . ', ' . (self::same($assignments, $columns, false, $generated) ?? '0') . ') THEN ';
-        if ($carrier !== null) {
-            $assignments[$carrier][1] = $call . $assignments[$carrier][1] . ' END';
-        } else {
-            // Only dates are assigned: a column that is not one keeps its value.
-            $free = array_key_first(array_filter($columns, static fn (array $column): bool => !isset(self::WRITTEN_TWICE[$column['type']])));
-            if ($free === null) {
-                return null;
-            }
-            array_unshift($assignments, [(string) $free, $call . '`' . $free . '` END']);
-        }
-        $list = implode(', ', array_map(static fn (array $assignment): string => '`' . $assignment[0] . '` = ' . $assignment[1], $assignments));
-
-        return self::written($match[1] . $list . $match[3], $scan->literals, false);
-    }
-
-    /**
-     * The condition that a row already has what a list of assignments gives it.
-     *
-     * @param list<array{string, string}> $assignments See assignments().
-     * @param array<string, mixed>        $columns     The ones of the table, by name in lower case.
-     * @param string|null                 $identity    A column that stays as it is when it is given LAST_INSERT_ID() of itself.
-     *
-     * @return string|null Null when a value may not be the same if it is worked out twice.
-     */
-    private static function same(array $assignments, array $columns, bool $forSqlite, ?string $identity = null): ?string
-    {
-        $same = [];
-        foreach ($assignments as [$column, $value]) {
-            if ($identity !== null && strcasecmp($column, $identity) === 0 && preg_match('~^LAST_INSERT_ID\s*\(\s*`?' . preg_quote($identity, '~') . '`?\s*\)$~Di', $value) === 1) {
-                // The row keeps its id.
-                continue;
-            }
-            if (!self::isPure($value, $columns)) {
-                return null;
-            }
-            // Byte by byte: a text that only changes its case is another one. And never NULL, which the translator has no
-            // operator for. The sign makes it a value and not a column, so SQLite compares it as the type of the column
-            // that it is written to, which is how it would be stored: next to a column of numbers it would read the
-            // text '05' as 5. And with it TRUE is 1, and not the test of what is true.
-            if (!$forSqlite && preg_match('~^(?:-?[\d.]+|\x00\d+\x00)$~D', $value) === 1) {
-                // A number or a text is never NULL, and it is not a column. The translator takes long to read what
-                // is not needed, and a call most of all: twice as long for the statement.
-                $same[] = '`' . $column . '` IS NOT NULL AND `' . $column . '` = (' . $value . ') COLLATE `BINARY`';
-                continue;
-            }
-            $value = '(+(' . $value . ')) COLLATE `BINARY`';
-            $same[] = $forSqlite ? '`' . $column . '` IS ' . $value : 'COALESCE(`' . $column . '` = ' . $value . ', `' . $column . '` IS NULL AND ' . $value . ' IS NULL)';
-        }
-
-        return $same === [] ? '1' : implode(' AND ', $same);
+        return implode(' AND ', array_map(static fn (array $one): string => '`' . $one[0] . '` IS (+(' . $one[1] . ')) COLLATE `BINARY`', $assigned)) ?: '1';
     }
 
     /**
@@ -233,15 +223,5 @@ final class ChangedRows
         }
 
         return $numbered;
-    }
-
-    /** @param list<string> $literals */
-    private static function written(string $numbered, array $literals, bool $forSqlite): string
-    {
-        return (string) preg_replace_callback(
-            '~\x00(\d+)\x00~',
-            static fn (array $m): string => $forSqlite ? "'" . str_replace("'", "''", $literals[(int) $m[1]]) . "'" : SqlScanner::quote($literals[(int) $m[1]]),
-            $numbered,
-        );
     }
 }

@@ -631,7 +631,9 @@ final class Engine
             return null;
         }
         $names = [];
-        $sqlite = PassthroughPolicy::concatenated($this->changing($kind, (string) $scan->sqlite, $scan, true), $names);
+        // MySQL does not count the rows that an UPDATE leaves as they were: see ChangedRows.
+        $changing = $kind === PassthroughPolicy::UPDATE && !$this->foundRows ? ChangedRows::update($scan, $this->schema) : null;
+        $sqlite = PassthroughPolicy::concatenated($changing ?? (string) $scan->sqlite, $names);
         if ($sqlite === null) {
             return null;
         }
@@ -748,10 +750,17 @@ final class Engine
             if (self::changesTransaction($translator, $skeleton)) {
                 return Result::done();
             }
-            $statement = $translator->query($verb === 'INSERT' ? $this->ids->track($sql, $scan, $this->isRead($sql)) : $this->changing($verb, $sql, $scan, false));
+            // The rows that change, for the count and the id.
+            $translator->shim_condition = match ($verb) {
+                'INSERT' => $this->ids->track($scan),
+                'UPDATE' => $this->foundRows ? null : ChangedRows::condition($scan, $this->schema),
+                default => null,
+            };
+            $statement = $translator->query($sql);
         } catch (\PDOException $e) {
             throw QueryException::from($e, $verb);
         } finally {
+            $translator->shim_condition = null;
             if (SchemaChanges::handles($verb) || $verb === 'ROLLBACK') {
                 // SQLite undoes a temporary table too.
                 $this->schema->forget();
@@ -778,27 +787,6 @@ final class Engine
         $rows = $statement->rowCount();
 
         return Result::done($this->ids->counted($rows, $this->foundRows), $verb === 'INSERT' || $verb === 'REPLACE' ? $this->ids->after($skeleton, $rows) : $this->ids->given());
-    }
-
-    /**
-     * An UPDATE that leaves alone the rows that already have what it gives them, so that they do not count: see ChangedRows.
-     *
-     * @param string $verb      The first word of the statement, in upper case.
-     * @param bool   $forSqlite Whether SQLite runs it as it is.
-     */
-    private function changing(string $verb, string $sql, ScannedSql $scan, bool $forSqlite): string
-    {
-        if ($verb !== PassthroughPolicy::UPDATE || $this->foundRows || !$this->isRead($sql)) {
-            return $sql;
-        }
-
-        return ChangedRows::update($scan, $this->schema, $forSqlite) ?? $sql;
-    }
-
-    /** Whether the scanner read the statement as MySQL does. With ANSI_QUOTES, "a" is a name that it took for a text. */
-    private function isRead(string $sql): bool
-    {
-        return $this->lexical || !str_contains($sql, '"');
     }
 
     /** Starts or ends a transaction, for which the translator does not need to read the statement. */

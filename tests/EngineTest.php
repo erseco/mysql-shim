@@ -3169,7 +3169,31 @@ final class EngineTest extends TestCase
     }
 
     /**
-     * Where the rows cannot be told apart, an upsert counts what SQLite writes: 1 for each row.
+     * To count the rows that change, the translator adds a condition to what it has already translated. Written in the
+     * statement, it would read every value twice, which took as long as the rest.
+     */
+    public function testTheTranslatorReadsEachValueOnce(): void
+    {
+        $engine = self::engine(['passthrough' => false]);
+        $engine->query(self::COUNTERS);
+        $engine->query(self::COUNTED);
+        $translator = (fn (): \WP_MySQL_On_SQLite => $this->translator())->call($engine);
+        foreach ([
+            "UPDATE c SET v = 5, note = 'once', made = '2024-01-05 10:00:00' WHERE k = 'a'",
+            "INSERT INTO c (k, v) VALUES ('a', 6) ON DUPLICATE KEY UPDATE v = VALUES(v), note = 'twice'",
+        ] as $sql) {
+            self::assertSame([$rows = str_starts_with($sql, 'UPDATE') ? 1 : 2, 0], [$engine->query($sql)->affectedRows, $engine->query($sql)->affectedRows], $sql);
+            self::assertSame($sql, $translator->get_last_mysql_query());
+            // SQLite works out the condition with the values of the statement.
+            self::assertStringContainsString("`note` IS (+('" . ($rows === 1 ? 'once' : 'twice') . "')) COLLATE `BINARY`", implode('', array_column($translator->get_last_sqlite_queries(), 'sql')));
+        }
+        // And only the statement that asks for it gets one.
+        $translator->query('UPDATE c SET v = v');
+        self::assertStringNotContainsString(' IS ', implode('', array_column($translator->get_last_sqlite_queries(), 'sql')));
+    }
+
+    /**
+     * Where it is not known that a row stays as it was, it counts as changed.
      *
      * @param array<string, mixed> $options
      */
@@ -3184,16 +3208,23 @@ final class EngineTest extends TestCase
         // A value that may change: the row counts as changed. MySQL gives 0 and no id.
         $same = $engine->query("INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = (SELECT 1)");
         self::assertSame([2, 1], [$same->affectedRows, $same->insertId]);
-        // Nothing but dates, which the translator writes more than once. MySQL gives 2, 0 and 1.
-        foreach (["('2024-01-05', NULL)" => 1, "('2024-01-05',  NULL)" => 1, "('2024-01-05', NULL), ('2024-01-06', NULL)" => 2] as $values => $rows) {
+        // Nothing but dates.
+        foreach (["('2024-01-05', NULL)" => 2, "('2024-01-05',  NULL)" => 0, "('2024-01-05', NULL), ('2024-01-06', NULL)" => 1] as $values => $rows) {
             self::assertSame($rows, $engine->query("INSERT INTO days VALUES $values ON DUPLICATE KEY UPDATE seen = '2024-01-05 10:00:00'")->affectedRows, $values);
         }
-        // With ANSI_QUOTES a name in double quotes is not read as one. MySQL gives 2 and the id of the row.
+        // With ANSI_QUOTES a column to write in double quotes is not read. MySQL gives 0 and no id the second time.
         $engine->query("SET SESSION sql_mode = 'ANSI_QUOTES'");
-        $quoted = $engine->query('INSERT INTO b ("k", "v") VALUES (\'a\', 1) ON DUPLICATE KEY UPDATE "v" = 5');
-        self::assertSame([1, 0], [$quoted->affectedRows, $quoted->insertId]);
+        foreach ([1, 2] as $time) {
+            $quoted = $engine->query('INSERT INTO b ("k", "v") VALUES (\'a\', 1) ON DUPLICATE KEY UPDATE "v" = 5');
+            self::assertSame([2, 1], [$quoted->affectedRows, $quoted->insertId], "Time $time");
+        }
         self::assertSame(1, $engine->query('UPDATE b SET "v" = 5')->affectedRows);
-        // Without them it is read, in that mode too.
+        // What is written there is read, and it is the column.
+        self::assertSame(0, $engine->query('UPDATE b SET v = "v" WHERE "k" = \'a\'')->affectedRows);
+        self::assertSame(0, $engine->query('INSERT INTO b (k, v) VALUES (\'a\', 1) ON DUPLICATE KEY UPDATE v = "v"')->affectedRows);
+        self::assertSame(1, $engine->query('UPDATE b SET v = "id" WHERE "k" = \'a\'')->affectedRows);
+        self::assertSame([[1, 'a', 1]], $engine->query('SELECT * FROM b')->rows);
+        // Without the quotes it is read, in that mode too.
         $plain = $engine->query("INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = 6");
         self::assertSame([2, 1], [$plain->affectedRows, $plain->insertId]);
         self::assertSame(0, $engine->query('UPDATE b SET v = 6')->affectedRows);
