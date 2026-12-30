@@ -136,8 +136,13 @@ rebuild an existing database, which stops when two rows have become the same tex
   `GROUP BY column COLLATE mysql_<family> HAVING COUNT(*) > 1` and no index, for every table before any of them
   changes. The application or its owner decides which one stays; the library does not.
 - Release 0.3.0 cannot use a migrated table, and says so: `no such collation sequence`. Going back is the reverse
-  migration, `migrateCollations(false)`, which needs no search: the collations of the release never take for one
-  text what the ones of MySQL take for two.
+  migration, `migrateCollations(false)`. It needs no search for two rows that become one: the collations of the
+  release only do that to two texts that differ after a NUL, and the unique key then refuses the second one. It
+  can leave a row that references another one without it, because fewer texts are the same, so it stops at the
+  table that such a row references.
+- A migration, in either way, does not lose what the library does not know of: a table with a trigger or an index
+  that was made through the PDO, or with a `CHECK` or a foreign key of another program, stays as it was, with an
+  error that names it.
 
 ## Alternatives rejected
 

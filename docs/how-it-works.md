@@ -93,11 +93,16 @@ way back for a file that such a program has to open.
   one. If there are any, it changes nothing and throws a `QueryException` with number 1062 and the table, the key
   and the two texts: `Duplicate entry 'José' for key 'people.name_ux': with the collations of MySQL it is the same
   text as 'jose'. Change one of the two rows and migrate again. No table has changed.` Which row stays is for the
-  application to decide. Going back needs no such search: the collations of the release never take for one text
-  what the ones of MySQL take for two.
+  application to decide. Going back does not look for them first: the collations of the release only take for one
+  text what the ones of MySQL take for two after a NUL. Two rows such as `"a\0b"` and `"a\0c"` in a unique key make
+  it fail with number 1105 when it reaches their table.
 - Then each table is written again in a transaction of its own, with its rows, its next `AUTO_INCREMENT` id, and
   the keys, checks and foreign keys that statements of MySQL gave it. A table that cannot be written again stays
   as it was and the call throws; the tables before it stay migrated, and calling again goes on with the rest.
+- A foreign key compares with the collation of the table that it points at. A row that references `José` as `jose`
+  would reference nothing after going back, and an `ON DELETE CASCADE` would no longer reach it. So the call stops
+  at the table that is referenced, which stays as it was, with number 1452 and the table, the column and the
+  `rowid` of the row. A row that referenced nothing before the call does not stop it.
 - A table that would lose something stays as it was too, and the error names what it is: a trigger or an index
   that was made through `$engine->pdo()`, or the `CHECK` or the foreign key of a table that another program made.
   So does a table that a view reads. Drop it, migrate, and make it again. The rest of a definition that another

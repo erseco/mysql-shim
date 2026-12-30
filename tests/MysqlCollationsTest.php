@@ -487,6 +487,88 @@ final class MysqlCollationsTest extends TestCase
         self::assertSame([[1, 'José', 'a']], self::rows($engine, 'SELECT * FROM pets'));
     }
 
+    /**
+     * A foreign key compares with the collation of the table that it points at. "jose" references "José" with the
+     * collations of MySQL, and nothing with the ones of the release: a CASCADE would not reach it any more.
+     */
+    #[DataProvider('paths')]
+    public function testGoingBackStopsAtARowThatWouldReferenceNothing(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, true);
+        $engine->query('CREATE TABLE owners (name VARCHAR(30) COLLATE utf8mb4_unicode_ci, n INT, boss VARCHAR(30) COLLATE utf8mb4_unicode_ci, PRIMARY KEY (name, n), UNIQUE KEY (name),'
+            . ' CONSTRAINT led FOREIGN KEY (boss) REFERENCES owners (name))');
+        $engine->query('CREATE TABLE pets (id INT AUTO_INCREMENT PRIMARY KEY, owner VARCHAR(30) COLLATE utf8mb4_unicode_ci, n INT, vet VARCHAR(30) COLLATE utf8mb4_unicode_ci,'
+            . ' CONSTRAINT owned FOREIGN KEY (owner, n) REFERENCES owners (name, n) ON DELETE CASCADE, CONSTRAINT cured FOREIGN KEY (vet) REFERENCES owners (name))');
+        $engine->query("INSERT INTO owners VALUES ('José', 1, NULL), ('ana', 1, 'ANA')");
+        // Rows that reference nothing already are not for this call to find.
+        $engine->query('SET foreign_key_checks = 0');
+        $engine->query("INSERT INTO pets (owner, n, vet) VALUES ('nobody', 1, NULL), ('ana', 1, 'nobody')");
+        $engine->query('SET foreign_key_checks = 1');
+        $engine->query("INSERT INTO pets (owner, n, vet) VALUES ('Ana', 1, 'ANA'), (NULL, 1, NULL)");
+        $definition = $engine->pdo()->query("SELECT sql FROM sqlite_master WHERE name = 'owners'")->fetchColumn();
+
+        foreach ([
+            // This row already references nobody with another key.
+            ["UPDATE pets SET owner = 'jose' WHERE id = 2", "'pets.owner' of the row with rowid 2", "UPDATE pets SET owner = 'José' WHERE id = 2"],
+            ["UPDATE owners SET boss = 'JOSE' WHERE name = 'José'", "'owners.boss' of the row with rowid 1", "UPDATE owners SET boss = 'José' WHERE name = 'José'"],
+        ] as [$change, $row, $fix]) {
+            $engine->query($change);
+            try {
+                $engine->migrateCollations(false);
+                self::fail($row);
+            } catch (QueryException $e) {
+                self::assertSame(
+                    ["Table 'owners' is as it was, with its collations: " . $row . ' would reference nothing. Give it the text that it references, as it is written there, and migrate again.', 1452, '23000'],
+                    [$e->getMessage(), $e->errno, $e->sqlState],
+                );
+            }
+            self::assertSame($definition, $engine->pdo()->query("SELECT sql FROM sqlite_master WHERE name = 'owners'")->fetchColumn());
+            self::assertFalse($engine->inTransaction());
+            $engine->query($fix);
+        }
+
+        // "Ana" and "ANA" are "ana" for the release too.
+        self::assertSame(['owners', 'pets'], $engine->migrateCollations(false));
+        self::assertSame(['name' => 'NOCASE', 'boss' => 'NOCASE'], Collations::columns($engine->pdo(), 'owners'));
+        $engine->query('UPDATE owners SET boss = NULL');
+        $engine->query('UPDATE pets SET vet = NULL');
+        self::assertSame(1, $engine->query("DELETE FROM owners WHERE name = 'José'")->affectedRows);
+        self::assertSame([[1], [3], [4]], self::rows($engine, 'SELECT id FROM pets ORDER BY id'));
+    }
+
+    /** NOCASE reads a text up to a NUL, so there it takes for one text what the collations of MySQL take for two. */
+    #[DataProvider('paths')]
+    public function testATextWithANulStopsTheMigrationWhereItIsAnotherText(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, false);
+        $engine->query('CREATE TABLE owners (name VARCHAR(30) COLLATE utf8mb4_unicode_ci PRIMARY KEY)');
+        $engine->query('CREATE TABLE pets (id INT AUTO_INCREMENT PRIMARY KEY, owner VARCHAR(30) COLLATE utf8mb4_unicode_ci, CONSTRAINT owned FOREIGN KEY (owner) REFERENCES owners (name))');
+        $engine->query("INSERT INTO owners VALUES ('a\\0b')");
+        $engine->query("INSERT INTO pets (owner) VALUES ('a\\0c')");
+
+        try {
+            $engine->migrateCollations();
+            self::fail('The row references nothing.');
+        } catch (QueryException $e) {
+            self::assertStringStartsWith("Table 'owners' is as it was, with its collations: 'pets.owner' of the row with rowid 1 would reference nothing.", $e->getMessage());
+        }
+        $engine->query("UPDATE pets SET owner = 'a\\0b'");
+        self::assertSame(['owners', 'pets'], $engine->migrateCollations());
+
+        // Two texts for the unique key now, and one for the one of the release.
+        $engine->query("INSERT INTO owners VALUES ('a\\0c')");
+        try {
+            $engine->migrateCollations(false);
+            self::fail('The two are one text.');
+        } catch (QueryException $e) {
+            self::assertSame(1105, $e->errno);
+            self::assertStringStartsWith("Table 'owners' is as it was, with its collations: ", $e->getMessage());
+            self::assertStringEndsWith('UNIQUE constraint failed: owners.name', (string) preg_replace('~_wp_sqlite_tmp_owners_\w+~', 'owners', $e->getMessage()));
+        }
+        self::assertSame([[2]], self::rows($engine, 'SELECT COUNT(*) FROM owners'));
+        self::assertSame(['name' => 'mysql_unicode_ci'], Collations::columns($engine->pdo(), 'owners'));
+    }
+
     /** @return iterable<string, array{bool, \Closure(Engine): mixed, \Closure(Engine): mixed}> */
     public static function transactions(): iterable
     {

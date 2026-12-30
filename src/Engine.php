@@ -399,8 +399,8 @@ final class Engine
      *
      * The collations of MySQL take for one text what NOCASE and BINARY take for two, such as "José" and "jose", or
      * "a" and "a ". So the rows that a unique or primary key would refuse are looked for first, without the index.
-     * Each table is then written again in a transaction of its own, and one that fails, or would lose something that
-     * was not made with a statement of MySQL, stays as it was.
+     * Each table is then written again in a transaction of its own. One that fails stays as it was, and so does one
+     * that would lose something that was not made with a statement of MySQL, or a row that references it.
      *
      * @return list<string> The tables that changed.
      *
@@ -440,7 +440,7 @@ final class Engine
                 $tables[$table][$column] = $wanted;
             }
         }
-        // The collations of the release never take for one text what the ones of MySQL take for two.
+        // The collations of the release only take for one text what the ones of MySQL take for two after a NUL.
         $unique = 'SELECT TABLE_NAME, INDEX_NAME, COLUMN_NAME FROM information_schema.statistics WHERE TABLE_SCHEMA = DATABASE() AND NON_UNIQUE = 0 ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX';
         foreach ($mysql ? $rows($unique) : [] as [$table, $key, $column]) {
             $keys[$table][$key][] = $column;
@@ -469,9 +469,7 @@ final class Engine
         }
         // The definition of a table may name a collation that SQLite has not asked for yet.
         Collations::learnAll($this->pdo, $this->collations);
-        foreach ($names as $table) {
-            $this->changes->writeAgain($translator, $table, $mysql);
-        }
+        $this->changes->writeAgain($translator, $names, $mysql);
 
         return $names;
     }

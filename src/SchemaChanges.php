@@ -347,45 +347,83 @@ final class SchemaChanges
     }
 
     /**
-     * Writes a table again with the collations of MySQL, or with the ones of the release, in a transaction of its own:
-     * see Engine::migrateCollations().
+     * Writes tables again with the collations of MySQL, or with the ones of the release, each one in a transaction of
+     * its own: see Engine::migrateCollations().
      *
-     * The translator writes it from what it knows of it. What was made through the PDO or by another program would go
-     * without a word, so what the table had is looked for before the transaction ends.
+     * The translator writes a table from what it knows of it. What was made through the PDO or by another program
+     * would go without a word, so what the table had is looked for before its transaction ends. So are the rows that
+     * reference it, because a foreign key compares with the collation of the table it points at.
      *
-     * @throws QueryException When something would be lost, or the table cannot be written. It is as it was then.
+     * @param list<string> $tables
+     *
+     * @throws QueryException When a table would lose something, or cannot be written. It is as it was then.
      */
-    public function writeAgain(\WP_MySQL_On_SQLite $translator, string $table, bool $mysql): void
+    public function writeAgain(\WP_MySQL_On_SQLite $translator, array $tables, bool $mysql): void
     {
-        $asItWas = "Table '" . $table . "' is as it was, with its collations: ";
         $foreignKeys = (int) $this->foreignKeysAreOn();
+        $children = [];
+        foreach ($this->pdo->query("SELECT DISTINCT k.\"table\", m.name FROM sqlite_master m, pragma_foreign_key_list(m.name, 'main') k WHERE m.type = 'table'")->fetchAll(\PDO::FETCH_NUM) as [$parent, $child]) {
+            $children[strtolower($parent)][] = $child;
+        }
         $this->pdo->exec('PRAGMA foreign_keys = OFF');
         try {
-            $translator->query('START TRANSACTION');
-            try {
-                $had = $this->parts($table);
-                foreach (Collations::writing($mysql, static fn (): array => $translator->query('OPTIMIZE TABLE ' . self::quote($table))->fetchAll(\PDO::FETCH_NUM)) as [, , $type, $text]) {
-                    if ($type === 'Error') {
-                        throw new QueryException($asItWas . $text);
-                    }
+            foreach ($tables as $table) {
+                $translator->query('START TRANSACTION');
+                try {
+                    Collations::writing($mysql, fn () => $this->writeOneAgain($translator, $table, $children[strtolower($table)] ?? []));
+                } catch (\Throwable $e) {
+                    $translator->query('ROLLBACK');
+                    throw $e;
                 }
-                $lost = array_keys(array_diff_assoc($had, $this->parts($table)));
-                if ($lost !== []) {
-                    throw new QueryException($asItWas . 'it has something that no statement of MySQL made here, and would lose it: ' . implode(', ', $lost));
-                }
-                // An index that is built by the bytes would be a wrong one for every other connection.
-                $failure = Collations::failure($this->pdo);
-                if ($failure !== null) {
-                    throw $failure;
-                }
-            } catch (\Throwable $e) {
-                $translator->query('ROLLBACK');
-                throw $e;
+                $translator->query('COMMIT');
             }
-            $translator->query('COMMIT');
         } finally {
             $this->pdo->exec('PRAGMA foreign_keys = ' . $foreignKeys);
         }
+    }
+
+    /** @param list<string> $children The tables that reference it. */
+    private function writeOneAgain(\WP_MySQL_On_SQLite $translator, string $table, array $children): void
+    {
+        $asItWas = "Table '" . $table . "' is as it was, with its collations: ";
+        [$parts, $orphans] = [$this->parts($table), $this->orphans($children)];
+        foreach ($translator->query('OPTIMIZE TABLE ' . self::quote($table))->fetchAll(\PDO::FETCH_NUM) as [, , $type, $text]) {
+            if ($type === 'Error') {
+                throw new QueryException($asItWas . $text);
+            }
+        }
+        $lost = array_keys(array_diff_assoc($parts, $this->parts($table)));
+        if ($lost !== []) {
+            throw new QueryException($asItWas . 'it has something that no statement of MySQL made here, and would lose it: ' . implode(', ', $lost));
+        }
+        $lost = array_values(array_diff($this->orphans($children), $orphans));
+        if ($lost !== []) {
+            throw new QueryException($asItWas . $lost[0] . ' would reference nothing. Give it the text that it references, as it is written there, and migrate again.', '23000', 1452);
+        }
+        // An index that is built by the bytes would be a wrong one for every other connection.
+        $failure = Collations::failure($this->pdo);
+        if ($failure !== null) {
+            throw $failure;
+        }
+    }
+
+    /**
+     * The rows of some tables that reference a row that is not there, each one with the first column of the foreign key.
+     *
+     * @param list<string> $tables
+     *
+     * @return list<string>
+     */
+    private function orphans(array $tables): array
+    {
+        $orphans = [];
+        foreach ($tables as $table) {
+            $name = $this->pdo->quote($table);
+            array_push($orphans, ...$this->pdo->query("SELECT '''' || o.\"table\" || '.' || k.\"from\" || ''' of the row with rowid ' || o.rowid"
+                . " FROM pragma_foreign_key_check($name, 'main') o CROSS JOIN pragma_foreign_key_list($name, 'main') k WHERE k.id = o.fkid AND k.seq = 0")->fetchAll(\PDO::FETCH_COLUMN));
+        }
+
+        return $orphans;
     }
 
     /**
