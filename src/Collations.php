@@ -153,14 +153,34 @@ final class Collations
      * exists stays as it is when it is altered, so that only Engine::migrateCollations() changes how its texts
      * compare. A new one is what the connection asked for, and needs no look at the file.
      *
-     * ponytail: a table is known by its columns, so one that was created with the collations of MySQL and has no
-     * column with a table of keys counts as one of the release. Keep a mark in the file if that ever matters.
+     * A table is known by its columns, and only by the ones that the two kinds write in another way: a text with a
+     * collation that has a table of keys, or with a "_bin" one that pads. A date, JSON, or a text of any other
+     * collation is NOCASE or BINARY in both, and tells nothing. A table without a column that tells is what the
+     * connection asked for, as a new one.
      *
-     * @param string|null $table The table that is written again, or null for a new one.
+     * @param string|null                                  $table    The table that is written again, or null for a new one.
+     * @param (\Closure(): array<string, string|null>)|null $declared The collation that MySQL has for each column, by its
+     *                                                               name, as they were when the table was last written.
+     *                                                               It is only asked when the answer depends on it.
      */
-    public static function mysql(\PDO $pdo, bool $temporary, ?string $table): bool
+    public static function mysql(\PDO $pdo, bool $temporary, ?string $table = null, ?\Closure $declared = null): bool
     {
-        return self::$forced ?? ($table === null ? null : self::style($pdo, $table, $temporary)) ?? isset(self::$asked[$pdo]);
+        if (self::$forced !== null) {
+            return self::$forced;
+        }
+        $asked = isset(self::$asked[$pdo]);
+        $written = $table === null ? [] : self::columns($pdo, $table, $temporary);
+        if (array_diff($written, ['NOCASE', 'BINARY']) !== []) {
+            return true;
+        }
+        // Without the option the answer is the same for a table of the release and for one that tells nothing.
+        foreach ($asked && $written !== [] && $declared !== null ? $declared() : [] as $column => $collation) {
+            if (isset($written[$column]) && self::column(true, (string) $collation) !== self::column(false, (string) $collation)) {
+                return false;
+            }
+        }
+
+        return $asked;
     }
 
     /** Whether a "_bin" collation takes "a " for "a". The ones of MySQL do, but utf8mb4_0900_bin; MariaDB says "nopad". */
@@ -170,14 +190,12 @@ final class Collations
     }
 
     /**
-     * How the text columns of a table are written: true with the collations of MySQL, false as release 0.3.0 writes
-     * them, and null when no column tells or there is no such table.
+     * Whether a table has a column that only the collations of MySQL write. For a table that is written again with
+     * the columns that it has, this is all there is to keep: any other column is the same text in both kinds.
      */
-    public static function style(\PDO $pdo, string $table, bool $temporary = false): ?bool
+    public static function isMysql(\PDO $pdo, string $table, bool $temporary = false): bool
     {
-        $collations = self::columns($pdo, $table, $temporary);
-
-        return $collations === [] ? null : array_diff($collations, ['NOCASE', 'BINARY']) !== [];
+        return array_diff(self::columns($pdo, $table, $temporary), ['NOCASE', 'BINARY']) !== [];
     }
 
     /**

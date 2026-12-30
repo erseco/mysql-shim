@@ -230,7 +230,9 @@ final class CollationsTest extends TestCase
         Collations::register($mysql, true);
         // Another one that asks does not make the first one forget.
         Collations::register($other = mysql_shim_test_pdo(), true);
-        $column = static fn (\PDO $pdo, string $collation, ?string $table = null, bool $temporary = false): string => Collations::column(Collations::mysql($pdo, $temporary, $table), $collation);
+        // What MySQL has for the columns of "old", which tells that the table is of the release, and of "dates".
+        $declared = static fn (): array => ['id' => null, 'name' => 'utf8mb4_unicode_ci', 'code' => 'utf8mb4_bin', 'made' => null, 'old' => 'utf8mb3_unicode_ci', 'bytes' => 'utf8mb4_0900_bin'];
+        $column = static fn (\PDO $pdo, string $collation, ?string $table = null, bool $temporary = false): string => Collations::column(Collations::mysql($pdo, $temporary, $table, $declared), $collation);
 
         foreach ([
             'utf8mb4_unicode_ci' => [' COLLATE NOCASE', ' COLLATE mysql_unicode_ci'],
@@ -263,9 +265,9 @@ final class CollationsTest extends TestCase
             self::assertSame([' COLLATE NOCASE', ' COLLATE BINARY'], [$column($pdo, 'utf8mb4_unicode_ci', 'OLD'), $column($pdo, 'utf8mb4_bin', 'old')]);
             self::assertSame([' COLLATE mysql_unicode_ci', ' COLLATE RTRIM'], [$column($pdo, 'utf8mb4_unicode_ci', 'mine'), $column($pdo, 'utf8mb4_bin', 'Mine')]);
             self::assertSame(' COLLATE mysql_unicode_ci', $column($pdo, 'utf8mb4_unicode_ci', 'old', true));
-            self::assertSame([false, true, null, null, true, null], [
-                Collations::style($pdo, 'old'), Collations::style($pdo, 'mine'), Collations::style($pdo, 'numbers'), Collations::style($pdo, 'none'),
-                Collations::style($pdo, 'old', true), Collations::style($pdo, 'mine', true),
+            self::assertSame([false, true, false, false, true, false], [
+                Collations::isMysql($pdo, 'old'), Collations::isMysql($pdo, 'mine'), Collations::isMysql($pdo, 'numbers'), Collations::isMysql($pdo, 'none'),
+                Collations::isMysql($pdo, 'old', true), Collations::isMysql($pdo, 'mine', true),
             ]);
             self::assertSame(['l' => 'NOCASE', 'Code' => 'RTRIM'], Collations::columns($pdo, 'MINE'));
             self::assertSame(['a`B' => 'mysql_general_ci', 'c"' => 'NOCASE', 'd""e' => 'BINARY'], Collations::columns($pdo, 'quoted'));
@@ -275,8 +277,31 @@ final class CollationsTest extends TestCase
         self::assertSame([' COLLATE BINARY', ' COLLATE RTRIM'], [$column($release, 'utf8mb4_bin', 'none'), $column($mysql, 'utf8mb4_bin', 'none')]);
         self::assertSame(
             [false, true, true, false, true],
-            [Collations::mysql($release, false, null), Collations::mysql($mysql, true, null), Collations::mysql($other, false, null), Collations::mysql($mysql, false, 'old'), Collations::mysql($release, true, 'old')],
+            [Collations::mysql($release, false), Collations::mysql($mysql, true), Collations::mysql($other, false), Collations::mysql($mysql, false, 'old', $declared), Collations::mysql($release, true, 'old')],
         );
+
+        // A date, a text of a collation without a table and bytes that do not pad are written the same with the
+        // option and without it: they tell nothing, and nor does a column that the table does not have yet.
+        foreach ([$release, $mysql] as $pdo) {
+            $pdo->exec("CREATE TABLE dates (\n  `made` TEXT COLLATE NOCASE,\n  `old` TEXT COLLATE NOCASE,\n  `bytes` TEXT COLLATE BINARY\n) STRICT");
+            $pdo->exec("CREATE TABLE padded (\n  `code` TEXT COLLATE BINARY\n) STRICT");
+        }
+        self::assertSame([false, true], [Collations::mysql($release, false, 'dates', $declared), Collations::mysql($mysql, false, 'dates', $declared)]);
+        // Bytes that pad are RTRIM with the option: BINARY tells that the table is of the release.
+        self::assertSame([false, false], [Collations::mysql($release, false, 'padded', $declared), Collations::mysql($mysql, false, 'padded', $declared)]);
+        // What the columns are in MySQL is only asked when the answer depends on it.
+        $never = static fn (): array => throw new \LogicException('It was asked.');
+        self::assertSame(
+            [false, false, true, true, true, true, false],
+            [
+                Collations::mysql($release, false, 'old', $never), Collations::mysql($release, false, 'dates', $never),
+                Collations::mysql($release, false, 'mine', $never), Collations::mysql($mysql, false, 'mine', $never),
+                Collations::mysql($mysql, false, 'numbers', $never), Collations::mysql($mysql, false, 'none', $never),
+                Collations::writing(false, static fn (): bool => Collations::mysql($mysql, false, 'dates', $never)),
+            ],
+        );
+        // Without it, nothing tells that a table is of the release.
+        self::assertTrue(Collations::mysql($mysql, false, 'old'));
 
         // While a table is written again one way.
         self::assertSame(' COLLATE mysql_unicode_ci', Collations::writing(true, static fn (): string => $column($release, 'utf8mb4_unicode_ci', 'old')));

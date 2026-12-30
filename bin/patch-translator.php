@@ -28,7 +28,7 @@ const TRANSLATOR_PATCHES = [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\tif ( 'TEXT' === \$type ) {\n\t\t\t\t\$query .= ' COLLATE NOCASE';\n\t\t\t}\n",
         'to' => "\t\t\tif ( 'TEXT' === \$type ) {\n\t\t\t\t// mysql-sqlite-bridge: binary-column-collation.\n"
-            . "\t\t\t\t\$mysql_collations ??= \\MysqlSqliteBridge\\Collations::mysql( \$this->connection->get_pdo(), \$table_is_temporary, null === \$new_table_name ? null : \$table_name );\n"
+            . "\t\t\t\t\$mysql_collations ??= \\MysqlSqliteBridge\\Collations::mysql( \$this->connection->get_pdo(), \$table_is_temporary, null === \$new_table_name ? null : \$table_name, fn () => array_column( \$column_info, 'COLLATION_NAME', 'COLUMN_NAME' ) );\n"
             . "\t\t\t\t\$query .= \\MysqlSqliteBridge\\Collations::column( \$mysql_collations, (string) ( \$column['COLLATION_NAME'] ?? '' ) );\n\t\t\t}\n",
     ],
     // Upstream forgets the foreign keys and the checks of a table it drops ("@TODO: RESTRICT

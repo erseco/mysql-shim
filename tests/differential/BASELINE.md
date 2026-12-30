@@ -3,13 +3,13 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 1022 statements in 66 scenarios, the engine answers 362 in another way than at least one of the two, in 53 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 1037 statements in 69 scenarios, the engine answers 371 in another way than at least one of the two, in 56 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
 | Reason | Scenarios | Told in `docs/known-differences.md` |
 | --- | ---: | --- |
-| <a id="unicode-equality"></a>`=`, `<>`, `IN`, `GROUP BY`, `DISTINCT`, `UNION` and unique keys take two texts for the same one only when they differ in the case of ASCII letters | 16 | Under "`LIKE` and `ORDER BY` ignore the case and the accents" |
+| <a id="unicode-equality"></a>`=`, `<>`, `IN`, `GROUP BY`, `DISTINCT`, `UNION` and unique keys take two texts for the same one only when they differ in the case of ASCII letters | 19 | Under "`LIKE` and `ORDER BY` ignore the case and the accents" |
 | <a id="trailing-spaces"></a>Spaces at the end of a text count in a comparison and in a unique key | 9 | Under "Trailing spaces count" |
 | <a id="column-limits"></a>The range of a number is not enforced on a write, nor the bytes of a `TEXT` or a `BLOB`, nor a text after a NUL character, and an `ALTER TABLE` to fewer decimals does not round the rows | 2 | Under "The range of a number is not enforced when it is written" |
 | <a id="copied-text"></a>MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine | 1 | Under "MySQL, and not MariaDB, answers 1265 and not 1406" |
@@ -26,7 +26,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="upsert-affected-rows"></a>`ON DUPLICATE KEY UPDATE` and `REPLACE` count 1 for a row that they change, and not 2, and 1 for a row that they leave as it was, and not 0 | 4 | Under "Affected rows count what the statement matched" |
 | <a id="alter-affected-rows"></a>An `ALTER TABLE` that rewrites a table counts no rows | 8 | No |
 | <a id="insert-id"></a>The id after an `INSERT` of several rows of which some are ignored, updated or bring their own, and after a `ROLLBACK` or an `INSERT` of several rows that failed, is not always the one of the servers | 5 | Under "After an `INSERT` where only some of the rows have an id of their own" |
-| <a id="refused-row-id"></a>A row that a unique key refuses takes no `AUTO_INCREMENT` id, and the next row gets the one that the servers skip | 6 | Under "A row that a unique key refuses" |
+| <a id="refused-row-id"></a>A row that a unique key refuses takes no `AUTO_INCREMENT` id, and the next row gets the one that the servers skip | 9 | Under "A row that a unique key refuses" |
 | <a id="row-count"></a>`ROW_COUNT()` is an error | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 16 | No |
@@ -1041,6 +1041,42 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 20 <code>INSERT INTO pages (title, slug) VALUES ('Café ', 'padded')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 4 |
 | 22 <code>SELECT id, title, slug FROM pages ORDER BY id</code> | rows | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"3","cafe","other"],&#91;"4","Café ","padded"]]</code> |
 
+### unicode: a table without a text column gets one [a date]
+
+Shared: a table of ids, dates or JSON that a later version of the application adds a name to, as the upgrades of the three do.
+
+Reasons: [unicode-equality](#unicode-equality), [refused-row-id](#refused-row-id).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>INSERT INTO onlydate (name) VALUES ('José'), ('jose')</code> | answer | error 1062 (23000) | error 1062 (23000) | 2 affected, id 1 |
+| 3 <code>INSERT INTO onlydate (name) VALUES ('José')</code> | answer | 1 affected, id 3 | 1 affected, id 3 | error 1062 (23000) |
+| 4 <code>SELECT name FROM onlydate WHERE name = 'JOSE ' ORDER BY id</code> | rows | <code>&#91;&#91;"José"]]</code> | <code>&#91;&#91;"José"]]</code> | <code>&#91;]</code> |
+
+### unicode: a table without a text column gets one [JSON]
+
+Shared: a table of ids, dates or JSON that a later version of the application adds a name to, as the upgrades of the three do.
+
+Reasons: [unicode-equality](#unicode-equality), [refused-row-id](#refused-row-id).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>INSERT INTO onlydate (name) VALUES ('José'), ('jose')</code> | answer | error 1062 (23000) | error 1062 (23000) | 2 affected, id 1 |
+| 3 <code>INSERT INTO onlydate (name) VALUES ('José')</code> | answer | 1 affected, id 3 | 1 affected, id 3 | error 1062 (23000) |
+| 4 <code>SELECT name FROM onlydate WHERE name = 'JOSE ' ORDER BY id</code> | rows | <code>&#91;&#91;"José"]]</code> | <code>&#91;&#91;"José"]]</code> | <code>&#91;]</code> |
+
+### unicode: a table without a text column gets one [dates and a number]
+
+Shared: a table of ids, dates or JSON that a later version of the application adds a name to, as the upgrades of the three do.
+
+Reasons: [unicode-equality](#unicode-equality), [refused-row-id](#refused-row-id).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>INSERT INTO onlydate (name) VALUES ('José'), ('jose')</code> | answer | error 1062 (23000) | error 1062 (23000) | 2 affected, id 1 |
+| 3 <code>INSERT INTO onlydate (name) VALUES ('José')</code> | answer | 1 affected, id 3 | 1 affected, id 3 | error 1062 (23000) |
+| 4 <code>SELECT name FROM onlydate WHERE name = 'JOSE ' ORDER BY id</code> | rows | <code>&#91;&#91;"José"]]</code> | <code>&#91;&#91;"José"]]</code> | <code>&#91;]</code> |
+
 ### unicode: what is computed from a text column
 
 Shared: Moodle compares LOWER() and CONCAT() of its columns, and the three sort, group and filter what a subquery gives.
@@ -1074,7 +1110,7 @@ Reasons: [refused-row-id](#refused-row-id).
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 362 statements, it then answers 118 like both servers, and 11 in another way that is not theirs either. It answers 5 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 371 statements, it then answers 124 like both servers, and 14 in another way that is not theirs either. It answers 5 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1129,6 +1165,9 @@ the collation that it has in MySQL. Of the 362 statements, it then answers 118 l
 | unicode: each collation takes its own texts for the same one [indexed] | 14 | 14 | 0 |
 | unicode: a collation that the statement names | 8 | 8 | 0 |
 | unicode: a table that changes keeps the collation of its columns | 13 | 10 | 3 |
+| unicode: a table without a text column gets one [a date] | 3 | 2 | 1 |
+| unicode: a table without a text column gets one [JSON] | 3 | 2 | 1 |
+| unicode: a table without a text column gets one [dates and a number] | 3 | 2 | 1 |
 | unicode: what is computed from a text column | 9 | 4 | 5 |
 | unicode: a row that a unique key refuses takes an id | 3 | 0 | 3 |
 
@@ -1155,4 +1194,10 @@ The statements that the option answers in another way, and still not like the se
 | unicode: a table that changes keeps the collation of its columns | 19 <code>INSERT INTO pages (title, slug) VALUES ('cafe', 'again')</code> | id | <code>5</code> | <code>5</code> | As the servers | <code>3</code> |
 | unicode: a table that changes keeps the collation of its columns | 19 <code>INSERT INTO pages (title, slug) VALUES ('cafe', 'again')</code> | answer | 1 affected, id 5 | 1 affected, id 5 | error 1062 (23000) | As the servers |
 | unicode: a table that changes keeps the collation of its columns | 22 <code>SELECT id, title, slug FROM pages ORDER BY id</code> | rows | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"3","cafe","other"],&#91;"4","Café ","padded"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"3","cafe","again"]]</code> |
+| unicode: a table without a text column gets one [a date] | 3 <code>INSERT INTO onlydate (name) VALUES ('José')</code> | id | <code>3</code> | <code>3</code> | As the servers | <code>1</code> |
+| unicode: a table without a text column gets one [a date] | 3 <code>INSERT INTO onlydate (name) VALUES ('José')</code> | answer | 1 affected, id 3 | 1 affected, id 3 | error 1062 (23000) | As the servers |
+| unicode: a table without a text column gets one [JSON] | 3 <code>INSERT INTO onlydate (name) VALUES ('José')</code> | id | <code>3</code> | <code>3</code> | As the servers | <code>1</code> |
+| unicode: a table without a text column gets one [JSON] | 3 <code>INSERT INTO onlydate (name) VALUES ('José')</code> | answer | 1 affected, id 3 | 1 affected, id 3 | error 1062 (23000) | As the servers |
+| unicode: a table without a text column gets one [dates and a number] | 3 <code>INSERT INTO onlydate (name) VALUES ('José')</code> | id | <code>3</code> | <code>3</code> | As the servers | <code>1</code> |
+| unicode: a table without a text column gets one [dates and a number] | 3 <code>INSERT INTO onlydate (name) VALUES ('José')</code> | answer | 1 affected, id 3 | 1 affected, id 3 | error 1062 (23000) | As the servers |
 | unicode: what is computed from a text column | 11 <code>SELECT id, STRCMP(name, 'jose') AS compared, FIELD(name, 'x', 'JOSÉ') …</code> | rows | <code>&#91;&#91;"1","0","2"],&#91;"2","0","2"],&#91;"3","0","2"],&#91;"4","1","0"]]</code> | <code>&#91;&#91;"1","0","2"],&#91;"2","0","2"],&#91;"3","0","2"],&#91;"4","1","0"]]</code> | <code>&#91;&#91;"1","1","0"],&#91;"2","1","0"],&#91;"3","0","0"],&#91;"4","1","0"]]</code> | <code>&#91;&#91;"1","1","2"],&#91;"2","1","2"],&#91;"3","0","2"],&#91;"4","1","0"]]</code> |

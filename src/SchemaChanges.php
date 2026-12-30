@@ -69,6 +69,31 @@ final class SchemaChanges
      */
     public function run(\WP_MySQL_On_SQLite $translator, string $verb, string $sql, string $skeleton): Result
     {
+        return Collations::writing($this->collationsBefore($translator, $verb, $skeleton), fn (): Result => $this->runWithForeignKeysOff($translator, $verb, $sql, $skeleton));
+    }
+
+    /**
+     * Whether a table that ALTER TABLE writes again has the collations of MySQL: see Collations::mysql(). The
+     * translator first changes what it knows of the columns, so what they were has to be asked before. Null for
+     * any other statement, and for a connection without the option, which never needs to ask.
+     */
+    private function collationsBefore(\WP_MySQL_On_SQLite $translator, string $verb, string $skeleton): ?bool
+    {
+        if ($verb !== 'ALTER' || !Collations::mysql($this->pdo, false) || preg_match('~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')~i', $skeleton, $match) !== 1) {
+            return null;
+        }
+        $table = self::name($match[1]);
+
+        // The collation is the third column, after the name and the type.
+        return Collations::mysql($this->pdo, $this->exists($table, true), $table, static fn (): array => array_column(
+            $translator->query('SHOW FULL COLUMNS FROM ' . self::quote($table))->fetchAll(\PDO::FETCH_NUM),
+            2,
+            0,
+        ));
+    }
+
+    private function runWithForeignKeysOff(\WP_MySQL_On_SQLite $translator, string $verb, string $sql, string $skeleton): Result
+    {
         if (!self::commits($skeleton) || !$this->foreignKeysAreOn()) {
             return $this->change($translator, $verb, $sql, $skeleton);
         }
@@ -361,7 +386,7 @@ final class SchemaChanges
         $own = self::foreignKeys($definition, $from, $to);
 
         // With the collations that it has, and not the ones that this connection gives to a new table.
-        Collations::writing(Collations::style($this->pdo, $from), static fn () => $translator->query('CREATE TABLE `' . $to . '`' . self::body($definition)));
+        Collations::writing(Collations::isMysql($this->pdo, $from), static fn () => $translator->query('CREATE TABLE `' . $to . '`' . self::body($definition)));
         try {
             $this->pdo->exec('INSERT INTO `' . $to . '` SELECT * FROM `' . $from . '`');
         } catch (\PDOException $e) {
@@ -388,7 +413,7 @@ final class SchemaChanges
             throw new QueryException("Table '" . $to . "' already exists", '42S01', 1050);
         }
         $create = 'CREATE TEMPORARY TABLE ' . self::quote($to) . self::body(self::definition($translator, $from));
-        Collations::writing(Collations::style($this->pdo, $from, true), static fn () => $translator->query($create));
+        Collations::writing(Collations::isMysql($this->pdo, $from, true), static fn () => $translator->query($create));
         $this->pdo->exec('INSERT INTO temp.' . self::quote($to) . ' SELECT * FROM temp.' . self::quote($from));
         $translator->query('DROP TEMPORARY TABLE ' . self::quote($from));
 

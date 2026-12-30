@@ -1129,6 +1129,27 @@
             {"columns":["COLUMN_NAME","COLLATION_NAME"],"types":["string","string"],"rows":[["title","utf8mb4_bin"],["slug","utf8mb4_unicode_ci"],["author","utf8mb4_unicode_ci"]],"tx":false},
             {"columns":["id","title","slug"],"types":["int","string","string"],"rows":[["1","Café","cafe"],["2","Té","te "],["5","cafe","again"]],"tx":false}
         ],
+        "unicode: a table without a text column gets one [a date]": [
+            {"affected":0,"id":0,"tx":false},
+            {"affected":0,"id":0,"tx":false},
+            {"error":1062,"state":"23000","message":"Duplicate entry 'jose' for key 'name_ux'","tx":false},
+            {"affected":1,"id":3,"tx":false},
+            {"columns":["name"],"types":["string"],"rows":[["José"]],"tx":false}
+        ],
+        "unicode: a table without a text column gets one [JSON]": [
+            {"affected":0,"id":0,"tx":false},
+            {"affected":0,"id":0,"tx":false},
+            {"error":1062,"state":"23000","message":"Duplicate entry 'jose' for key 'name_ux'","tx":false},
+            {"affected":1,"id":3,"tx":false},
+            {"columns":["name"],"types":["string"],"rows":[["José"]],"tx":false}
+        ],
+        "unicode: a table without a text column gets one [dates and a number]": [
+            {"affected":0,"id":0,"tx":false},
+            {"affected":0,"id":0,"tx":false},
+            {"error":1062,"state":"23000","message":"Duplicate entry 'jose' for key 'name_ux'","tx":false},
+            {"affected":1,"id":3,"tx":false},
+            {"columns":["name"],"types":["string"],"rows":[["José"]],"tx":false}
+        ],
         "unicode: what is computed from a text column": [
             {"affected":0,"id":0,"tx":false},
             {"affected":4,"id":1,"tx":false},

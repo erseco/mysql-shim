@@ -174,6 +174,78 @@ final class MysqlCollationsTest extends TestCase
         self::assertSame(['name' => 'NOCASE', 'extra' => 'BINARY'], Collations::columns($release->pdo(), 'copy2'));
     }
 
+    /** @return iterable<string, array{bool, string}> */
+    public static function tablesThatTellNothing(): iterable
+    {
+        foreach (self::paths() as $path => [$passthrough]) {
+            foreach ([
+                'a date' => 'made DATETIME',
+                'JSON' => 'doc JSON',
+                'dates and numbers' => 'd DATE, t TIME, y YEAR, s TIMESTAMP NULL, m DECIMAL(10,2)',
+                'bytes that do not pad' => 'code VARCHAR(9) COLLATE utf8mb4_0900_bin',
+                'a collation without a table' => 'old VARCHAR(9) CHARACTER SET utf8mb3',
+                'integers' => 'n INT',
+            ] as $name => $columns) {
+                yield $name . ', ' . $path => [$passthrough, $columns];
+            }
+        }
+    }
+
+    /**
+     * Only a column that the option writes in another way tells which kind a table is. A date is "TEXT COLLATE NOCASE"
+     * with the option and without it, so a table of dates tells nothing, and the connection decides as for a new one.
+     */
+    #[DataProvider('tablesThatTellNothing')]
+    public function testATableWhoseColumnsTellNothingFollowsTheConnection(bool $passthrough, string $columns): void
+    {
+        $mysql = $this->open($passthrough, true);
+        $mysql->query('CREATE TABLE quiet (id INT AUTO_INCREMENT PRIMARY KEY, ' . $columns . ')');
+        $before = Collations::columns($mysql->pdo(), 'quiet');
+        $mysql->query('ALTER TABLE quiet ADD COLUMN name VARCHAR(50) COLLATE utf8mb4_unicode_ci, ADD UNIQUE KEY name_ux (name)');
+        self::assertSame($before + ['name' => 'mysql_unicode_ci'], Collations::columns($mysql->pdo(), 'quiet'));
+        self::assertSame(1062, self::refused($mysql, "INSERT INTO quiet (name) VALUES ('José'), ('jose')")->errno);
+
+        // A connection without the option gives the next column what the release gives.
+        $mysql->query('ALTER TABLE quiet DROP COLUMN name');
+        $release = $this->open($passthrough, false);
+        $release->query('ALTER TABLE quiet ADD COLUMN name VARCHAR(50) COLLATE utf8mb4_unicode_ci, ADD UNIQUE KEY name_ux (name)');
+        self::assertSame($before + ['name' => 'NOCASE'], Collations::columns($release->pdo(), 'quiet'));
+        self::assertSame(2, $release->query("INSERT INTO quiet (name) VALUES ('José'), ('jose')")->affectedRows);
+    }
+
+    /** What the columns were when the statement began is what tells: the statement may change the one that told. */
+    #[DataProvider('paths')]
+    public function testAnAlterTableKeepsTheKindThatTheTableHadBeforeIt(bool $passthrough): void
+    {
+        $release = $this->open($passthrough, false);
+        $release->query('CREATE TABLE old (id INT PRIMARY KEY, name VARCHAR(9) COLLATE utf8mb4_unicode_ci, made DATETIME)');
+        $release->query('CREATE TABLE dates (id INT PRIMARY KEY, made DATETIME)');
+        $mysql = $this->open($passthrough, true);
+        $mysql->query('CREATE TABLE quiet (id INT PRIMARY KEY, made DATETIME)');
+        $mysql->query('CREATE TEMPORARY TABLE passing (id INT PRIMARY KEY, made DATETIME)');
+        // A table of this name that is not temporary, and is of the release.
+        $release->query('CREATE TABLE passing (id INT PRIMARY KEY, name VARCHAR(9) COLLATE utf8mb4_unicode_ci)');
+
+        // A date becomes a text. Nothing told what the table was, whoever created it, so the connection decides.
+        $mysql->query('ALTER TABLE quiet MODIFY made VARCHAR(30) COLLATE utf8mb4_unicode_ci');
+        self::assertSame(['made' => 'mysql_unicode_ci'], Collations::columns($mysql->pdo(), 'quiet'));
+        $mysql->query('ALTER TABLE dates CHANGE made born VARCHAR(30) COLLATE utf8mb4_general_ci');
+        self::assertSame(['born' => 'mysql_general_ci'], Collations::columns($mysql->pdo(), 'dates'));
+        $mysql->query('ALTER TABLE passing MODIFY made VARCHAR(30) COLLATE utf8mb4_bin');
+        self::assertSame(['made' => 'RTRIM'], Collations::columns($mysql->pdo(), 'passing', true));
+        self::assertSame(['name' => 'NOCASE'], Collations::columns($mysql->pdo(), 'passing'));
+
+        // The only column that told is no longer one of those, in the statement that adds another one.
+        $mysql->query('ALTER TABLE old MODIFY name VARCHAR(9) CHARACTER SET utf8mb3, ADD COLUMN other VARCHAR(9) COLLATE utf8mb4_unicode_ci');
+        self::assertSame(['name' => 'NOCASE', 'made' => 'NOCASE', 'other' => 'NOCASE'], Collations::columns($mysql->pdo(), 'old'));
+
+        // A connection without the option looks at nothing but what the table has.
+        $release->query('ALTER TABLE quiet ADD COLUMN more VARCHAR(9) COLLATE utf8mb4_unicode_ci');
+        $release->query('ALTER TABLE old ADD COLUMN more VARCHAR(9) COLLATE utf8mb4_unicode_ci');
+        self::assertSame(['made' => 'mysql_unicode_ci', 'more' => 'mysql_unicode_ci'], Collations::columns($mysql->pdo(), 'quiet'));
+        self::assertSame('NOCASE', Collations::columns($mysql->pdo(), 'old')['more']);
+    }
+
     #[DataProvider('paths')]
     public function testATemporaryTableKeepsItsCollationsWhenItIsRenamed(bool $passthrough): void
     {
@@ -185,8 +257,8 @@ final class MysqlCollationsTest extends TestCase
 
         self::assertSame(['name' => 'mysql_unicode_ci'], Collations::columns($engine->pdo(), 'two', true));
         self::assertSame(['name' => 'NOCASE'], Collations::columns($engine->pdo(), 'two'));
-        self::assertTrue(Collations::style($engine->pdo(), 'two', true));
-        self::assertFalse(Collations::style($engine->pdo(), 'two'));
+        self::assertTrue(Collations::isMysql($engine->pdo(), 'two', true));
+        self::assertFalse(Collations::isMysql($engine->pdo(), 'two'));
     }
 
     public function testOpeningADatabaseChangesNothing(): void

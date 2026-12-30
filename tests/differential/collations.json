@@ -322,6 +322,15 @@
         "19": {"id":{"both":{"is":3,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "22": {"rows":{"both":{"is":[["1","Café","cafe"],["2","Té","te "],["3","cafe","again"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
+    "unicode: a table without a text column gets one [a date]": {
+        "3": {"id":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "unicode: a table without a text column gets one [JSON]": {
+        "3": {"id":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
+    "unicode: a table without a text column gets one [dates and a number]": {
+        "3": {"id":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
+    },
     "unicode: what is computed from a text column": {
         "2": {"rows":{"both":{"is":[["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "3": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}},

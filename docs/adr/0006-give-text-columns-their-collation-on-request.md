@@ -128,6 +128,8 @@ rebuild an existing database, which stops when two rows have become the same tex
 - Opening one changes nothing, with or without the option: its columns say `COLLATE NOCASE` and are compared as
   before. That definition is how an old table is known; no mark has to be stored. `ALTER TABLE`, `OPTIMIZE TABLE`
   and `RENAME TABLE` write a table again with the kind of collations that it had, whatever the connection asked.
+  Only a column that the option writes in another way tells the kind: a date and `JSON` are `COLLATE NOCASE` in
+  both, so a table of ids and dates is of neither, and a text column that is added to it follows the connection.
 - The migration rebuilds the table, because SQLite cannot change the collation of a column: a new table, the rows,
   the old one dropped, the name and the indexes again. A file of 4.55 MB was 6.69 MB afterwards, until `VACUUM`.
 - The rows that become one text are found first, with

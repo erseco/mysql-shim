@@ -74,6 +74,11 @@ The option only decides how a table is created:
   `ALTER TABLE`, `OPTIMIZE TABLE` and `RENAME TABLE` write a table again with the kind of collations that it had,
   whatever the option of the connection. `CREATE TABLE … LIKE` and `CREATE TABLE … SELECT` create a table, so
   they follow the option. A database can have tables of both kinds.
+- Which kind a table is, is read from its columns, and only from the ones of the table above that the option
+  writes in another way: a text of one of the five collations, or of a `_bin` one that ignores the spaces. A
+  number, a date, `JSON` and a text of any other collation are written the same with and without the option, so
+  a table that has nothing else is of neither kind: a column that `ALTER TABLE` adds to it gets what the
+  connection that adds it asks for, as in a new table.
 - Every connection has the comparators, with or without the option, so any connection of this library reads and
   writes a table of either kind.
 - Another program does not have them. `sqlite3`, PDO alone and release 0.3.0 of this library can read such a

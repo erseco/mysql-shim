@@ -99,6 +99,22 @@ return [
             'SELECT id, title, slug FROM pages ORDER BY id',
         ],
     ],
+    'a table without a text column gets one' => [
+        'origin' => 'Shared: a table of ids, dates or JSON that a later version of the application adds a name to, as the upgrades of the three do',
+        'gaps' => ['unicode-equality', 'refused-row-id'],
+        'variants' => [
+            'a date' => ['{columns}' => 'made DATETIME'],
+            'JSON' => ['{columns}' => 'doc JSON'],
+            'dates and a number' => ['{columns}' => 'd DATE, t TIME, y YEAR, m DECIMAL(10,2)'],
+        ],
+        'steps' => [
+            'CREATE TABLE onlydate (id INT AUTO_INCREMENT PRIMARY KEY, {columns})',
+            'ALTER TABLE onlydate ADD COLUMN name VARCHAR(50) COLLATE utf8mb4_unicode_ci, ADD UNIQUE KEY name_ux (name)',
+            "INSERT INTO onlydate (name) VALUES ('José'), ('jose')",
+            "INSERT INTO onlydate (name) VALUES ('José')",
+            "SELECT name FROM onlydate WHERE name = 'JOSE ' ORDER BY id",
+        ],
+    ],
     'what is computed from a text column' => [
         'origin' => 'Shared: Moodle compares LOWER() and CONCAT() of its columns, and the three sort, group and filter what a subquery gives',
         'gaps' => ['unicode-equality', 'trailing-spaces', 'text-functions'],
