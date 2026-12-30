@@ -600,6 +600,25 @@ final class FullTextTest extends TestCase
         yield 'too many groups, and a distance' => ['BOOLEAN', implode(' ', array_fill(0, 33, '(a)')) . ' "a b"@2', 209, 'HY000', $groups];
     }
 
+    public function testEveryRowOfATableKeepsItsRelevanceIn24Bytes(): void
+    {
+        $engine = self::engine(true);
+        // More rows than the 4,096 strings that hold them: most strings have several.
+        $engine->pdo()->exec("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 9000) INSERT INTO ft SELECT i, CASE i % 3 WHEN 0 THEN 'apple' ELSE 'pear' END, 'w' || i FROM n");
+        $cursor = $engine->cursor("SELECT id, MATCH (title, body) AGAINST ('apple') FROM ft WHERE MATCH (title, body) AGAINST ('apple') <> 0");
+        self::assertSame([3, 0.22764469683170319], $cursor->fetch());
+        $ranks = current((new \ReflectionProperty(FullText::class, 'found'))->getValue()[$engine->pdo()])['ranks'];
+        self::assertSame(24 * 9000, strlen(implode($ranks)));
+        self::assertLessThanOrEqual(4096, count($ranks));
+        self::assertCount(2999, iterator_to_array($cursor));
+    }
+
+    public function testAPhraseTakesTheWordsThatInnodbTakes(): void
+    {
+        $phrase = '"' . implode(' ', array_fill(0, 128, 'apple')) . ' the a"';
+        self::assertCount(128, FullText::parse($phrase, 'BOOLEAN')['nodes'][0]['words']);
+    }
+
     public function testASearchIsParsedOnceAndTheLastTenAreKept(): void
     {
         $parsed = new \ReflectionProperty(FullText::class, 'parsed');
@@ -896,11 +915,17 @@ final class FullTextTest extends TestCase
                 $engine->query(ParameterBinder::bind('INSERT INTO ft VALUES (?, ?, ?)', [$i, $i % 2 === 1 ? 'apple' : 'pear', 'w' . $i]));
             }
             $kept = static fn (): int => count($found->getValue()[$engine->pdo()] ?? []);
-            $sql = "SELECT id, MATCH (title, body) AGAINST ('apple') FROM ft WHERE MATCH (title, body) AGAINST ('apple')";
+            // Not the search of an index: the rows are not sorted, and each one is ranked when it is fetched.
+            $sql = "SELECT id, MATCH (title, body) AGAINST ('apple') FROM ft WHERE MATCH (title, body) AGAINST ('apple') <> 0";
             $half = $engine->query($sql)->rows[0][1];
             self::assertSame(0.0906190574169159, $half);
             // A statement that has given all its rows keeps nothing.
             self::assertSame(0, $kept());
+            // A SELECT reads the table when a row asks for its relevance, and here none does.
+            $none = $engine->cursor("SELECT id FROM ft WHERE id = 99 AND MATCH (title, body) AGAINST ('apple') <> 0");
+            self::assertFalse($none->fetch());
+            self::assertSame(0, $kept());
+            unset($none);
 
             // Other statements run for each row that is fetched, and one of them changes what the word is worth.
             $relevances = [];
@@ -909,8 +934,9 @@ final class FullTextTest extends TestCase
                 $relevances[$row[0]] = $row[1];
                 self::assertSame(1, $engine->query('DELETE FROM ft WHERE id = ' . $pear)->affectedRows);
                 self::assertSame([[1]], $engine->query('SELECT 1')->rows);
-                // The search is twice in the statement, and is one.
+                // The search is twice in the statement, and is one. It has 24 bytes for each row that the table had.
                 self::assertSame(1, $kept());
+                self::assertSame(24 * 40, strlen(implode(current($found->getValue()[$engine->pdo()])['ranks'])));
             }
             // Had the table been read again for a row, the word would be worth less in it.
             self::assertSame(array_fill_keys(range(1, 39, 2), $half), $relevances);
