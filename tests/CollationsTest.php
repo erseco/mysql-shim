@@ -320,6 +320,8 @@ final class CollationsTest extends TestCase
     /** Few files have a column with one of them: a connection without the option has them when SQLite asks for one. */
     public function testTheCollationsOfTheColumnsAreGivenWhenSqliteAsksForOne(): void
     {
+        // As the engine does: see StatisticsTest.
+        $connect = static fn (string $file): \PDO => method_exists(\PDO::class, 'connect') ? \PDO::connect('sqlite:' . $file) : new \PDO('sqlite:' . $file);
         $asked = static function (\PDO $pdo, string $name): string {
             try {
                 $pdo->query("SELECT 'é ' = 'E' COLLATE $name");
@@ -344,12 +346,12 @@ final class CollationsTest extends TestCase
         // The ones of a table, for a statement that cannot start again.
         $file = (string) tempnam(sys_get_temp_dir(), 'shim');
         try {
-            Collations::register($pdo = new \PDO('sqlite:' . $file));
+            Collations::register($pdo = $connect($file));
             $pdo->exec('CREATE TABLE a (x TEXT COLLATE NOCASE)');
             $known = [];
             Collations::learnAll($pdo, $known);
             self::assertFalse(Collations::areGiven($pdo));
-            Collations::give($other = new \PDO('sqlite:' . $file));
+            Collations::give($other = $connect($file));
             $other->exec('CREATE TABLE b (x TEXT COLLATE mysql_0900_ai_ci)');
             self::assertFalse(Collations::areGiven($pdo));
             Collations::learnAll($pdo, $known);
