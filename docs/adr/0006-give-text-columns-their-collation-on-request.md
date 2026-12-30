@@ -97,9 +97,14 @@ of PHP, where the release calls PHP for every row.
 A connection that never compares with them pays for having the five comparators: 2.0 µs in PHP 8.3, 1.9 µs in PHP
 8.4 and 5.4 µs in PHP-WASM 8.3, once, when it opens. The change that added them also stopped reading what the
 names of the other sixteen collations say again for every connection, which gives back more than that:
-`Engine::open()` takes 26.5 µs where it took 27.6 in PHP 8.3, 25.0 for 25.8 in PHP 8.4 and 62.5 for 68.6 in
+`Engine::open()` takes 26.7 µs where it took 27.7 in PHP 8.3, 25.5 for 25.8 in PHP 8.4 and 63.4 for 68.7 in
 PHP-WASM 8.3. Creating a table of twenty text columns, and fifty writes and reads of it, take what they took,
 within the 1% that five rounds differ by. `tests/unicode/connect.php` measures it in two checkouts.
+
+A connection with the option reads the five files when it opens, so that no comparator can fail later. The first one
+of a process takes 0.29 ms in PHP 8.3, 0.27 ms in PHP 8.4 and 1.0 ms in PHP-WASM 8.3, without OPcache. The next ones
+take 1 µs more than a connection without the option, and 3 µs in PHP-WASM. A web server that starts every request
+with nothing in memory pays for the first one in every request.
 
 This is why it is opt-in. The protocol flagged, in PHP-WASM with ASCII data, a common shape more than 1.5 times
 slower or with any call of PHP, and any other shape more than 3 times slower: S2 has 29 flags in 34 cells. The
