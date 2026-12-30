@@ -281,16 +281,17 @@ final class MysqlCollationsTest extends TestCase
         self::assertFalse(Collations::isMysql($engine->pdo(), 'two'));
     }
 
-    public function testOpeningADatabaseChangesNothing(): void
+    #[DataProvider('paths')]
+    public function testOpeningADatabaseChangesNothing(bool $passthrough): void
     {
-        $release = $this->open(true, false);
+        $release = $this->open($passthrough, false);
         $release->query(self::PEOPLE);
         $release->query("INSERT INTO people (name, code, n) VALUES ('José', 'a', 1), ('jose', 'a ', 1)");
         unset($release);
         gc_collect_cycles();
         $before = sha1_file($this->file);
 
-        $mysql = $this->open(true, true);
+        $mysql = $this->open($passthrough, true);
         self::assertSame([[2]], self::rows($mysql, "SELECT id FROM people WHERE name = 'JOSE'"));
         self::assertSame([[1], [2]], self::rows($mysql, 'SELECT id FROM people ORDER BY name, id'));
         unset($mysql);
@@ -305,15 +306,20 @@ final class MysqlCollationsTest extends TestCase
         $engine = $this->open($passthrough, false);
         $engine->query(self::PEOPLE);
         $engine->query('CREATE TABLE pets (id INT PRIMARY KEY, owner INT NOT NULL, born DATE, CONSTRAINT owned FOREIGN KEY (owner) REFERENCES people (id))');
+        $engine->query('CREATE TABLE toys (id INT PRIMARY KEY, name VARCHAR(40) COLLATE utf8mb4_unicode_ci, CONSTRAINT named FOREIGN KEY (name) REFERENCES people (name) ON DELETE CASCADE ON UPDATE CASCADE)');
         $engine->query("INSERT INTO people (name, code, n) VALUES ('José', 'a', 1), ('Peña', 'a ', 2), ('gone', NULL, 1), ('last', NULL, 1)");
         $engine->query("INSERT INTO pets VALUES (1, 2, '2020-01-02')");
+        $engine->query("INSERT INTO toys VALUES (1, 'José'), (2, 'Gone')");
         $engine->query('DELETE FROM people WHERE id = 4');
+        $indexes = static fn (): array => $engine->pdo()->query("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'people' ORDER BY name")->fetchAll(\PDO::FETCH_KEY_PAIR);
+        $before = $indexes();
+        self::assertSame(['people__name_ux', 'people__two'], array_keys($before));
         // Names with the quote that is written around them.
         $engine->query('CREATE TABLE `the``odd` (`na``me` VARCHAR(9), UNIQUE KEY `k``1` (`na``me`)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci');
         $engine->query("INSERT INTO `the``odd` VALUES ('Straße'), ('strasse')");
 
         // A table with no column that changes stays.
-        self::assertSame(['people', 'the`odd'], $engine->migrateCollations());
+        self::assertSame(['people', 'the`odd', 'toys'], $engine->migrateCollations());
         self::assertSame([], $engine->migrateCollations());
         self::assertSame(self::MYSQL, Collations::columns($engine->pdo(), 'people'));
         self::assertSame(['na`me' => 'mysql_general_ci'], Collations::columns($engine->pdo(), 'the`odd'));
@@ -323,18 +329,27 @@ final class MysqlCollationsTest extends TestCase
         self::assertSame([[2]], self::rows($engine, "SELECT id FROM people WHERE code = 'a' AND n = 2"));
         self::assertSame(1062, self::refused($engine, "INSERT INTO people (name) VALUES ('JOSE')")->errno);
         // The indexes, the foreign keys and the next id are the ones it had.
-        self::assertSame(['people__name_ux', 'people__two'], $engine->pdo()->query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'people' ORDER BY name")->fetchAll(\PDO::FETCH_COLUMN));
+        self::assertSame($before, $indexes());
         self::assertSame(1452, self::refused($engine, "INSERT INTO pets VALUES (2, 9, '2020-01-02')")->errno);
         self::assertSame(1451, self::refused($engine, 'DELETE FROM people WHERE id = 2')->errno);
+        // A text references what is the same text for MySQL now, and a CASCADE reaches it.
+        self::assertSame(1452, self::refused($engine, "INSERT INTO toys VALUES (3, 'nobody')")->errno);
+        $engine->query("INSERT INTO toys VALUES (3, 'GONE ')");
+        $engine->query("UPDATE people SET name = 'Rosé' WHERE id = 3");
+        self::assertSame([[1, 'José'], [2, 'Rosé'], [3, 'Rosé']], self::rows($engine, 'SELECT * FROM toys ORDER BY id'));
+        $engine->query("DELETE FROM people WHERE name = 'ROSE'");
+        self::assertSame([[1, 'José']], self::rows($engine, 'SELECT * FROM toys'));
         self::assertSame(5, $engine->query("INSERT INTO people (name) VALUES ('new')")->insertId);
 
         // Release 0.3.0 can read it again.
-        self::assertSame(['people', 'the`odd'], $engine->migrateCollations(false));
+        self::assertSame(['people', 'the`odd', 'toys'], $engine->migrateCollations(false));
+        self::assertSame($before, $indexes());
         self::assertSame([], $engine->migrateCollations(false));
         self::assertSame(self::RELEASE, Collations::columns($engine->pdo(), 'people'));
         self::assertSame([], self::rows($engine, "SELECT id FROM people WHERE name = 'jose'"));
         self::assertSame(6, $engine->query("INSERT INTO people (name, code, n) VALUES ('JOSE', 'a', 2)")->insertId);
-        self::assertCount(5, self::rows($engine, 'SELECT id FROM people'));
+        self::assertCount(4, self::rows($engine, 'SELECT id FROM people'));
+        self::assertSame(1452, self::refused($engine, "INSERT INTO toys VALUES (4, 'pena')")->errno);
     }
 
     /** The rows are looked for before any table changes, in every key that would refuse one of them. */
