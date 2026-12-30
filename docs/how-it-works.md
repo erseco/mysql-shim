@@ -104,12 +104,14 @@ way back for a file that such a program has to open.
   as it was and the call throws; the tables before it stay migrated, and calling again goes on with the rest.
 - A foreign key compares with the collation of the table that it points at. A row that references `José` as `jose`
   would reference nothing after going back, and an `ON DELETE CASCADE` would no longer reach it. So the call stops
-  at the table that is referenced, which stays as it was, with number 1452 and the table, the column and the
-  `rowid` of the row. A row that referenced nothing before the call does not stop it.
+  at the table that is referenced, which stays as it was, with number 1452, the two tables, the columns and the
+  `rowid` of the row. A row that referenced nothing before the call does not stop it, nor does a foreign key to
+  columns that are not a unique key, which SQLite cannot check.
 - A table that would lose something stays as it was too, and the error names what it is: a trigger or an index
   that was made through `$engine->pdo()`, or the `CHECK` or the foreign key of a table that another program made.
   So does a table that a view reads. Drop it, migrate, and make it again. The rest of a definition that another
-  program wrote is not looked at: a `DEFAULT` that is an expression becomes a text.
+  program wrote is not looked at: a `DEFAULT` that is an expression becomes a text, and an `"id" INTEGER PRIMARY KEY`
+  no longer gives an id to a row without one, which is then error 1048.
 - It looks at the tables that the engine created. It may not know one that was made in another way: that table
   stays as it is, and is not in the list that the call returns. Temporary tables are not migrated. While one has
   the name of a table that the call would migrate, the call throws and changes nothing.
@@ -154,10 +156,10 @@ Call `$engine->migrateCollations(false)` with this release first. It gives every
 what happens when one of them opens a file that still has a table with the collations of MySQL:
 
 - What compares a text of such a table fails with `no such collation sequence: mysql_unicode_ci`: `=`, `IN`,
-  `GROUP BY`, `DISTINCT`, a foreign key, and `PRAGMA integrity_check` of the whole file. So does a write of a text
-  that has an index, or the removal of its row.
-- What compares none works, as reading by a number, and so does a write of a text in a column without an index. The
-  text is written right.
+  `GROUP BY`, `DISTINCT`, a foreign key, and `PRAGMA integrity_check` of the whole file. So does `ORDER BY` of the text
+  in `sqlite3` and in PDO alone, a write of a text that has an index, or the removal of its row, and
+  `SELECT COUNT(*)` from a table that has such an index, because SQLite counts there.
+- Reading by a number works, and so does a write of a text in a column without an index. The text is written right.
 - **Release 0.3.0 changes such a table without an error.** Its `ALTER TABLE`, `OPTIMIZE TABLE` and `RENAME TABLE`
   write the table again with `NOCASE` and `BINARY`, and answer that all went well. That undoes the migration for that
   table, and does not look for the rows that then reference nothing. `migrateCollations()` of this release migrates

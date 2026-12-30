@@ -64,9 +64,9 @@ All of it is in [the experiment](../experiments/unicode-comparison.md), with the
   8.1, 8.3 and 8.5. With mbstring there are three digests in those five, and a database written by 8.3 and read by
   8.4 has 28 problems in `integrity_check` and 54 lookups that find other rows through the index. With the table
   there are none, both ways.
-- **Loud for anyone else, but for one thing.** `sqlite3`, PDO alone and release 0.3.0 can count and read by id a
-  table with `COLLATE mysql_unicode_ci`, and `.dump` works. A lookup by the text, a write of a text that has an index
-  and `integrity_check` fail with `no such collation sequence: mysql_unicode_ci`. A write of a text without an index
+- **Loud for anyone else, but for one thing.** `sqlite3`, PDO alone and release 0.3.0 can read by id a table
+  with `COLLATE mysql_unicode_ci`, and `.dump` works. A lookup by the text, a write of a text that has an index, a
+  `COUNT(*)` that SQLite does in that index and `integrity_check` fail with `no such collation sequence: mysql_unicode_ci`. A write of a text without an index
   works, and is right. But `ALTER TABLE`, `OPTIMIZE TABLE` and `RENAME TABLE` of release 0.3.0 write the table again
   from what its translator knows, with `NOCASE` and `BINARY`, and answer that all went well: the migration of that
   table is undone in silence, with the foreign keys that only the collation of MySQL satisfies. The way to give a
