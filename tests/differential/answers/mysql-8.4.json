@@ -370,11 +370,10 @@
         "limits: a number that is written into a text column": [
             {"affected":0,"id":0,"tx":false},
             {"affected":1,"id":0,"tx":false},
-            {"affected":1,"id":0,"tx":false},
             {"error":1406,"state":"22001","message":"Data too long for column 'shown' at row 1","tx":false},
             {"affected":2,"id":0,"tx":false},
             {"error":1406,"state":"22001","message":"Data too long for column 'shown' at row 1","tx":false},
-            {"columns":["id","shown"],"types":["int","string"],"rows":[["1","1000"],["2","0.3"],["4","1.5"],["5","12345"]],"tx":false}
+            {"columns":["id","shown"],"types":["int","string"],"rows":[["1","1000"],["4","1.5"],["5","12345"]],"tx":false}
         ],
         "moodle: sql_equal() with and without the case and the accents [scan]": [
             {"affected":0,"id":0,"tx":false},

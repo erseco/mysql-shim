@@ -356,7 +356,7 @@ return [
         'steps' => [
             'CREATE TABLE amounts (id INT PRIMARY KEY, shown VARCHAR(5))',
             'INSERT INTO amounts VALUES (1, 1e3)',
-            'INSERT INTO amounts VALUES (2, 0.1 + 0.2)',
+            // Not a sum such as 0.1 + 0.2: SQLite writes it with 15 digits or with 17, by its version.
             'INSERT INTO amounts VALUES (3, 100 / 4)',
             'INSERT INTO amounts VALUES (4, 1.5), (5, 12345)',
             'INSERT INTO amounts VALUES (6, 123456)',

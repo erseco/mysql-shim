@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 618 statements in 43 scenarios, the engine answers 201 in another way than at least one of the two, in 36 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 617 statements in 43 scenarios, the engine answers 200 in another way than at least one of the two, in 36 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -297,9 +297,8 @@ Reasons: [number-as-text](#number-as-text).
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 1 <code>INSERT INTO amounts VALUES (1, 1e3)</code> | answer | 1 affected, id 0 | 1 affected, id 0 | error 1406 (22001) |
-| 2 <code>INSERT INTO amounts VALUES (2, 0.1 + 0.2)</code> | answer | 1 affected, id 0 | 1 affected, id 0 | error 1406 (22001) |
-| 3 <code>INSERT INTO amounts VALUES (3, 100 / 4)</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 0 |
-| 6 <code>SELECT &#42; FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"1","1000"],&#91;"2","0.3"],&#91;"4","1.5"],&#91;"5","12345"]]</code> | <code>&#91;&#91;"1","1000"],&#91;"2","0.3"],&#91;"4","1.5"],&#91;"5","12345"]]</code> | <code>&#91;&#91;"3","25.0"],&#91;"4","1.5"],&#91;"5","12345"]]</code> |
+| 2 <code>INSERT INTO amounts VALUES (3, 100 / 4)</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 0 |
+| 5 <code>SELECT &#42; FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"1","1000"],&#91;"4","1.5"],&#91;"5","12345"]]</code> | <code>&#91;&#91;"1","1000"],&#91;"4","1.5"],&#91;"5","12345"]]</code> | <code>&#91;&#91;"3","25.0"],&#91;"4","1.5"],&#91;"5","12345"]]</code> |
 
 ### moodle: sql_equal() with and without the case and the accents [scan]
 
