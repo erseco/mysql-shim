@@ -33,9 +33,12 @@ expression. S4 is S3 where the key of a text of printable ASCII is the text itse
 2. **The key of a text comes from a table that the library ships**, made from `WEIGHT_STRING()` of MySQL 8.4 for
    every code point, and never from mbstring. The comparator is `strcmp()` of two keys.
 3. **Opt-in.** The option `mysql_collations` of `Engine::open()` asks for these collations in the tables that the
-   connection creates. Without it the library writes what release 0.3.0 writes. The comparators are registered in
-   every connection, with or without the option, so a file that has such a column is read right by any process of
-   this version or a later one.
+   connection creates. Without it the library writes what release 0.3.0 writes. A file that has such a column is read
+   right by any process of this version or a later one, with or without the option: SQLite says that it does not know
+   the collation before it runs a statement that needs it, and the engine gives the connection the five comparators
+   and runs the statement again, as it does for the collations that a statement names. A connection gets them at once
+   when it opens with the option, or when the application takes its PDO. One to a file without such tables never has
+   them.
 4. **An existing database is never changed by opening it.** An explicit call, `Engine::migrateCollations()`,
    migrates it, table by table. Before it rebuilds anything it looks for the rows that a unique or primary key
    would now take for one text, without the index, and if there is any it stops with an error of MySQL, 1062, that
@@ -94,23 +97,22 @@ function around it. The table of a family is read once in a process: 0.7 ms and 
 PHP-WASM. The size of the database does not change. `ORDER BY` of such a column can come from the index with no call
 of PHP, where the release calls PHP for every row.
 
-A connection that never compares with them pays for having the five comparators: 2.0 µs in PHP 8.3, 1.9 µs in PHP
-8.4 and 5.4 µs in PHP-WASM 8.3, once, when it opens. The change that added them also stopped reading what the
-names of the other sixteen collations say again for every connection, which gives back more than that:
-`Engine::open()` takes 26.7 µs where it took 27.7 in PHP 8.3, 25.5 for 25.8 in PHP 8.4 and 63.4 for 68.7 in
+A connection that never compares with them does not have the five comparators, and pays nothing for them. The change
+that added them also stopped reading what the names of the other sixteen collations say again for every connection:
+`Engine::open()` takes 25.6 µs where it took 27.3 in PHP 8.3, 24.0 for 25.9 in PHP 8.4 and 59.3 for 68.8 in
 PHP-WASM 8.3. Creating a table of twenty text columns, and fifty writes and reads of it, take what they took,
 within the 1% that five rounds differ by. `tests/unicode/connect.php` measures it in two checkouts.
 
 A connection with the option reads the five files when it opens, so that a missing one is an error there. The first one
-of a process takes 0.29 ms in PHP 8.3, 0.27 ms in PHP 8.4 and 1.0 ms in PHP-WASM 8.3, without OPcache. The next ones
-take 1 µs more than a connection without the option, and 3 µs in PHP-WASM. A web server that starts every request
+of a process takes 0.29 ms in PHP 8.3 and 8.4 and 1.1 ms in PHP-WASM 8.3, without OPcache. The next ones take 2 µs
+more than a connection without the option, and 6 µs in PHP-WASM. A web server that starts every request
 with nothing in memory pays for the first one in every request.
 
 A comparator is PHP, and PHP can end inside it. So a write that may ask one is between a savepoint and its release, or
 in the transaction that the translator has for each write, which five rounds of a write do not tell from the one
-without it: 0.13 ms for an `INSERT` and 0.10 ms for an `UPDATE` by the key, without waiting for the disk. A file that has
-no such table has no savepoint. To know it, the first direct write of a connection asks for it, and again when a table
-has changed: 0.02 ms in a file with one table, and 0.5 ms in one with 450, where that first write takes 2.8 ms.
+without it: 0.13 ms for an `INSERT` and 0.10 ms for an `UPDATE` by the key, without waiting for the disk. A connection
+that has no comparator has no savepoint. One without the option that comes to such a table prepares its first
+statement there twice.
 
 This is why it is opt-in. The protocol flagged, in PHP-WASM with ASCII data, a common shape more than 1.5 times
 slower or with any call of PHP, and any other shape more than 3 times slower: S2 has 29 flags in 34 cells. The

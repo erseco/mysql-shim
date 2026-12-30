@@ -85,8 +85,9 @@ The option only decides how a table is created:
   number, a date, `JSON` and a text of any other collation are written the same with and without the option, so
   a table that has nothing else is of neither kind: a column that `ALTER TABLE` adds to it gets what the
   connection that adds it asks for, as in a new table.
-- Every connection has the comparators, with or without the option, so any connection of this library reads and
-  writes a table of either kind.
+- Any connection of this library reads and writes a table of either kind, with or without the option. One without it
+  gets the comparators when SQLite asks for one, which is before it runs the statement, or when the application
+  takes the PDO with `$engine->pdo()`. For a file that has no such table they are never there, and cost nothing.
 - Another program does not have them, and neither has an older release of this library:
   see [below](#going-back-to-an-older-release) before one of them opens the file.
 
@@ -131,9 +132,9 @@ the memory limit is reached. SQLite cannot be told. It takes every two texts tha
 the statement, so a `DELETE` with a `WHERE` would delete every row.
 
 - So a write that may compare two texts in PHP runs in a transaction of its own, or in a savepoint of the one that is
-  open, and only stays when it comes back. That is every write to a file with a table that has these collations, and
-  in any other file only an `UPDATE` or a `DELETE` that names a collation. When the comparator fails with an exception,
-  the statement is an error and changes nothing, and what the transaction did before it is there, as in MySQL.
+  open, and only stays when it comes back. That is every write of a connection that has the comparators, and in any
+  other one only an `UPDATE` or a `DELETE` that names a collation. When the comparator fails with an exception, the
+  statement is an error and changes nothing, and what the transaction did before it is there, as in MySQL.
 - After `exit()` or a limit, the connection undoes the write when it closes. What runs at shutdown may send another
   statement before that, as Moodle does to write its session. The engine then undoes the whole transaction first, as
   the server does when it loses a connection. After the time limit SQLite takes the write for one that is still
