@@ -534,7 +534,8 @@ final class MysqlCollationsTest extends TestCase
             . ' CONSTRAINT led FOREIGN KEY (boss) REFERENCES owners (name))');
         $engine->query('CREATE TABLE pets (id INT AUTO_INCREMENT PRIMARY KEY, owner VARCHAR(30) COLLATE utf8mb4_unicode_ci, n INT, vet VARCHAR(30) COLLATE utf8mb4_unicode_ci,'
             . ' CONSTRAINT owned FOREIGN KEY (owner, n) REFERENCES owners (name, n) ON DELETE CASCADE, CONSTRAINT cured FOREIGN KEY (vet) REFERENCES owners (name))');
-        $engine->query("INSERT INTO owners VALUES ('José', 1, NULL), ('ana', 1, 'ANA')");
+        // No row references itself: SQLite 3.37 compares the bytes there, with any collation.
+        $engine->query("INSERT INTO owners VALUES ('José', 1, NULL), ('ana', 1, 'José')");
         // Rows that reference nothing already are not for this call to find.
         $engine->query('SET foreign_key_checks = 0');
         $engine->query("INSERT INTO pets (owner, n, vet) VALUES ('nobody', 1, NULL), ('ana', 1, 'nobody')");
@@ -545,7 +546,7 @@ final class MysqlCollationsTest extends TestCase
         foreach ([
             // This row already references nobody with another key.
             ["UPDATE pets SET owner = 'jose' WHERE id = 2", "'pets.owner' of the row with rowid 2", "UPDATE pets SET owner = 'José' WHERE id = 2"],
-            ["UPDATE owners SET boss = 'JOSE' WHERE name = 'José'", "'Owners.boss' of the row with rowid 1", "UPDATE owners SET boss = 'José' WHERE name = 'José'"],
+            ["UPDATE owners SET boss = 'JOSE' WHERE name = 'ana'", "'Owners.boss' of the row with rowid 2", "UPDATE owners SET boss = 'José' WHERE name = 'ana'"],
         ] as [$change, $row, $fix]) {
             $engine->query($change);
             try {
