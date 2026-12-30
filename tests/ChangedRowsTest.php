@@ -84,6 +84,11 @@ final class ChangedRowsTest extends TestCase
             'UPDATE c SET v =  1 , v = (2) WHERE NOT (`v` IS (+(1)) COLLATE `BINARY` AND `v` IS (+((2))) COLLATE `BINARY`) ',
             'UPDATE c SET v =  1 , v = (2) WHERE NOT (' . self::same('v', '1') . ' AND ' . self::same('v', '(2)') . ') ',
         ];
+        yield 'columns with their table as a value' => [
+            'UPDATE c SET v = c.v, note = CONCAT(`c` . `k`, c.note)',
+            'UPDATE c SET v = c.v, note = CONCAT(`c` . `k`, c.note) WHERE NOT (`v` IS (+(c.v)) COLLATE `BINARY` AND `note` IS (+(CONCAT(`c` . `k`, c.note))) COLLATE `BINARY`)',
+            'UPDATE c SET v = c.v, note = CONCAT(`c` . `k`, c.note) WHERE NOT (' . self::same('v', 'c.v') . ' AND ' . self::same('note', 'CONCAT(`c` . `k`, c.note)') . ')',
+        ];
         yield 'a column in quotes as a value, and a comment for some versions in the condition' => [
             'UPDATE c SET v = `V` + 1 WHERE id = 1 /*!40000 OR id = 2 */',
             'UPDATE c SET v = `V` + 1 WHERE (id = 1 /*!40000 OR id = 2 */) AND NOT (`v` IS (+(`V` + 1)) COLLATE `BINARY`)',
@@ -120,7 +125,7 @@ final class ChangedRowsTest extends TestCase
         yield 'a comparison' => ['UPDATE c SET v = v > 1'];
         yield 'pipes' => ["UPDATE c SET note = note || 'x'"];
         yield 'a function that is not in the list' => ['UPDATE c SET v = IF(v, 1, 2)'];
-        yield 'a name with its table as a value' => ['UPDATE c SET v = c.v'];
+        yield 'a name with its table that the table does not have' => ['UPDATE c SET v = c.other'];
         yield 'a limit' => ['UPDATE c SET v = 1 LIMIT 1'];
         yield 'a limit after a condition' => ["UPDATE c SET v = 1 WHERE k = 'a' limit 1"];
         yield 'an order' => ['UPDATE c SET v = 1 ORDER  BY id'];
@@ -246,6 +251,10 @@ final class ChangedRowsTest extends TestCase
         yield 'only the id that the function keeps' => [
             $insert . 'id = LAST_INSERT_ID(id)', 'id',
             $insert . '`id` = CASE WHEN mysql_updated_id(NULL, 1) THEN LAST_INSERT_ID(id) END',
+        ];
+        yield 'a column with its table as a value' => [
+            $insert . 'v = c.v', 'id',
+            $insert . '`v` = CASE WHEN mysql_updated_id(`id`, ' . self::same('v', 'c.v') . ') THEN c.v END',
         ];
         yield 'a value that may not be the same twice' => [
             $insert . 'v = (SELECT MAX(v) FROM c), note = note', 'id',

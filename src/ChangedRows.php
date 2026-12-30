@@ -38,8 +38,11 @@ final class ChangedRows
     /** What a value that can be worked out twice is made of: numbers, literals, names and the signs of arithmetic. */
     private const VALUE = '~^(?:[\s\d.+*/%(),-]|\x00\d+\x00|`[^`]+`|[A-Za-z_$\x80-\xff][\w$\x80-\xff]*)*+$~D';
 
-    /** Its names: one in quotes, or a word and the parenthesis that makes it a call. Not a literal, nor a number such as 1e3. */
-    private const WORDS = '~(?:\x00\d+\x00|\d[\w$.]*)(*SKIP)(*FAIL)|`([^`]+)`|([A-Za-z_$\x80-\xff][\w$\x80-\xff]*)(\s*\()?~';
+    /**
+     * Its names: one in quotes, or a word and the parenthesis that makes it a call. Not a literal, nor a number such as 1e3,
+     * nor what is before a point, which can only be the table.
+     */
+    private const WORDS = '~(?:\x00\d+\x00|\d[\w$.]*|(?:`[^`]+`|[A-Za-z_$\x80-\xff][\w$\x80-\xff]*)\s*\.)(*SKIP)(*FAIL)|`([^`]+)`|([A-Za-z_$\x80-\xff][\w$\x80-\xff]*)(\s*\()?~';
 
     /**
      * An UPDATE that skips the rows that it would leave as they are.

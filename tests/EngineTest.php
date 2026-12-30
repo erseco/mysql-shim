@@ -2740,6 +2740,9 @@ final class EngineTest extends TestCase
             ['UPDATE c SET v = 1', 1],
             ['UPDATE c SET v = v', 0],
             ['UPDATE c SET v = v + 0, note = note WHERE id < 3', 0],
+            ["UPDATE c SET v = c.v, note = CONCAT(`c`.`note`, '')", 0],
+            ['UPDATE c SET v = v + 1, amount = c.v + 0 WHERE id = 2', 1],
+            ['UPDATE c SET v = c.v - 1, amount = NULL WHERE id = 2', 1],
             ["UPDATE c SET note = 'x' WHERE k = 'a'", 0],
             // Only the case changes: it is another text.
             ["UPDATE c SET note = 'X' WHERE k = 'a'", 1],
@@ -3019,6 +3022,8 @@ final class EngineTest extends TestCase
             self::assertSame([[4]], $engine->query('SELECT ROW_COUNT()')->rows);
             // The upserts that added no row took ids, as they do in MySQL, so the number is not the next one.
             self::assertSame([['e', $three->insertId]], $engine->query('SELECT k, id FROM c WHERE id = LAST_INSERT_ID()')->rows);
+            // The servers count 1 for this row, which stays as it was: that is not known of a subquery.
+            self::assertSame(2, $engine->query("INSERT INTO c (k, v) VALUES ('d', 2) ON DUPLICATE KEY UPDATE v = (SELECT 2)")->affectedRows);
         }
         foreach ([false, 0, '', null, '0', 'false', 'OFF', 'no'] as $off) {
             $engine = self::engine($options + ['found_rows' => $off]);

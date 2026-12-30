@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2176 statements in 110 scenarios, the engine answers 424 in another way than at least one of the two, in 73 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2178 statements in 110 scenarios, the engine answers 424 in another way than at least one of the two, in 73 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
