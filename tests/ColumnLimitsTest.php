@@ -820,6 +820,24 @@ final class ColumnLimitsTest extends TestCase
     }
 
     /**
+     * MySQL and MariaDB end the message with the row of the statement: " at row 3" for this INSERT, and for an
+     * UPDATE the place of the row among the ones that it read, " at row 1" here. SQLite tells the constraint
+     * and not the row, so the message stops at the column (docs/known-differences.md).
+     */
+    #[DataProvider('bothPaths')]
+    public function testTheMessageNamesTheColumnAndNotTheRow(bool $passthrough): void
+    {
+        $engine = self::withTexts($passthrough);
+
+        self::assertRefused($engine, "INSERT INTO t (id, name) VALUES (1, 'a'), (2, 'b'), (3, 'abcdef'), (4, 'd')", self::TOO_LONG, "Data too long for column 'name'");
+        $engine->query("INSERT INTO t (id, name) VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd')");
+        self::assertRefused($engine, "UPDATE t SET name = CONCAT(name, 'wxyz!') WHERE id >= 2", self::TOO_LONG, "Data too long for column 'name'");
+        // An ALTER TABLE looks at the rows itself, and tells which one.
+        $engine->query("UPDATE t SET name = 'abcd' WHERE id = 3");
+        self::assertRefused($engine, 'ALTER TABLE t MODIFY name VARCHAR(3)', [1265, '01000'], "Data truncated for column 'name' at row 3");
+    }
+
+    /**
      * MySQL cuts what a statement with IGNORE writes, and SQLite would leave the row out, so the engine has to
      * know that the word is there as the translator will read it: as a word of the statement.
      */

@@ -39,12 +39,13 @@
 - `SELECT *` from `a JOIN b USING (x)`, or from a `NATURAL JOIN`, gives the columns
   in the order of the tables. MySQL puts first the ones that they share.
 - A text that is longer than its `CHAR`, `VARCHAR`, `BINARY` or `VARBINARY` column is refused, or cut when the
-  mode is not strict or the statement has `IGNORE`, as in MySQL. The error does not say which row it was
-  (`at row 2`), and `SHOW WARNINGS` has no row for what was cut. A text is measured up to its first NUL
-  character: one that fits up to there is written whole, whatever comes after it. A number with decimals or an
-  exponent is measured as the text that SQLite writes for it, which is not always the one of MySQL: `1e3` is
-  `1000.0` here and `1000` there, and `100 / 4` is `25.0` and `25.0000`. A `VARCHAR(5)` refuses the first and
-  takes the second, and in MySQL it is the other way.
+  mode is not strict or the statement has `IGNORE`, as in MySQL. The message of the error names the column and
+  not the row: it is `Data too long for column 'name'`, and MySQL adds ` at row 2`, which SQLite does not tell.
+  `SHOW WARNINGS` has no row for what was cut. A text is measured up to its first NUL character: one that fits
+  up to there is written whole, whatever comes after it. A number with decimals or an exponent is measured as
+  the text that SQLite writes for it, which is not always the one of MySQL: `1e3` is `1000.0` here and `1000`
+  there, and `100 / 4` is `25.0` and `25.0000`. A `VARCHAR(5)` refuses the first and takes the second, and in
+  MySQL it is the other way.
 - The range of a number is not enforced when it is written: a `TINYINT` keeps 300. A `DOUBLE(20,8)` or a
   `FLOAT(7,3)` keeps every digit. Nor are the bytes that a `TEXT` or a `BLOB` type may have.
 - A `DEFAULT` that is longer than its `CHAR`, `VARCHAR`, `BINARY` or `VARBINARY` column is error 1067, as in
