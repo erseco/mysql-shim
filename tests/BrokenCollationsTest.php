@@ -121,6 +121,21 @@ final class BrokenCollationsTest extends TestCase
         }
     }
 
+    /** What Laravel and Symfony do with the warning of a file that is not there. */
+    public function testATableThatCannotBeReadIsTheSameErrorWhenWarningsAreExceptions(): void
+    {
+        set_error_handler(static fn (int $level, string $message) => throw new \ErrorException($message));
+        try {
+            Collations::keyOf('missing');
+            self::fail('It was read.');
+        } catch (QueryException $e) {
+            self::assertSame(["Can't initialize the collation mysql_missing (path: " . dirname(__DIR__) . '/src/collations/missing.php)', 2019], [$e->getMessage(), $e->errno]);
+            self::assertInstanceOf(\ErrorException::class, $e->getPrevious());
+        } finally {
+            restore_error_handler();
+        }
+    }
+
     public function testKeysThatCannotBeReadAreNotATable(): void
     {
         $this->expectException(\JsonException::class);

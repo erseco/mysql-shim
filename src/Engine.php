@@ -416,7 +416,6 @@ final class Engine
      */
     public function migrateCollations(bool $mysql = true): array
     {
-        $this->refuseAfterABrokenCollation();
         try {
             // SQLite knows of every transaction. Before PHP 8.4, PDO only knows of the ones that it began.
             $this->pdo->exec('BEGIN');

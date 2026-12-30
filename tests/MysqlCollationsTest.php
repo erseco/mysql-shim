@@ -530,7 +530,7 @@ final class MysqlCollationsTest extends TestCase
     public function testGoingBackStopsAtARowThatWouldReferenceNothing(bool $passthrough): void
     {
         $engine = $this->open($passthrough, true);
-        $engine->query('CREATE TABLE owners (name VARCHAR(30) COLLATE utf8mb4_unicode_ci, n INT, boss VARCHAR(30) COLLATE utf8mb4_unicode_ci, PRIMARY KEY (name, n), UNIQUE KEY (name),'
+        $engine->query('CREATE TABLE Owners (name VARCHAR(30) COLLATE utf8mb4_unicode_ci, n INT, boss VARCHAR(30) COLLATE utf8mb4_unicode_ci, PRIMARY KEY (name, n), UNIQUE KEY (name),'
             . ' CONSTRAINT led FOREIGN KEY (boss) REFERENCES owners (name))');
         $engine->query('CREATE TABLE pets (id INT AUTO_INCREMENT PRIMARY KEY, owner VARCHAR(30) COLLATE utf8mb4_unicode_ci, n INT, vet VARCHAR(30) COLLATE utf8mb4_unicode_ci,'
             . ' CONSTRAINT owned FOREIGN KEY (owner, n) REFERENCES owners (name, n) ON DELETE CASCADE, CONSTRAINT cured FOREIGN KEY (vet) REFERENCES owners (name))');
@@ -540,12 +540,12 @@ final class MysqlCollationsTest extends TestCase
         $engine->query("INSERT INTO pets (owner, n, vet) VALUES ('nobody', 1, NULL), ('ana', 1, 'nobody')");
         $engine->query('SET foreign_key_checks = 1');
         $engine->query("INSERT INTO pets (owner, n, vet) VALUES ('Ana', 1, 'ANA'), (NULL, 1, NULL)");
-        $definition = $engine->pdo()->query("SELECT sql FROM sqlite_master WHERE name = 'owners'")->fetchColumn();
+        $definition = $engine->pdo()->query("SELECT sql FROM sqlite_master WHERE name = 'Owners'")->fetchColumn();
 
         foreach ([
             // This row already references nobody with another key.
             ["UPDATE pets SET owner = 'jose' WHERE id = 2", "'pets.owner' of the row with rowid 2", "UPDATE pets SET owner = 'José' WHERE id = 2"],
-            ["UPDATE owners SET boss = 'JOSE' WHERE name = 'José'", "'owners.boss' of the row with rowid 1", "UPDATE owners SET boss = 'José' WHERE name = 'José'"],
+            ["UPDATE owners SET boss = 'JOSE' WHERE name = 'José'", "'Owners.boss' of the row with rowid 1", "UPDATE owners SET boss = 'José' WHERE name = 'José'"],
         ] as [$change, $row, $fix]) {
             $engine->query($change);
             try {
@@ -553,17 +553,17 @@ final class MysqlCollationsTest extends TestCase
                 self::fail($row);
             } catch (QueryException $e) {
                 self::assertSame(
-                    ["Table 'owners' is as it was, with its collations: " . $row . ' would reference nothing. Give it the text that it references, as it is written there, and migrate again.', 1452, '23000'],
+                    ["Table 'Owners' is as it was, with its collations: " . $row . ' would reference nothing. Give it the text that it references, as it is written there, and migrate again.', 1452, '23000'],
                     [$e->getMessage(), $e->errno, $e->sqlState],
                 );
             }
-            self::assertSame($definition, $engine->pdo()->query("SELECT sql FROM sqlite_master WHERE name = 'owners'")->fetchColumn());
+            self::assertSame($definition, $engine->pdo()->query("SELECT sql FROM sqlite_master WHERE name = 'Owners'")->fetchColumn());
             self::assertFalse($engine->inTransaction());
             $engine->query($fix);
         }
 
         // "Ana" and "ANA" are "ana" for the release too.
-        self::assertSame(['owners', 'pets'], $engine->migrateCollations(false));
+        self::assertSame(['Owners', 'pets'], $engine->migrateCollations(false));
         self::assertSame(['name' => 'NOCASE', 'boss' => 'NOCASE'], Collations::columns($engine->pdo(), 'owners'));
         $engine->query('UPDATE owners SET boss = NULL');
         $engine->query('UPDATE pets SET vet = NULL');
@@ -744,6 +744,30 @@ final class MysqlCollationsTest extends TestCase
             self::assertSame(['people'], $engine->migrateCollations($mysql));
             self::assertSame($mysql ? self::MYSQL : self::RELEASE, Collations::columns($engine->pdo(), 'people'));
         }
+    }
+
+    #[DataProvider('paths')]
+    public function testMigratingWhileAnotherConnectionWritesIsAnErrorOfMySql(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, false);
+        $engine->query(self::PEOPLE);
+        $engine->pdo()->exec('PRAGMA busy_timeout = 0');
+        $other = new \PDO('sqlite:' . $this->file);
+
+        // Reading is not possible, and then it is, but not writing.
+        foreach (['BEGIN EXCLUSIVE', 'BEGIN IMMEDIATE'] as $begin) {
+            $other->exec($begin);
+            try {
+                $engine->migrateCollations();
+                self::fail($begin);
+            } catch (QueryException $e) {
+                self::assertSame(['database is locked', 1205], [$e->getMessage(), $e->errno]);
+            }
+            $other->exec('ROLLBACK');
+            self::assertSame(self::RELEASE, Collations::columns($engine->pdo(), 'people'));
+            self::assertSame('1', (string) $engine->pdo()->query('PRAGMA foreign_keys')->fetchColumn());
+        }
+        self::assertSame(['people'], $engine->migrateCollations());
     }
 
     /** With autocommit off, a transaction starts with the next statement: the call is not one, and leaves none open. */
