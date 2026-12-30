@@ -60,6 +60,10 @@ through that adapter and through the one for Doctrine DBAL 2, and asks both for 
   index and without one have to give the same answer.
 - Every scenario starts on an empty database with `utf8mb4_unicode_ci`, the collation of Moodle and Omeka S,
   at `+00:00`. Do not write `NOW()` or anything else whose answer changes.
+- PDO with `charset=utf8mb4` gets the connection collation `utf8mb4_general_ci` from MySQL 8.4, and
+  `utf8mb4_0900_ai_ci` only after a `SET NAMES utf8mb4`: that is the one of a comparison of two literals.
+- Never write a coordinate that is not a finite number, or that overflows to one: `ST_Buffer()` of a line with
+  one ended the server of MariaDB 11.8.10. What the engine does with it is for `tests/GeometryTest.php`.
 
 ## Recording
 

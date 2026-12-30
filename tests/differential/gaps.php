@@ -141,29 +141,29 @@ return [
     'missing-parent-table' => [
         'title' => 'A foreign key to a table that does not exist is taken, in `CREATE TABLE` and in `ALTER TABLE`. Until that table is there, a row for the table with the key is error 1146,'
             . ' also when the key is `NULL`',
-        'documented' => null,
+        'documented' => 'A foreign key to a table that does not exist',
     ],
     'session-variables' => [
         'title' => 'A system variable that the engine does not keep is `NULL` until a `SET` gives it a value, as `@@autocommit`, `@@time_zone` and `@@collation_connection` are,'
             . ' and so is one that no server has, which is error 1193 there, also in a `SET`',
-        'documented' => null,
+        'documented' => 'A system variable that the library does not keep',
     ],
     'show-create-table' => [
         'title' => '`SHOW CREATE TABLE` writes a `SPATIAL KEY` with a length, and before the keys that were declared before it. Like MariaDB, and unlike MySQL, it leaves out the collation of'
             . ' a text column that has the one of its table',
-        'documented' => null,
+        'documented' => '`SHOW CREATE TABLE` writes a `SPATIAL KEY`',
     ],
     'decimal-digits' => [
         'title' => 'A `DECIMAL` is a `REAL` of SQLite, which has 15 digits: a longer number is read, compared and added as the nearest one that fits',
-        'documented' => null,
+        'documented' => 'A `DECIMAL` is read with the digits of its scale',
     ],
     'letters-order' => [
         'title' => '`ORDER BY` puts a letter that is not another one with an accent, such as `ß`, `œ`, `æ`, `đ`, `ł` and `ø`, after the `z`, and `utf8mb4_unicode_ci` puts it with `ss`, `oe`,'
             . ' `ae`, `d`, `l` and `o`',
-        'documented' => null,
+        'documented' => 'A letter that is not another one with an accent',
     ],
     'autocommit-transaction' => [
         'title' => 'With `SET autocommit = 0` a transaction is open after the next statement, whatever it does. For the servers it opens with the first one that reads or writes a table',
-        'documented' => null,
+        'documented' => '`autocommit(false)` of the global `mysqli` class does nothing',
     ],
 ];

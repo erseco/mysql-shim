@@ -64,7 +64,7 @@ return [
         ],
     ],
     'two literals are equal under the collation of the connection' => [
-        'origin' => 'Shared: a comparison without a column, which MySQL 8.4 makes with utf8mb4_0900_ai_ci and MariaDB 11.8 with utf8mb4_uca1400_ai_ci',
+        'origin' => 'Shared: a comparison without a column, which MySQL 8.4 makes with utf8mb4_general_ci when PDO asks for utf8mb4, and MariaDB 11.8 with utf8mb4_uca1400_ai_ci',
         'gaps' => ['unicode-equality', 'trailing-spaces', 'text-functions'],
         'steps' => [
             "SELECT 'José' = 'jose' AS accent, 'a' = 'A' AS letter_case, 'ß' = 'ss' AS sharp_s, 'œ' = 'oe' AS ligature, 'ı' = 'i' AS dotless, 'a ' = 'a' AS space_after",

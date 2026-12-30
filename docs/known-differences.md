@@ -11,6 +11,9 @@
   whose first query has `DISTINCT`, `GROUP BY`, `HAVING` or `LIMIT` compares the
   texts like that query, although another one has a `_bin` column. Older versions
   of SQLite, such as 3.46, ignore the `DISTINCT` of the other queries.
+- A letter that is not another one with an accent, such as `ß`, `œ`, `æ`, `đ`, `ł` or `ø`, sorts after the `z`.
+  With `utf8mb4_unicode_ci` MySQL sorts it with `ss`, `oe`, `ae`, `d`, `l` or `o`, so that `Straße` stands next to
+  `Strasse`. The option `mysql_collations` does not change it.
 - With the option `mysql_collations`, the text columns of the tables that are created with it compare as in MySQL
   with `=`, `<>`, `IN`, joins, `GROUP BY`, `DISTINCT` and in a unique key: see
   [the collations of MySQL](how-it-works.md#the-collations-of-mysql). What this list says about `=` and about
@@ -140,7 +143,8 @@
   a `NUMERIC(32,16)`, still has the zeros of its scale when its number is written with 15 digits
   or fewer, so 42 is read as `42.0000000000000000`; a number with more is read as the number that
   SQLite keeps, and not as a string: `12345678901234567890.1234567891` in a `DECIMAL(30,10)` is
-  `12345678901234567000`, an integer above 2^53 loses its last digits, and a product that SQLite
+  `12345678901234567000`, an integer above 2^53 loses its last digits, it is also compared and added as the number
+  that SQLite keeps, so `value = 9007199254740993` does not find the row that was stored with it, and a product that SQLite
   does not work out exactly stays as it gives it, `0.0010000000000000002` where MySQL has
   `0.00100000000000000`. One that SQLite rounded to a short number when it stored it looks exact and is not:
   `99999999999999.999999` in a `DECIMAL(20,6)` is read as `100000000000000.000000`;
@@ -167,8 +171,22 @@
   SQLite, the translator nor `Calls`. `CURRENT_USER` and `USER()` are two of them:
   the engine has no users.
 - `SET foreign_key_checks` inside a transaction takes effect when it ends.
+- A foreign key to a table that does not exist is taken, in `CREATE TABLE` and in `ALTER TABLE`. MySQL answers error 1824
+  and MariaDB 1005, unless `foreign_key_checks` is 0, so a schema that creates its tables in another order works here and
+  stops on a server. Until that table is there, an `INSERT`, a `DELETE` or an `UPDATE` of the key is error 1146, also when
+  the key is `NULL`.
+- A system variable that the library does not keep is `NULL` until a `SET` gives it a value: `@@autocommit` and
+  `@@foreign_key_checks`, which are 1 in MySQL, `@@time_zone`, `@@max_allowed_packet`, and `@@character_set_connection` and
+  `@@collation_connection`, to which `SET NAMES` gives none. One that does not exist is `NULL` too, and can be set, where
+  MySQL answers error 1193. `@@sql_mode`, `@@version`, `@@innodb_ft_min_token_size`,
+  `@@innodb_ft_max_token_size` and `@@innodb_ft_enable_stopword` have their value, the last three when a statement asks for one alone.
 - `autocommit(false)` of the global `mysqli` class does nothing: what is not between `START TRANSACTION` and
-  `COMMIT` is committed. `SET autocommit = 0` does work.
+  `COMMIT` is committed. `SET autocommit = 0` does work. After it a transaction is open from the next statement, also
+  one that reads no table, such as `SELECT 1`, where MySQL has not opened one yet.
+- When a statement fails, `query()` of the mysqli classes answers `false`. The mysqli of PHP throws a
+  `mysqli_sql_exception` since PHP 8.1 unless the application turns that off, so code that only catches the exception
+  goes on after an error here. There is no `mysqli_report()`, no `MYSQLI_REPORT_*` and no `mysqli_driver`. A result has
+  no `fetch_fields()`, `fetch_field()` nor `fetch_column()`, and `foreach` over it gives its public properties and no row.
 - The id of an `INSERT` is the first one that it generated, as in MySQL, also when some of its rows bring
   their own id as a plain number. The numbers may not be the ones of MySQL, because the ids that are taken and
   not used are not the same: MySQL loses some after rows that bring their own id, and does not give again the
@@ -257,6 +275,7 @@
   `ST_GeometryType()`, `ST_SRID()`, `ST_X()`, `ST_Y()`, `ST_NumPoints()` and `ST_ExteriorRing()`,
   and except `ST_Buffer()` and `ST_Intersects()`, which the next entry is about. What measures,
   contains or builds another geometry is error 1305, like a function that does not exist: `ST_Distance()`,
+  `ST_Length()`, `ST_Area()`, `MBRIntersects()`, `Point()`,
   `ST_Distance_Sphere()`, `ST_Contains()`, `ST_Within()`, `MBRContains()`, `ST_Envelope()` and
   `ST_Centroid()`, which the searches of the Omeka S modules DataTypeGeometry and Cartography ask
   for, and `ST_Collect()`, `ST_ConvexHull()` and `ST_AsGeoJSON()`, which the groups of maps of
@@ -296,6 +315,9 @@
   1,000 corners take half a second, and ten times the corners in both a hundred times as long.
   Collections one inside another some 20,000 times are error 1105, and bytes with many more can end
   PHP, as they can in `ST_AsText()`.
+- `SHOW CREATE TABLE` writes a `SPATIAL KEY` with a length, as in `` SPATIAL KEY `place` (`place`(32)) ``, which a server
+  refuses: take the length away before the statement goes to one. It also writes that key before the ordinary ones. A
+  text column with the collation of its table is written without it, as MariaDB does and MySQL does not.
 - There are no views, triggers, routines or events. `information_schema` has
   their tables, empty.
 - `MATCH … AGAINST` searches and ranks as InnoDB does with its default settings, in natural language and in
