@@ -7824,7 +7824,8 @@ class WP_MySQL_On_SQLite extends PDO {
 					}
 					$query .= sprintf( ' DEFAULT (%s)', $default_clause );
 				} else {
-					$query .= ' DEFAULT ' . $this->format_sqlite_column_default( $column );
+					// mysql-sqlite-bridge: column-default-length.
+					$query .= ' DEFAULT ' . $this->format_sqlite_column_default( \MysqlSqliteBridge\ColumnLimits::defined( $column ) );
 				}
 			}
 			// mysql-sqlite-bridge: column-limit-check.

@@ -415,6 +415,12 @@ const TRANSLATOR_PATCHES = [
         'to' => "\t\t\t// mysql-sqlite-bridge: column-limit-check.\n"
             . "\t\t\t\$rows[] = \$query . \\MysqlSqliteBridge\\ColumnLimits::check( \$column );\n\t\t}\n\n\t\t// 6. Generate CREATE TABLE statement constraints, collect indexes.\n",
     ],
+    'column-default-length' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\t\$query .= ' DEFAULT ' . \$this->format_sqlite_column_default( \$column );\n",
+        'to' => "\t\t\t\t\t// mysql-sqlite-bridge: column-default-length.\n"
+            . "\t\t\t\t\t\$query .= ' DEFAULT ' . \$this->format_sqlite_column_default( \\MysqlSqliteBridge\\ColumnLimits::defined( \$column ) );\n",
+    ],
     'insert-column-length' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "is_nullable, column_default, data_type, extra\n",

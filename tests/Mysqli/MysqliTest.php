@@ -96,6 +96,16 @@ final class MysqliTest extends TestCase
         self::assertSame([$sql], self::batches($sql));
     }
 
+    public function testATextThatIsLongerThanItsColumnIsRefused(): void
+    {
+        $db = self::connection();
+
+        self::assertFalse(self::script($db, "INSERT INTO t (b) VALUES ('fits'); INSERT INTO t (b) VALUES ('" . str_repeat('ñ', 51) . "'); INSERT INTO t (b) VALUES ('never')"));
+        self::assertSame([1406, '22001', "Data too long for column 'b'"], [$db->errno, $db->sqlstate, $db->error]);
+        self::assertTrue(self::script($db, "INSERT INTO t (b) VALUES ('" . str_repeat('ñ', 50) . "')"));
+        self::assertSame('2', self::value($db, 'COUNT(*)', 'FROM t'));
+    }
+
     public function testALongStatementThatFailsInsertsNothing(): void
     {
         $db = self::connection();

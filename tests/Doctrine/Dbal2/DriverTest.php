@@ -6,6 +6,7 @@ namespace MysqlSqliteBridge\Tests\Doctrine\Dbal2;
 
 use Doctrine\DBAL\Connection as DbalConnection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\NotNullConstraintViolationException;
 use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -484,6 +485,22 @@ final class DriverTest extends TestCase
         self::assertSame('8', $connection->lastInsertId());
         $result->free();
         self::assertSame('8', $connection->lastInsertId());
+    }
+
+    public function testATextThatIsLongerThanItsColumnIsRefused(): void
+    {
+        $dbal = self::dbal();
+
+        try {
+            $dbal->insert('item', ['title' => str_repeat('ñ', 191)]);
+            self::fail('The length of the column must be enforced.');
+        } catch (DriverException $e) {
+            self::assertSame([1406, '22001'], [$e->getErrorCode(), $e->getSQLState()]);
+            self::assertStringContainsString("Data too long for column 'title'", $e->getMessage());
+        }
+        // Characters, and not bytes, also for a parameter that is bound.
+        self::assertSame(1, $dbal->insert('item', ['title' => str_repeat('ñ', 190)]));
+        self::assertSame('1', (string) $dbal->fetchOne('SELECT COUNT(*) FROM item'));
     }
 
     public function testAnErrorInALaterStatement(): void

@@ -7,6 +7,7 @@ namespace MysqlSqliteBridge\Tests;
 use MysqlSqliteBridge\ColumnLimits;
 use MysqlSqliteBridge\Engine;
 use MysqlSqliteBridge\QueryException;
+use MysqlSqliteBridge\SqlScanner;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -152,10 +153,78 @@ final class ColumnLimitsTest extends TestCase
         $translated = $engine->stats()['translated'];
         $result = $engine->query("INSERT INTO t (code) VALUES ('a'), ('b    ') ON DUPLICATE KEY UPDATE hits = hits + 1");
         self::assertSame($translated + 1, $engine->stats()['translated']);
-
-        // As for the same statement when it is not run again: MySQL counts 3, and gives the row the id 2.
-        self::assertSame([2, 3], [$result->affectedRows, $result->insertId]);
         self::assertSame([[1, 'a', 1], [3, 'b  ', 0]], self::rows($engine, 'SELECT id, code, hits FROM t ORDER BY id'));
+
+        // What it answers is what the engine answers to the same statement when one run is enough. That one is
+        // not what MySQL says of either, 3 rows and the id 2: the baseline has it under "upsert-affected-rows".
+        $once = self::engine($passthrough);
+        $once->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(3) NOT NULL, hits INT NOT NULL DEFAULT 0, UNIQUE KEY code_ux (code))');
+        $once->query("INSERT INTO t (code) VALUES ('a')");
+        $answer = $once->query("INSERT INTO t (code) VALUES ('a'), ('b  ') ON DUPLICATE KEY UPDATE hits = hits + 1");
+        self::assertSame([2, 3], [$answer->affectedRows, $answer->insertId]);
+        self::assertSame([$answer->affectedRows, $answer->insertId], [$result->affectedRows, $result->insertId]);
+    }
+
+    /** The second run is only for the spaces: what it forgives is forgotten also when it fails for something else. */
+    #[DataProvider('bothPaths')]
+    public function testNothingIsForgivenAfterASecondRunThatFails(bool $passthrough): void
+    {
+        $engine = self::withTexts($passthrough);
+
+        // The spaces of the first row are cut the second time, and then the key of the second one is there.
+        try {
+            $engine->query("INSERT INTO t (id, name) VALUES (1, 'abcde   '), (1, 'x')");
+            self::fail('Not refused');
+        } catch (QueryException $e) {
+            self::assertSame([1062, '23000'], [$e->errno, $e->sqlState]);
+        }
+        self::assertNull(ColumnLimits::$forgiven);
+        self::assertSame([], self::rows($engine, 'SELECT id FROM t'));
+    }
+
+    /**
+     * Only a statement that writes rows of its own can gain from a second run. SQLite counts the changes that
+     * a connection made, also the ones that it undid, so they tell how many times a statement ran: as many as
+     * the same one when it fails with another error, which is never run again.
+     */
+    #[DataProvider('bothPaths')]
+    public function testAChangeOfATableIsNotRunAgain(bool $passthrough): void
+    {
+        $changes = static function (string $type, string $refused, int $error) use ($passthrough): int {
+            $engine = self::engine($passthrough);
+            $engine->query("CREATE TABLE t (id INT PRIMARY KEY, `replace` $type)");
+            $engine->query("INSERT INTO t VALUES (1, 'abcdefgh'), (2, NULL)");
+            $before = (int) $engine->pdo()->query('SELECT total_changes()')->fetchColumn();
+            try {
+                $engine->query($refused);
+                self::fail('Not refused: ' . $refused);
+            } catch (QueryException $e) {
+                self::assertSame($error, $e->errno, $refused);
+            }
+
+            return (int) $engine->pdo()->query('SELECT total_changes()')->fetchColumn() - $before;
+        };
+
+        self::assertGreaterThan(0, $changes('VARCHAR(10)', 'ALTER TABLE t MODIFY `replace` VARCHAR(2)', 1265));
+        self::assertSame($changes('VARCHAR(10)', 'ALTER TABLE t MODIFY `replace` VARCHAR(2)', 1265), $changes('TEXT', 'ALTER TABLE t MODIFY `replace` VARCHAR(2)', 1406));
+        self::assertSame(
+            $changes('VARCHAR(10)', 'CREATE TABLE u (y VARCHAR(20) NOT NULL) SELECT `replace` AS y FROM t', 1048),
+            $changes('VARCHAR(10)', 'CREATE TABLE u (y VARCHAR(2)) SELECT `replace` AS y FROM t WHERE id = 1', 1406),
+        );
+    }
+
+    /** MySQL has a WITH before an UPDATE, and MariaDB does not. */
+    #[DataProvider('bothPaths')]
+    public function testEveryStatementThatWritesRowsIsRunAgainForTheSpaces(bool $passthrough): void
+    {
+        $engine = self::withTexts($passthrough);
+        $engine->query("\n INSERT INTO t (id, name) VALUES (1, 'abcde   '), (2, 'b')");
+        $engine->query("REPLACE INTO t (id, name) VALUES (2, 'vwxyz   ')");
+        $engine->query("INSERT INTO t (id, name) SELECT 3, 'klmno  '");
+        self::assertSame([[1, '[abcde]'], [2, '[vwxyz]'], [3, '[klmno]']], self::rows($engine, "SELECT id, CONCAT('[', name, ']') FROM t ORDER BY id"));
+        $engine->query("UPDATE t SET name = 'fghij  ' WHERE id = 1");
+        $engine->query("WITH c AS (SELECT 2 AS id) UPDATE t SET name = 'pqrst   ' WHERE id IN (SELECT id FROM c)");
+        self::assertSame([[1, '[fghij]'], [2, '[pqrst]'], [3, '[klmno]']], self::rows($engine, "SELECT id, CONCAT('[', name, ']') FROM t ORDER BY id"));
     }
 
     #[DataProvider('bothPaths')]
@@ -188,23 +257,31 @@ final class ColumnLimitsTest extends TestCase
         $varbinary = ['DATA_TYPE' => 'varbinary', 'CHARACTER_MAXIMUM_LENGTH' => '4'];
         $int = ['DATA_TYPE' => 'int', 'CHARACTER_MAXIMUM_LENGTH' => null];
 
+        $char = ['DATA_TYPE' => 'char', 'CHARACTER_MAXIMUM_LENGTH' => 3];
+        $binary = ['DATA_TYPE' => 'binary', 'CHARACTER_MAXIMUM_LENGTH' => 2];
+        // What fits is written as it came, and the value is in the statement once.
+        $cut = '(SELECT CASE WHEN length(value) <= 5 THEN value ELSE substr(value, 1, 5) END FROM (SELECT x AS value))';
+        $bytes = '(SELECT CASE WHEN length(CAST(value AS BLOB)) <= 4 THEN value ELSE substr(CAST(value AS BLOB), 1, 4) END FROM (SELECT x AS value))';
+
         self::assertSame('CAST(x AS TEXT)', ColumnLimits::cut('CAST(x AS TEXT)', $varchar, true));
-        self::assertSame('substr(CAST(x AS TEXT), 1, 5)', ColumnLimits::cut('CAST(x AS TEXT)', $varchar, false));
-        self::assertSame('substr(x, 1, 3)', ColumnLimits::cut('x', ['DATA_TYPE' => 'char', 'CHARACTER_MAXIMUM_LENGTH' => 3], false));
-        self::assertSame('substr(CAST(x AS BLOB), 1, 4)', ColumnLimits::cut('x', $varbinary, false));
-        self::assertSame('substr(CAST(x AS BLOB), 1, 2)', ColumnLimits::cut('x', ['DATA_TYPE' => 'binary', 'CHARACTER_MAXIMUM_LENGTH' => 2], false));
+        self::assertSame(str_replace('SELECT x AS', 'SELECT CAST(x AS TEXT) AS', $cut), ColumnLimits::cut('CAST(x AS TEXT)', $varchar, false));
+        self::assertSame('(SELECT CASE WHEN length(value) <= 3 THEN value ELSE substr(value, 1, 3) END FROM (SELECT x AS value))', ColumnLimits::cut('x', $char, false));
+        self::assertSame($bytes, ColumnLimits::cut('x', $varbinary, false));
+        self::assertSame('(SELECT CASE WHEN length(CAST(value AS BLOB)) <= 2 THEN value ELSE substr(CAST(value AS BLOB), 1, 2) END FROM (SELECT x AS value))', ColumnLimits::cut('x', $binary, false));
         self::assertSame('x', ColumnLimits::cut('x', $int, false));
         self::assertSame('x', ColumnLimits::cut('x', ['DATA_TYPE' => 'text', 'CHARACTER_MAXIMUM_LENGTH' => 65535], false));
 
         try {
             ColumnLimits::$forgiven = ColumnLimits::SPACES;
-            self::assertSame('CASE WHEN length(rtrim(x)) <= 5 THEN substr(x, 1, 5) ELSE x END', ColumnLimits::cut('x', $varchar, true));
+            self::assertSame(str_replace('<= 5 THEN', '<= 5 OR NOT (length(rtrim(value)) <= 5) THEN', $cut), ColumnLimits::cut('x', $varchar, true));
+            self::assertSame('(SELECT CASE WHEN length(value) <= 3 OR NOT (length(rtrim(value)) <= 3) THEN value ELSE substr(value, 1, 3) END FROM (SELECT x AS value))', ColumnLimits::cut('x', $char, true));
             self::assertSame('x', ColumnLimits::cut('x', $varbinary, true));
+            self::assertSame('x', ColumnLimits::cut('x', $binary, true));
             self::assertSame('x', ColumnLimits::cut('x', $int, true));
-            self::assertSame('substr(x, 1, 5)', ColumnLimits::cut('x', $varchar, false));
+            self::assertSame($cut, ColumnLimits::cut('x', $varchar, false));
             ColumnLimits::$forgiven = ColumnLimits::EVERYTHING;
-            self::assertSame('substr(x, 1, 5)', ColumnLimits::cut('x', $varchar, true));
-            self::assertSame('substr(CAST(x AS BLOB), 1, 4)', ColumnLimits::cut('x', $varbinary, true));
+            self::assertSame($cut, ColumnLimits::cut('x', $varchar, true));
+            self::assertSame($bytes, ColumnLimits::cut('x', $varbinary, true));
             self::assertSame('x', ColumnLimits::cut('x', $int, true));
         } finally {
             ColumnLimits::$forgiven = null;
@@ -219,24 +296,24 @@ final class ColumnLimitsTest extends TestCase
             . ' big BIGINT UNSIGNED, d1 DECIMAL(5,2), d2 DECIMAL(5,2) UNSIGNED, d3 DECIMAL(3,0), d4 DECIMAL(2,2))');
 
         self::assertSame([
-            'v' => ['length(%s) <= 30', 'substr(%s, 1, 30)', false],
-            'c' => ['length(%s) <= 4', 'substr(%s, 1, 4)', false],
-            'vb' => ['length(CAST(%s AS BLOB)) <= 6', 'substr(CAST(%s AS BLOB), 1, 6)', false],
-            'b' => ['length(CAST(%s AS BLOB)) <= 2', 'substr(CAST(%s AS BLOB), 1, 2)', false],
-            't1' => ['%s BETWEEN -128 AND 127', 'MAX(-128, MIN(127, %s))', true],
-            't2' => ['%s BETWEEN 0 AND 255', 'MAX(0, MIN(255, %s))', true],
-            's1' => ['%s BETWEEN -32768 AND 32767', 'MAX(-32768, MIN(32767, %s))', true],
-            's2' => ['%s BETWEEN 0 AND 65535', 'MAX(0, MIN(65535, %s))', true],
-            'm1' => ['%s BETWEEN -8388608 AND 8388607', 'MAX(-8388608, MIN(8388607, %s))', true],
-            'm2' => ['%s BETWEEN 0 AND 16777215', 'MAX(0, MIN(16777215, %s))', true],
-            'i1' => ['%s BETWEEN -2147483648 AND 2147483647', 'MAX(-2147483648, MIN(2147483647, %s))', true],
-            'i2' => ['%s BETWEEN 0 AND 4294967295', 'MAX(0, MIN(4294967295, %s))', true],
-            'flag' => ['%s BETWEEN -128 AND 127', 'MAX(-128, MIN(127, %s))', true],
-            'big' => ['%s BETWEEN 0 AND 9223372036854775807', 'MAX(0, MIN(9223372036854775807, %s))', true],
-            'd1' => ['ROUND(%s, 2) BETWEEN -999.99 AND 999.99', 'MAX(-999.99, MIN(999.99, %s))', true],
-            'd2' => ['ROUND(%s, 2) BETWEEN 0 AND 999.99', 'MAX(0, MIN(999.99, %s))', true],
-            'd3' => ['ROUND(%s, 0) BETWEEN -999. AND 999.', 'MAX(-999., MIN(999., %s))', true],
-            'd4' => ['ROUND(%s, 2) BETWEEN -.99 AND .99', 'MAX(-.99, MIN(.99, %s))', true],
+            'v' => ['length(%s) <= 30', 'substr(%s, 1, 30)', 'varchar', 0.0, 30.0],
+            'c' => ['length(%s) <= 4', 'substr(%s, 1, 4)', 'char', 0.0, 4.0],
+            'vb' => ['length(CAST(%s AS BLOB)) <= 6', 'substr(CAST(%s AS BLOB), 1, 6)', 'varbinary', 0.0, 6.0],
+            'b' => ['length(CAST(%s AS BLOB)) <= 2', 'substr(CAST(%s AS BLOB), 1, 2)', 'binary', 0.0, 2.0],
+            't1' => ['%s BETWEEN -128 AND 127', 'MAX(-128, MIN(127, %s))', 'tinyint', -128.0, 127.0],
+            't2' => ['%s BETWEEN 0 AND 255', 'MAX(0, MIN(255, %s))', 'tinyint', 0.0, 255.0],
+            's1' => ['%s BETWEEN -32768 AND 32767', 'MAX(-32768, MIN(32767, %s))', 'smallint', -32768.0, 32767.0],
+            's2' => ['%s BETWEEN 0 AND 65535', 'MAX(0, MIN(65535, %s))', 'smallint', 0.0, 65535.0],
+            'm1' => ['%s BETWEEN -8388608 AND 8388607', 'MAX(-8388608, MIN(8388607, %s))', 'mediumint', -8388608.0, 8388607.0],
+            'm2' => ['%s BETWEEN 0 AND 16777215', 'MAX(0, MIN(16777215, %s))', 'mediumint', 0.0, 16777215.0],
+            'i1' => ['%s BETWEEN -2147483648 AND 2147483647', 'MAX(-2147483648, MIN(2147483647, %s))', 'int', -2147483648.0, 2147483647.0],
+            'i2' => ['%s BETWEEN 0 AND 4294967295', 'MAX(0, MIN(4294967295, %s))', 'int', 0.0, 4294967295.0],
+            'flag' => ['%s BETWEEN -128 AND 127', 'MAX(-128, MIN(127, %s))', 'tinyint', -128.0, 127.0],
+            'big' => ['%s BETWEEN 0 AND 9223372036854775807', 'MAX(0, MIN(9223372036854775807, %s))', 'bigint', 0.0, 9223372036854775807.0],
+            'd1' => ['ROUND(%s, 2) BETWEEN -999.99 AND 999.99', 'MAX(-999.99, MIN(999.99, %s))', 'decimal', -999.99, 999.99],
+            'd2' => ['ROUND(%s, 2) BETWEEN 0 AND 999.99', 'MAX(0, MIN(999.99, %s))', 'decimal', 0.0, 999.99],
+            'd3' => ['ROUND(%s, 0) BETWEEN -999. AND 999.', 'MAX(-999., MIN(999., %s))', 'decimal', -999.0, 999.0],
+            'd4' => ['ROUND(%s, 2) BETWEEN -.99 AND .99', 'MAX(-.99, MIN(.99, %s))', 'decimal', -0.99, 0.99],
         ], ColumnLimits::of($engine->pdo(), false, 'T'));
         self::assertSame([], ColumnLimits::of($engine->pdo(), false, 'nothing'));
         // The translator writes about the temporary tables once there is one.
@@ -535,6 +612,12 @@ final class ColumnLimitsTest extends TestCase
             self::rows($engine, 'SHOW CREATE TABLE t')[0][1],
         );
         self::assertSame([['t']], self::rows($engine, 'SHOW TABLES'));
+        self::assertSame(
+            [['id', 'int', 'NO', 'PRI', null, ''], ['name', 'varchar(5)', 'NO', 'MUL', 'x', ''], ['c', 'char(3)', 'YES', '', null, ''], ['vb', 'varbinary(4)', 'YES', '', null, ''],
+                ['b', 'binary(2)', 'YES', '', null, ''], ['n', 'int', 'YES', '', null, ''], ['body', 'text', 'YES', '', null, '']],
+            self::rows($engine, 'SHOW COLUMNS FROM t'),
+        );
+        self::assertSame([['PRIMARY', 'id'], ['name_ix', 'name']], array_map(static fn (array $row): array => [$row[2], $row[4]], self::rows($engine, 'SHOW INDEX FROM t')));
         self::assertSame([], self::rows($engine, 'SHOW TRIGGERS'));
         self::assertSame([], self::rows($engine, 'SELECT * FROM information_schema.TRIGGERS'));
         self::assertSame([], self::rows($engine, 'SELECT * FROM information_schema.CHECK_CONSTRAINTS'));
@@ -568,10 +651,7 @@ final class ColumnLimitsTest extends TestCase
         self::assertNull(ColumnLimits::refused('UNIQUE constraint failed: t.name'));
     }
 
-    /**
-     * MySQL looks at the rows when a table gets a CHECK constraint. The rows of a table that is made again for
-     * anything else are copied as they are.
-     */
+    /** MySQL looks at the rows when a table gets a CHECK constraint. */
     #[DataProvider('bothPaths')]
     public function testANewCheckConstraintLooksAtTheRows(bool $passthrough): void
     {
@@ -605,26 +685,47 @@ final class ColumnLimitsTest extends TestCase
             $engine = self::engine($passthrough, [], $file);
             $engine->query('CREATE TABLE old (id INT PRIMARY KEY, name VARCHAR(5), code VARCHAR(5), n INT, KEY name_ix (name))');
             $engine->query('CREATE TABLE made (id INT PRIMARY KEY, name VARCHAR(5))');
-            // The table as that version wrote it for SQLite.
+            foreach (['named', 'moved', 'tidied', 'mended'] as $table) {
+                $engine->query("CREATE TABLE $table (id INT PRIMARY KEY, name VARCHAR(5))");
+            }
+            // The tables as that version wrote them for SQLite.
             $pdo = $engine->pdo();
-            $written = $pdo->query("SELECT sql FROM sqlite_master WHERE tbl_name = 'old' AND sql IS NOT NULL ORDER BY type DESC")->fetchAll(\PDO::FETCH_COLUMN);
-            $pdo->exec('DROP TABLE old');
+            $written = $pdo->query("SELECT sql FROM sqlite_master WHERE tbl_name <> 'made' AND name NOT LIKE '\_%' ESCAPE '\' AND sql IS NOT NULL ORDER BY type DESC")->fetchAll(\PDO::FETCH_COLUMN);
+            $pdo->exec('DROP TABLE old; DROP TABLE named; DROP TABLE moved; DROP TABLE tidied; DROP TABLE mended');
             foreach ($written as $sql) {
                 $pdo->exec((string) preg_replace('~ CHECK \(length\(`\w+`\) <= 5\)~', '', $sql));
             }
-            self::assertStringNotContainsString('CHECK', (string) $pdo->query("SELECT sql FROM sqlite_master WHERE name = 'old'")->fetchColumn());
+            self::assertSame(['made'], $pdo->query("SELECT name FROM sqlite_master WHERE sql LIKE '%CHECK%' AND name NOT LIKE '\_%' ESCAPE '\'")->fetchAll(\PDO::FETCH_COLUMN));
+            self::assertSame(6, (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\_%' ESCAPE '\'")->fetchColumn());
             self::assertSame(2, (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE tbl_name = 'old' AND sql IS NOT NULL")->fetchColumn());
             unset($engine, $pdo);
 
             $engine = self::engine($passthrough, [], $file);
             $engine->query("INSERT INTO old (id, name) VALUES (1, 'much too long'), (2, 'ok')");
             $engine->query("UPDATE old SET name = 'even longer than before', n = 1 WHERE id = 2");
+            // What MySQL cuts is cut for this table too: the translator does it, and not the constraint.
+            $engine->query("INSERT IGNORE INTO old (id, name) VALUES (3, 'ignored long one')");
+            self::assertSame([['ignor']], self::rows($engine, 'SELECT name FROM old WHERE id = 3'));
+            $engine->query('DELETE FROM old WHERE id = 3');
             // The other tables of the file are checked, also after it is opened again.
             $engine->query("INSERT INTO made (id, name) VALUES (1, 'abcde')");
             self::assertRefused($engine, "INSERT INTO made (id, name) VALUES (2, 'abcdef')", self::TOO_LONG, "Data too long for column 'name'");
             self::assertRefused($engine, "UPDATE made SET name = 'abcdef'", self::TOO_LONG, "Data too long for column 'name'");
 
-            // A change that does not touch the column keeps what it has, and from then on what is written is checked.
+            // A table that gets another name, or is made again, keeps what it has, and from then on what is written to it is checked.
+            foreach ([
+                'RENAME TABLE named TO named_again' => ['named', 'named_again', []],
+                'ALTER TABLE moved RENAME TO moved_again' => ['moved', 'moved_again', []],
+                'OPTIMIZE TABLE tidied' => ['tidied', 'tidied', [['status', 'OK']]],
+                'REPAIR TABLE mended' => ['mended', 'mended', [['status', 'OK']]],
+            ] as $sql => [$from, $to, $answer]) {
+                $engine->query("INSERT INTO $from (id, name) VALUES (1, 'much too long')");
+                self::assertSame($answer, array_map(static fn (array $row): array => array_slice($row, 2), self::rows($engine, $sql)), $sql);
+                self::assertSame([[1, 'much too long']], self::rows($engine, "SELECT * FROM $to"));
+                self::assertRefused($engine, "INSERT INTO $to (id, name) VALUES (2, 'abcdef')", self::TOO_LONG, "Data too long for column 'name'");
+            }
+
+            // So does a change that does not touch the column.
             $engine->query('ALTER TABLE old ADD COLUMN extra INT, MODIFY n BIGINT');
             self::assertSame([[1, 'much too long'], [2, 'even longer than before']], self::rows($engine, 'SELECT id, name FROM old ORDER BY id'));
             self::assertRefused($engine, "INSERT INTO old (id, name) VALUES (3, 'abcdef')", self::TOO_LONG, "Data too long for column 'name'");
@@ -641,19 +742,405 @@ final class ColumnLimitsTest extends TestCase
             $engine->query('ALTER TABLE older ADD INDEX code_ix (code)');
             self::assertSame([[1, 'much too long', 'abcde'], [2, 'even longer than before', 'abcde']], self::rows($engine, 'SELECT id, name, code FROM older ORDER BY id'));
             self::assertRefused($engine, "INSERT INTO older (id, name) VALUES (3, 'abcdef')", self::TOO_LONG, "Data too long for column 'name'");
-            // CHECK TABLE is about the file, as in MySQL, and not about what the rows hold.
+            // CHECK TABLE is about the file, as in MySQL, and not about what the rows hold. SQLite tells of them.
             self::assertSame([['status', 'OK']], array_map(static fn (array $row): array => array_slice($row, 2), self::rows($engine, 'CHECK TABLE older')));
-            // And a change of the column itself is refused while it holds more.
-            self::assertRefused($engine, 'ALTER TABLE older MODIFY name VARCHAR(6)', [1265, '01000'], "Data truncated for column 'name' at row 1");
-            $engine->query('ALTER TABLE older MODIFY name VARCHAR(23)');
+            self::assertContains('CHECK constraint failed in older', $engine->pdo()->query('PRAGMA integrity_check')->fetchAll(\PDO::FETCH_COLUMN));
+            // A CHECK constraint, or a name with the word, is a change like any other. MySQL would look at the
+            // rows for the new constraint: here they are copied as they are while one of them holds such a text.
+            $engine->query('ALTER TABLE older ADD COLUMN `check` INT, ADD CONSTRAINT positive CHECK (n > 0)');
+            $engine->query('ALTER TABLE older ADD CONSTRAINT negative CHECK (n < 0)');
+            $engine->query('ALTER TABLE older ALTER CHECK positive NOT ENFORCED');
+            $engine->query('ALTER TABLE older DROP CHECK negative, DROP CHECK positive, DROP COLUMN `check`');
+            // A longer type, another name or another case of it do not look at the rows, in either mode.
+            foreach (['STRICT_TRANS_TABLES', ''] as $mode) {
+                $engine->query("SET sql_mode = '$mode'");
+                $engine->query('ALTER TABLE older MODIFY name VARCHAR(6)');
+                $engine->query('ALTER TABLE older CHANGE name `full name` VARCHAR(6)');
+                $engine->query('ALTER TABLE OLDER CHANGE `FULL NAME` name VARCHAR(6), MODIFY CODE VARCHAR(5)');
+                self::assertSame([[1, 'much too long', 'abcde'], [2, 'even longer than before', 'abcde']], self::rows($engine, 'SELECT id, name, code FROM older ORDER BY id'));
+            }
+            // A shorter one is refused while it holds more.
+            $engine->query("SET sql_mode = 'STRICT_TRANS_TABLES'");
+            self::assertRefused($engine, 'ALTER TABLE older CHANGE name title VARCHAR(5)', [1265, '01000'], "Data truncated for column 'title' at row 1");
+            self::assertRefused($engine, 'ALTER TABLE older MODIFY NAME CHAR(5)', [1406, '22001'], "Data too long for column 'NAME' at row 1");
+            $engine->query('ALTER TABLE older MODIFY name TEXT');
             self::assertSame([[1, 'much too long'], [2, 'even longer than before']], self::rows($engine, 'SELECT id, name FROM older ORDER BY id'));
             // When the mode is not strict, it cuts them.
             $engine->query("SET sql_mode = ''");
             $engine->query('ALTER TABLE older MODIFY name VARCHAR(4), MODIFY code VARCHAR(2)');
             self::assertSame([[1, 'much', 'ab'], [2, 'even', 'ab']], self::rows($engine, 'SELECT id, name, code FROM older ORDER BY id'));
+            self::assertSame('0', (string) $engine->pdo()->query('PRAGMA ignore_check_constraints')->fetchColumn());
         } finally {
             unset($engine, $pdo);
             unlink($file);
         }
+    }
+
+    /**
+     * SQLite cuts a text at its first NUL character when it takes a part of it, so what fits is written as it
+     * came: a PHP object with a private property has two of them when it is serialized.
+     */
+    #[DataProvider('bothPaths')]
+    public function testATextWithANulCharacterIsWrittenWholeWhereItFits(bool $passthrough): void
+    {
+        $object = serialize(new Secret(7));
+        self::assertSame(2, substr_count($object, "\0"));
+        [$text, $hex] = [SqlScanner::quote($object), strtoupper(bin2hex($object))];
+        $create = 'CREATE TABLE t (id INT PRIMARY KEY, name VARCHAR(100), token VARCHAR(10), c CHAR(10), vb VARBINARY(10))';
+        $shown = 'SELECT id, HEX(name), HEX(token), HEX(c), HEX(vb) FROM t ORDER BY id';
+
+        // What MySQL cuts when the mode is not strict, and with IGNORE.
+        foreach (['NO_ENGINE_SUBSTITUTION' => ['INSERT', 'UPDATE'], 'STRICT_TRANS_TABLES' => ['INSERT IGNORE', 'UPDATE IGNORE']] as $mode => [$insert, $update]) {
+            $engine = self::engine($passthrough, ['sql_mode' => $mode]);
+            $engine->query($create);
+            $engine->query("$insert INTO t (id, name, token, c, vb) VALUES (1, $text, 'x\\0yz', 'p\\0q', 'r\\0s'), (2, 'a', 'b', 'c', 'd')");
+            $engine->query("$update t SET name = $text, token = 'x\\0yz', c = 'p\\0q', vb = 'r\\0s' WHERE id = 2");
+            // One that is too long before its NUL character is cut as any other.
+            $engine->query("$insert INTO t (id, token, vb) VALUES (3, 'abcdefghijkl\\0xyz', 'abcdefghi\\0xyz')");
+            self::assertSame(
+                [[1, $hex, '7800797A', '700071', '720073'], [2, $hex, '7800797A', '700071', '720073'], [3, null, '6162636465666768696A', null, '61626364656667686900']],
+                self::rows($engine, $shown),
+                $mode,
+            );
+            $read = unserialize(self::rows($engine, 'SELECT name FROM t WHERE id = 2')[0][0]);
+            self::assertInstanceOf(Secret::class, $read);
+            self::assertSame(7, $read->value());
+        }
+
+        // And the statement that is run again for the spaces of another column.
+        $engine = self::engine($passthrough);
+        $engine->query($create);
+        $engine->query("INSERT INTO t (id, name, token, c) VALUES (1, $text, 'abcdefghij   ', 'p\\0q'), (2, 'a', 'b', 'c')");
+        $engine->query("UPDATE t SET token = 'abcdefghij   ', name = $text, c = 'p\\0q' WHERE id = 2");
+        self::assertSame([[1, $hex, '6162636465666768696A', '700071', null], [2, $hex, '6162636465666768696A', '700071', null]], self::rows($engine, $shown));
+        self::assertRefused($engine, "INSERT INTO t (id, token) VALUES (3, 'abcdefghijkl\\0xyz')", self::TOO_LONG, "Data too long for column 'token'");
+        // A text is measured up to its first NUL character (docs/known-differences.md): MySQL refuses this one.
+        $engine->query("INSERT INTO t (id, token) VALUES (3, 'ab\\0cdefghijklmnop')");
+        self::assertSame([['616200636465666768696A6B6C6D6E6F70']], self::rows($engine, 'SELECT HEX(token) FROM t WHERE id = 3'));
+    }
+
+    /**
+     * MySQL and MariaDB end the message with the row of the statement: " at row 3" for this INSERT, and for an
+     * UPDATE the place of the row among the ones that it read, " at row 1" here. SQLite tells the constraint
+     * and not the row, so the message stops at the column (docs/known-differences.md).
+     */
+    #[DataProvider('bothPaths')]
+    public function testTheMessageNamesTheColumnAndNotTheRow(bool $passthrough): void
+    {
+        $engine = self::withTexts($passthrough);
+
+        self::assertRefused($engine, "INSERT INTO t (id, name) VALUES (1, 'a'), (2, 'b'), (3, 'abcdef'), (4, 'd')", self::TOO_LONG, "Data too long for column 'name'");
+        $engine->query("INSERT INTO t (id, name) VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd')");
+        self::assertRefused($engine, "UPDATE t SET name = CONCAT(name, 'wxyz!') WHERE id >= 2", self::TOO_LONG, "Data too long for column 'name'");
+        // An ALTER TABLE looks at the rows itself, and tells which one.
+        $engine->query("UPDATE t SET name = 'abcd' WHERE id = 3");
+        self::assertRefused($engine, 'ALTER TABLE t MODIFY name VARCHAR(3)', [1265, '01000'], "Data truncated for column 'name' at row 3");
+    }
+
+    /**
+     * MySQL cuts what a statement with IGNORE writes, and SQLite would leave the row out, so the engine has to
+     * know that the word is there as the translator will read it: as a word of the statement.
+     */
+    #[DataProvider('bothPaths')]
+    public function testIgnoreIsFoundWhereTheStatementHasIt(bool $passthrough): void
+    {
+        $engine = self::withTexts($passthrough);
+        $engine->query('CREATE TABLE `update ignore` (id INT PRIMARY KEY, `insert ignore ``me``` VARCHAR(5))');
+        $engine->query("INSERT INTO t (id, name) VALUES (1, 'a')");
+
+        // The column that refuses the text, or null when the text is cut.
+        foreach ([
+            "insert\n\tignore t set id = 2, name = 'much too long'" => null,
+            "UPDATE IGNORE t SET name = 'much too long'" => null,
+            "UPDATE LOW_PRIORITY IGNORE t SET name = 'much too long'" => null,
+            "WITH c AS (SELECT 1 AS id) UPDATE IGNORE t SET name = 'much too long' WHERE id IN (SELECT id FROM c)" => null,
+            // What a comment with a version has is part of the statement, unless the version is a later one.
+            "INSERT /*! IGNORE */ INTO t (id, name) VALUES (3, 'much too long')" => null,
+            "INSERT /*!50000 IGNORE */ INTO t (id, name) VALUES (4, 'much too long')" => null,
+            "INSERT/*!IGNORE*/INTO t (id, name) VALUES (5, 'much too long')" => null,
+            "INSERT /*!99999 IGNORE */ INTO t (id, name) VALUES (6, 'much too long')" => 'name',
+            // What any other comment has is not, be it a hint for the optimizer.
+            "UPDATE /*+ NO_MERGE(t)\n */ IGNORE t SET name = 'much too long'" => null,
+            "UPDATE /*+ INSERT IGNORE */ t SET name = 'much too long'" => 'name',
+            "UPDATE /* UPDATE IGNORE */ t SET name = 'much too long'" => 'name',
+            // A name and a text may hold the word, and other clauses have it.
+            "INSERT INTO `update ignore` VALUES (1, 'much too long')" => 'insert ignore `me`',
+            "INSERT INTO `update ignore` (id, `insert ignore ``me```) VALUES (1, 'much too long')" => 'insert ignore `me`',
+            "UPDATE t IGNORE INDEX (name_ix) SET name = 'much too long'" => 'name',
+            "UPDATE `t` IGNORE INDEX (name_ix) SET name = 'much too long'" => 'name',
+            "INSERT INTO t (id, name) SELECT id + 100, 'much too long' FROM t IGNORE INDEX (name_ix)" => 'name',
+            "INSERT INTO t (id, name) VALUES (7, 'IGNORE too long')" => 'name',
+            "REPLACE INTO t (id, name) VALUES (1, 'much too long')" => 'name',
+        ] as $sql => $refuses) {
+            $engine->query("UPDATE t SET name = 'a'");
+            if ($refuses !== null) {
+                self::assertRefused($engine, $sql, self::TOO_LONG, "Data too long for column '$refuses'");
+            } else {
+                $engine->query($sql);
+            }
+            self::assertSame($refuses === null, in_array(['much '], self::rows($engine, 'SELECT name FROM t'), true), $sql);
+        }
+        self::assertSame([], self::rows($engine, 'SELECT * FROM `update ignore`'));
+    }
+
+    /**
+     * The library takes a number that is out of the range of its column (docs/known-differences.md), so an
+     * ALTER TABLE that does not make the column smaller must not find it: it would refuse a change of name, or
+     * cut the rows for it.
+     */
+    #[DataProvider('bothPaths')]
+    public function testAColumnThatGetsAnotherNameOrAWiderTypeIsNotLookedAt(bool $passthrough): void
+    {
+        foreach (['STRICT_TRANS_TABLES', 'NO_ENGINE_SUBSTITUTION'] as $mode) {
+            $engine = self::engine($passthrough, ['sql_mode' => $mode]);
+            $engine->query('CREATE TABLE t (id INT PRIMARY KEY, n TINYINT, u INT UNSIGNED, d DECIMAL(4,2), s SMALLINT, `old name` VARCHAR(5), vb VARBINARY(4), word VARCHAR(4), below INT)');
+            $engine->query("INSERT INTO t VALUES (1, 300, -5, 12345.678, 70000, 'abc', 'abcd', 'ññññ', -7)");
+            foreach ([
+                'ALTER TABLE t CHANGE n m TINYINT',
+                'ALTER TABLE T MODIFY M TINYINT NOT NULL',
+                'ALTER TABLE t MODIFY u BIGINT UNSIGNED',
+                'ALTER TABLE t CHANGE u v BIGINT UNSIGNED',
+                'ALTER TABLE t MODIFY d DECIMAL(6,2)',
+                'ALTER TABLE t CHANGE d e DECIMAL(8,4)',
+                'ALTER TABLE t MODIFY s MEDIUMINT, CHANGE `old name` `new name` VARCHAR(5)',
+                'ALTER TABLE t MODIFY `new name` CHAR(5), MODIFY vb BINARY(4)',
+                'ALTER TABLE t MODIFY s INT',
+                // The name of a column that was wider goes to one that keeps its type.
+                'ALTER TABLE t CHANGE s wide INT, CHANGE m s TINYINT',
+            ] as $sql) {
+                $engine->query($sql);
+            }
+            self::assertSame([[300, -5, 1, 70000, 'abc', '61626364']], self::rows($engine, 'SELECT s, v, e = 12345.68, wide, `new name`, HEX(vb) FROM t'), $mode);
+
+            // A smaller one is looked at, also under its new name.
+            $smaller = [
+                'ALTER TABLE t MODIFY wide SMALLINT' => [[1264, '22003'], "Out of range value for column 'wide' at row 1"],
+                'ALTER TABLE t CHANGE e f DECIMAL(6,2)' => [[1264, '22003'], "Out of range value for column 'f' at row 1"],
+                'ALTER TABLE t CHANGE `new name` label CHAR(2)' => [[1265, '01000'], "Data truncated for column 'label' at row 1"],
+                'ALTER TABLE t CHANGE v unsigned_one INT UNSIGNED' => [[1264, '22003'], "Out of range value for column 'unsigned_one' at row 1"],
+                // As many bytes as it had characters, and a wider type that has no sign.
+                'ALTER TABLE t MODIFY word VARBINARY(4)' => [[1406, '22001'], "Data too long for column 'word' at row 1"],
+                'ALTER TABLE t MODIFY below BIGINT UNSIGNED' => [[1264, '22003'], "Out of range value for column 'below' at row 1"],
+            ];
+            if ($mode === 'STRICT_TRANS_TABLES') {
+                foreach ($smaller as $sql => [$error, $message]) {
+                    self::assertRefused($engine, $sql, $error, $message);
+                }
+                self::assertSame([[300, -5, 1, 70000, 'abc', 'ññññ', -7]], self::rows($engine, 'SELECT s, v, e = 12345.68, wide, `new name`, word, below FROM t'));
+            } else {
+                array_map($engine->query(...), array_keys($smaller));
+                self::assertSame([[300, 0, 1, 32767, 'ab', 'C3B1C3B1', 0]], self::rows($engine, 'SELECT s, unsigned_one, f = 9999.99, wide, label, HEX(word), below FROM t'));
+            }
+        }
+    }
+
+    /** @return iterable<string, array{string, string, array{int, string}, string}> */
+    public static function types(): iterable
+    {
+        $truncated = [[1265, '01000'], 'Data truncated'];
+        $long = [[1406, '22001'], 'Data too long'];
+        yield 'CHAR to a shorter CHAR' => ['CHAR(10)', 'CHAR(2)', ...$truncated];
+        yield 'VARCHAR to a shorter VARCHAR' => ['VARCHAR(10)', 'VARCHAR(2)', ...$truncated];
+        yield 'BINARY to a shorter BINARY' => ['BINARY(8)', 'BINARY(2)', ...$truncated];
+        yield 'VARBINARY to a shorter VARBINARY' => ['VARBINARY(10)', 'VARBINARY(2)', ...$truncated];
+        yield 'CHAR to VARCHAR' => ['CHAR(10)', 'VARCHAR(2)', ...$long];
+        yield 'VARCHAR to CHAR' => ['VARCHAR(10)', 'CHAR(2)', ...$long];
+        yield 'VARCHAR to VARBINARY' => ['VARCHAR(10)', 'VARBINARY(2)', ...$long];
+        yield 'VARBINARY to BINARY' => ['VARBINARY(10)', 'BINARY(2)', ...$long];
+        yield 'VARBINARY to VARCHAR' => ['VARBINARY(10)', 'VARCHAR(2)', ...$long];
+        yield 'TEXT to VARCHAR' => ['TEXT', 'VARCHAR(2)', ...$long];
+        yield 'TINYTEXT to CHAR' => ['TINYTEXT', 'CHAR(2)', ...$long];
+        yield 'BLOB to VARBINARY' => ['BLOB', 'VARBINARY(2)', ...$long];
+        yield 'INT to VARCHAR' => ['INT', 'VARCHAR(2)', ...$long];
+        yield 'BIGINT to CHAR' => ['BIGINT', 'CHAR(2)', ...$long];
+    }
+
+    /**
+     * What MySQL and MariaDB say of the first row that does not fit: that it is truncated when the type is the
+     * same with less length, and that it is too long for another type.
+     *
+     * @param array{int, string} $error
+     */
+    #[DataProvider('types')]
+    public function testWhatDoesNotFitAnotherTypeIsTooLong(string $from, string $to, array $error, string $says): void
+    {
+        foreach (self::bothPaths() as [$passthrough]) {
+            $engine = self::engine($passthrough);
+            $engine->query("CREATE TABLE t (id INT PRIMARY KEY, x $from)");
+            $engine->query("INSERT INTO t VALUES (1, NULL), (2, '12345678'), (3, '12')");
+
+            self::assertRefused($engine, "ALTER TABLE t MODIFY x $to", $error, "$says for column 'x' at row 2");
+            self::assertSame([[null], ['12345678'], ['12']], self::rows($engine, 'SELECT CAST(x AS CHAR) FROM t ORDER BY id'));
+            // When the mode is not strict it is cut, whatever the type was.
+            $engine->query("SET sql_mode = ''");
+            $engine->query("ALTER TABLE t MODIFY x $to");
+            self::assertSame([[null], ['12'], ['12']], self::rows($engine, 'SELECT CAST(x AS CHAR) FROM t ORDER BY id'));
+        }
+    }
+
+    /**
+     * MySQL looks at the CHECK constraints of the application when an ALTER TABLE writes the rows again, and
+     * says 3819 (MariaDB 4025). SQLite looks at them too, and the error is its own: 19.
+     */
+    #[DataProvider('bothPaths')]
+    public function testTheConstraintsOfTheApplicationAreLookedAtWhenATableIsMadeAgain(bool $passthrough): void
+    {
+        $engine = self::engine($passthrough, ['sql_mode' => 'NO_ENGINE_SUBSTITUTION']);
+        $engine->query('CREATE TABLE t (id INT PRIMARY KEY, n INT, name VARCHAR(10), CONSTRAINT big CHECK (n > 200 OR n < 0), CONSTRAINT longish CHECK (CHAR_LENGTH(name) > 4))');
+        $engine->query("INSERT INTO t VALUES (1, 300, 'abcdefgh'), (2, 3000, 'abcde')");
+        $state = static fn (): array => [self::rows($engine, 'SELECT * FROM t ORDER BY id'), self::rows($engine, 'SHOW CREATE TABLE t')];
+        $before = $state();
+
+        // What an ALTER TABLE cuts when the mode is not strict has to pass them.
+        self::assertRefused($engine, 'ALTER TABLE t MODIFY n TINYINT', [19, '23000'], 'CHECK constraint failed: big');
+        self::assertRefused($engine, 'ALTER TABLE t MODIFY name VARCHAR(3)', [19, '23000'], 'CHECK constraint failed: longish');
+        self::assertSame($before, $state());
+        self::assertFalse($engine->inTransaction());
+
+        // And so does a row that is only copied. This one got in behind the constraint.
+        $pdo = $engine->pdo();
+        $pdo->exec('PRAGMA ignore_check_constraints = ON');
+        $pdo->exec('UPDATE t SET n = 5 WHERE id = 2');
+        $pdo->exec('PRAGMA ignore_check_constraints = OFF');
+        $before = $state();
+        foreach (['ALTER TABLE t ADD COLUMN extra INT', 'ALTER TABLE t ADD INDEX n_ix (n)', 'ALTER TABLE t MODIFY name VARCHAR(20)', 'ALTER TABLE t CHANGE id ref INT'] as $sql) {
+            self::assertRefused($engine, $sql, [19, '23000'], 'CHECK constraint failed: big');
+        }
+        self::assertSame($before, $state());
+
+        // So does one that an OPTIMIZE TABLE makes again, which answers with the error.
+        foreach (['OPTIMIZE', 'REPAIR'] as $verb) {
+            self::assertSame([['Error', 'SQLSTATE[23000]: Integrity constraint violation: 19 CHECK constraint failed: big'], ['status', 'Operation failed']], array_map(
+                static fn (array $row): array => array_slice($row, 2),
+                self::rows($engine, "$verb TABLE t"),
+            ));
+        }
+        self::assertSame($before, $state());
+
+        // An application that told SQLite not to look at them is not told otherwise.
+        $engine->query('CREATE TABLE plain (id INT PRIMARY KEY, name VARCHAR(5))');
+        $pdo->exec('PRAGMA ignore_check_constraints = ON');
+        $engine->query('CHECK TABLE plain');
+        $engine->query('RENAME TABLE plain TO other');
+        $engine->query('ALTER TABLE other ADD COLUMN extra INT');
+        $engine->query('ALTER TABLE t ADD COLUMN extra INT');
+        self::assertSame('1', (string) $pdo->query('PRAGMA ignore_check_constraints')->fetchColumn());
+        $pdo->exec('PRAGMA ignore_check_constraints = OFF');
+        $engine->query('CHECK TABLE other');
+        $engine->query('ALTER TABLE other RENAME TO plain');
+        self::assertSame('0', (string) $pdo->query('PRAGMA ignore_check_constraints')->fetchColumn());
+    }
+
+    /** Both servers tell the text that does not fit before the new constraint, and with it the ALTER TABLE cuts as without. */
+    #[DataProvider('bothPaths')]
+    public function testAnAlterTableMakesAColumnShorterAndAddsAConstraint(bool $passthrough): void
+    {
+        $engine = self::engine($passthrough);
+        $engine->query('CREATE TABLE t (id INT PRIMARY KEY, name VARCHAR(10), n INT)');
+        $engine->query("INSERT INTO t VALUES (1, 'abcde', 5), (2, 'ab', 1)");
+        $alter = 'ALTER TABLE t MODIFY name VARCHAR(3), ADD CONSTRAINT positive CHECK (n > 0)';
+
+        self::assertRefused($engine, $alter, [1265, '01000'], "Data truncated for column 'name' at row 1");
+        self::assertStringNotContainsString('positive', self::rows($engine, 'SHOW CREATE TABLE t')[0][1]);
+        $engine->query("SET sql_mode = ''");
+        $engine->query($alter);
+        self::assertSame([[1, 'abc', 5], [2, 'ab', 1]], self::rows($engine, 'SELECT * FROM t ORDER BY id'));
+        self::assertRefused($engine, 'UPDATE t SET n = 0', [19, '23000'], 'CHECK constraint failed: positive');
+        self::assertSame('0', (string) $engine->pdo()->query('PRAGMA ignore_check_constraints')->fetchColumn());
+    }
+
+    /** Both servers answer 1067 to a DEFAULT that is longer than its column. MySQL cuts the spaces at its end, and MariaDB refuses them. */
+    #[DataProvider('bothPaths')]
+    public function testADefaultThatIsLongerThanItsColumnIsRefused(bool $passthrough): void
+    {
+        $engine = self::engine($passthrough);
+        $invalid = static fn (string $column): array => [[1067, '42000'], "Invalid default value for '$column'"];
+
+        foreach ([
+            "CREATE TABLE d (id INT PRIMARY KEY, name VARCHAR(3) DEFAULT 'abcd')" => 'name',
+            "CREATE TABLE d (id INT PRIMARY KEY, code CHAR(3) DEFAULT 'ññññ')" => 'code',
+            "CREATE TABLE d (id INT PRIMARY KEY, hash VARBINARY(3) DEFAULT 'ññ')" => 'hash',
+            "CREATE TABLE d (id INT PRIMARY KEY, hash VARBINARY(3) DEFAULT 'abc ')" => 'hash',
+            'CREATE TABLE d (id INT PRIMARY KEY, pad BINARY(2) DEFAULT 0x616263)' => 'pad',
+        ] as $sql => $column) {
+            self::assertRefused($engine, $sql, ...$invalid($column));
+        }
+        self::assertSame([], self::rows($engine, 'SHOW TABLES'));
+
+        // What fits to the last character or byte is taken, and so are the spaces that MySQL cuts from a text.
+        $engine->query("CREATE TABLE d (id INT PRIMARY KEY, name VARCHAR(3) DEFAULT 'abc   ', code CHAR(3) DEFAULT 'ñññ ', hash VARBINARY(4) DEFAULT 'ññ', pad BINARY(3) DEFAULT 0x616263,"
+            . " body VARCHAR(3) DEFAULT (CONCAT('a', 'b')), n TINYINT DEFAULT 5, label VARCHAR(4) DEFAULT 'it''s')");
+        $engine->query('INSERT INTO d (id) VALUES (1)');
+        self::assertSame([[1, '[abc]', '[ñññ]', 'C3B1C3B1', '616263', 'ab', 5, "it's"]], self::rows($engine, "SELECT id, CONCAT('[', name, ']'), CONCAT('[', code, ']'), HEX(hash), HEX(pad), body, n, label FROM d"));
+
+        // An ALTER TABLE is refused in the same way, and changes nothing.
+        $before = self::rows($engine, 'SHOW CREATE TABLE d');
+        foreach ([
+            "ALTER TABLE d ADD COLUMN extra VARCHAR(2) NOT NULL DEFAULT 'toolong'" => 'extra',
+            "ALTER TABLE d ALTER COLUMN name SET DEFAULT 'toolong'" => 'name',
+            "ALTER TABLE d MODIFY name VARCHAR(3) DEFAULT 'toolong'" => 'name',
+            "ALTER TABLE d MODIFY label VARCHAR(3) DEFAULT 'it''s'" => 'label',
+            "ALTER TABLE d CHANGE name title VARCHAR(3) DEFAULT 'toolong'" => 'title',
+        ] as $sql => $column) {
+            self::assertRefused($engine, $sql, ...$invalid($column));
+        }
+        self::assertSame($before, self::rows($engine, 'SHOW CREATE TABLE d'));
+        $engine->query("ALTER TABLE d ADD COLUMN extra VARCHAR(2) NOT NULL DEFAULT 'ok  ', ALTER COLUMN name SET DEFAULT 'xyz'");
+        $engine->query('INSERT INTO d (id) VALUES (2)');
+        self::assertSame([[1, 'abc', '[ok]'], [2, 'xyz', '[ok]']], self::rows($engine, "SELECT id, name, CONCAT('[', extra, ']') FROM d ORDER BY id"));
+
+        $engine->query("CREATE TEMPORARY TABLE kept (name VARCHAR(3) DEFAULT 'abc ')");
+        self::assertRefused($engine, "CREATE TEMPORARY TABLE scratch (name VARCHAR(3) DEFAULT 'abcd')", ...$invalid('name'));
+        self::assertRefused($engine, 'SELECT * FROM scratch', [1146, '42S02'], "Table 'scratch' doesn't exist");
+    }
+
+    /** MySQL never took such a default, so only a table that an earlier version of this library made has one. */
+    #[DataProvider('bothPaths')]
+    public function testATableOfAnEarlierVersionHasToGetADefaultThatFits(bool $passthrough): void
+    {
+        $engine = self::engine($passthrough);
+        $engine->query("CREATE TABLE t (id INT PRIMARY KEY, name VARCHAR(5) DEFAULT 'ok', n INT)");
+        // What that version wrote about the column.
+        $engine->pdo()->exec("UPDATE _wp_sqlite_mysql_information_schema_columns SET COLUMN_DEFAULT = 'toolong' WHERE table_name = 't' AND column_name = 'name'");
+
+        foreach (['ALTER TABLE t ADD COLUMN x INT', 'ALTER TABLE t ADD INDEX n_ix (n)', 'RENAME TABLE t TO u', 'OPTIMIZE TABLE t'] as $sql) {
+            self::assertRefused($engine, $sql, [1067, '42000'], "Invalid default value for 'name'");
+        }
+        $engine->query("ALTER TABLE t ALTER COLUMN name SET DEFAULT 'fine'");
+        $engine->query('ALTER TABLE t ADD COLUMN x INT');
+        $engine->query('INSERT INTO t (id) VALUES (1)');
+        self::assertSame([[1, 'fine', null, null]], self::rows($engine, 'SELECT * FROM t'));
+    }
+
+    public function testTheDefaultThatATableGets(): void
+    {
+        $column = static fn (string $type, int $length, string $default): array => ['COLUMN_DEFAULT' => $default, 'COLUMN_NAME' => 'c', 'DATA_TYPE' => $type, 'CHARACTER_MAXIMUM_LENGTH' => $length];
+
+        foreach ([
+            ['varchar', 3, 'abc', 'abc'], ['varchar', 3, 'abc  ', 'abc'], ['varchar', 4, "ab \n  ", "ab \n"], ['char', 2, 'ñé', 'ñé'], ['char', 0, '  ', ''], ['varchar', 3, '', ''],
+            ['varbinary', 3, '0x616263', '0x616263'], ['binary', 2, '0x6162', '0x6162'], ['varbinary', 5, 'abc  ', 'abc  '],
+            ['int', 0, '300', '300'], ['text', 3, 'abcdef', 'abcdef'],
+        ] as [$type, $length, $default, $kept]) {
+            self::assertSame($column($type, $length, $kept), ColumnLimits::defined($column($type, $length, $default)), "$type($length) '$default'");
+        }
+        foreach ([['varchar', 3, 'abcd'], ['char', 2, 'ñéa'], ['varchar', 3, " abc\n"], ['varchar', 3, "abc\n"], ['varchar', 0, 'a'], ['varbinary', 3, '0x61626364'], ['binary', 1, 'ab'], ['varbinary', 3, 'abc ']] as [$type, $length, $default]) {
+            try {
+                ColumnLimits::defined($column($type, $length, $default));
+                self::fail("Not refused: $type($length) '$default'");
+            } catch (\WP_SQLite_Information_Schema_Exception $e) {
+                self::assertSame("Invalid default value for 'c'.", $e->getMessage());
+            }
+        }
+    }
+}
+
+/** An object that serialize() writes with NUL characters, around the name of the class of its private property. */
+final class Secret
+{
+    public function __construct(private readonly int $value) {}
+
+    public function value(): int
+    {
+        return $this->value;
     }
 }

@@ -37,6 +37,8 @@ final class QueryException extends \RuntimeException
         'Unknown GIS error' => [3035, 'HY000'],
         'geometries of different srids' => [3033, 'HY000'],
         'SRID value is out of range' => [1690, '22003'],
+        'contains a geometry with longitude' => [3731, '22S02'],
+        'contains a geometry with latitude' => [3732, '22S03'],
         'Incorrect arguments to' => [1210, 'HY000'],
         "doesn't yet support" => [1235, '42000'],
         'wrong number of arguments' => [1582, '42000'],
