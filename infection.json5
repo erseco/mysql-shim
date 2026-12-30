@@ -3,7 +3,9 @@
     "source": {
         "directories": ["src"]
     },
-    "timeout": 60,
+    // Infection leaves out, without testing it, a mutant whose test classes take longer than this all together. With
+    // coverage on, DifferentialTest alone takes more than a minute.
+    "timeout": 300,
     "logs": {
         "text": "build/infection.log",
         "summary": "build/infection-summary.log"
