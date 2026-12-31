@@ -148,7 +148,7 @@ final class SchemaChanges
             return Result::done();
         }
         // MySQL does not look at the CHECK constraints when it checks a table.
-        return $verb === 'CHECK' ? $this->unchecked(static fn (): Result => self::answer($translator, $sql)) : $this->rebuild($translator, $sql);
+        return $verb === 'CHECK' ? $this->unchecked(static fn (): Result => self::answer($translator, $sql)) : $this->rebuild($translator, $sql)[0];
     }
 
     private static function answer(\WP_MySQL_On_SQLite $translator, string $sql): Result
@@ -163,14 +163,16 @@ final class SchemaChanges
      * as MySQL does with the CHECK constraints of the application. When one of them has a text that is longer
      * than its column, of an earlier version or one that the change itself is about to cut, they are copied
      * once more as they are: ColumnLimits::fit() looks at the columns that the change made smaller.
+     *
+     * @return array{Result, bool} The answer and whether the copy skipped CHECK constraints.
      */
-    private function rebuild(\WP_MySQL_On_SQLite $translator, string $sql, bool &$retried = false): Result
+    private function rebuild(\WP_MySQL_On_SQLite $translator, string $sql): array
     {
         try {
             $result = self::answer($translator, $sql);
             // The translator tells the error of an OPTIMIZE TABLE or a REPAIR TABLE in a row of its answer.
             if (array_filter(array_column($result->rows, 3), static fn (mixed $text): bool => ColumnLimits::refused((string) $text) !== null) === []) {
-                return $result;
+                return [$result, false];
             }
         } catch (\PDOException $e) {
             if (ColumnLimits::refused($e->getMessage()) === null) {
@@ -178,9 +180,7 @@ final class SchemaChanges
             }
         }
 
-        $retried = true;
-
-        return $this->unchecked(static fn (): Result => self::answer($translator, $sql));
+        return [$this->unchecked(static fn (): Result => self::answer($translator, $sql)), true];
     }
 
     /**
@@ -211,8 +211,7 @@ final class SchemaChanges
     {
         $temporary = $this->exists($table, true);
         $before = array_change_key_case(ColumnLimits::of($this->pdo, $temporary, $table));
-        $retried = false;
-        $this->rebuild($translator, $sql, $retried);
+        [, $retried] = $this->rebuild($translator, $sql);
         $smaller = ColumnLimits::smaller($before, ColumnLimits::of($this->pdo, $temporary, $table), self::renamed($translator, $sql));
         $strict = $translator->is_sql_mode_active('STRICT_TRANS_TABLES') || $translator->is_sql_mode_active('STRICT_ALL_TABLES');
         ColumnLimits::fit($this->pdo, ($temporary ? 'temp.' : 'main.') . self::quote($table), $smaller, $strict);
@@ -232,8 +231,8 @@ final class SchemaChanges
         $records = $temporary ? 'temp._wp_sqlite_mysql_information_schema_tmp_' : 'main._wp_sqlite_mysql_information_schema_';
 
         return $this->pdo->query("SELECT c.constraint_name, c.check_clause FROM {$records}check_constraints c"
-            . " JOIN {$records}table_constraints t USING (constraint_schema, constraint_name) WHERE t.table_name = " . $this->pdo->quote($table)
-            . " AND t.constraint_type = 'CHECK'" . ($enforced ? " AND t.enforced = 'YES'" : ''))->fetchAll(\PDO::FETCH_KEY_PAIR);
+            . " JOIN {$records}table_constraints t USING (constraint_schema, constraint_name) WHERE t.constraint_type = 'CHECK' AND t.table_name = "
+            . $this->pdo->quote($table) . ($enforced ? " AND t.enforced = 'YES'" : ''))->fetchAll(\PDO::FETCH_KEY_PAIR);
     }
 
     /** @return array<string, string> The name that each column had before a CHANGE clause gave it another, by the new one, both in lower case. */

@@ -691,7 +691,7 @@ final class SchemaChangesTest extends TestCase
     public function testAColumnIsNotRenamed(string $sql, int $errno, string $message): void
     {
         $engine = self::family();
-        $engine->query('CREATE TABLE checked (total INT, n INT, CONSTRAINT positive CHECK (total > 0))');
+        $engine->query('CREATE TABLE checked (total INT, n INT, CONSTRAINT positive CHECK (total > 0), CONSTRAINT minimum CHECK (n > 0) NOT ENFORCED)');
         $engine->query('CREATE TABLE upper (Total INT, CONSTRAINT more CHECK (Total > 0))');
         $tables = static fn (): array => array_map(
             static fn (string $table): array => self::rows($engine, 'SHOW CREATE TABLE ' . $table),
@@ -719,6 +719,7 @@ final class SchemaChangesTest extends TestCase
         // MySQL takes this name.
         yield 'SQLite reserves the name' => ['ALTER TABLE lone RENAME COLUMN pid TO rowid', 1235, "A column cannot be renamed to 'rowid' in SQLite"];
         yield 'SQLite reserves the name, in another case' => ['ALTER TABLE lone RENAME COLUMN pid TO ROWID', 1235, "A column cannot be renamed to 'ROWID' in SQLite"];
+        yield 'a disabled CHECK still uses it' => ['ALTER TABLE checked RENAME COLUMN n TO x', 3959, "Check constraint 'minimum' uses column 'n', hence column cannot be dropped or renamed."];
         yield 'a CHECK uses it' => ['ALTER TABLE checked RENAME COLUMN total TO x', 3959, "Check constraint 'positive' uses column 'total', hence column cannot be dropped or renamed."];
         yield 'a CHECK uses it, in quotes and another case' => ['ALTER TABLE checked RENAME COLUMN `TOTAL` TO x', 3959, "Check constraint 'positive' uses column 'TOTAL', hence column cannot be dropped or renamed."];
         yield 'a CHECK uses it, and writes it in another case' => ['ALTER TABLE upper RENAME COLUMN total TO x', 3959, "Check constraint 'more' uses column 'total', hence column cannot be dropped or renamed."];
