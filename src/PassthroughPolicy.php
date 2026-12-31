@@ -179,7 +179,7 @@ final class PassthroughPolicy
                     $text = $value === '?' ? $scan->literals[$literal] : null;
                     $isKept = $type === 'auto_increment'
                         ? preg_match('~^[1-9]\d{0,17}$~D', $text ?? $value) === 1
-                        : $text !== null && Dates::toStore($type, $text) === $text;
+                        : $text !== null && Dates::toStore($type, $text) === $text && ($type !== 'timestamp' || Dates::inTimestampRange($text));
                     if (!$isKept) {
                         return false;
                     }

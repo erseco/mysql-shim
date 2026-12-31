@@ -97,7 +97,12 @@
   other function that reads a date, as `YEAR()` or `LAST_DAY()`, takes a day of 2000. So does a text that looks like a time
   with an `INTERVAL`, `'10:20:30' + INTERVAL 1 HOUR`, which is `NULL` for MySQL. In a column of dates such a text is a date
   with the year first, as in MySQL, and `'10:11:12.5'`, where MySQL takes the 5 for the hour, is error 1292.
-- `DATETIME` and `TIMESTAMP` columns drop the fraction of a second, even as `DATETIME(3)`.
+- Explicit writes to `DATETIME(p)` and `TIMESTAMP(p)` round to zero through six fractional digits.
+  `TIME_TRUNCATE_FRACTIONAL` truncates instead, as MariaDB does by default. A `TIMESTAMP` uses the
+  UTC range from `1970-01-01 00:00:01` to `2038-01-19 03:14:07.999999`. A comparison with a literal
+  pads it to the column precision. Mixed expressions and old rows without those zeros can still
+  compare as text. Opening an older database does not rewrite it or recover discarded fractions.
+  An automatic default or an `ON UPDATE` timestamp can still lose precision.
   In queries, `NOW(p)`, `CURTIME(p)` and their aliases share the same UTC time with up to six
   fractional digits. `SYSDATE(p)` reads the clock at each call. These explicit precisions require
   expression rewriting, which is off in ANSI mode. With string inputs, `TIMEDIFF()`,

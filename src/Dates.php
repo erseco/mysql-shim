@@ -43,7 +43,7 @@ final class Dates
     {
         $pattern = ($text[4] ?? '') === '-'
             ? '~^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2})(\.\d+)?)?)?$~D'
-            : '~^(\d{4})(\d\d)(\d\d)(?:(\d\d)(\d\d)(\d\d))?$~D';
+            : '~^(\d{4})(\d\d)(\d\d)(?:(\d\d)(\d\d)(\d\d)(\.\d+)?)?$~D';
         if (preg_match($pattern, $text, $match) !== 1) {
             return null;
         }
@@ -75,7 +75,7 @@ final class Dates
      *
      * @return string|false|null As read(): null leaves the text as it is.
      */
-    public static function toStore(string $type, string $text, bool $zeros = false): string|false|null
+    public static function toStore(string $type, string $text, bool $zeros = false, bool $keepFraction = false): string|false|null
     {
         $date = self::read($text, $zeros);
         if ($date === null && preg_match('~^(\d+):(\d+)(?::(\d+(?:\.\d*)?))?$~D', $text, $match) === 1) {
@@ -91,9 +91,15 @@ final class Dates
 
         return match ($type) {
             'date' => $date['date'],
-            'datetime', 'timestamp' => $date['date'] . ' ' . substr($date['time'], 0, 8),
+            'datetime', 'timestamp' => $date['date'] . ' ' . ($keepFraction ? $date['time'] : substr($date['time'], 0, 8)),
             default => null,
         };
+    }
+
+    /** A TIMESTAMP is a positive signed 32-bit count of UTC seconds. */
+    public static function inTimestampRange(string $seconds): bool
+    {
+        return $seconds >= '1970-01-01 00:00:01' && $seconds <= '2038-01-19 03:14:07';
     }
 
     /**

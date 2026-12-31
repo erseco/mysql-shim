@@ -7561,7 +7561,12 @@ class WP_MySQL_On_SQLite extends PDO {
 					// mysql-sqlite-bridge: store-time. SQLite wraps or rejects durations outside one day.
 					return sprintf( 'mysql_store_time(%s, %d, %d, %d)', $translated_value, $precision, $is_strict_mode, $this->is_sql_mode_active( 'TIME_TRUNCATE_FRACTIONAL' ) );
 				} elseif ( 'datetime' === $mysql_data_type || 'timestamp' === $mysql_data_type ) {
-					$function_call = sprintf( 'DATETIME(%s)', $translated_value );
+					// mysql-sqlite-bridge: store-datetime. SQLite drops fractions of a second.
+					return sprintf(
+						'mysql_store_datetime(%s, %d, %d, %d, %d, %d, %d)',
+						$translated_value, $precision, $is_strict_mode, $this->is_sql_mode_active( 'TIME_TRUNCATE_FRACTIONAL' ),
+						$this->is_sql_mode_active( 'NO_ZERO_DATE' ), $this->is_sql_mode_active( 'NO_ZERO_IN_DATE' ), 'timestamp' === $mysql_data_type
+					);
 				} elseif ( 'year' === $mysql_data_type ) {
 					/*
 					 * The YEAR type in MySQL only uses 1 byte and therefore

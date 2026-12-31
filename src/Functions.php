@@ -70,6 +70,7 @@ final class Functions
         self::define($pdo, 'mysql_exact', self::exact(...), 1);
         self::define($pdo, 'mysql_decimal_text', static fn (?float $number, int $scale): ?string => $number === null ? null : Numbers::decimal($number, min(30, max(0, $scale))) ?? Numbers::text($number), 2);
         self::define($pdo, 'mysql_store_time', self::storeTime(...), 4);
+        self::define($pdo, 'mysql_store_datetime', self::storeDateTime(...), 7);
         self::define($pdo, 'mysql_cut_text', static fn (?string $value, int $bytes): ?string => $value === null ? null : mb_strcut($value, 0, $bytes, 'UTF-8'), 2);
         self::aggregate($pdo, 'mysql_sum_double', self::addDouble(...), static fn (?array $total): ?float => $total[0] ?? null);
         self::aggregate($pdo, 'mysql_avg_double', self::addDouble(...), static fn (?array $total): ?float => $total === null ? null : $total[0] / $total[1]);
@@ -985,10 +986,55 @@ final class Functions
             throw new QueryException("Incorrect time value: '$value'", '22007', 1292);
         }
         $precision = max(0, min(6, $precision));
-        $unit = 10 ** (6 - $precision);
-        $rounded = intdiv(abs($micros ?? 0) + ($truncate ? 0 : intdiv($unit, 2)), $unit) * $unit;
+        $rounded = self::atPrecision(abs($micros ?? 0), $precision, $truncate);
 
         return self::formatTime($micros < 0 ? -$rounded : $rounded, $precision);
+    }
+
+    private static function atPrecision(int $micros, int $precision, int $truncate): int
+    {
+        $unit = 10 ** (6 - $precision);
+
+        return intdiv($micros + ($truncate ? 0 : intdiv($unit, 2)), $unit) * $unit;
+    }
+
+    private static function storeDateTime(?string $value, int $precision, int $strict, int $truncate, int $noZero, int $noPartial, int $timestamp): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        $precision = max(0, min(6, $precision));
+        // Most INSERT ... SELECT statements copy a whole second already in the right format.
+        if (preg_match('~^([1-9]\d{3})-(\d\d)-(\d\d) (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$~D', $value, $fields)
+            && checkdate((int) $fields[2], (int) $fields[3], (int) $fields[1]) && (!$timestamp || Dates::inTimestampRange($value))) {
+            return $precision ? $value . '.' . str_repeat('0', $precision) : $value;
+        }
+        $text = trim($value);
+        $date = Dates::read($text === '0' ? '0000-00-00' : $text, true);
+        if (is_array($date)) {
+            $day = $date['date'];
+            $zero = $day === '0000-00-00';
+            $partial = substr($day, 5, 2) === '00' || substr($day, 8) === '00';
+            $seconds = $day . ' ' . substr($date['time'], 0, 8);
+            $digits = substr($date['time'], 9);
+            $micros = self::atPrecision(self::roundedMicros($truncate ? substr($digits, 0, 6) : $digits), $precision, $truncate);
+            if ($micros === 1000000 && !$partial) {
+                if ($strict && $seconds === '9999-12-31 23:59:59') {
+                    throw new QueryException('Datetime function: datetime field overflow', '22008', 1441);
+                }
+                $seconds = gmdate('Y-m-d H:i:s', strtotime($seconds . ' UTC') + 1);
+                $micros = 0;
+            }
+            if (!($zero ? $noZero : $noPartial && $partial) && $micros < 1000000 && strlen($seconds) === 19
+                && (!$timestamp || Dates::inTimestampRange($seconds) || ($zero && $date['time'] === '00:00:00'))) {
+                return $seconds . self::fraction($micros, $precision);
+            }
+        }
+        if ($strict) {
+            throw new QueryException("Incorrect datetime value: '$value'", '22007', 1292);
+        }
+
+        return '0000-00-00 00:00:00' . self::fraction(0, $precision);
     }
 
     /** The date and time that a day has after some time, which can be longer than a day, or negative. */
