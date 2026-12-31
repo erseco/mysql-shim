@@ -5678,7 +5678,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		}
 
 		// mysql-sqlite-bridge: function-calls.
-		$shim_sql = \MysqlSqliteBridge\Calls::sql( $name, $args );
+		$shim_sql = \MysqlSqliteBridge\Calls::sql( $name, $args, $this->get_sqlite_version() );
 		if ( null !== $shim_sql ) {
 			return $shim_sql;
 		}

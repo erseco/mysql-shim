@@ -50,7 +50,7 @@ final class Calls
      *
      * @return string|null Null when the translator should go on as usual.
      */
-    public static function sql(string $name, array $arguments): ?string
+    public static function sql(string $name, array $arguments, ?string $sqliteVersion = null): ?string
     {
         $count = count($arguments);
         if (in_array(null, $arguments, true)) {
@@ -64,6 +64,14 @@ final class Calls
         }
         if (isset(self::NUMBER[$name]) && $count >= self::NUMBER[$name][0] && $count <= self::NUMBER[$name][1]) {
             return 'CAST(' . self::php($name, $arguments) . ' AS INTEGER)';
+        }
+        if ($count === 1 && in_array($name, ['LENGTH', 'OCTET_LENGTH', 'BIT_LENGTH'], true)) {
+            // OCTET_LENGTH can read the byte count without loading the value from disk.
+            $bytes = $sqliteVersion !== null && version_compare($sqliteVersion, '3.43.0', '<')
+                ? 'LENGTH(CAST(' . $arguments[0] . ' AS BLOB))'
+                : 'OCTET_LENGTH(' . $arguments[0] . ')';
+
+            return $name === 'BIT_LENGTH' ? '(' . $bytes . ' * 8)' : $bytes;
         }
 
         return match (true) {
@@ -116,8 +124,7 @@ final class Calls
             $name === 'ISNULL' && $count === 1 => '(' . $arguments[0] . ' IS NULL)',
             ($name === 'LCASE' || $name === 'LOWER') && $count === 1 => 'LOWER(CAST(' . $arguments[0] . ' AS TEXT))',
             ($name === 'UCASE' || $name === 'UPPER') && $count === 1 => 'UPPER(CAST(' . $arguments[0] . ' AS TEXT))',
-            // Bytes in MySQL, characters in SQLite.
-            $name === 'LENGTH' && $count === 1 => 'LENGTH(CAST(' . $arguments[0] . ' AS BLOB))',
+            $name === 'CHARACTER_LENGTH' && $count === 1 => 'LENGTH(' . $arguments[0] . ')',
             $name === 'SPACE' && $count === 1 => self::php('REPEAT', ["' '", $arguments[0]]),
             $name === 'GET_LOCK', $name === 'RELEASE_LOCK', $name === 'IS_FREE_LOCK', $name === 'IS_USED_LOCK' => self::php($name, $arguments),
             $name === 'UUID' && $count === 0 => 'mysql_uuid()',
