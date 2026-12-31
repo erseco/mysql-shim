@@ -292,6 +292,14 @@ final class FunctionsTest extends TestCase
         self::assertSame([0.3, 41152263.05, 0.333333333333333, null], array_map(self::value(...), ['mysql_exact(0.1 + 0.2)', 'mysql_exact(123456789.15 / 3)', 'mysql_exact(1.0 / 3)', 'mysql_exact(NULL)']));
     }
 
+    public function testDecimalText(): void
+    {
+        self::assertSame('1.' . str_repeat('0', 30), self::value('mysql_decimal_text(1, 31)'));
+        self::assertSame('-2', self::value('mysql_decimal_text(-1.50, -1)'));
+        self::assertSame('0.30000000000000004', self::value('mysql_decimal_text(0.1 + 0.2, 17)'));
+        self::assertNull(self::value('mysql_decimal_text(NULL, 2)'));
+    }
+
     public function testNumbersAreRoundedAndStringsAreCut(): void
     {
         foreach ([

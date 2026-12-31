@@ -182,8 +182,10 @@
   gives `17.990000` and `10 / 4` gives `2.5000`; and the same after `AVG()`, `MIN()`, `MAX()`,
   `ROUND()`, `TRUNCATE()`, `ABS()`, `MOD()`, `COALESCE()`, `IFNULL()`, `NULLIF()`, `GREATEST()`, `LEAST()`,
   `LAG()`, `LEAD()`, `FIRST_VALUE()`, `LAST_VALUE()`, `NTH_VALUE()` and `CAST(… AS DECIMAL(p,s))`,
-  through a subquery, a `UNION`, a star and another name. Half is
-  rounded away from zero. What is not the same:
+  through a subquery, a `UNION`, a star and another name. Half is rounded away from zero.
+  `CONCAT`, `CONCAT_WS`, `GROUP_CONCAT(price)`, `CAST(price AS CHAR)`, `CONVERT(price, CHAR)`
+  and the length functions also keep the scale. For a `DECIMAL(10,2)` with a value of −15,
+  `CONCAT(price, ' EUR')` gives `-15.00 EUR` and `LENGTH(price)` gives 6. What is not the same:
   it is stored as a `REAL` of SQLite, which has 15 digits. A column that shows more of them, such as
   a `NUMERIC(32,16)`, still has the zeros of its scale when its number is written with 15 digits
   or fewer, so 42 is read as `42.0000000000000000`; a number with more is read as the number that
@@ -193,9 +195,7 @@
   does not work out exactly stays as it gives it, `0.0010000000000000002` where MySQL has
   `0.00100000000000000`. One that SQLite rounded to a short number when it stored it looks exact and is not:
   `99999999999999.999999` in a `DECIMAL(20,6)` is read as `100000000000000.000000`;
-  inside a statement it becomes a text without the zeros, so `CONCAT(price, ' EUR')` gives
-  `-15.0 EUR`, and the same goes for `CAST(price AS CHAR)`, `GROUP_CONCAT(price)` and
-  `LENGTH(price)`; without digits after the point it is a number in PHP and not a string, as a
+  without digits after the point it is a number in PHP and not a string, as a
   `DECIMAL(10,0)`, `ROUND(price)` and the `SUM()` of integers; `IF()` and `CASE` whose values
   have different scales show the longest one in every row, as MariaDB does, so
   `IF(price > 0, price, 0)` gives `0.00` where MySQL gives `0`; `ROUND(price, 4)` of a

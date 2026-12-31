@@ -176,9 +176,7 @@ final class Rewriter
     /**
      * Whether what a statement reads may show the digits of a scale, which only Expressions tells: a number that is
      * written with decimals, a DECIMAL column by its name, with another one or after a calculation, or all the columns
-     * of a table that has one. Only what is selected counts, and not what a row is looked for with.
-     *
-     * It changes nothing for that, so what it finds is kept with the shape() of the statement.
+     * of a table that has one. A conversion to text can need the scale outside the SELECT list too.
      */
     public static function hasDecimals(ScannedSql $scan, ?Schema $schema = null): bool
     {
@@ -187,7 +185,11 @@ final class Rewriter
         if (preg_match(self::STATEMENT, $skeleton) !== 1 || str_contains($skeleton, '/*!')) {
             return false;
         }
-        $selected = preg_match_all(self::SELECTED, $skeleton, $lists) > 0 ? implode(',', $lists[1]) : '';
+        if (stripos($skeleton, 'CONCAT') !== false || stripos($skeleton, 'LENGTH') !== false) {
+            $selected = $skeleton;
+        } else {
+            $selected = preg_match_all(self::SELECTED, $skeleton, $lists) > 0 ? implode(',', $lists[1]) : '';
+        }
 
         // The name of a column may be a DECIMAL in another table, so one of the tables of the statement has to have one.
         return preg_match(self::FRACTION, $selected) === 1 || ($schema !== null

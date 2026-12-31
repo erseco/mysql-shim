@@ -364,7 +364,7 @@ final class Expressions
      *         "items" are the values it lists, null for one that is not a plain value; "selects" are the queries of a UNION, or the only one;
      *         "tail" says that the query cannot be a part of a UNION as it is; "binary" says that some value is compared byte by byte.
      */
-    private function level(bool $top = false, bool $union = false, bool $writes = false, bool $window = false, ?string $clause = null): array
+    private function level(bool $top = false, bool $union = false, bool $writes = false, bool $window = false, ?string $clause = null, bool $asText = false): array
     {
         $clause ??= $this->clause;
         $outer = [$this->clause, $this->target, $this->targetColumns, $this->unique, $this->selected, $this->named, $this->items, $this->scope, $this->with, $this->union];
@@ -413,6 +413,8 @@ final class Expressions
                 }
                 if (!$query && !$top) {
                     // EXTRACT(YEAR FROM x), CONVERT(x USING y): not a clause.
+                    // GROUP_CONCAT orders by the number, not by its text.
+                    $asText = false;
                     $text .= $token;
                     ++$this->at;
                     $text .= $this->space();
@@ -463,6 +465,9 @@ final class Expressions
             } else {
                 $value = $this->expression();
                 $piece = $value['text'];
+                if ($asText && isset($value['operand'])) {
+                    $piece = $this->decimalText($value['operand']) ?? $piece;
+                }
             }
             if ($this->at === $before) {
                 // Nothing this pass knows.
@@ -1452,7 +1457,7 @@ final class Expressions
             return $this->cast($text);
         }
         $isDistinct = isset(self::AGGREGATES[$word]) && $this->word($this->next()) === 'DISTINCT';
-        if ($isDistinct) {
+        if ($isDistinct || ($word === 'GROUP_CONCAT' && $this->word($this->next()) === 'DISTINCT')) {
             $text .= $this->space() . $this->tokens[$this->at++] . $this->space();
         }
         $opening = $text;
@@ -1466,7 +1471,7 @@ final class Expressions
             // It reads the rows of the tables, and not what the query gives.
             $this->named = [];
         }
-        $arguments = $this->level();
+        $arguments = $this->level(asText: in_array($word, ['CONCAT', 'CONCAT_WS', 'GROUP_CONCAT', 'LENGTH', 'OCTET_LENGTH', 'BIT_LENGTH', 'CHAR_LENGTH', 'CHARACTER_LENGTH'], true));
         [$this->named, $this->assigned] = [$named, $assigned];
         $inner = $arguments['text'];
         $only = count($arguments['items']) === 1 ? $arguments['items'][0] : null;
@@ -1687,6 +1692,10 @@ final class Expressions
                 return $this->castToDate(strtolower($name), $source, $date);
             case 'CHAR':
             case 'NCHAR':
+                $decimal = $this->decimalText($source);
+                if ($decimal !== null) {
+                    return self::value($length === '' ? $decimal : 'LEFT(' . $decimal . ', ' . $length . ')', self::TEXT);
+                }
                 return self::value($length === '' ? $asWritten : 'LEFT(CAST(' . $value['text'] . ' AS CHAR), ' . $length . ')', self::TEXT);
             default:
                 return self::value($asWritten, self::TEXT) + ['collated' => true, 'binary' => true];
@@ -2710,6 +2719,17 @@ final class Expressions
     }
 
     // --------------------------------------------------------------- Numbers
+
+    /** SQLite drops trailing zeros when it converts a REAL to text. */
+    private function decimalText(array $value): ?string
+    {
+        $scale = $this->scale($value);
+        if ($scale === null || $scale < 0 || ($scale === 0 && (!isset($value['name']) || $this->storages($value) !== ['REAL']))) {
+            return null;
+        }
+
+        return 'MYSQL_DECIMAL_TEXT((' . $value['text'] . ') * 1.0, ' . $scale . ')';
+    }
 
     /**
      * How many digits a number has after the point when MySQL works it out exactly: an integer, a DECIMAL and what is

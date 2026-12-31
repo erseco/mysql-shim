@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 399 in another way than at least one of the two, in 76 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 397 in another way than at least one of the two, in 76 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -22,7 +22,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="fulltext-deleted-rows"></a>The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-first-rows"></a>A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-unsupported"></a>`WITH QUERY EXPANSION`, and a distance after a phrase of a boolean search, are errors | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
-| <a id="decimal-display"></a>A `DECIMAL` has no zeros of its scale when it becomes a text inside the statement, as in `CONCAT()`, `CAST(… AS CHAR)` and `GROUP_CONCAT()`; with more than 15 digits it is the number that SQLite keeps; `IF()` and `CASE` show every row with their longest scale, as MariaDB does; next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
+| <a id="decimal-display"></a>A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does; next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="result-types"></a>A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables and trailing spaces in a `CHAR`, or convert dates left in their old form after `ALTER TABLE` | 2 | Under "Affected rows are the rows that changed" |
 | <a id="insert-id"></a>`LAST_INSERT_ID()` keeps its value after an `INSERT` of several rows that fails, or whose first row brings an id that is not a plain number, and it may be the id of another row after an `INSERT IGNORE` of which some rows bring their own | 2 | Under "The id of an `INSERT` is the first one that it generated" |
@@ -439,7 +439,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types).
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 5 <code>SELECT ROUND(importe &#42; tasaconv, 2) AS convertido, ROUND(importe / 3, 2) AS tercio, ROUND(importe) AS entero, …</code> | types | <code>&#91;"string","string","string","string"]</code> | <code>&#91;"string","string","string","string"]</code> | <code>&#91;"string","string","int","string"]</code> |
-| 7 <code>SELECT CONCAT(importe, ' EUR') AS texto, CAST(importe AS CHAR) AS cadena, COALESCE(gastos, 0) AS gastos, IF(im…</code> | rows | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.00 …</code> | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0.00"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.…</code> | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.0 EUR","-15.0","2.50","0.00"],&#91;"0.1 EUR","0.1","0.10","0.10"],&#91;"100.0 EU…</code> |
+| 7 <code>SELECT CONCAT(importe, ' EUR') AS texto, CAST(importe AS CHAR) AS cadena, COALESCE(gastos, 0) AS gastos, IF(im…</code> | rows | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.00 …</code> | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0.00"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.…</code> | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0.00"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.…</code> (as MariaDB 11.8) |
 | 9 <code>SELECT ROUND(2.5) AS a, ROUND(-2.5) AS b, ROUND(1.005, 2) AS c, ROUND(2.675, 2) AS d, ROUND(1.45, 1) AS e, TRU…</code> | types | <code>&#91;"string","string","string","string","string","string","string","string","string"]</code> | <code>&#91;"string","string","string","string","string","string","string","string","string"]</code> | <code>&#91;"int","int","string","string","string","string","string","string","string"]</code> |
 
 ### fulltext: a boolean search and its operators
@@ -1307,8 +1307,6 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 2 <code>SELECT CONCAT(price, ' EUR'), CAST(price AS CHAR), LENGTH(price), CONCAT(price &#42; 2, 'x'), CONCAT(ROUND(price, …</code> | rows | <code>&#91;&#91;"53.97 EUR","53.97","5","107.94x","54.0x"],&#91;"-15.00 EUR","-15.00","6","-30.00x","-15.0x"],&#91;"0.10 EUR","0.10","4","0.20x","0.1x"]]</code> | <code>&#91;&#91;"53.97 EUR","53.97","5","107.94x","54.0x"],&#91;"-15.00 EUR","-15.00","6","-30.00x","-15.0x"],&#91;"0.10 EUR","0.10","4","0.20x","0.1x"]]</code> | <code>&#91;&#91;"53.97 EUR","53.97","5","107.94x","54x"],&#91;"-15.0 EUR","-15.0","5","-30.0x","-15x"],&#91;"0.1 EUR","0.1","3","0.2x","0.1x"]]</code> |
-| 3 <code>SELECT GROUP&#95;CONCAT(price) FROM amounts</code> | rows | <code>&#91;&#91;"53.97,-15.00,0.10"]]</code> | <code>&#91;&#91;"53.97,-15.00,0.10"]]</code> | <code>&#91;&#91;"53.97,-15.0,0.1"]]</code> |
 | 4 <code>SELECT whole, ROUND(price), ROUND(price, -1), SUM(units), SUM(whole), TRUNCATE(price, 0) FROM amounts GROUP BY…</code> | types | <code>&#91;"string","string","string","string","string","string"]</code> | <code>&#91;"string","string","string","string","string","string"]</code> | <code>&#91;"float","int","int","int","float","int"]</code> |
 | 5 <code>SELECT big FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"1.5000000000"],&#91;"12345678901234567890.1234567891"],&#91;"123456.5000000000"]]</code> | <code>&#91;&#91;"1.5000000000"],&#91;"12345678901234567890.1234567891"],&#91;"123456.5000000000"]]</code> | <code>&#91;&#91;"1.5000000000"],&#91;"12345678901234567000"],&#91;"123456.5000000000"]]</code> |
 | 6 <code>SELECT price &#42; rate &#42; rate &#42; 1.000 FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"53.97000000000000000"],&#91;"-843.75000000000000000"],&#91;"0.00100000000000000"]]</code> | <code>&#91;&#91;"53.97000000000000000"],&#91;"-843.75000000000000000"],&#91;"0.00100000000000000"]]</code> | <code>&#91;&#91;"53.97000000000000000"],&#91;"-843.75000000000000000"],&#91;"0.001"]]</code> |
@@ -1345,7 +1343,7 @@ Reasons: [affected-rows](#affected-rows).
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 399 statements, it then answers 131 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 397 statements, it then answers 131 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1423,7 +1421,7 @@ the collation that it has in MySQL. Of the 399 statements, it then answers 131 l
 | writes: an UPDATE that may not give the same value twice counts the rows that it matches | 2 | 0 | 2 |
 | writes: the ids that are taken and not used are not the same ones | 3 | 0 | 3 |
 | writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers | 4 | 0 | 4 |
-| writes: what a DECIMAL still shows in another way | 14 | 0 | 14 |
+| writes: what a DECIMAL still shows in another way | 12 | 0 | 12 |
 | writes: an UPDATE writes a date in the form of its type, also one that ALTER TABLE left in another | 4 | 0 | 4 |
 
 The statements that the option answers in another way, and still not like the servers:

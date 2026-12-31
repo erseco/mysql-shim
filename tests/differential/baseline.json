@@ -92,7 +92,7 @@
     },
     "facturascripts: amounts in DECIMAL columns keep their scale": {
         "5": {"types":{"both":{"is":["string","string","int","string"],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "7": {"rows":{"both":{"is":[["53.97 EUR","53.97","0.00","53.97"],["1.23 EUR","1.23","0.00","1.23"],["-15.0 EUR","-15.0","2.50","0.00"],["0.1 EUR","0.1","0.10","0.10"],["100.0 EUR","100.0","10.00","100.00"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"rows":{"both":{"is":[["53.97 EUR","53.97","0.00","53.97"],["1.23 EUR","1.23","0.00","1.23"],["-15.00 EUR","-15.00","2.50","0.00"],["0.10 EUR","0.10","0.10","0.10"],["100.00 EUR","100.00","10.00","100.00"]],"unlike":["mysql-8.4"]}}},
         "9": {"types":{"both":{"is":["int","int","string","string","string","string","string","string","string"],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "fulltext: a boolean search and its operators": {
@@ -529,8 +529,6 @@
         "11": {"rows":{"both":{"is":[["5","t"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "writes: what a DECIMAL still shows in another way": {
-        "2": {"rows":{"both":{"is":[["53.97 EUR","53.97","5","107.94x","54x"],["-15.0 EUR","-15.0","5","-30.0x","-15x"],["0.1 EUR","0.1","3","0.2x","0.1x"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "3": {"rows":{"both":{"is":[["53.97,-15.0,0.1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "4": {"types":{"both":{"is":["float","int","int","int","float","int"],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "5": {"rows":{"both":{"is":[["1.5000000000"],["12345678901234567000"],["123456.5000000000"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "6": {"rows":{"both":{"is":[["53.97000000000000000"],["-843.75000000000000000"],["0.001"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
