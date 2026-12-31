@@ -87,11 +87,14 @@ final class NumbersTest extends TestCase
         yield 'small' => [0.00001, '0.00001', '0.00001'];
         yield 'small and negative' => [-2.5e-7, '-0.00000025', '-0.00000025'];
         yield 'smallest that is written whole' => [1.5e-30, '0.0000000000000000000000000000015', '0.0000000000000000000000000000015'];
+        yield 'too small to expand' => [1e-32, '1.0E-32', '1.00000000000000e-32'];
         yield 'large' => [1e20, '100000000000000000000', '100000000000000000000'];
         // Rounding a whole number would change it.
         yield 'whole number of sixteen digits' => [1234567890123456.0, '1234567890123456', '1234567890123456'];
         yield 'huge' => [1e300, '1.0E+300', '1.0E+300'];
         yield 'infinite' => [INF, 'INF', 'INF'];
+        yield 'negative infinity' => [-INF, '-INF', '-INF'];
+        yield 'not a number' => [NAN, 'NAN', 'NaN'];
     }
 
     #[DataProvider('numberProvider')]
@@ -101,6 +104,7 @@ final class NumbersTest extends TestCase
         try {
             // Moodle sets the first one.
             ini_set('precision', '14');
+            ini_set('serialize_precision', '6');
             self::assertSame($exact, Numbers::text($number));
             self::assertSame($rounded, Numbers::text($number, false));
         } finally {

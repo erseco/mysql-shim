@@ -15,17 +15,20 @@ final class Numbers
      */
     public static function text(float $number, bool $exact = true): string
     {
-        // Neither depends on the "precision" setting of PHP, which applications change.
+        // %H uses a dot regardless of locale. Precision -1 keeps every significant digit even if PHP settings change.
         $exact = $exact || abs($number) >= 1e15;
-        $text = $exact ? var_export($number, true) : sprintf('%.14e', $number);
-        if (preg_match('~^(-?)(\d+)\.?(\d*)(?:e([+-]?\d+))?$~Di', $text, $match) !== 1) {
-            return $text;
+        if ($exact && !is_finite($number)) {
+            return var_export($number, true);
         }
-        [, $sign, $whole, $decimals] = $match;
-        $digits = $whole . $decimals;
-        $point = strlen($whole) + (int) ($match[4] ?? 0);
+        $text = sprintf('%.*H', $exact ? -1 : 15, $number);
+        if (!str_contains($text, 'E')) {
+            return $text === '-0' ? '0' : $text;
+        }
+        [$mantissa, $exponent] = explode('E', $text);
+        $digits = str_replace(['-', '.'], '', $mantissa);
+        $point = 1 + (int) $exponent;
         if ($point < -30 || $point > 80) {
-            return $text;
+            return $exact ? $text : sprintf('%.14e', $number);
         }
         if ($point <= 0) {
             [$digits, $point] = [str_repeat('0', 1 - $point) . $digits, 1];
@@ -33,9 +36,8 @@ final class Numbers
         $digits = str_pad($digits, $point, '0');
         $whole = ltrim(substr($digits, 0, $point), '0');
         $decimals = rtrim(substr($digits, $point), '0');
-        $number = ($whole === '' ? '0' : $whole) . ($decimals === '' ? '' : '.' . $decimals);
 
-        return ($number === '0' ? '' : $sign) . $number;
+        return ($number < 0 ? '-' : '') . ($whole === '' ? '0' : $whole) . ($decimals === '' ? '' : '.' . $decimals);
     }
 
     /**
