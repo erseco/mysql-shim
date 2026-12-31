@@ -238,6 +238,20 @@ final class ColumnLimits
     }
 
     /**
+     * The implicit default of a binary column must be bytes, even when it is empty.
+     *
+     * @param array<string, mixed> $column
+     */
+    public static function implicit(array $column, string $quoted): string
+    {
+        return match ($column['DATA_TYPE']) {
+            'binary' => sprintf('zeroblob(%d)', $column['CHARACTER_MAXIMUM_LENGTH']),
+            'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob' => "X''",
+            default => $quoted,
+        };
+    }
+
+    /**
      * What the translator writes into a column: the value, cut to the length of the column when MySQL would
      * cut it. That is always when the mode is not strict. In strict mode the column refuses it, and the engine
      * says in $forgiven what MySQL cuts even so.

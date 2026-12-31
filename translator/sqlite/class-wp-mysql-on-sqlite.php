@@ -6651,7 +6651,7 @@ class WP_MySQL_On_SQLite extends PDO {
 				if ( $is_strict_mode && \MysqlSqliteBridge\ColumnLimits::EVERYTHING !== \MysqlSqliteBridge\ColumnLimits::$forgiven ) {
 					throw new \MysqlSqliteBridge\QueryException( "Field '" . $column['COLUMN_NAME'] . "' doesn't have a default value", 'HY000', 1364 );
 				}
-				return $this->quote_sqlite_value( self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ $type ] ?? null );
+				return \MysqlSqliteBridge\ColumnLimits::implicit( $column, $this->quote_sqlite_value( self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ $type ] ?? null ) );
 			};
 			if ( 'insertFromConstructor' === $node->rule_name ) {
 				$shim_list = $node->get_first_child_node( 'insertValues' )->get_first_child_node( 'valueList' );
@@ -6688,7 +6688,7 @@ class WP_MySQL_On_SQLite extends PDO {
 				$default = 'enum' === $column['DATA_TYPE']
 					? \MysqlSqliteBridge\Functions::enumDefault( $column['COLUMN_TYPE'] )
 					: self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ $column['DATA_TYPE'] ] ?? null;
-				$fragment .= null === $default ? 'NULL' : $this->quote_sqlite_value( $default );
+				$fragment .= null === $default ? 'NULL' : \MysqlSqliteBridge\ColumnLimits::implicit( $column, $this->quote_sqlite_value( $default ) );
 			} else {
 				// When a column value is included, we need to apply type casting.
 				$position          = array_search( $column['COLUMN_NAME'], $insert_list, true );
@@ -6722,15 +6722,15 @@ class WP_MySQL_On_SQLite extends PDO {
 				 * the sequence regardless of the column's nullability.
 				 */
 				$is_insert_from_select = 'insertQueryExpression' === $node->rule_name;
+				// mysql-sqlite-bridge: insert-ignore-null. IGNORE also supplies type defaults for VALUES and SET.
 				if (
-					! $is_strict_mode
+					( ( ! $is_strict_mode && $is_insert_from_select ) || \MysqlSqliteBridge\ColumnLimits::EVERYTHING === \MysqlSqliteBridge\ColumnLimits::$forgiven )
 					&& ! $is_auto_increment
-					&& $is_insert_from_select
 					&& 'NO' === $column['IS_NULLABLE']
 				) {
 					$implicit_default = self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ $column['DATA_TYPE'] ] ?? null;
 					if ( null !== $implicit_default ) {
-						$value = sprintf( 'COALESCE(%s, %s)', $value, $this->quote_sqlite_value( $implicit_default ) );
+						$value = sprintf( 'COALESCE(%s, %s)', $value, \MysqlSqliteBridge\ColumnLimits::implicit( $column, $this->quote_sqlite_value( $implicit_default ) ) );
 					}
 				}
 				$fragment .= $value;
@@ -6918,10 +6918,11 @@ class WP_MySQL_On_SQLite extends PDO {
 			 * This behavior does not apply to ON DUPLICATE KEY UPDATE clauses.
 			 */
 			$is_on_duplicate_key_update = 'insertUpdateList' === $parent_node->rule_name;
-			if ( ! $is_strict_mode && ! $is_nullable && ! $is_on_duplicate_key_update ) {
+			// mysql-sqlite-bridge: update-ignore-null.
+			if ( ! $is_nullable && ( ( ! $is_strict_mode && ! $is_on_duplicate_key_update ) || \MysqlSqliteBridge\ColumnLimits::EVERYTHING === \MysqlSqliteBridge\ColumnLimits::$forgiven ) ) {
 				$implicit_default = self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ $data_type ] ?? null;
 				if ( null !== $implicit_default ) {
-					$value = sprintf( 'COALESCE(%s, %s)', $value, $this->quote_sqlite_value( $implicit_default ) );
+					$value = sprintf( 'COALESCE(%s, %s)', $value, \MysqlSqliteBridge\ColumnLimits::implicit( $column_info, $this->quote_sqlite_value( $implicit_default ) ) );
 				}
 			}
 

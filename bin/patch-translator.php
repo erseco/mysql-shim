@@ -591,6 +591,49 @@ const TRANSLATOR_PATCHES = [
         'to' => "\t\t\t// mysql-sqlite-bridge: insert-query-source. Reuse the query that gave us the column names.\n"
             . "\t\t\t\$from = \$shim_from;\n",
     ],
+    'insert-ignore-null' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\$is_insert_from_select = 'insertQueryExpression' === \$node->rule_name;\n"
+            . "\t\t\t\tif (\n"
+            . "\t\t\t\t\t! \$is_strict_mode\n"
+            . "\t\t\t\t\t&& ! \$is_auto_increment\n"
+            . "\t\t\t\t\t&& \$is_insert_from_select\n"
+            . "\t\t\t\t\t&& 'NO' === \$column['IS_NULLABLE']\n"
+            . "\t\t\t\t) {\n"
+            . "\t\t\t\t\t\$implicit_default = self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$column['DATA_TYPE'] ] ?? null;\n"
+            . "\t\t\t\t\tif ( null !== \$implicit_default ) {\n"
+            . "\t\t\t\t\t\t\$value = sprintf( 'COALESCE(%s, %s)', \$value, \$this->quote_sqlite_value( \$implicit_default ) );\n"
+            . "\t\t\t\t\t}\n"
+            . "\t\t\t\t}\n",
+        'to' => "\t\t\t\t\$is_insert_from_select = 'insertQueryExpression' === \$node->rule_name;\n"
+            . "\t\t\t\t// mysql-sqlite-bridge: insert-ignore-null. IGNORE also supplies type defaults for VALUES and SET.\n"
+            . "\t\t\t\tif (\n"
+            . "\t\t\t\t\t( ( ! \$is_strict_mode && \$is_insert_from_select ) || \\MysqlSqliteBridge\\ColumnLimits::EVERYTHING === \\MysqlSqliteBridge\\ColumnLimits::\$forgiven )\n"
+            . "\t\t\t\t\t&& ! \$is_auto_increment\n"
+            . "\t\t\t\t\t&& 'NO' === \$column['IS_NULLABLE']\n"
+            . "\t\t\t\t) {\n"
+            . "\t\t\t\t\t\$implicit_default = self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$column['DATA_TYPE'] ] ?? null;\n"
+            . "\t\t\t\t\tif ( null !== \$implicit_default ) {\n"
+            . "\t\t\t\t\t\t\$value = sprintf( 'COALESCE(%s, %s)', \$value, \\MysqlSqliteBridge\\ColumnLimits::implicit( \$column, \$this->quote_sqlite_value( \$implicit_default ) ) );\n"
+            . "\t\t\t\t\t}\n"
+            . "\t\t\t\t}\n",
+    ],
+    'update-ignore-null' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\tif ( ! \$is_strict_mode && ! \$is_nullable && ! \$is_on_duplicate_key_update ) {\n"
+            . "\t\t\t\t\$implicit_default = self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$data_type ] ?? null;\n"
+            . "\t\t\t\tif ( null !== \$implicit_default ) {\n"
+            . "\t\t\t\t\t\$value = sprintf( 'COALESCE(%s, %s)', \$value, \$this->quote_sqlite_value( \$implicit_default ) );\n"
+            . "\t\t\t\t}\n"
+            . "\t\t\t}\n",
+        'to' => "\t\t\t// mysql-sqlite-bridge: update-ignore-null.\n"
+            . "\t\t\tif ( ! \$is_nullable && ( ( ! \$is_strict_mode && ! \$is_on_duplicate_key_update ) || \\MysqlSqliteBridge\\ColumnLimits::EVERYTHING === \\MysqlSqliteBridge\\ColumnLimits::\$forgiven ) ) {\n"
+            . "\t\t\t\t\$implicit_default = self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$data_type ] ?? null;\n"
+            . "\t\t\t\tif ( null !== \$implicit_default ) {\n"
+            . "\t\t\t\t\t\$value = sprintf( 'COALESCE(%s, %s)', \$value, \\MysqlSqliteBridge\\ColumnLimits::implicit( \$column_info, \$this->quote_sqlite_value( \$implicit_default ) ) );\n"
+            . "\t\t\t\t}\n"
+            . "\t\t\t}\n",
+    ],
     'insert-omitted-default' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\t\tif ( \$is_strict_mode ) {\n"
@@ -605,11 +648,13 @@ const TRANSLATOR_PATCHES = [
     ],
     'insert-enum-default' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
-        'from' => "\t\t\t\t\$default   = self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$column['DATA_TYPE'] ] ?? null;\n",
+        'from' => "\t\t\t\t\$default   = self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$column['DATA_TYPE'] ] ?? null;\n"
+            . "\t\t\t\t\$fragment .= null === \$default ? 'NULL' : \$this->quote_sqlite_value( \$default );\n",
         'to' => "\t\t\t\t// mysql-sqlite-bridge: insert-enum-default.\n"
             . "\t\t\t\t\$default = 'enum' === \$column['DATA_TYPE']\n"
             . "\t\t\t\t\t? \\MysqlSqliteBridge\\Functions::enumDefault( \$column['COLUMN_TYPE'] )\n"
-            . "\t\t\t\t\t: self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$column['DATA_TYPE'] ] ?? null;\n",
+            . "\t\t\t\t\t: self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$column['DATA_TYPE'] ] ?? null;\n"
+            . "\t\t\t\t\$fragment .= null === \$default ? 'NULL' : \\MysqlSqliteBridge\\ColumnLimits::implicit( \$column, \$this->quote_sqlite_value( \$default ) );\n",
     ],
     'insert-value-count' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
@@ -635,7 +680,7 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\tif ( \$is_strict_mode && \\MysqlSqliteBridge\\ColumnLimits::EVERYTHING !== \\MysqlSqliteBridge\\ColumnLimits::\$forgiven ) {\n"
             . "\t\t\t\t\tthrow new \\MysqlSqliteBridge\\QueryException( \"Field '\" . \$column['COLUMN_NAME'] . \"' doesn't have a default value\", 'HY000', 1364 );\n"
             . "\t\t\t\t}\n"
-            . "\t\t\t\treturn \$this->quote_sqlite_value( self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$type ] ?? null );\n"
+            . "\t\t\t\treturn \\MysqlSqliteBridge\\ColumnLimits::implicit( \$column, \$this->quote_sqlite_value( self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$type ] ?? null ) );\n"
             . "\t\t\t};\n"
             . "\t\t\tif ( 'insertFromConstructor' === \$node->rule_name ) {\n"
             . "\t\t\t\t\$shim_list = \$node->get_first_child_node( 'insertValues' )->get_first_child_node( 'valueList' );\n"
