@@ -56,6 +56,64 @@ final class GeometryTest extends TestCase
     }
 
     #[DataProvider('bothPaths')]
+    public function testPointDistances(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        $origin = 'POINT(0,0)';
+        $multi = "ST_GeomFromText('MULTIPOINT(10 0,3 4,4 4)')";
+        $other = "ST_GeomFromText('MULTIPOINT(50 50,5 4)')";
+        $empty = "ST_GeomFromText('GEOMETRYCOLLECTION EMPTY')";
+        self::assertSame([[5.0, 1.0, 0.0, 1]], $db->query(
+            "SELECT ST_Distance($origin, $multi), ST_Distance(ST_SRID($multi,3857),ST_SRID($other,3857)), ST_Distance($multi,$multi), ST_Distance($origin,$multi) = '5'",
+        )->rows);
+        self::assertSame([[null, null, null, null, null, null]], $db->query(
+            "SELECT ST_Distance(NULL,$origin), ST_Distance($origin,NULL), ST_Distance($empty,$origin), ST_Distance($origin,$empty), ST_Distance_Sphere($origin,NULL,0), ST_Distance_Sphere($origin,$origin,NULL)",
+        )->rows);
+        $place = "ST_GeomFromText('POINT(28.5 -16.25)',4326)";
+        $nearby = "ST_GeomFromText('POINT(28.4636 -16.2518)',4326)";
+        self::assertSame([[1, 0]], $db->query(
+            "SELECT ST_Distance_Sphere($place,$nearby) <= '20000', ST_Distance_Sphere($place,$nearby) <= '4000'",
+        )->rows);
+        foreach ([
+            "$place,$nearby" => 4051.322464742249,
+            "$origin, $multi" => 555810.7203217451,
+            "$multi, $other" => 110923.81079006432,
+            "$origin, POINT(3,4), 1" => 0.08724092633726477,
+            "$origin, POINT(90,0), 3000000000" => 4712388980.384689,
+            "$origin, POINT(1,0)" => 111194.68229846345,
+            "$origin, POINT(180,0)" => 20015042.813723423,
+            "$origin, POINT(0,90)" => 10007521.40686171,
+            "$origin, POINT(0,-90)" => 10007521.40686171,
+            'POINT(179,30), POINT(-179,30)' => 192592.39456902727,
+            "ST_SRID($origin,4326),ST_SRID(POINT(-180,0),4326)" => 20015114.352233686,
+            "ST_SRID($origin,4326),ST_SRID(POINT(1,0),4326),1" => M_PI / 180,
+        ] as $args => $expected) {
+            self::assertEqualsWithDelta($expected, $db->query("SELECT ST_Distance_Sphere($args)")->rows[0][0], $expected * 1e-12, $args);
+        }
+        $line = "ST_GeomFromText('LINESTRING(0 0,1 1)')";
+        foreach ([
+            "$origin, $line" => [3704, '22S00'],
+            "$line, $origin" => [3704, '22S00'],
+            "ST_SRID($origin,4326),ST_SRID($line,4326)" => [3618, '22S00'],
+            "ST_SRID($origin,3857),ST_SRID($origin,3857)" => [3705, '22S00'],
+            "$origin,ST_SRID($origin,3857)" => [3033, 'HY000'],
+            "$origin,$origin,0" => [3706, '22003'],
+            "$origin,$origin,-1" => [3706, '22003'],
+            "$origin,POINT(-180,0)" => [3616, '22S02'],
+            "ST_GeomFromText('MULTIPOINT(0 0,181 0)'),$origin" => [3616, '22S02'],
+            "$origin,POINT(0,-91)" => [3617, '22S03'],
+            "$origin,POINT(0,91)" => [3617, '22S03'],
+            "$origin,POINT(180,0),1e308" => [3049, 'HY000'],
+            "ST_GeomFromText('POINT(0 181)',4326),$place" => [3731, '22S02'],
+            "$place,ST_GeomFromText('POINT(91 0)',4326)" => [3732, '22S03'],
+            "$origin,x'00'" => [3037, '22023'],
+        ] as $args => [$errno, $state]) {
+            $this->assertRefused("SELECT ST_Distance_Sphere($args)", $errno, $state, $passthrough);
+        }
+        $this->assertRefused('SELECT ST_Distance(POINT(-1e300,0),POINT(1e300,0))', 3037, '22023', $passthrough);
+    }
+
+    #[DataProvider('bothPaths')]
     public function testBoundingRectangles(bool $passthrough): void
     {
         $db = self::with('no features', $passthrough);
@@ -1029,6 +1087,7 @@ final class GeometryTest extends TestCase
         );
         $refused = [
             "ST_X($far)", "ST_Y($none)", "ST_SRID($far, 4326)", "ST_Area($polygon)", "ST_Length($line)",
+            "ST_Distance($far, POINT(0,0))", "ST_Distance_Sphere(POINT(0,0), $none)",
             "ST_Buffer($far, 1)", "ST_Buffer($none, 1)", "ST_Buffer($line, 1)", "ST_Buffer($far, -1)",
             "ST_Intersects($far, ST_GeomFromText('POINT(0 0)'))", "ST_Intersects(ST_GeomFromText('POINT(5 5)'), $line)",
             "ST_Intersects(ST_GeomFromText('POINT(5 5)'), $polygon)", "ST_Intersects(ST_GeomFromText('POINT(5 5)'), $collection)",
@@ -1288,8 +1347,9 @@ final class GeometryTest extends TestCase
         $polygon = "ST_GeomFromText('POLYGON((0 0,1 0,1 1,0 0))')";
         $unsupported = [
             // DataTypeGeometry 3.4.10 and Cartography 3.4.5 search with these.
-            "ST_Distance($point, $point)" => 'no such function: ST_Distance',
-            "ST_Distance_Sphere($point, $point)" => 'no such function: ST_Distance_Sphere',
+            "ST_Distance($point, $polygon)" => "This version of MySQL on SQLite doesn't yet support 'ST_Distance() of POINT and POLYGON in the reference system 0'",
+            "ST_Distance(ST_SRID($point,4326),ST_SRID($point,4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Distance() of POINT and POINT in the reference system 4326'",
+            "ST_Distance_Sphere(ST_SRID($point,4269),ST_SRID($point,4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_Distance_Sphere() in the reference system 4269'",
             "ST_Contains($polygon, $point)" => 'no such function: ST_Contains',
             "ST_Within($point, $polygon)" => 'no such function: ST_Within',
             "MBRContains(ST_GeomFromText('POINT(1 2)',4326),ST_GeomFromText('POINT(1 2)',4326))" => "This version of MySQL on SQLite doesn't yet support 'MBRContains() in the reference system 4326'",

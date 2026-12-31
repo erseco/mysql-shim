@@ -83,6 +83,7 @@ final class Calls
             $name === 'ST_EXTERIORRING', $name === 'ST_ENVELOPE',
             str_starts_with($name, 'ST_') && preg_match('~(?:FROMTEXT|ASBINARY|ASWKB)$~D', $name) === 1 => 'CAST(' . $name . '(' . implode(', ', $arguments) . ') AS BLOB)',
             // A number, which PDO would not give back whole before PHP 8.4.
+            $name === 'ST_DISTANCE_SPHERE' && $count === 3 => 'ST_DISTANCE_SPHERE(' . $arguments[0] . ', ' . $arguments[1] . ', CAST(' . $arguments[2] . ' AS REAL))',
             $name === 'ST_SRID' && $count === 1 => 'CAST(ST_SRID(' . $arguments[0] . ') AS INTEGER)',
             // The integer division of MySQL: see Expressions.
             $name === 'MYSQL_DIV' && $count === 2 => 'CAST(' . $arguments[0] . ' / ' . $arguments[1] . ' AS INTEGER)',
