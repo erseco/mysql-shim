@@ -318,6 +318,10 @@
   The count uses the rows present here, which can differ after a write the server would have refused.
   This is an estimate of which operations would use a copy. The engine does not implement InnoDB's
   choice of algorithm for every table option, index or storage format.
+  For a single nullable numeric or binary column at the end of a table, without a non-null
+  default, key or extra constraint, the bridge can use SQLite's `ADD COLUMN` directly.
+  This preserves indexes and SQLite triggers. SQLite can still scan rows to check a new limit.
+  An older table missing column limits still goes through a rebuild.
 - An upsert that changes the `AUTO_INCREMENT` column reports the resulting id for expressions such
   as `id = id + 100` and `n = n + 1, id = id + n`. It also supports `id = LAST_INSERT_ID(id)`.
   For a new id that cannot safely be evaluated twice, `insert_id` can still be 0. `VALUES (…) AS new`

@@ -3330,7 +3330,7 @@ class WP_MySQL_On_SQLite extends PDO {
 				\MysqlSqliteBridge\SchemaChanges::position( $this->connection->get_pdo(), $table_is_temporary, $table_name, $node, $column_map );
 			}
 			// mysql-sqlite-bridge: alter-copy-types. Only convert columns that changed type.
-			$this->recreate_table_from_information_schema( $table_is_temporary, $table_name, $column_map, array_column( $column_names, 'COLUMN_TYPE', 'COLUMN_NAME_LOWERCASE' ) );
+			$this->recreate_table_from_information_schema( $table_is_temporary, $table_name, $column_map, array_column( $column_names, 'COLUMN_TYPE', 'COLUMN_NAME_LOWERCASE' ), $node );
 		}
 
 		// Apply AUTO_INCREMENT = N table option, if any.
@@ -6205,19 +6205,24 @@ class WP_MySQL_On_SQLite extends PDO {
 		bool $table_is_temporary,
 		string $table_name,
 		?array $column_map = null,
-		array $original_types = array()
+		array $original_types = array(),
+		?WP_Parser_Node $alter = null
 	): void {
 		// mysql-sqlite-bridge: alter-copy-arguments.
 		$columns_table = $this->information_schema_builder->get_table_name( $table_is_temporary, 'columns' );
 		$column_types  = $this->execute_sqlite_query(
 			sprintf(
-				'SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, DATETIME_PRECISION, IS_NULLABLE, COLUMN_DEFAULT, EXTRA FROM %s WHERE table_schema = ? AND table_name = ?',
+				'SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, DATETIME_PRECISION, IS_NULLABLE, COLUMN_DEFAULT, EXTRA, COLUMN_KEY, CHARACTER_MAXIMUM_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE FROM %s WHERE table_schema = ? AND table_name = ?',
 				$this->quote_sqlite_identifier( $columns_table )
 			),
 			array( $this->get_saved_db_name( $this->main_db_name ), $table_name )
 		)->fetchAll( PDO::FETCH_ASSOC );
 		// mysql-sqlite-bridge: alter-copy-columns. Share one read with the defaults for new columns.
 		$shim_columns = array_change_key_case( array_column( $column_types, null, 'COLUMN_NAME' ) );
+		// mysql-sqlite-bridge: append-nullable-column.
+		if ( null !== $alter && \MysqlSqliteBridge\SchemaChanges::append( $this->connection->get_pdo(), $table_is_temporary, $table_name, $alter, $shim_columns, self::DATA_TYPE_STRING_MAP ) ) {
+			return;
+		}
 		$column_types = array_column( $column_types, 'DATA_TYPE', 'COLUMN_NAME' );
 
 		if ( null === $column_map ) {

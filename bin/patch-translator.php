@@ -898,14 +898,15 @@ const TRANSLATOR_PATCHES = [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\$this->recreate_table_from_information_schema( \$table_is_temporary, \$table_name, \$column_map );\n",
         'to' => "\t\t\t// mysql-sqlite-bridge: alter-copy-types. Only convert columns that changed type.\n"
-            . "\t\t\t\$this->recreate_table_from_information_schema( \$table_is_temporary, \$table_name, \$column_map, array_column( \$column_names, 'COLUMN_TYPE', 'COLUMN_NAME_LOWERCASE' ) );\n",
+            . "\t\t\t\$this->recreate_table_from_information_schema( \$table_is_temporary, \$table_name, \$column_map, array_column( \$column_names, 'COLUMN_TYPE', 'COLUMN_NAME_LOWERCASE' ), \$node );\n",
     ],
     'alter-copy-arguments' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t?array \$column_map = null\n"
             . "\t): void {\n",
         'to' => "\t\t?array \$column_map = null,\n"
-            . "\t\tarray \$original_types = array()\n"
+            . "\t\tarray \$original_types = array(),\n"
+            . "\t\t?WP_Parser_Node \$alter = null\n"
             . "\t): void {\n"
             . "\t\t// mysql-sqlite-bridge: alter-copy-arguments.\n",
     ],
@@ -916,13 +917,17 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t),\n"
             . "\t\t\tarray( \$this->get_saved_db_name( \$this->main_db_name ), \$table_name )\n"
             . "\t\t)->fetchAll( PDO::FETCH_KEY_PAIR );\n",
-        'to' => "\t\t\t\t'SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, DATETIME_PRECISION, IS_NULLABLE, COLUMN_DEFAULT, EXTRA FROM %s WHERE table_schema = ? AND table_name = ?',\n"
+        'to' => "\t\t\t\t'SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, DATETIME_PRECISION, IS_NULLABLE, COLUMN_DEFAULT, EXTRA, COLUMN_KEY, CHARACTER_MAXIMUM_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE FROM %s WHERE table_schema = ? AND table_name = ?',\n"
             . "\t\t\t\t\$this->quote_sqlite_identifier( \$columns_table )\n"
             . "\t\t\t),\n"
             . "\t\t\tarray( \$this->get_saved_db_name( \$this->main_db_name ), \$table_name )\n"
             . "\t\t)->fetchAll( PDO::FETCH_ASSOC );\n"
             . "\t\t// mysql-sqlite-bridge: alter-copy-columns. Share one read with the defaults for new columns.\n"
             . "\t\t\$shim_columns = array_change_key_case( array_column( \$column_types, null, 'COLUMN_NAME' ) );\n"
+            . "\t\t// mysql-sqlite-bridge: append-nullable-column.\n"
+            . "\t\tif ( null !== \$alter && \\MysqlSqliteBridge\\SchemaChanges::append( \$this->connection->get_pdo(), \$table_is_temporary, \$table_name, \$alter, \$shim_columns, self::DATA_TYPE_STRING_MAP ) ) {\n"
+            . "\t\t\treturn;\n"
+            . "\t\t}\n"
             . "\t\t\$column_types = array_column( \$column_types, 'DATA_TYPE', 'COLUMN_NAME' );\n",
     ],
     'add-column-implicit-default' => [

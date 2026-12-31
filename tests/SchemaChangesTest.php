@@ -125,6 +125,59 @@ final class SchemaChangesTest extends TestCase
         self::assertSame([[3, 3]], self::rows($engine, 'SELECT (SELECT COUNT(*) FROM p), (SELECT COUNT(*) FROM another)'));
     }
 
+    public function testAppendingANullableColumnKeepsRowsIndexesAndTriggers(): void
+    {
+        $engine = Engine::open(':memory:');
+        $engine->query('CREATE TABLE t(id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(9), code VARCHAR(3) DEFAULT (1+2), KEY name_ix (name))');
+        $engine->query("INSERT INTO t(name) VALUES ('keep'),('skip')");
+        $engine->query('DELETE FROM t WHERE id=2');
+        $pdo = $engine->pdo();
+        $pdo->exec('CREATE TABLE audit(n INT); CREATE TRIGGER ins AFTER INSERT ON t BEGIN INSERT INTO audit VALUES(new.id); END');
+        $pages = static fn (): array => $pdo->query("SELECT name, rootpage FROM sqlite_master WHERE tbl_name='t' ORDER BY name")->fetchAll(\PDO::FETCH_KEY_PAIR);
+        $before = $pages();
+        foreach (['Qty TINYINT UNSIGNED NULL', 'price DECIMAL(4,2) DEFAULT NULL', '`a``b` VARBINARY(2)', '`7` BIGINT'] as $column) {
+            self::assertSame(0, $engine->query("ALTER TABLE T ADD COLUMN $column")->affectedRows);
+            self::assertSame($before, $pages());
+        }
+        self::assertSame([[1, 'keep', '3', null, null, null, null]], self::rows($engine, 'SELECT * FROM t'));
+        self::assertSame(['id', 'name', 'code', 'Qty', 'price', 'a`b', '7'], array_column(self::rows($engine, 'SHOW COLUMNS FROM t'), 0));
+        self::assertSame(3, $engine->query("INSERT INTO t(name,qty,price,`a``b`) VALUES ('new',255,99.99,'xy')")->insertId);
+        self::assertSame([3], $pdo->query('SELECT n FROM audit')->fetchAll(\PDO::FETCH_COLUMN));
+        foreach (['qty=256' => 1264, 'price=100' => 1264, "`a``b`='xyz'" => 1406] as $set => $errno) {
+            try {
+                $engine->query("UPDATE t SET $set WHERE id=1");
+                self::fail($set);
+            } catch (QueryException $e) {
+                self::assertSame($errno, $e->errno);
+            }
+        }
+        self::assertSame('ok', $pdo->query('PRAGMA integrity_check')->fetchColumn());
+    }
+
+    public function testAppendingToATemporaryTableAndRebuildingAnOldOne(): void
+    {
+        $engine = Engine::open(':memory:');
+        $pdo = $engine->pdo();
+        $engine->query("CREATE TABLE t(label VARCHAR(2), memo VARCHAR(64) DEFAULT ' CHECK (length(`label`) <= 2)')");
+        $engine->query('CREATE TEMPORARY TABLE t(id INT)');
+        $engine->query('INSERT INTO t VALUES (1)');
+        $engine->query('ALTER TABLE t ADD x INT');
+        self::assertSame([[1, null]], self::rows($engine, 'SELECT * FROM t'));
+        $engine->query('DROP TEMPORARY TABLE t');
+        self::assertSame(['label', 'memo'], array_column($pdo->query('PRAGMA table_info(t)')->fetchAll(), 'name'));
+
+        // A literal in an older definition must not stand in for the missing column limit.
+        $pdo->exec("DROP TABLE t; CREATE TABLE t(label TEXT COLLATE NOCASE, memo TEXT COLLATE NOCASE DEFAULT ' CHECK (length(`label`) <= 2)' CHECK (length(`memo`) <= 64))");
+        $pdo->exec("INSERT INTO t(label) VALUES ('overlong')");
+        $engine->query('ALTER TABLE t ADD x INT');
+        self::assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE name='t' AND sql LIKE '%TEXT COLLATE NOCASE CHECK%'")->fetchColumn());
+        $engine->query('ALTER TABLE t ADD y INT');
+        self::assertSame([['overlong', null, null]], self::rows($engine, 'SELECT label,x,y FROM t'));
+        $this->expectException(QueryException::class);
+        $this->expectExceptionMessage("Data too long for column 'label'");
+        $engine->query("INSERT INTO t(label) VALUES ('also long')");
+    }
+
     public function testANewColumnThatIsNeverNullHasNoDefaultForTheNextRow(): void
     {
         $engine = self::family();
