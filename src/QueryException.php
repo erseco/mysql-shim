@@ -79,6 +79,11 @@ final class QueryException extends \RuntimeException
 
         // SQLite reports every broken constraint as error 19. Give the MySQL number,
         // which is what database layers use to tell the cases apart.
+        if ($errno === 19 && str_starts_with($message, 'CHECK constraint failed: ')) {
+            $name = substr($message, strlen('CHECK constraint failed: '));
+
+            return new self("Check constraint '$name' is violated.", 'HY000', 3819, $e);
+        }
         foreach (self::CONSTRAINTS as $text => $mysql) {
             if ($errno === 19 && str_contains($message, $text)) {
                 $errno = $mysql === 1451 && $verb !== 'DELETE' ? 1452 : $mysql;
