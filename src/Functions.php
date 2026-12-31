@@ -998,6 +998,56 @@ final class Functions
         return intdiv($micros + ($truncate ? 0 : intdiv($unit, 2)), $unit) * $unit;
     }
 
+    /** A literal default is checked once, when the column is defined, even outside strict mode. */
+    public static function temporalDefault(\WP_MySQL_On_SQLite $driver, string $type, string $column, string $value, int $precision, bool $text): string
+    {
+        $value = trim($value);
+        $truncate = (int) $driver->is_sql_mode_active('TIME_TRUNCATE_FRACTIONAL');
+        if ($type === 'year') {
+            $year = ctype_digit($value) ? (int) $value : -1;
+
+            return match (true) {
+                $year === 0 => $text && $value !== '0000' ? '2000' : '0000',
+                $year > 0 && $year < 70 => (string) (2000 + $year),
+                $year >= 70 && $year < 100 => (string) (1900 + $year),
+                $year >= 1901 && $year <= 2155 => (string) $year,
+                default => throw \WP_SQLite_Information_Schema_Exception::invalid_default_value($column),
+            };
+        }
+        if ($value === '' || ($text && $value === '0' && $type !== 'time')) {
+            throw \WP_SQLite_Information_Schema_Exception::invalid_default_value($column);
+        }
+        try {
+            if ($type === 'time') {
+                return self::storeTime($value, $precision, 1, $truncate);
+            }
+            if (!$text && ($parts = Dates::fromNumber($value, true)) !== null) {
+                $value = $parts['date'] . ' ' . $parts['time'];
+            }
+            $strict = $driver->is_sql_mode_active('STRICT_TRANS_TABLES') || $driver->is_sql_mode_active('STRICT_ALL_TABLES');
+            $noPartial = $driver->is_sql_mode_active('NO_ZERO_IN_DATE');
+            if ($text && !$strict && ($noPartial || $type === 'timestamp')) {
+                $parts = Dates::parts($value, true);
+                if (is_array($parts) && ($parts[1] === 0 || $parts[2] === 0)) {
+                    $value = '0000-00-00';
+                }
+            }
+            $date = self::storeDateTime(
+                $value,
+                $precision,
+                1,
+                $truncate,
+                (int) ($strict && $driver->is_sql_mode_active('NO_ZERO_DATE')),
+                (int) $noPartial,
+                (int) ($type === 'timestamp'),
+            );
+
+            return $type === 'date' ? substr($date, 0, 10) : $date;
+        } catch (QueryException) {
+            throw \WP_SQLite_Information_Schema_Exception::invalid_default_value($column);
+        }
+    }
+
     private static function storeDateTime(?string $value, int $precision, int $strict, int $truncate, int $noZero, int $noPartial, int $timestamp): ?string
     {
         if ($value === null) {

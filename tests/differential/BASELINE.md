@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 393 in another way than at least one of the two, in 76 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 392 in another way than at least one of the two, in 75 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -24,7 +24,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="fulltext-unsupported"></a>`WITH QUERY EXPANSION`, and a distance after a phrase of a boolean search, are errors | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="decimal-display"></a>A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does; next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="result-types"></a>A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
-| <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables, trailing spaces in a `CHAR` and temporal defaults added by `ALTER TABLE` | 2 | Under "Affected rows are the rows that changed" |
+| <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables and trailing spaces in a `CHAR` | 1 | Under "Affected rows are the rows that changed" |
 | <a id="insert-id"></a>`LAST_INSERT_ID()` keeps its value after an `INSERT` of several rows that fails, or whose first row brings an id that is not a plain number, and it may be the id of another row after an `INSERT IGNORE` of which some rows bring their own | 2 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="refused-row-id"></a>A row that a unique key refuses takes no `AUTO_INCREMENT` id, and the next row gets the one that the servers skip | 9 | Under "A row that a unique key refuses" |
 | <a id="unused-ids"></a>The ids that are taken and not used are not the same ones, so the next id may be another number: the servers lose some after rows that bring their own id and keep the ones of a `ROLLBACK`, and the engine loses the one of a row that is ignored or updated | 4 | Under "The id of an `INSERT` is the first one that it generated" |
@@ -1323,20 +1323,10 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 | 16 <code>SELECT price, price &#42; 2 FROM amounts ORDER BY id</code> | types | <code>&#91;"string","string"]</code> | <code>&#91;"string","string"]</code> | <code>&#91;"float","float"]</code> |
 | 16 <code>SELECT price, price &#42; 2 FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"53.97","107.94"],&#91;"-15.00","-30.00"],&#91;"0.10","0.20"]]</code> | <code>&#91;&#91;"53.97","107.94"],&#91;"-15.00","-30.00"],&#91;"0.10","0.20"]]</code> | <code>&#91;&#91;"53.97","107.94"],&#91;"-15","-30"],&#91;"0.1","0.2"]]</code> |
 
-### writes: an UPDATE writes a date in the form of its type, also one that ALTER TABLE left in another
-
-MySQL manual, ALTER TABLE, "Changing the Column Data Type": the values are converted; an update of a plugin that makes a DATETIME a DATE and writes it back.
-
-Reasons: [affected-rows](#affected-rows).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 19 <code>UPDATE d SET tm = '10:00', y = 24, ts = ts</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 393 statements, it then answers 131 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 392 statements, it then answers 131 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1415,7 +1405,6 @@ the collation that it has in MySQL. Of the 393 statements, it then answers 131 l
 | writes: the ids that are taken and not used are not the same ones | 3 | 0 | 3 |
 | writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers | 4 | 0 | 4 |
 | writes: what a DECIMAL still shows in another way | 12 | 0 | 12 |
-| writes: an UPDATE writes a date in the form of its type, also one that ALTER TABLE left in another | 1 | 0 | 1 |
 
 The statements that the option answers in another way, and still not like the servers:
 

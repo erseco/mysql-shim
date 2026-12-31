@@ -449,8 +449,6 @@ return [
     ],
     'an UPDATE writes a date in the form of its type, also one that ALTER TABLE left in another' => [
         'origin' => 'MySQL manual, ALTER TABLE, "Changing the Column Data Type": the values are converted; an update of a plugin that makes a DATETIME a DATE and writes it back',
-        // A newly added column can still keep the literal spelling of its default.
-        'gaps' => ['affected-rows'],
         'steps' => [
             'CREATE TABLE a (id INT PRIMARY KEY, x DATETIME)',
             "INSERT INTO a VALUES (1, '2026-01-05 10:20:30')",

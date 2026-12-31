@@ -1024,7 +1024,9 @@ class WP_MySQL_On_SQLite extends PDO {
 		$this->information_schema_builder = new WP_SQLite_Information_Schema_Builder(
 			self::RESERVED_PREFIX,
 			$this->connection,
-			$this->mysql_version
+			$this->mysql_version,
+			// mysql-sqlite-bridge: temporal-default-modes. Read the current modes without keeping the connection alive.
+			WeakReference::create( $this )
 		);
 
 		// Ensure that the database is configured.

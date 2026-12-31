@@ -14,7 +14,7 @@ final class ChangedRowsTest extends TestCase
 {
     private const COLUMNS = [
         ['id', 'int', '0', 'auto_increment'], ['k', 'varchar', null, ''], ['v', 'int', '0', ''], ['note', 'varchar', null, ''],
-        ['made', 'datetime', null, ''], ['day', 'date', null, ''], ['año', 'int', '0', ''],
+        ['made', 'datetime', null, 'DEFAULT_GENERATED'], ['day', 'date', null, ''], ['año', 'int', '0', ''],
     ];
 
     private static function schema(): Schema
@@ -99,6 +99,14 @@ final class ChangedRowsTest extends TestCase
         }
     }
 
+    public function testOnlyTranslatedLiteralDefaultsCanBeCompared(): void
+    {
+        $scan = SqlScanner::scan('UPDATE c SET v = default, note = DEFAULT');
+        self::assertNull(ChangedRows::update($scan, self::schema()));
+        self::assertNotNull(ChangedRows::condition($scan, self::schema()));
+        self::assertNull(ChangedRows::condition(SqlScanner::scan('UPDATE c SET v = DEFAULT, note = UUID()'), self::schema()));
+    }
+
     public function testConditionalValuesAndConstantSelectsAreComparable(): void
     {
         foreach ([
@@ -124,7 +132,8 @@ final class ChangedRowsTest extends TestCase
         yield 'a variable that is assigned' => ['UPDATE c SET v = (@n := 1)'];
         yield 'a column that the table does not have' => ['UPDATE c SET v = other'];
         yield 'a quoted column that the table does not have' => ['UPDATE c SET v = `NOW`'];
-        yield 'the default' => ['UPDATE c SET v = DEFAULT'];
+        yield 'a generated default' => ['UPDATE c SET v = DEFAULT, made = DEFAULT'];
+        yield 'an unknown default' => ['UPDATE c SET missing = DEFAULT'];
         yield 'an operator that is a word' => ['UPDATE c SET v = v DIV 2'];
         yield 'a condition that calls a function' => ['UPDATE c SET v = CASE WHEN v > 1 THEN v ELSE RAND() END'];
         yield 'pipes' => ["UPDATE c SET note = note || 'x'"];

@@ -540,8 +540,5 @@
         "13": {"rows":{"both":{"is":[["53.97","53.970000","53.97"],["0.00","7.500000","0.00"],["0.10","0.100000","0.10"]],"unlike":["mysql-8.4"]}}},
         "14": {"rows":{"both":{"is":[["53.97","53.97","1.2"],["-15.00","-15.00","1.2"],["0.10","0.10","1.2"]],"unlike":["mariadb-11.8"]}}},
         "16": {"types":{"both":{"is":["float","float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["53.97","107.94"],["-15","-30"],["0.1","0.2"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
-    "writes: an UPDATE writes a date in the form of its type, also one that ALTER TABLE left in another": {
-        "19": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
     }
 }

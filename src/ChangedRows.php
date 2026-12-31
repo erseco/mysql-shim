@@ -132,7 +132,15 @@ final class ChangedRows
         $assignments = self::assignments($match[4]);
         $columns = $schema->columns($match[2]);
         foreach ($assignments ?? [] as [$column, $value]) {
-            $type = $columns[strtolower($column)]['type'] ?? '';
+            $definition = $columns[strtolower($column)] ?? null;
+            if (strcasecmp($value, 'DEFAULT') === 0) {
+                // Only the translator knows the literal. An expression such as UUID() must run once.
+                if (!$translated || $definition === null || str_contains($definition['extra'], 'default_generated')) {
+                    return null;
+                }
+                continue;
+            }
+            $type = $definition['type'] ?? '';
             if (!self::isPure($value, $columns) || (!$translated && isset(self::CONVERTED[$type]) && !self::isKept($type, $value, $scan->literals, $schema->zeroInDate))) {
                 return null;
             }
@@ -179,7 +187,7 @@ final class ChangedRows
 
     /**
      * Whether a date, a time or a year is stored as it is written: NULL, or a literal in the form of its type. The
-     * translator converts any other value, so a row that has it already is not left as it is: ALTER TABLE makes such rows.
+     * translator converts other values before it checks whether they would change a row.
      *
      * @param list<string> $literals
      * @param bool         $zeros    Whether the SQL mode takes a date of zeros.
