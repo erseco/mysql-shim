@@ -193,27 +193,38 @@ final class ColumnLimits
      */
     public static function fit(\PDO $pdo, string $from, array $limits, bool $strict): void
     {
-        $tests = [];
-        $assignments = [];
-        foreach ($limits as $column => [$test, $cut, , $scale]) {
-            $name = self::quote((string) $column);
-            $tests[$column] = 'NOT (' . sprintf($test, $name) . ')';
-            if ($scale !== null) {
-                $assignments[] = "$name = " . Calls::sql('ROUND', [$name, (string) $scale]);
-            }
-            if (!$strict) {
-                $pdo->exec(sprintf('UPDATE %s SET %s = %s WHERE %s', $from, $name, sprintf($cut, $name), $tests[$column]));
-            }
-        }
-        if ($tests === []) {
+        if ($limits === []) {
             return;
         }
-        // MySQL copies the rows in the order of the key, and stops at the first one that does not fit. None is left when they were cut.
+        $tests = $assignments = [];
+        $roundAll = false;
+        foreach ($limits as $column => [$test, $cut, , $scale]) {
+            $name = self::quote((string) $column);
+            $outside = $tests[$column] = 'NOT (' . sprintf($test, $name) . ')';
+            if ($scale !== null) {
+                $roundAll = true;
+                $rounded = Calls::sql('ROUND', [$name, (string) $scale]);
+                $assignments[] = "$name = " . ($strict ? $rounded : sprintf($cut, $rounded));
+            } elseif (!$strict) {
+                $short = sprintf($cut, $name);
+                // A different column can need the cut. In particular substr() would lose text after a NUL.
+                $assignments[] = "$name = " . (count($limits) === 1 ? $short : "CASE WHEN $outside THEN $short ELSE $name END");
+            }
+        }
+        $where = implode(' OR ', $tests);
+        if (!$strict) {
+            // A CHECK involving several columns must see all their final values together.
+            $pdo->exec("UPDATE $from SET " . implode(', ', $assignments) . ($roundAll ? '' : " WHERE $where"));
+
+            return;
+        }
+
+        // MySQL reports the first row that does not fit.
         $row = $pdo->query(sprintf(
             'SELECT (SELECT COUNT(*) FROM %1$s AS earlier WHERE earlier.rowid <= copied.rowid), %2$s FROM %1$s AS copied WHERE %3$s ORDER BY copied.rowid LIMIT 1',
             $from,
             implode(', ', $tests),
-            implode(' OR ', $tests),
+            $where,
         ))->fetch(\PDO::FETCH_NUM);
         if ($row !== false) {
             $column = array_keys($tests)[array_search(1, array_slice($row, 1))];
