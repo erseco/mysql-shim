@@ -603,6 +603,13 @@ const TRANSLATOR_PATCHES = [
         'to' => "\t\t\t// mysql-sqlite-bridge: insert-query-source. Reuse the query that gave us the column names.\n"
             . "\t\t\t\$from = \$shim_from;\n",
     ],
+    'ignore-invalid-dates' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\tcase 'timestamp':\n\t\t\tcase 'year':\n",
+        'to' => "\t\t\tcase 'timestamp':\n\t\t\tcase 'year':\n"
+            . "\t\t\t\t// mysql-sqlite-bridge: ignore-invalid-dates.\n"
+            . "\t\t\t\t\$is_strict_mode = \$is_strict_mode && \\MysqlSqliteBridge\\ColumnLimits::EVERYTHING !== \\MysqlSqliteBridge\\ColumnLimits::\$forgiven;\n",
+    ],
     'insert-ignore-null' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\t\$is_insert_from_select = 'insertQueryExpression' === \$node->rule_name;\n"

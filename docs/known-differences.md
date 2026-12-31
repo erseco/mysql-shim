@@ -322,9 +322,10 @@
   `ADDDATE()` take `'2024-02-30'` for the first of March and not for `NULL`, do not read a date in
   the number `20240105`, and drop the fraction of a second. `ADDDATE()` rounds 2.5 days to 3, also
   when it is a `DOUBLE`, which MySQL rounds to 2. `INTERVAL 2.5 DAY` is cut to 2, and MySQL rounds it to 3.
-- The date `0000-00-00` is refused where MySQL refuses it, in a strict mode with `NO_ZERO_DATE`, which is the
-  default. As the `DEFAULT` of a column it is accepted there too, and MySQL gives error 1067. `INSERT IGNORE` refuses it
-  as well, where MySQL stores it with a warning, and in a `TIMESTAMP` the error is 1105 and not 1292.
+- In strict mode with `NO_ZERO_DATE`, the default, writing `0000-00-00` to a `DATE`, `DATETIME` or
+  `TIMESTAMP` gives error 1292. With `INSERT IGNORE` or `UPDATE IGNORE`, zero dates and invalid date
+  literals such as `'2024-02-30'` are stored as zero dates. No warning is recorded. A zero date is still
+  accepted as a column `DEFAULT` where MySQL gives error 1067.
 - With `INSERT IGNORE` and `UPDATE IGNORE`, a `NOT NULL` column given `NULL` gets the default of its type,
   even when a different default is declared. An omitted column keeps its declared default. The bridge
   does not record the warning. Spatial columns have no implicit default.
