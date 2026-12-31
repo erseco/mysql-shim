@@ -359,6 +359,20 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\$shim_where   = \$where_clause ? array( substr( ltrim( \$where_clause ), strlen( 'WHERE ' ) ) ) : array();\n"
             . "\t\t\t\$where_clause = ' WHERE (' . implode( ') AND (', array_merge( \$shim_where, array_values( \$join_exprs ) ) ) . ')';\n",
     ],
+    // Validate against the original table before recording any part of the change.
+    'alter-drop-missing' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\tcase WP_MySQL_Lexer::DROP_SYMBOL:\n"
+            . "\t\t\t\t\t\$name = \$this->translate( \$action->get_first_child_node( 'fieldIdentifier' ) );\n"
+            . "\t\t\t\t\tif ( null !== \$name ) {\n"
+            . "\t\t\t\t\t\t\$name = \$this->unquote_sqlite_identifier( \$name );\n"
+            . "\t\t\t\t\t\tunset( \$column_map[ strtolower( \$name ) ] );\n"
+            . "\t\t\t\t\t}\n",
+        'to' => "\t\t\t\tcase WP_MySQL_Lexer::DROP_SYMBOL:\n"
+            . "\t\t\t\t\t// mysql-sqlite-bridge: alter-drop-missing.\n"
+            . "\t\t\t\t\t\$dropped ??= array();\n"
+            . "\t\t\t\t\t\\MysqlSqliteBridge\\SchemaChanges::drop( \$this->connection->get_pdo(), \$table_is_temporary, \$table_name, \$action, \$column_map, \$dropped );\n",
+    ],
     'show-create-missing' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\t\t\$sql = \$this->get_mysql_create_table_statement( \$table_is_temporary, \$table_name );\n",

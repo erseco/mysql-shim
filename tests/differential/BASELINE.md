@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 468 in another way than at least one of the two, in 84 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 467 in another way than at least one of the two, in 84 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -36,7 +36,6 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 24 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
-| <a id="drop-missing"></a>`ALTER TABLE … DROP COLUMN` of a column that the table does not have is not an error | 1 | Under "`ADD COLUMN … AFTER` and `FIRST` put the column at the end" |
 | <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
 | <a id="time-precision"></a>The time now has no fraction of a second, also when one is asked for, as in `NOW(3)` | 1 | Under "`DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second" |
 | <a id="missing-parent-table"></a>A foreign key to a table that does not exist is taken, in `CREATE TABLE` and in `ALTER TABLE`. Until that table is there, a row for the table with the key is error 1146, also when the key is `NULL` | 1 | Under "A foreign key to a table that does not exist" |
@@ -243,11 +242,10 @@ Reasons: [servers-disagree](#servers-disagree).
 
 The same audit: the drop of a column that is not there, the user of the connection, and the time now with a precision.
 
-Reasons: [drop-missing](#drop-missing), [current-user](#current-user), [time-precision](#time-precision), [servers-disagree](#servers-disagree).
+Reasons: [current-user](#current-user), [time-precision](#time-precision), [servers-disagree](#servers-disagree).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 2 <code>ALTER TABLE taxes DROP COLUMN nosuch</code> | answer | error 1091 (42000) | error 1091 (42000) | 0 affected, id 0 |
 | 4 <code>SELECT CURRENT&#95;USER AS who</code> | answer | <code>&#91;&#91;"root@%"]]</code> | <code>&#91;&#91;"root@%"]]</code> | error 1054 (42S22) |
 | 5 <code>SELECT CURRENT&#95;USER() AS who</code> | answer | <code>&#91;&#91;"root@%"]]</code> | <code>&#91;&#91;"root@%"]]</code> | error 1305 (42000) |
 | 6 <code>SELECT LENGTH(NOW(3)) AS a, LENGTH(CURRENT&#95;TIMESTAMP(3)) AS b, LENGTH(CURTIME(3)) AS c, LENGTH(CURRENT&#95;TIME(3)…</code> | rows | <code>&#91;&#91;"23","23","12","12","12","23","23","23"]]</code> | <code>&#91;&#91;"23","23","12","12","12","23","23","23"]]</code> | <code>&#91;&#91;"19","19","8","8","8","19","19","19"]]</code> |
@@ -1497,12 +1495,12 @@ Reasons: [affected-rows](#affected-rows), [alter-affected-rows](#alter-affected-
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 468 statements, it then answers 131 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 467 statements, it then answers 131 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
 | audit: a time and an interval of days | 1 | 0 | 1 |
-| audit: what the audit found and is as it was | 6 | 0 | 6 |
+| audit: what the audit found and is as it was | 5 | 0 | 5 |
 | audit: a foreign key to a table that is made later | 5 | 0 | 5 |
 | audit: what a session answers about its variables | 6 | 0 | 6 |
 | audit: how SHOW CREATE TABLE writes a spatial index and a text column | 2 | 0 | 2 |
