@@ -758,6 +758,18 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testTheReplaceCounterRunsForEachRowAndResetsBetweenStatements(): void
+    {
+        $db = self::engine();
+        $pdo = $db->pdo();
+        self::assertSame([1, 2], $pdo->query('SELECT mysql_replaced_row() FROM (SELECT 1 UNION ALL SELECT 2)')->fetchAll(\PDO::FETCH_COLUMN));
+        $db->query('CREATE TABLE r (id INT PRIMARY KEY)');
+        self::assertSame(1, $db->query('REPLACE INTO r VALUES (1)')->affectedRows);
+        $pdo->setAttribute(\PDO::ATTR_STRINGIFY_FETCHES, true);
+        $pdo->exec('CREATE TRIGGER audit AFTER DELETE ON r BEGIN SELECT 1; END');
+        self::assertSame(2, $db->query('REPLACE INTO r VALUES (1)')->affectedRows);
+    }
+
     public function testReplaceLeavesNativeTriggersAlone(): void
     {
         foreach (['main', 'temp'] as $schema) {
@@ -773,6 +785,10 @@ final class EngineTest extends TestCase
             $pdo->exec('PRAGMA recursive_triggers = ON');
             self::assertSame(2, $db->query('REPLACE INTO `two keys` VALUES (1,2)')->affectedRows);
             self::assertSame([[1]], $pdo->query('SELECT * FROM audit')->fetchAll(\PDO::FETCH_NUM));
+            // An extra row inserted by a native trigger cannot make the number of deletions negative.
+            $pdo->exec('CREATE TRIGGER extra AFTER INSERT ON `two keys` WHEN NEW.id = 3 BEGIN INSERT INTO `two keys` VALUES (4,4); END');
+            self::assertSame(1, $db->query('REPLACE INTO `two keys` VALUES (3,3)')->affectedRows);
+            self::assertSame(3, $pdo->query('SELECT COUNT(*) FROM `two keys`')->fetchColumn());
         }
     }
 
