@@ -83,7 +83,7 @@ final class Expressions
         'INSTR' => true, 'LOCATE' => true, 'STRCMP' => true, 'FIELD' => true, 'FIND_IN_SET' => true, 'ASCII' => true, 'ORD' => true,
         'CRC32' => true, 'ISNULL' => true, 'INET_ATON' => true, 'YEAR' => true, 'QUARTER' => true, 'MONTH' => true, 'WEEK' => true,
         'WEEKOFYEAR' => true, 'DAY' => true, 'DAYOFMONTH' => true, 'DAYOFWEEK' => true, 'DAYOFYEAR' => true, 'WEEKDAY' => true,
-        'HOUR' => true, 'MINUTE' => true, 'SECOND' => true, 'DATEDIFF' => true, 'TIMESTAMPDIFF' => true, 'UNIX_TIMESTAMP' => true,
+        'HOUR' => true, 'MINUTE' => true, 'SECOND' => true, 'EXTRACT_PART' => true, 'DATEDIFF' => true, 'TIMESTAMPDIFF' => true, 'UNIX_TIMESTAMP' => true,
         'TO_DAYS' => true, 'LAST_INSERT_ID' => true, 'FOUND_ROWS' => true, 'ROW_COUNT' => true, 'ROW_NUMBER' => true, 'RANK' => true,
         'DENSE_RANK' => true, 'NTILE' => true, 'FULLTEXT_MATCH' => true, 'MYSQL_COMPARE' => true, 'MYSQL_EXACT' => true, 'REGEXP_LIKE' => true, 'REGEXP_INSTR' => true,
     ];

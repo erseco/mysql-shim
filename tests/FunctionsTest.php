@@ -130,6 +130,10 @@ final class FunctionsTest extends TestCase
         yield 'truncate more digits than there are' => ["mysql_truncate('99', '-3')", '0'];
         yield 'truncate to tens' => ["mysql_truncate('-199', '-1')", '-190'];
         yield 'truncate text' => ["mysql_truncate('abc', '1')", '0.0'];
+        yield 'unknown date part' => ["mysql_extract_part('UNKNOWN', '-01:00:00')", null];
+        yield 'the sign and all six digits' => ["mysql_extract_part('MICROSECOND', '-00:00:00.000001')", '-000001'];
+        yield 'zero time' => ["mysql_extract_part('DAY_SECOND', '00:00:00')", '000000'];
+        yield 'a date with no day' => ["mysql_extract_part('YEAR_MONTH', '2024-10-00')", '202410'];
         yield 'timestampdiff of what is not a date' => ["mysql_timestampdiff('DAY', 'x', '2024-01-01')", null];
         yield 'timestampdiff to what is not a date' => ["mysql_timestampdiff('DAY', '2024-01-01', '2024-02-31')", null];
         yield 'timestampdiff backwards in months' => ["mysql_timestampdiff('MONTH', '2024-03-15', '2024-01-16')", '-1'];

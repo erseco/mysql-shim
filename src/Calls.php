@@ -36,7 +36,7 @@ final class Calls
 
     /** The same, for the ones that return a number. */
     private const NUMBER = [
-        'CRC32' => [1, 1], 'FIND_IN_SET' => [2, 2], 'LOCATE' => [2, 3], 'WEEK' => [1, 2],
+        'CRC32' => [1, 1], 'FIND_IN_SET' => [2, 2], 'LOCATE' => [2, 3], 'WEEK' => [1, 2], 'EXTRACT_PART' => [2, 2],
     ];
 
     /** The functions that tell the time, and the word of SQLite for each: it takes no parentheses, and is in UTC as NOW() is here. */
