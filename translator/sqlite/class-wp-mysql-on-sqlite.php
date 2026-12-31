@@ -6911,8 +6911,6 @@ class WP_MySQL_On_SQLite extends PDO {
 			} else {
 				$value = $this->translate( $expr );
 			}
-			// mysql-sqlite-bridge: update-list-values.
-			$shim_values[] = array( $column_name, $value );
 
 			// Apply type casting.
 			$target_column = $this->quote_sqlite_identifier( $table_alias ?? $table_name ) . '.' . $this->translate( end( $column_ref_parts ) );
@@ -6938,6 +6936,8 @@ class WP_MySQL_On_SQLite extends PDO {
 				$value = '(SELECT ' . $value . ' ' . $shim_source . ')';
 			}
 
+			// Compare the values after type conversion and truncation.
+			$shim_values[] = array( $column_name, $value );
 			// Compose the UPDATE list item.
 			$fragment .= $i > 0 ? ', ' : '';
 			$fragment .= $this->translate( end( $column_ref_parts ) );

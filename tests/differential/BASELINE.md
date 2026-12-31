@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 425 in another way than at least one of the two, in 78 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 424 in another way than at least one of the two, in 78 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -1293,7 +1293,6 @@ Reasons: [affected-rows](#affected-rows).
 | 8 <code>UPDATE IGNORE c SET v = 1 WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
 | 9 <code>UPDATE c AS x SET x.v = 1 WHERE x.k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
 | 10 <code>UPDATE c SET v = 2, v = 1 WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-| 11 <code>UPDATE c SET b = 'bin' WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
 | 12 <code>UPDATE c SET ch = 'a ' WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
 | 14 <code>UPDATE c SET v = @one WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
 
@@ -1394,7 +1393,7 @@ Reasons: [affected-rows](#affected-rows).
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 425 statements, it then answers 131 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 424 statements, it then answers 131 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1469,7 +1468,7 @@ the collation that it has in MySQL. Of the 425 statements, it then answers 131 l
 | unicode: a text column next to one of another collation | 8 | 3 | 6 |
 | unicode: which letter comes first | 6 | 1 | 5 |
 | unicode: a row that a unique key refuses takes an id | 3 | 0 | 3 |
-| writes: an UPDATE that may not give the same value twice counts the rows that it matches | 12 | 0 | 12 |
+| writes: an UPDATE that may not give the same value twice counts the rows that it matches | 11 | 0 | 11 |
 | writes: an upsert that may not give the same value twice counts 2 for a row that it leaves | 4 | 0 | 4 |
 | writes: the id of an upsert that gives its id a value built from another assignment | 1 | 0 | 1 |
 | writes: the ids that are taken and not used are not the same ones | 3 | 0 | 3 |

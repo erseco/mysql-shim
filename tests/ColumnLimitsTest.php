@@ -193,7 +193,7 @@ final class ColumnLimitsTest extends TestCase
 
         self::assertSame(1, $engine->query("INSERT INTO t (id, name, c) VALUES (1, 'abcde   ', 'abc   ')")->affectedRows);
         self::assertSame(2, $engine->query("INSERT INTO t (id, name) VALUES (2, 'ab      '), (3, 'ñañáñ ')")->affectedRows);
-        self::assertSame(1, $engine->query("UPDATE t SET name = CONCAT(name, '  ') WHERE id = 3")->affectedRows);
+        self::assertSame(0, $engine->query("UPDATE t SET name = CONCAT(name, '  ') WHERE id = 3")->affectedRows);
         // The spaces of a BINARY are bytes, and a text that is too long without its spaces is refused whole.
         self::assertRefused($engine, "INSERT INTO t (id, vb) VALUES (4, 'abcd ')", self::TOO_LONG, "Data too long for column 'vb'");
         self::assertRefused($engine, "INSERT INTO t (id, name) VALUES (4, 'abcdef  ')", self::TOO_LONG, "Data too long for column 'name'");
