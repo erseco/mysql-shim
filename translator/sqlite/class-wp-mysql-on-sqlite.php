@@ -3263,10 +3263,18 @@ class WP_MySQL_On_SQLite extends PDO {
 					$dropped ??= array();
 					\MysqlSqliteBridge\SchemaChanges::drop( $this->connection->get_pdo(), $table_is_temporary, $table_name, $action, $column_map, $dropped );
 					break;
+				case WP_MySQL_Lexer::MODIFY_SYMBOL:
 				case WP_MySQL_Lexer::CHANGE_SYMBOL:
+					// mysql-sqlite-bridge: alter-change-missing.
 					$old_name = $this->unquote_sqlite_identifier(
 						$this->translate( $action->get_first_child_node( 'fieldIdentifier' ) )
 					);
+					if ( ! isset( $column_map[ strtolower( $old_name ) ] ) ) {
+						throw WP_SQLite_Information_Schema_Exception::column_not_found( $old_name, $table_name );
+					}
+					if ( WP_MySQL_Lexer::MODIFY_SYMBOL === $first_token->id ) {
+						break;
+					}
 					$new_name = $this->unquote_sqlite_identifier(
 						$this->translate( $action->get_first_child_node( 'identifier' ) )
 					);
@@ -3297,6 +3305,10 @@ class WP_MySQL_On_SQLite extends PDO {
 		if ( count( $node->get_descendant_nodes( 'alterListItem' ) ) > 0 ) {
 			$this->validate_foreign_key_references( $node );
 			$this->information_schema_builder->record_alter_table( $node );
+			// mysql-sqlite-bridge: alter-column-position.
+			if ( count( $column_names ) !== count( $column_map ) || null !== $node->get_first_descendant_node( 'place' ) ) {
+				\MysqlSqliteBridge\SchemaChanges::position( $this->connection->get_pdo(), $table_is_temporary, $table_name, $node, $column_map );
+			}
 			$this->recreate_table_from_information_schema( $table_is_temporary, $table_name, $column_map );
 		}
 

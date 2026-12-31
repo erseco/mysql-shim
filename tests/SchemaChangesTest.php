@@ -180,6 +180,59 @@ final class SchemaChangesTest extends TestCase
         self::assertSame([[7, '']], self::rows($engine, 'SELECT id, extra FROM lone'));
     }
 
+    public function testFirstAndAfterOrderTheColumnsAndKeepTheirValues(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = Engine::open(':memory:', ['passthrough' => $passthrough, 'translator' => MYSQL_SHIM_TRANSLATOR]);
+            $db->query('CREATE TABLE t (id INT PRIMARY KEY, label VARCHAR(8), n INT)');
+            $db->query("INSERT INTO t VALUES (1, 'first', 2)");
+            $db->query('ALTER TABLE t ADD a INT AFTER ID, ADD b INT DEFAULT 3 AFTER id, ADD c INT AFTER a, ADD d INT NOT NULL FIRST');
+            $rows = $db->query('SELECT * FROM t');
+            self::assertSame(['d', 'id', 'b', 'a', 'c', 'label', 'n'], $rows->columns);
+            self::assertSame([[0, 1, 3, null, null, 'first', 2]], $rows->rows);
+            $db->query('ALTER TABLE t CHANGE b bb INT FIRST, MODIFY n INT AFTER id');
+            $db->query("INSERT INTO t VALUES (4, 5, 6, 7, 8, 9, 'last')");
+            $rows = $db->query('SELECT * FROM t ORDER BY id');
+            self::assertSame(['bb', 'd', 'id', 'n', 'a', 'c', 'label'], $rows->columns);
+            self::assertSame([[3, 0, 1, 2, null, null, 'first'], [4, 5, 6, 7, 8, 9, 'last']], $rows->rows);
+            self::assertSame($rows->columns, array_column(self::rows($db, 'SHOW COLUMNS FROM t'), 0));
+            $db->query('ALTER TABLE t DROP COLUMN a, DROP COLUMN id');
+            self::assertSame([['bb', 1], ['d', 2], ['n', 3], ['c', 4], ['label', 5]], self::rows(
+                $db,
+                "SELECT COLUMN_NAME, ORDINAL_POSITION FROM information_schema.columns WHERE TABLE_NAME = 't' ORDER BY ORDINAL_POSITION",
+            ));
+            $db->query('CREATE TEMPORARY TABLE t (`1` INT, Code INT)');
+            $db->query('ALTER TABLE t ADD (E INT, f INT), ADD G INT AFTER e, ADD h INT AFTER `1`, ADD I INT, ADD j INT AFTER i');
+            self::assertSame(['1', 'h', 'Code', 'E', 'G', 'f', 'I', 'j'], $db->query('SELECT * FROM t')->columns);
+            $db->query('ALTER TABLE t MODIFY Code INT AFTER g, MODIFY `1` TINYINT FIRST');
+            self::assertSame(['1', 'h', 'E', 'G', 'Code', 'f', 'I', 'j'], $db->query('SELECT * FROM t')->columns);
+            $db->query('DROP TEMPORARY TABLE t');
+            self::assertSame(['bb', 'd', 'n', 'c', 'label'], $db->query('SELECT * FROM t')->columns);
+        }
+    }
+
+    public function testAnUnknownColumnDoesNotMoveAnyColumn(): void
+    {
+        $db = self::family();
+        foreach ([
+            'ADD a INT AFTER missing' => 'missing',
+            'ADD a INT AFTER a' => 'a',
+            'ADD a INT AFTER b, ADD b INT FIRST' => 'b',
+            'ADD a INT AFTER pid, DROP pid' => 'pid',
+            'MODIFY pid INT AFTER pid' => 'pid',
+            'MODIFY missing INT FIRST' => 'missing',
+            'CHANGE missing z INT AFTER id' => 'missing',
+        ] as $clause => $name) {
+            try {
+                $db->query("ALTER TABLE lone $clause");
+                self::fail($clause);
+            } catch (QueryException $e) {
+                self::assertSame(["Unknown column '$name' in 'lone'", 1054, '42S22'], [$e->getMessage(), $e->errno, $e->sqlState], $clause);
+            }
+            self::assertSame([[1, 1], [2, 99]], self::rows($db, 'SELECT * FROM lone ORDER BY id'));
+        }
+    }
+
     public function testMissingDropTargetsLeaveTheWholeTableAlone(): void
     {
         $db = self::family();

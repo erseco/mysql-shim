@@ -322,8 +322,6 @@
 - A full disk undoes the whole transaction, and not only the statement that fails with
   error 1114. When a row references another one twice, once with `ON DELETE CASCADE`,
   which of the two foreign keys counts first may not be the same.
-- `ADD COLUMN … AFTER` and `FIRST` put the column at the end, which shows in
-  `SELECT *` and in an `INSERT` without a list of columns.
 - These fail with an error: an `UPDATE` that writes to two tables, `INSERT
   IGNORE` with a row that breaks a foreign key, `RENAME COLUMN` or
   `RENAME TO` among other changes, `= ANY (…)`, `> ALL (…)`, `DEFAULT` in a list of values, `INSERT INTO t () VALUES ()`,
