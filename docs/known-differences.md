@@ -133,7 +133,9 @@
   one of the key. A smaller `DECIMAL` scale rounds the stored values. One that only
   gives a column another name, or a type that holds all that its type did, does not look at its rows, so a
   number that is out of the range of its column stays as it is. When the same statement shortens a column
-  and adds a `CHECK`, the new constraint must hold for the resulting rows. A violation undoes the entire change.
+  and adds a `CHECK`, the new constraint must hold for the resulting rows. In permissive mode, a single
+  update applies all cuts and rounding together, so a constraint comparing two columns sees both final
+  values. A violation undoes the entire change.
 - A row that breaks a `CHECK` constraint gives MySQL error 3819 with SQLSTATE HY000. MariaDB gives 4025
   with 23000. `OPTIMIZE TABLE` and `REPAIR TABLE` can still report SQLite's error in a result row.
 - MySQL, and not MariaDB, answers 1265 and not 1406 to a text that it copies from a column, or from the temporary

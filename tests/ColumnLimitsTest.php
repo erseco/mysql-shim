@@ -1066,7 +1066,7 @@ final class ColumnLimitsTest extends TestCase
 
     /**
      * MySQL looks at the CHECK constraints of the application when an ALTER TABLE writes the rows again, and
-     * says 3819 (MariaDB 4025). SQLite looks at them too, and the error is its own: 19.
+     * says 3819 (MariaDB 4025). The bridge maps SQLite constraint failures to MySQL errors.
      */
     #[DataProvider('bothPaths')]
     public function testTheConstraintsOfTheApplicationAreLookedAtWhenATableIsMadeAgain(bool $passthrough): void
@@ -1133,6 +1133,39 @@ final class ColumnLimitsTest extends TestCase
         self::assertSame([[1, 'abc', 5], [2, 'ab', 1]], self::rows($engine, 'SELECT * FROM t ORDER BY id'));
         self::assertRefused($engine, 'UPDATE t SET n = 0', [3819, 'HY000'], "Check constraint 'positive' is violated.");
         self::assertSame('0', (string) $engine->pdo()->query('PRAGMA ignore_check_constraints')->fetchColumn());
+    }
+
+    #[DataProvider('bothPaths')]
+    public function testChecksSeeTheFinalValuesOfAllResizedColumns(bool $passthrough): void
+    {
+        $db = self::engine($passthrough, ['sql_mode' => '']);
+        $db->query('CREATE TABLE stock (id INT PRIMARY KEY, a VARCHAR(8), b VARCHAR(8), CONSTRAINT same_len CHECK (CHAR_LENGTH(a) = CHAR_LENGTH(b)))');
+        $db->query("INSERT INTO stock VALUES (1,'abcde','hello'), (2,'ab','cd'), (3,NULL,'longer')");
+        $db->query('ALTER TABLE stock MODIFY a VARCHAR(3), MODIFY b VARCHAR(3)');
+        $rows = [[1, 'abc', 'hel'], [2, 'ab', 'cd'], [3, null, 'lon']];
+        self::assertSame($rows, self::rows($db, 'SELECT * FROM stock ORDER BY id'));
+        $schema = self::rows($db, 'SHOW CREATE TABLE stock');
+        self::assertRefused($db, 'ALTER TABLE stock MODIFY a VARCHAR(2), MODIFY b VARCHAR(3)', [3819, 'HY000'], "Check constraint 'same_len' is violated.");
+        self::assertSame($rows, self::rows($db, 'SELECT * FROM stock ORDER BY id'));
+        self::assertSame($schema, self::rows($db, 'SHOW CREATE TABLE stock'));
+
+        $db->query('CREATE TABLE boxes (id INT PRIMARY KEY, w INT, h INT, CONSTRAINT square CHECK (w = h))');
+        $db->query('INSERT INTO boxes VALUES (1,500,500), (2,2,2), (3,-500,-500)');
+        $db->query('ALTER TABLE boxes MODIFY w TINYINT, MODIFY h TINYINT');
+        self::assertSame([[127, 127], [2, 2], [-128, -128]], self::rows($db, 'SELECT w,h FROM boxes ORDER BY id'));
+    }
+
+    #[DataProvider('bothPaths')]
+    public function testPermissiveResizeRoundsAndClipsTogetherWithoutCuttingValuesThatFit(bool $passthrough): void
+    {
+        $db = self::engine($passthrough, ['sql_mode' => '']);
+        $db->query('CREATE TABLE money (id INT PRIMARY KEY, label VARCHAR(8), val DECIMAL(9,3), code VARCHAR(8),'
+            . ' CONSTRAINT short_ok CHECK (CHAR_LENGTH(label)>3 OR val<=1.23))');
+        $db->query("INSERT INTO money VALUES (1,'abcdefgh',1.231,'a\\0b'), (2,NULL,999.995,'longer'), (3,'a',-999.999,'b'), (4,'xy',1.115,NULL), (5,'z',NULL,'a')");
+        $db->query('ALTER TABLE money MODIFY label VARCHAR(3), MODIFY val DECIMAL(4,2), MODIFY code VARCHAR(4)');
+        self::assertSame([
+            ['abc', '1.23', '610062'], [null, '99.99', '6C6F6E67'], ['a', '-99.99', '62'], ['xy', '1.12', null], ['z', null, '61'],
+        ], self::rows($db, 'SELECT label,val,IF(code IS NULL, NULL, HEX(code)) FROM money ORDER BY id'));
     }
 
     #[DataProvider('bothPaths')]
