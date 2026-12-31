@@ -21,6 +21,35 @@ use PHPUnit\Framework\TestCase;
 final class GeometryTest extends TestCase
 {
     #[DataProvider('bothPaths')]
+    public function testCentroids(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        foreach ([
+            'POINT(1 2)' => 'POINT(1 2)',
+            'MULTIPOINT(1 1,1 1,3 4)' => 'POINT(1.6666666666666667 2)',
+            'LINESTRING(0 0,6 0,6 2)' => 'POINT(3.75 0.25)',
+            'LINESTRING(0 0,7 8,6 7)' => 'POINT(3.852251253469538 4.410959795714461)',
+            'LINESTRING(-1 5,2 2,3 -3,-5 -1)' => 'POINT(0.3765468660832746 -0.23838529101173914)',
+            'MULTILINESTRING((1 1,2 2),(3 3,3 6))' => 'POINT(2.519434138474439 3.538868276948878)',
+            'MULTILINESTRING((1 1,1 1),(2 2,2 2))' => 'POINT(1 1)',
+            'POLYGON((0 0,1 0.1,3 2.2,4 5,0 8,0 0))' => 'POINT(1.4879467996674978 3.865419783873649)',
+            'POLYGON((0 0,4 0,4 4,0 4,0 0),(0.5 0.5,0.5 1.5,1.5 1.5,1.5 0.5,0.5 0.5))' => 'POINT(2.066666666666667 2.066666666666667)',
+            'POLYGON((1000000000 1000000000,1000000004 1000000000,1000000004 1000000004,1000000000 1000000004,1000000000 1000000000))' => 'POINT(1000000002 1000000002)',
+            'POLYGON((-21.9426 64.1466,-16.4 28.4,-16.2 28.4,-3.7 40.42,-21.9426 64.1466))' => 'POINT(-14.005401400502054 44.2674303805222)',
+            'MULTIPOLYGON(((1 1,2 1,1 2,1 1)),((4 4,4 6,6 6,6 4,4 4)))' => 'POINT(4.592592592592593 4.592592592592593)',
+            'GEOMETRYCOLLECTION(POINT(1 2), LINESTRING(3 5,3 2,3 0))' => 'POINT(3 2.5)',
+            'GEOMETRYCOLLECTION(POINT(1 2), LINESTRING(0 1,6 1),POLYGON((0 0,1 0,1 1,0 1,0 0)))' => 'POINT(0.5 0.5)',
+        ] as $input => $output) {
+            $center = "ST_Centroid(ST_GeomFromText('$input',3857))";
+            self::assertSame([[$output, 3857, 'blob']], $db->query("SELECT ST_AsText($center), ST_SRID($center), TYPEOF($center)")->rows, $input);
+        }
+        self::assertSame([[null, null]], $db->query("SELECT ST_Centroid(NULL), ST_Centroid(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY'))")->rows);
+        $this->assertRefused("SELECT ST_Centroid(ST_GeomFromText('POLYGON((0 0,1 1,2 2,0 0))'))", 3037, '22023', $passthrough);
+        $this->assertRefused("SELECT ST_Centroid(ST_GeomFromText('MULTIPOINT(1e308 1,1e308 2)'))", 3037, '22023', $passthrough);
+        $this->assertRefused("SELECT ST_Centroid(ST_GeomFromText('POINT(1 2)',4326))", 3618, '22S00', $passthrough);
+    }
+
+    #[DataProvider('bothPaths')]
     public function testConvexHulls(bool $passthrough): void
     {
         $db = self::with('no features', $passthrough);
@@ -1473,7 +1502,7 @@ final class GeometryTest extends TestCase
             "ST_Within($point, ST_GeomFromText('MULTIPOINT(1 2,3 4)'))" => "This version of MySQL on SQLite doesn't yet support 'Containment by more than one geometry'",
             "MBRContains(ST_GeomFromText('POINT(1 2)',4326),ST_GeomFromText('POINT(1 2)',4326))" => "This version of MySQL on SQLite doesn't yet support 'MBRContains() in the reference system 4326'",
             "ST_Envelope(ST_GeomFromText('POINT(1 2)',4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_Envelope() in the reference system 4269'",
-            "ST_Centroid($polygon)" => 'no such function: ST_Centroid',
+            "ST_Centroid(ST_GeomFromText('POINT(1 2)',4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_Centroid() in the reference system 4269'",
             // The block of groups of maps of Mapping builds its groups with these.
             "ST_Collect($point)" => 'no such function: ST_Collect',
             "ST_ConvexHull(ST_GeomFromText('POINT(1 2)',4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_ConvexHull() in the reference system 4269'",

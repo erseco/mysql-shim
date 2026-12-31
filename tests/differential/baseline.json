@@ -395,8 +395,8 @@
         "9": {"rows":{"both":{"is":[],"unlike":["mariadb-11.8"]}}},
         "10": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "11": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "14": {"error":{"both":{"is":1305,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"42000","unlike":["mysql-8.4"]}},"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}},
-        "15": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "14": {"answer":{"both":{"is":{"error":3618,"state":"22S00","tx":false},"unlike":["mariadb-11.8"]}}},
+        "15": {"rows":{"both":{"is":[["5"]],"unlike":["mariadb-11.8"]}}}
     },
     "spatial: the groups of maps of Mapping, and what else measures, are refused": {
         "5": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
