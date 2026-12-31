@@ -1725,7 +1725,8 @@ class WP_SQLite_Information_Schema_Builder {
 		$default  = $this->get_column_default( $node, $data_type, $column_name, $precision );
 		$nullable = $this->get_column_nullable( $node );
 		$key      = $this->get_column_key( $node );
-		$extra    = $this->get_column_extra( $node );
+		// mysql-sqlite-bridge: automatic-update-type.
+		$extra    = $this->get_column_extra( $node, $column_name, $data_type );
 		$comment  = $this->get_column_comment( $node );
 
 		list ( $charset, $collation )        = $this->get_column_charset_and_collation( $node, $data_type );
@@ -2338,7 +2339,8 @@ class WP_SQLite_Information_Schema_Builder {
 
 		// DEFAULT NOW()
 		if ( $node->has_child_token( WP_MySQL_Lexer::NOW_SYMBOL ) ) {
-			return 'CURRENT_TIMESTAMP';
+			// mysql-sqlite-bridge: automatic-default.
+			return \MysqlSqliteBridge\Dates::columnClock( $node, $column_name, $data_type, (int) $datetime_precision, false );
 		}
 
 		// DEFAULT signedLiteral
@@ -2628,7 +2630,8 @@ class WP_SQLite_Information_Schema_Builder {
 	 * @param  WP_Parser_Node $node The "columnDefinition" or "fieldDefinition" AST node.
 	 * @return string               The column extra as stored in information schema.
 	 */
-	private function get_column_extra( WP_Parser_Node $node ): string {
+	private function get_column_extra( WP_Parser_Node $node, string $column_name, string $type ): string {
+		// mysql-sqlite-bridge: automatic-update-arguments.
 		$extras     = array();
 		$attributes = $node->get_descendant_nodes( 'columnAttribute' );
 
@@ -2664,7 +2667,9 @@ class WP_SQLite_Information_Schema_Builder {
 				$attr->has_child_token( WP_MySQL_Lexer::ON_SYMBOL )
 				&& $attr->has_child_token( WP_MySQL_Lexer::UPDATE_SYMBOL )
 			) {
-				$extras[] = 'on update CURRENT_TIMESTAMP';
+				// mysql-sqlite-bridge: automatic-update.
+				$precision = (int) $this->get_column_datetime_precision( $node, $type );
+				$extras[] = 'on update ' . \MysqlSqliteBridge\Dates::columnClock( $attr, $column_name, $type, $precision, true );
 			}
 		}
 

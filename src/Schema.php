@@ -67,6 +67,8 @@ final class Schema
     public bool $strict = true;
     /** Whether a date may have a month or a day that is zero. The engine keeps it up to date too. */
     public bool $zeroInDate = false;
+    /** The instant already used by an explicit NOW(p) in this statement. */
+    public ?string $now = null;
 
     /**
      * @param \Closure(string): list<array{0: mixed, 1: mixed, 2: mixed, 3: mixed}> $describe

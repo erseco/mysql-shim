@@ -649,6 +649,16 @@ class WP_MySQL_On_SQLite extends PDO {
 	/** @var (Closure(string, Closure): PDOStatement)|null Count the rows that REPLACE deletes. */
 	public $shim_replace = null;
 
+	/** The same UTC instant as explicit calls to NOW(p) in this statement. */
+	public ?string $shim_now = null;
+
+	private function shim_timestamp( int $precision ): string {
+		if ( 0 === $precision ) {
+			return 'CURRENT_TIMESTAMP';
+		}
+		return $this->quote_sqlite_value( substr( $this->shim_now ??= \MysqlSqliteBridge\Dates::now(), 0, 20 + $precision ) );
+	}
+
 	/**
 	 * User-defined functions registered on the SQLite connection.
 	 *
@@ -6239,7 +6249,15 @@ class WP_MySQL_On_SQLite extends PDO {
 		// mysql-sqlite-bridge: add-column-implicit-default.
 		$shim_known = array_change_key_case( array_flip( $column_map ) );
 		foreach ( $shim_columns as $shim_key => $shim_column ) {
-			if ( isset( $shim_known[ $shim_key ] ) || 'NO' !== $shim_column['IS_NULLABLE'] || null !== $shim_column['COLUMN_DEFAULT'] || 'auto_increment' === $shim_column['EXTRA'] ) {
+			if ( isset( $shim_known[ $shim_key ] ) ) {
+				continue;
+			}
+			if ( \MysqlSqliteBridge\Dates::automatic( $shim_column ) ) {
+				$column_map[]  = $shim_column['COLUMN_NAME'];
+				$select_list[] = $this->shim_timestamp( (int) $shim_column['DATETIME_PRECISION'] );
+				continue;
+			}
+			if ( 'NO' !== $shim_column['IS_NULLABLE'] || null !== $shim_column['COLUMN_DEFAULT'] || 'auto_increment' === $shim_column['EXTRA'] ) {
 				continue;
 			}
 			$shim_type    = $shim_column['DATA_TYPE'];
@@ -6589,6 +6607,9 @@ class WP_MySQL_On_SQLite extends PDO {
 						return true;
 					}
 					// mysql-sqlite-bridge: insert-omitted-default.
+					if ( \MysqlSqliteBridge\Dates::automatic( $column ) ) {
+						return true;
+					}
 					if ( $is_strict_mode && 'enum' !== $column['DATA_TYPE'] && \MysqlSqliteBridge\ColumnLimits::EVERYTHING !== \MysqlSqliteBridge\ColumnLimits::$forgiven ) {
 						return false;
 					}
@@ -6702,6 +6723,10 @@ class WP_MySQL_On_SQLite extends PDO {
 				 * (That is, nullable, generated, and columns with true defaults.)
 				 */
 				// mysql-sqlite-bridge: insert-enum-default.
+				if ( \MysqlSqliteBridge\Dates::automatic( $column ) ) {
+					$fragment .= $this->shim_timestamp( (int) $column['DATETIME_PRECISION'] );
+					continue;
+				}
 				$default = 'enum' === $column['DATA_TYPE']
 					? \MysqlSqliteBridge\Functions::enumDefault( $column['COLUMN_TYPE'] )
 					: self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ $column['DATA_TYPE'] ] ?? null;
@@ -6967,7 +6992,8 @@ class WP_MySQL_On_SQLite extends PDO {
 				continue;
 			}
 
-			$on_update_columns[] = $this->quote_sqlite_identifier( $column_name );
+			// mysql-sqlite-bridge: automatic-column-clock.
+			$on_update_columns[ $this->quote_sqlite_identifier( $column_name ) ] = $this->shim_timestamp( (int) $column_info['DATETIME_PRECISION'] );
 		}
 		if ( 0 === count( $on_update_columns ) ) {
 			return $fragment;
@@ -7011,11 +7037,13 @@ class WP_MySQL_On_SQLite extends PDO {
 		}
 		$is_row_changed = implode( ' OR ', $changes );
 		$row_values     = $assigned_columns;
-		foreach ( $on_update_columns as $quoted_column ) {
+		// mysql-sqlite-bridge: automatic-update-value.
+		foreach ( $on_update_columns as $quoted_column => $clock ) {
 			$assigned_columns[] = $quoted_column;
 			$row_values[]       = sprintf(
-				'CASE WHEN %s THEN CURRENT_TIMESTAMP ELSE %s.%s END',
+				'CASE WHEN %s THEN %s ELSE %s.%s END',
 				$is_row_changed,
+				$clock,
 				$quoted_table,
 				$quoted_column
 			);
@@ -7928,6 +7956,12 @@ class WP_MySQL_On_SQLite extends PDO {
 				// Handle DEFAULT CURRENT_TIMESTAMP. This works only with timestamp
 				// and datetime columns. For other column types, it's just a string.
 				if (
+					\MysqlSqliteBridge\Dates::automatic( $column )
+				) {
+					// mysql-sqlite-bridge: automatic-sqlite-default. Keep the file writable without PHP.
+					$length = 20 + (int) $column['DATETIME_PRECISION'];
+					$query .= " DEFAULT (SUBSTR(STRFTIME('%Y-%m-%d %H:%M:%f','now') || '000', 1, $length))";
+				} elseif (
 					'CURRENT_TIMESTAMP' === $column['COLUMN_DEFAULT']
 					&& ( 'timestamp' === $column['DATA_TYPE'] || 'datetime' === $column['DATA_TYPE'] )
 				) {
@@ -8240,10 +8274,11 @@ class WP_MySQL_On_SQLite extends PDO {
 			// Handle DEFAULT CURRENT_TIMESTAMP. This works only with timestamp
 			// and datetime columns. For other column types, it's just a string.
 			if (
-				'CURRENT_TIMESTAMP' === $column['COLUMN_DEFAULT']
+				// mysql-sqlite-bridge: show-automatic-default.
+				( 'CURRENT_TIMESTAMP' === $column['COLUMN_DEFAULT'] || \MysqlSqliteBridge\Dates::automatic( $column ) )
 				&& ( 'timestamp' === $column['DATA_TYPE'] || 'datetime' === $column['DATA_TYPE'] )
 			) {
-				$sql .= ' DEFAULT CURRENT_TIMESTAMP';
+				$sql .= ' DEFAULT ' . $column['COLUMN_DEFAULT'];
 			} elseif ( null !== $column['COLUMN_DEFAULT'] ) {
 				if ( str_contains( $column['EXTRA'], 'DEFAULT_GENERATED' ) ) {
 					$sql .= sprintf( ' DEFAULT (%s)', $column['COLUMN_DEFAULT'] );
@@ -8256,7 +8291,11 @@ class WP_MySQL_On_SQLite extends PDO {
 
 			// Handle ON UPDATE CURRENT_TIMESTAMP.
 			if ( str_contains( $column['EXTRA'], 'on update CURRENT_TIMESTAMP' ) ) {
+				// mysql-sqlite-bridge: show-automatic-update.
 				$sql .= ' ON UPDATE CURRENT_TIMESTAMP';
+				if ( $column['DATETIME_PRECISION'] ) {
+					$sql .= '(' . (int) $column['DATETIME_PRECISION'] . ')';
+				}
 			}
 
 			if ( '' !== $column['COLUMN_COMMENT'] ) {
@@ -8429,6 +8468,9 @@ class WP_MySQL_On_SQLite extends PDO {
 	 */
 	private function format_sqlite_column_default( array $column ): string {
 		// mysql-sqlite-bridge: update-list-default.
+		if ( \MysqlSqliteBridge\Dates::automatic( $column ) ) {
+			return $this->shim_timestamp( (int) $column['DATETIME_PRECISION'] );
+		}
 		if ( str_contains( $column['EXTRA'], 'DEFAULT_GENERATED' ) ) {
 			$ast = $this->create_parser( 'SELECT ' . $column['COLUMN_DEFAULT'] )->parse();
 			return '(' . $this->translate( $ast->get_first_descendant_node( 'selectItem' )->get_first_child_node() ) . ')';
