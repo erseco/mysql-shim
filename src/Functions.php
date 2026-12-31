@@ -497,24 +497,6 @@ final class Functions
         );
     }
 
-    /**
-     * The parts of a date or a datetime.
-     *
-     * @return array{0: int, 1: int, 2: int, 3: int, 4: int, 5: int, 6: string}|null Null when it is not a date.
-     */
-    private static function dateParts(string $value): ?array
-    {
-        if (preg_match('~^\s*(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d{1,6}))?)?)?~', $value, $m) !== 1
-            || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
-            return null;
-        }
-
-        return [
-            (int) $m[1], (int) $m[2], (int) $m[3], (int) ($m[4] ?? 0), (int) ($m[5] ?? 0), (int) ($m[6] ?? 0),
-            str_pad($m[7] ?? '', 6, '0'),
-        ];
-    }
-
     /** Compound units take consecutive fields as one number, with the sign of a TIME. */
     private static function extractPart(string $unit, string $text): ?string
     {
@@ -550,6 +532,26 @@ final class Functions
         return $part !== null && $time < 0 ? '-' . $part : $part;
     }
 
+    /** @return array{int, int, int, int, int, int, string}|null Calendar fields after rounding to microseconds. */
+    private static function dateParts(string $text): ?array
+    {
+        $parts = Dates::parts(trim($text));
+        if (!is_array($parts)) {
+            return null;
+        }
+        if (isset($parts[6][7])) {
+            $fraction = self::roundedMicros(substr($parts[6], 1));
+            if ($fraction === 1000000) {
+                $next = Dates::parts(gmdate('YmdHis', intdiv(self::dateMicroseconds($parts), 1000000)));
+
+                return is_array($next) ? $next : null;
+            }
+            $parts[6] = $fraction === 0 ? '' : sprintf('.%06d', $fraction);
+        }
+
+        return $parts;
+    }
+
     private static function timestampDiff(string $unit, string $from, string $to): ?string
     {
         $a = self::dateParts($from);
@@ -557,11 +559,18 @@ final class Functions
         if ($a === null || $b === null) {
             return null;
         }
-        $seconds = ['SECOND' => 1, 'MINUTE' => 60, 'HOUR' => 3600, 'DAY' => 86400, 'WEEK' => 604800];
-        if (isset($seconds[$unit])) {
-            $difference = gmmktime($b[3], $b[4], $b[5], $b[1], $b[2], $b[0]) - gmmktime($a[3], $a[4], $a[5], $a[1], $a[2], $a[0]);
+        $units = ['MICROSECOND' => 1, 'SECOND' => 1000000, 'MINUTE' => 60000000, 'HOUR' => 3600000000, 'DAY' => 86400000000, 'WEEK' => 604800000000];
+        if (isset($units[$unit])) {
+            $delta = self::dateMicroseconds($b) - self::dateMicroseconds($a);
+            // MySQL counts year zero as a common year, whereas PHP counts its leap day.
+            if ($a[0] === 0 && $a[1] <= 2) {
+                $delta -= $units['DAY'];
+            }
+            if ($b[0] === 0 && $b[1] <= 2) {
+                $delta += $units['DAY'];
+            }
 
-            return (string) intdiv($difference, $seconds[$unit]);
+            return (string) intdiv($delta, $units[$unit]);
         }
 
         // Whole months: the last one does not count until its day and time are reached.
@@ -624,7 +633,8 @@ final class Functions
         if ($parts === null) {
             return null;
         }
-        [$year, $month, $day, $hour, $minute, $second, $micro] = $parts;
+        [$year, $month, $day, $hour, $minute, $second, $fraction] = $parts;
+        $micro = str_pad(substr($fraction, 1), 6, '0');
         $time = gmmktime(0, 0, 0, $month, $day, $year);
         $weekday = (int) gmdate('w', $time);
         $hour12 = ($hour + 11) % 12 + 1;
@@ -900,18 +910,31 @@ final class Functions
     {
         $digits = substr((string) strrchr($text, '.'), 1);
         $precision = min(6, strlen($digits));
-        $fraction = intdiv((int) substr($digits . '0000000', 0, 7) + 5, 10);
         if (preg_match('~^(-)?(\d+):([0-5]?\d)(?::([0-5]?\d))?(?:\.\d+)?$~D', $text, $time) === 1) {
+            $fraction = self::roundedMicros($digits);
             $seconds = min(839, (int) $time[2]) * 3600 + (int) $time[3] * 60 + (int) ($time[4] ?? 0);
 
             return [($time[1] === '-' ? -1 : 1) * min(self::MAX_TIME, $seconds * 1000000 + $fraction), false, $precision];
         }
-        $date = Dates::read($text);
-        if (!is_array($date)) {
-            return null;
-        }
-        $seconds = strtotime("{$date['date']} {$date['time']} UTC");
+        $date = Dates::parts($text);
 
-        return [$seconds * 1000000 + $fraction, true, $precision];
+        return is_array($date) ? [self::dateMicroseconds($date), true, $precision] : null;
+    }
+
+    private static function roundedMicros(string $digits): int
+    {
+        return intdiv((int) substr($digits . '0000000', 0, 7) + 5, 10);
+    }
+
+    /** @param array{int, int, int, int, int, int, string} $date */
+    private static function dateMicroseconds(array $date): int
+    {
+        [$year, $month, $day, $hour, $minute, $second, $fraction] = $date;
+        // gmmktime maps years 0 through 100 to the twentieth or twenty-first century.
+        $seconds = $year > 100
+            ? gmmktime($hour, $minute, $second, $month, $day, $year)
+            : strtotime(sprintf('%04d-%02d-%02d %02d:%02d:%02d UTC', $year, $month, $day, $hour, $minute, $second));
+
+        return $seconds * 1000000 + ($fraction === '' ? 0 : self::roundedMicros(substr($fraction, 1)));
     }
 }

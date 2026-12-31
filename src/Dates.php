@@ -21,28 +21,48 @@ final class Dates
      */
     public static function read(string $text, bool $zeros = false): array|false|null
     {
-        if (preg_match('~^(\d{4})(\d\d)(\d\d)(?:(\d\d)(\d\d)(\d\d))?$~D', $text, $match) !== 1
-            && preg_match('~^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2})(\.\d+)?)?)?$~D', $text, $match) !== 1) {
-            return null;
+        $parts = self::parts($text, $zeros);
+        if (!is_array($parts)) {
+            return $parts;
         }
-        [, $year, $month, $day] = $match;
-        [$hour, $minute, $second] = [$match[4] ?? '0', $match[5] ?? '0', $match[6] ?? '0'];
-        if ($hour > 23 || $minute > 59 || $second > 59) {
-            return false;
-        }
-        $hasZeros = (int) $month === 0 || (int) $day === 0;
-        if ($hasZeros && !$zeros) {
-            // The translator knows what to do with it.
-            return null;
-        }
-        if ($hasZeros ? $month > 12 || $day > 31 : !checkdate((int) $month, (int) $day, max(1, (int) $year))) {
-            return false;
-        }
+        [$year, $month, $day, $hour, $minute, $second, $fraction] = $parts;
 
         return [
             'date' => sprintf('%04d-%02d-%02d', $year, $month, $day),
-            'time' => sprintf('%02d:%02d:%02d', $hour, $minute, $second) . rtrim($match[7] ?? '', '.0'),
+            'time' => sprintf('%02d:%02d:%02d', $hour, $minute, $second) . $fraction,
         ];
+    }
+
+    /** @return array{int, int, int, int, int, int, string}|false|null Validated fields and the optional fraction, including its point. */
+    public static function parts(string $text, bool $zeros = false): array|false|null
+    {
+        $pattern = ($text[4] ?? '') === '-'
+            ? '~^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2})(\.\d+)?)?)?$~D'
+            : '~^(\d{4})(\d\d)(\d\d)(?:(\d\d)(\d\d)(\d\d))?$~D';
+        if (preg_match($pattern, $text, $match) !== 1) {
+            return null;
+        }
+        $year = (int) $match[1];
+        $month = (int) $match[2];
+        $day = (int) $match[3];
+        $hour = (int) ($match[4] ?? 0);
+        $minute = (int) ($match[5] ?? 0);
+        $second = (int) ($match[6] ?? 0);
+        if ($hour > 23 || $minute > 59 || $second > 59) {
+            return false;
+        }
+        if ($month === 0 || $day === 0) {
+            if (!$zeros) {
+                return null;
+            }
+            if ($month > 12 || $day > 31) {
+                return false;
+            }
+        } elseif (!checkdate($month, $day, $year ?: 1)) {
+            return false;
+        }
+
+        return [$year, $month, $day, $hour, $minute, $second, isset($match[7]) ? rtrim($match[7], '.0') : ''];
     }
 
     /**
