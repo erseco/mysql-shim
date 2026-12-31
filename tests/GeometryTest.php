@@ -8,6 +8,7 @@ use Doctrine\DBAL\FetchMode;
 use Doctrine\DBAL\ParameterType;
 use MysqlSqliteBridge\Doctrine\Dbal2\Driver;
 use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\Geometry;
 use MysqlSqliteBridge\Mysqli\Connection;
 use MysqlSqliteBridge\QueryException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -19,6 +20,32 @@ use PHPUnit\Framework\TestCase;
  */
 final class GeometryTest extends TestCase
 {
+    public function testOnlyOverlappingSectionsNeedSegmentComparisons(): void
+    {
+        $candidates = new \ReflectionMethod(Geometry::class, 'candidates');
+        $line = array_map(static fn (int $i): array => [$i * 1.0, $i * 2.0], range(0, 34));
+        foreach ([[16.0, 32.0], [16.000000000000004, 32.0]] as $point) {
+            self::assertSame([[1, 17, 1, 2], [17, 33, 1, 2]], iterator_to_array($candidates->invoke(null, $line, [$point, $point])));
+        }
+        self::assertSame([[1, 17, 1, 2]], iterator_to_array($candidates->invoke(null, $line, [[0.0, 0.0], [1.0, 1.0]])));
+        self::assertSame([[1, 17, 1, 17]], iterator_to_array($candidates->invoke(null, array_slice($line, 0, 17), array_slice($line, 0, 17))));
+        foreach ([[33.0, 67.0], [34.0, 68.0]] as $point) {
+            self::assertSame([[1, 2, 33, 35]], iterator_to_array($candidates->invoke(null, [$point, $point], $line)));
+        }
+        foreach ([[-1, 1], [35, 68], [1, -1], [34, 69]] as $point) {
+            self::assertSame([], iterator_to_array($candidates->invoke(null, $line, [$point, $point])));
+        }
+    }
+
+    public function testCrossingOnTheLastSegmentOfALongLine(): void
+    {
+        $points = implode(',', array_map(static fn (int $x): string => "$x 0", range(0, 33)));
+        foreach ([true, false] as $passthrough) {
+            $engine = Engine::open(':memory:', ['passthrough' => $passthrough]);
+            self::assertSame([[1]], $engine->query("SELECT ST_Intersects(ST_GeomFromText('LINESTRING($points)'), ST_GeomFromText('LINESTRING(32.5 -1,32.5 1)'))")->rows);
+        }
+    }
+
     /** @return iterable<string, array{string}> */
     public static function wrongTexts(): iterable
     {

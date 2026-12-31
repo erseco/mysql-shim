@@ -369,9 +369,8 @@
   for the same one, and it is error 3033 for two different reference systems. It may not answer as
   MySQL for shapes smaller than 0.00000001, or for a line with two consecutive points that differ
   in their last bit only: of random pairs of those, about one answer in 6,000 was another. It
-  compares every segment with every segment. Against the 32 sides of a buffer, a row whose polygon
-  has 1,000 corners takes about 0.02 seconds and one with 10,000 about 0.2, but two polygons of
-  1,000 corners take half a second, and ten times the corners in both a hundred times as long.
+  compares segments only in groups whose bounding boxes overlap. If every group overlaps every
+  other group, doubling the number of corners in both polygons can still take four times as long.
   Collections one inside another some 20,000 times are error 1105, and bytes with many more can end
   PHP, as they can in `ST_AsText()`.
 - `SHOW CREATE TABLE` writes a `SPATIAL KEY` with a length, as in `` SPATIAL KEY `place` (`place`(32)) ``, which a server

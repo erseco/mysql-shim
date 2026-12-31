@@ -296,9 +296,48 @@ final class Geometry
     }
 
     /**
-     * Whether a point, a line or a polygon has a point in common with another one.
+     * Consecutive groups of 16 segments share an endpoint. Keep the original indices for touches at a vertex.
      *
-     * ponytail: every segment of one against every segment of the other. Boost sorts them into sections first.
+     * @param list<array{float, float}> $line
+     *
+     * @return list<array{int, int, float, float, float, float}>
+     */
+    private static function sections(array $line): array
+    {
+        $sections = [];
+        for ($first = 1; $first < count($line); $first += 16) {
+            $points = array_slice($line, $first - 1, 17);
+            $x = array_column($points, 0);
+            $y = array_column($points, 1);
+            $sections[] = [$first, min($first + 16, count($line)), min($x), max($x), min($y), max($y)];
+        }
+
+        return $sections;
+    }
+
+    /**
+     * Only sections whose bounding boxes overlap can have a crossing.
+     *
+     * @param list<array{float, float}> $line
+     * @param list<array{float, float}> $other
+     *
+     * @return iterable<array{int, int, int, int}>
+     */
+    private static function candidates(array $line, array $other): iterable
+    {
+        $sections = self::sections($other);
+        foreach (self::sections($line) as [$first, $end, $left, $right, $bottom, $top]) {
+            foreach ($sections as [$start, $stop, $x1, $x2, $y1, $y2]) {
+                if (self::apart($right, $x1) || self::apart($x2, $left) || self::apart($top, $y1) || self::apart($y2, $bottom)) {
+                    continue;
+                }
+                yield [$first, $end, $start, $stop];
+            }
+        }
+    }
+
+    /**
+     * Whether a point, a line or a polygon has a point in common with another one.
      *
      * @param array{int, list<list<array{float, float}>>, float, float} $one
      * @param array{int, list<list<array{float, float}>>, float, float} $other
@@ -314,13 +353,15 @@ final class Geometry
         }
         foreach ($lines as $line) {
             foreach ($otherLines as $otherLine) {
-                for ($i = 1; $i < count($line); ++$i) {
-                    for ($j = 1; $j < count($otherLine); ++$j) {
-                        $starts = self::cross($line[$i - 1], $line[$i], $otherLine[$j - 1], $otherLine[$j]);
-                        // Boost leaves a touch where a segment starts to the segment before it, which ends there. Only
-                        // the first segment of a line has none, and between two polygons every touch counts.
-                        if ($starts !== null && ($dimension === 2 || !(($starts[0] && $i > 1) || ($starts[1] && ($j > 1 || $otherDimension === 2))))) {
-                            return true;
+                foreach (self::candidates($line, $otherLine) as [$first, $end, $otherFirst, $otherEnd]) {
+                    for ($i = $first; $i < $end; ++$i) {
+                        for ($j = $otherFirst; $j < $otherEnd; ++$j) {
+                            $starts = self::cross($line[$i - 1], $line[$i], $otherLine[$j - 1], $otherLine[$j]);
+                            // Boost leaves a touch where a segment starts to the segment before it, which ends there. Only
+                            // the first segment of a line has none, and between two polygons every touch counts.
+                            if ($starts !== null && ($dimension === 2 || !(($starts[0] && $i > 1) || ($starts[1] && ($j > 1 || $otherDimension === 2))))) {
+                                return true;
+                            }
                         }
                     }
                 }
