@@ -42,6 +42,7 @@ A patch of the first two classes may call `Calls` too: `update-with-outer-join`,
 | `table-collation`, `column-default-collation`, `show-create-collation` | A table takes the collation of its first column, and its columns do not take the one of the table; `SHOW CREATE TABLE` leaves out `COLLATE utf8mb4_bin`, and a renamed table loses it | Upstream | [#689](https://github.com/WordPress/sqlite-database-integration/pull/689), by us |
 | `drop-table-constraints` | A dropped table cannot be created again | Upstream | [#645](https://github.com/WordPress/sqlite-database-integration/pull/645) |
 | `alter-drop-missing` | `ALTER TABLE` silently accepts a missing column, key or check and applies the remaining changes | Keep | |
+| `alter-column-position`, `alter-change-missing` | `ALTER TABLE` ignores `FIRST` and `AFTER`, misses unknown columns and leaves gaps in ordinal positions after a drop | Keep | |
 | `show-create-missing`, `show-index-missing` | `SHOW CREATE TABLE` and `SHOW INDEX` give no rows for an absent table instead of error 1146 | Keep | |
 | `show-spatial-key`, `show-index-order` | `SHOW CREATE TABLE` prints a spatial key with an invalid prefix length and ahead of earlier ordinary keys | Keep | |
 | `update-join-condition`, `show-index-condition`, `show-condition` | `UPDATE … JOIN … WHERE a OR b` changes rows that do not match the join; `SHOW INDEX` and `SHOW COLUMNS … WHERE a OR b` list other tables | Upstream | [#675](https://github.com/WordPress/sqlite-database-integration/pull/675); taken from commit `d93b8de` |
