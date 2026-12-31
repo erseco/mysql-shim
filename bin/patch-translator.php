@@ -16,7 +16,7 @@ declare(strict_types=1);
 const TRANSLATOR_VERSION = '3.2.1';
 
 /** Section 2a of the GPL asks for a notice, with the date, in every file that changes. Move the date when a fix does. */
-const TRANSLATOR_NOTICE = "<?php\n// Changed by the authors of MySQL SQLite Bridge on 2026-12-30. See README.txt.\n";
+const TRANSLATOR_NOTICE = "<?php\n// Changed by the authors of MySQL SQLite Bridge on 2026-12-31. See README.txt.\n";
 
 const TRANSLATOR_PATCHES = [
     // Upstream creates every text column case-insensitive ("@TODO: Respect the actual
@@ -243,6 +243,18 @@ const TRANSLATOR_PATCHES = [
             . "\t/**\n\t * mysql-sqlite-bridge: changed-rows. A condition for each row of the next UPDATE or upsert.\n\t *\n"
             . "\t * @var (Closure(list<array{string, string}>): string)|null It gets each column that is assigned and its value for SQLite.\n\t */\n"
             . "\tpublic \$shim_condition = null;\n",
+    ],
+    // Upstream writes the text of a default that is an expression as a string, 'CURRENT_TIMESTAMP' too, where an UPDATE
+    // asks for it. It is translated where the table is written, and here in the same way.
+    'update-list-default' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\$value = null === \$default ? 'NULL' : \$this->format_sqlite_column_default( \$column_info );\n",
+        'to' => "\t\t\t\t\$value = null === \$default ? 'NULL' : \$this->format_sqlite_column_default( \$column_info );\n"
+            . "\t\t\t\t// mysql-sqlite-bridge: update-list-default.\n"
+            . "\t\t\t\tif ( null !== \$default && str_contains( \$column_info['EXTRA'], 'DEFAULT_GENERATED' ) ) {\n"
+            . "\t\t\t\t\t\$ast   = \$this->create_parser( 'SELECT ' . \$default )->parse();\n"
+            . "\t\t\t\t\t\$value = '(' . \$this->translate( \$ast->get_first_descendant_node( 'selectItem' )->get_first_child_node() ) . ')';\n"
+            . "\t\t\t\t}\n",
     ],
     'update-list-values' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',

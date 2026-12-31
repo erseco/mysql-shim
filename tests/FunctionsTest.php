@@ -302,6 +302,18 @@ final class FunctionsTest extends TestCase
         }
     }
 
+    public function testTheDateThatATimeMovesADayTo(): void
+    {
+        foreach ([
+            ['2024-01-05', '10:20:30', '2024-01-05 10:20:30'], ['2024-02-28 23:00:00', '26:00:00', '2024-03-01 01:00:00'], ['2024-01-01', '-0:00:01', '2023-12-31 23:59:59'],
+            ['2024-01-05', '0:00', '2024-01-05 00:00:00'],
+            // Two dates, two times, or neither.
+            ['2024-01-05', '2024-01-05', null], ['10:00:00', '10:00:00', null], ['nonsense', '10:00:00', null], ['2024-01-05', 'nonsense', null], ['2024-02-30', '10:00:00', null],
+        ] as [$day, $time, $expected]) {
+            self::assertSame($expected, self::value("mysql_timestamp('$day', '$time')"), "$day, $time");
+        }
+    }
+
     /** The server has no summer time in a DATETIME, whatever the time zone of the application is. */
     public function testTimeDiffDoesNotDependOnTheTimeZone(): void
     {

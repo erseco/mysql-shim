@@ -31,6 +31,7 @@ final class Calls
         'MD5' => [1, 1], 'SHA' => [1, 1], 'SHA1' => [1, 1], 'SHA2' => [2, 2], 'SUBSTRING_INDEX' => [3, 3],
         'LPAD' => [3, 3], 'RPAD' => [3, 3], 'RIGHT' => [2, 2], 'REPEAT' => [2, 2], 'REVERSE' => [1, 1],
         'STR_TO_DATE' => [2, 2], 'SOUNDEX' => [1, 1], 'FORMAT' => [2, 2], 'JSON_UNQUOTE' => [1, 1], 'TIMEDIFF' => [2, 2],
+        'TIMESTAMP' => [2, 2],
     ];
 
     /** The same, for the ones that return a number. */

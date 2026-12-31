@@ -88,6 +88,10 @@
 - A `TIME` column only takes `HH:MM:SS` up to `23:59:59`. A number, as `140709`, or a text of digits is stored
   as `12:00:00` without an error, and `'24:00:00'` as `00:00:00`. `'1:2:3'`, `'25:00:00'` and a negative time are
   error 1292. It is compared with a text as text: `t > '9:00'` finds nothing.
+- A `TIME` is one of today where it is stored as a date, in `CAST()`, in `DATE()` and with an `INTERVAL` of days. Any
+  other function that reads a date, as `YEAR()` or `LAST_DAY()`, takes a day of 2000. So does a text that looks like a time
+  with an `INTERVAL`, `'10:20:30' + INTERVAL 1 HOUR`, which is `NULL` for MySQL. In a column of dates such a text is a date
+  with the year first, as in MySQL, and `'10:11:12.5'`, where MySQL takes the 5 for the hour, is error 1292.
 - `DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second,
   not even as `DATETIME(3)`. It is dropped and not rounded. `NOW(3)`, `CURTIME(3)` and
   the other functions that tell the time now give none.
@@ -310,7 +314,8 @@
   exist have no rows, where MySQL gives error 1146.
 - The index that a foreign key needs in the child table can be dropped. SQLite does not use it.
 - `INSERT()`, the function, and `XOR` are errors. So is an `UPDATE` that reads a column
-  after giving it a random value: `SET a = UUID(), b = a`.
+  after giving it a random value: `SET a = UUID(), b = a`. After `SET a = DEFAULT`, `b = a` gives `b` the value
+  that `a` had before the `UPDATE`.
 - A full disk undoes the whole transaction, and not only the statement that fails with
   error 1114. When a row references another one twice, once with `ON DELETE CASCADE`,
   which of the two foreign keys counts first may not be the same.

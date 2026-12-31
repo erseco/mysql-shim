@@ -46,7 +46,7 @@ final class TranslatorPatchTest extends TestCase
         self::assertStringContainsString('\MysqlSqliteBridge\Collations::column( $mysql_collations,', $patched);
         foreach (['function-calls', 'keyword-function-calls', 'having-without-group-by', 'month-arithmetic', 'trim-function', 'empty-information-schema-tables', 'update-with-outer-join', 'update-list-value', 'substring-function', 'show-create-collation', 'insert-value-count', 'insert-query-value-count',
             'delete-tables', 'delete-with-one-alias', 'update-join-condition', 'show-index-condition', 'show-condition', 'geometry-types', 'add-column-implicit-default', 'add-date-function', 'column-limit-check', 'column-default-length', 'insert-column-limit', 'update-column-limit',
-            'update-list-values', 'update-changed-rows-condition', 'upsert-changed-rows'] as $name) {
+            'update-list-default', 'update-list-values', 'update-changed-rows-condition', 'upsert-changed-rows'] as $name) {
             self::assertStringContainsString('// mysql-sqlite-bridge: ' . $name . '.', $patched);
         }
         // The two that only read one more column have no room for a comment.

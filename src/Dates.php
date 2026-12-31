@@ -53,6 +53,13 @@ final class Dates
     public static function toStore(string $type, string $text, bool $zeros = false): string|false|null
     {
         $date = self::read($text, $zeros);
+        if ($date === null && preg_match('~^(\d+):(\d+)(?::(\d+(?:\.\d*)?))?$~D', $text, $match) === 1) {
+            // It looks like a time, and it is a date with the year first: most of them do not exist. SQLite would give a day of 2000.
+            [, $year, $month, $day] = $match + [3 => ''];
+            $date = $day !== '' && (int) ($year . $month . $day) === 0
+                ? ['date' => '0000-00-00', 'time' => '00:00:00']
+                : self::read((strlen($year) === 2 ? ($year < 70 ? '20' : '19') . $year : str_pad($year, 4, '0', STR_PAD_LEFT)) . "-$month-$day") ?? false;
+        }
         if (!is_array($date)) {
             return $date;
         }

@@ -125,6 +125,20 @@ final class DatesTest extends TestCase
         self::assertNull(Dates::toStore('date', 'nonsense'));
     }
 
+    public function testATextThatLooksLikeATimeIsADateWithTheYearFirst(): void
+    {
+        foreach (['10:11:12' => '2010-11-12', '69:1:2' => '2069-01-02', '70:01:01' => '1970-01-01', '1:2:3' => '0001-02-03', '123:01:01' => '0123-01-01', '2024:01:05' => '2024-01-05', '0:0:0' => '0000-00-00'] as $text => $date) {
+            self::assertSame($date, Dates::toStore('date', $text), $text);
+            self::assertSame($date . ' 00:00:00', Dates::toStore('datetime', $text), $text);
+        }
+        foreach (['10:20:30', '10:20', '0:0', '10:11:12.5', '10:00:12', '12345:01:01'] as $text) {
+            self::assertFalse(Dates::toStore('date', $text), $text);
+        }
+        foreach (['10:', ':10:11', '10:11:12:13', '10:11:12x', "10:11:12\n", 'x10:11:12', '-10:11:12'] as $text) {
+            self::assertNull(Dates::toStore('date', $text), $text);
+        }
+    }
+
     public function testWhatAColumnIsComparedWith(): void
     {
         self::assertSame('2024-01-05', Dates::compared('date', ['date' => '2024-01-05', 'time' => '00:00:00']));

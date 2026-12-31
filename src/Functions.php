@@ -18,7 +18,7 @@ final class Functions
         'truncate' => 'truncate', 'week' => 'week', 'timestampdiff' => 'timestampDiff',
         'date_format' => 'dateFormat', 'str_to_date' => 'strToDate', 'trim' => 'trim', 'soundex' => 'soundex',
         'format' => 'format', 'json_unquote' => 'jsonUnquote', 'round' => 'round', 'signed' => 'signed',
-        'substring' => 'substring', 'timediff' => 'timeDiff',
+        'substring' => 'substring', 'timediff' => 'timeDiff', 'timestamp' => 'timestamp',
     ];
 
     private const MONTHS = [
@@ -763,6 +763,14 @@ final class Functions
         $seconds = max(-3020399, min(3020399, $to[0] - $from[0]));
 
         return ($seconds < 0 ? '-' : '') . sprintf('%02d:%02d:%02d', intdiv(abs($seconds), 3600), intdiv(abs($seconds), 60) % 60, abs($seconds) % 60);
+    }
+
+    /** The date and time that a day has after some time, which can be longer than a day, or negative. */
+    public static function timestamp(string $day, string $time): ?string
+    {
+        [$from, $gone] = [self::seconds($day), self::seconds($time)];
+
+        return $from === null || $gone === null || !$from[1] || $gone[1] ? null : gmdate('Y-m-d H:i:s', $from[0] + $gone[0]);
     }
 
     /** @return array{int, bool}|null The seconds in a time or a date, and whether it has a date. */

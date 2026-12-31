@@ -1,5 +1,5 @@
 <?php
-// Changed by the authors of MySQL SQLite Bridge on 2026-12-30. See README.txt.
+// Changed by the authors of MySQL SQLite Bridge on 2026-12-31. See README.txt.
 
 /*
  * The SQLite driver uses PDO. Enable PDO function calls:
@@ -6830,6 +6830,11 @@ class WP_MySQL_On_SQLite extends PDO {
 			if ( null === $expr ) {
 				// Emulate "column = DEFAULT".
 				$value = null === $default ? 'NULL' : $this->format_sqlite_column_default( $column_info );
+				// mysql-sqlite-bridge: update-list-default.
+				if ( null !== $default && str_contains( $column_info['EXTRA'], 'DEFAULT_GENERATED' ) ) {
+					$ast   = $this->create_parser( 'SELECT ' . $default )->parse();
+					$value = '(' . $this->translate( $ast->get_first_descendant_node( 'selectItem' )->get_first_child_node() ) . ')';
+				}
 			} else {
 				$value = $this->translate( $expr );
 			}
