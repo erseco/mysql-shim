@@ -55,6 +55,45 @@ final class GeometryTest extends TestCase
         $this->assertRefused("SELECT ST_Area(x'000000000103000000010000000300000000000000000000000000000000000000000000000000F03F000000000000F03F00000000000000000000000000000000')", 3037, '22023', $passthrough);
     }
 
+    #[DataProvider('bothPaths')]
+    public function testBoundingRectangles(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        self::assertSame([[null, null, null]], $db->query('SELECT MBRIntersects(NULL,NULL), MBRContains(NULL,NULL), MBRWithin(NULL,NULL)')->rows);
+        $box = "ST_GeomFromText('POLYGON((0 0,4 0,4 4,0 0))')";
+        foreach ([
+            'POINT(1 3)' => [1, 1], // Outside the triangle but inside its rectangle.
+            'POINT(0 1)' => [1, 0], 'POINT(4 1)' => [1, 0], 'POINT(2 0)' => [1, 0], 'POINT(2 4)' => [1, 0],
+            'POINT(-1 2)' => [0, 0], 'POINT(5 2)' => [0, 0], 'POINT(2 -1)' => [0, 0], 'POINT(2 5)' => [0, 0],
+            'LINESTRING(0 1,4 1)' => [1, 1], 'LINESTRING(0 1,0 3)' => [1, 0], 'LINESTRING(-1 1,5 1)' => [1, 0],
+            'MULTIPOINT((0 0),(4 4))' => [1, 1], 'GEOMETRYCOLLECTION EMPTY' => [null, null],
+        ] as $text => [$meets, $inside]) {
+            $g = "ST_GeomFromText('$text')";
+            self::assertSame([[$meets, $meets, $inside, $inside]], $db->query(
+                "SELECT MBRIntersects($box, $g), MBRIntersects($g, $box), MBRContains($box, $g), MBRWithin($g, $box)",
+            )->rows, $text);
+        }
+        foreach ([
+            'POINT(1 2)' => 'POINT(1 2)',
+            'LINESTRING(2 3,2 -1)' => 'LINESTRING(2 -1,2 3)',
+            'LINESTRING(5 2,-2 2)' => 'LINESTRING(-2 2,5 2)',
+            'LINESTRING(1 2,1 2)' => 'POINT(1 2)',
+            'GEOMETRYCOLLECTION(POINT(-1 6),LINESTRING(7 3,2 -3),POINT(0 9))' => 'POLYGON((-1 -3,7 -3,7 9,-1 9,-1 -3))',
+            'GEOMETRYCOLLECTION EMPTY' => 'GEOMETRYCOLLECTION EMPTY',
+        ] as $input => $output) {
+            $g = "ST_Envelope(ST_GeomFromText('$input',3857))";
+            self::assertSame([[$output, 3857]], $db->query("SELECT ST_AsText($g), ST_SRID($g)")->rows);
+        }
+        self::assertSame([[1, 1, 0, 1, null]], $db->query(
+            'SELECT MBRContains(POINT(1,1),POINT(1,1)), MBRContains(POINT(1,1),POINT(1.0000000000000002,1)),'
+            . " MBRIntersects(POINT(1,1),POINT(1.0000000000000002,1)), MBRContains(ST_GeomFromText('LINESTRING(1 1,1 9)'),POINT(1,3)), ST_Envelope(NULL)",
+        )->rows);
+        $point = "ST_GeomFromText('POINT(1 2)',3857)";
+        self::assertSame([[1, 3857]], $db->query("SELECT ST_Intersects($point,ST_GeomFromText('LINESTRING(0 0,2 4)',3857)), ST_SRID(ST_Buffer($point,1))")->rows);
+        $this->assertRefused("SELECT MBRIntersects(Point(1,2),$point)", 3033, 'HY000', $passthrough);
+        $this->assertRefused("SELECT ST_Envelope(ST_GeomFromText('POINT(1 2)',4326))", 3618, '22S00', $passthrough);
+    }
+
     public function testOnlyOverlappingSectionsNeedSegmentComparisons(): void
     {
         $candidates = new \ReflectionMethod(Geometry::class, 'candidates');
@@ -1253,8 +1292,8 @@ final class GeometryTest extends TestCase
             "ST_Distance_Sphere($point, $point)" => 'no such function: ST_Distance_Sphere',
             "ST_Contains($polygon, $point)" => 'no such function: ST_Contains',
             "ST_Within($point, $polygon)" => 'no such function: ST_Within',
-            "MBRContains($polygon, $point)" => 'no such function: MBRContains',
-            "ST_Envelope($polygon)" => 'no such function: ST_Envelope',
+            "MBRContains(ST_GeomFromText('POINT(1 2)',4326),ST_GeomFromText('POINT(1 2)',4326))" => "This version of MySQL on SQLite doesn't yet support 'MBRContains() in the reference system 4326'",
+            "ST_Envelope(ST_GeomFromText('POINT(1 2)',4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_Envelope() in the reference system 4269'",
             "ST_Centroid($polygon)" => 'no such function: ST_Centroid',
             // The block of groups of maps of Mapping builds its groups with these.
             "ST_Collect($point)" => 'no such function: ST_Collect',
@@ -1273,7 +1312,6 @@ final class GeometryTest extends TestCase
             "ST_Buffer(ST_GeomFromText('POINT(1 2)', 4326), 1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a POINT in the reference system 4326'",
             "ST_Buffer(ST_GeomFromText('POINT(1 2)', 4326), -1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a POINT in the reference system 4326'",
             "ST_Intersects(ST_GeomFromText('POINT(1 2)', 4326), ST_GeomFromText('POINT(1 2)', 4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Intersects() in the reference system 4326'",
-            "ST_Intersects(ST_GeomFromText('POINT(1 2)', 3857), ST_GeomFromText('LINESTRING(0 0,2 4)', 3857))" => "This version of MySQL on SQLite doesn't yet support 'ST_Intersects() in the reference system 3857'",
             "ST_Intersects(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY', 4326), ST_GeomFromText('POINT(1 2)', 4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Intersects() in the reference system 4326'",
         ];
         foreach ($unsupported as $expression => $message) {
