@@ -247,6 +247,90 @@ const TRANSLATOR_PATCHES = [
             . "\t\t}\n"
             . "\t\tif ( 'year' === \$data_type && \$literal->has_child_node( 'textLiteral' ) ) {\n",
     ],
+    'automatic-default' => [
+        'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
+        'from' => "\t\t\treturn 'CURRENT_TIMESTAMP';\n",
+        'to' => "\t\t\t// mysql-sqlite-bridge: automatic-default.\n"
+            . "\t\t\treturn \\MysqlSqliteBridge\\Dates::columnClock( \$node, \$column_name, \$data_type, (int) \$datetime_precision, false );\n",
+    ],
+    'automatic-update-type' => [
+        'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
+        'from' => "\t\t\$extra    = \$this->get_column_extra( \$node );\n",
+        'to' => "\t\t// mysql-sqlite-bridge: automatic-update-type.\n"
+            . "\t\t\$extra    = \$this->get_column_extra( \$node, \$column_name, \$data_type );\n",
+    ],
+    'automatic-update-arguments' => [
+        'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
+        'from' => "\tprivate function get_column_extra( WP_Parser_Node \$node ): string {\n",
+        'to' => "\tprivate function get_column_extra( WP_Parser_Node \$node, string \$column_name, string \$type ): string {\n"
+            . "\t\t// mysql-sqlite-bridge: automatic-update-arguments.\n",
+    ],
+    'automatic-update' => [
+        'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
+        'from' => "\t\t\t\t\$extras[] = 'on update CURRENT_TIMESTAMP';\n",
+        'to' => "\t\t\t\t// mysql-sqlite-bridge: automatic-update.\n"
+            . "\t\t\t\t\$precision = (int) \$this->get_column_datetime_precision( \$node, \$type );\n"
+            . "\t\t\t\t\$extras[] = 'on update ' . \\MysqlSqliteBridge\\Dates::columnClock( \$attr, \$column_name, \$type, \$precision, true );\n",
+    ],
+    'automatic-column-clock' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$on_update_columns[] = \$this->quote_sqlite_identifier( \$column_name );\n",
+        'to' => "\t\t\t// mysql-sqlite-bridge: automatic-column-clock.\n"
+            . "\t\t\t\$on_update_columns[ \$this->quote_sqlite_identifier( \$column_name ) ] = \$this->shim_timestamp( (int) \$column_info['DATETIME_PRECISION'] );\n",
+    ],
+    'automatic-update-value' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\tforeach ( \$on_update_columns as \$quoted_column ) {\n"
+            . "\t\t\t\$assigned_columns[] = \$quoted_column;\n"
+            . "\t\t\t\$row_values[]       = sprintf(\n"
+            . "\t\t\t\t'CASE WHEN %s THEN CURRENT_TIMESTAMP ELSE %s.%s END',\n"
+            . "\t\t\t\t\$is_row_changed,\n",
+        'to' => "\t\t// mysql-sqlite-bridge: automatic-update-value.\n"
+            . "\t\tforeach ( \$on_update_columns as \$quoted_column => \$clock ) {\n"
+            . "\t\t\t\$assigned_columns[] = \$quoted_column;\n"
+            . "\t\t\t\$row_values[]       = sprintf(\n"
+            . "\t\t\t\t'CASE WHEN %s THEN %s ELSE %s.%s END',\n"
+            . "\t\t\t\t\$is_row_changed,\n"
+            . "\t\t\t\t\$clock,\n",
+    ],
+    'automatic-sqlite-default' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\t'CURRENT_TIMESTAMP' === \$column['COLUMN_DEFAULT']\n"
+            . "\t\t\t\t\t&& ( 'timestamp' === \$column['DATA_TYPE'] || 'datetime' === \$column['DATA_TYPE'] )\n"
+            . "\t\t\t\t) {\n"
+            . "\t\t\t\t\t\$query .= ' DEFAULT CURRENT_TIMESTAMP';\n",
+        'to' => "\t\t\t\t\t\\MysqlSqliteBridge\\Dates::automatic( \$column )\n"
+            . "\t\t\t\t) {\n"
+            . "\t\t\t\t\t// mysql-sqlite-bridge: automatic-sqlite-default. Keep the file writable without PHP.\n"
+            . "\t\t\t\t\t\$length = 20 + (int) \$column['DATETIME_PRECISION'];\n"
+            . "\t\t\t\t\t\$query .= \" DEFAULT (SUBSTR(STRFTIME('%Y-%m-%d %H:%M:%f','now') || '000', 1, \$length))\";\n"
+            . "\t\t\t\t} elseif (\n"
+            . "\t\t\t\t\t'CURRENT_TIMESTAMP' === \$column['COLUMN_DEFAULT']\n"
+            . "\t\t\t\t\t&& ( 'timestamp' === \$column['DATA_TYPE'] || 'datetime' === \$column['DATA_TYPE'] )\n"
+            . "\t\t\t\t) {\n"
+            . "\t\t\t\t\t\$query .= ' DEFAULT CURRENT_TIMESTAMP';\n",
+    ],
+    'show-automatic-default' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t'CURRENT_TIMESTAMP' === \$column['COLUMN_DEFAULT']\n"
+            . "\t\t\t\t&& ( 'timestamp' === \$column['DATA_TYPE'] || 'datetime' === \$column['DATA_TYPE'] )\n"
+            . "\t\t\t) {\n"
+            . "\t\t\t\t\$sql .= ' DEFAULT CURRENT_TIMESTAMP';\n",
+        'to' => "\t\t\t\t// mysql-sqlite-bridge: show-automatic-default.\n"
+            . "\t\t\t\t( 'CURRENT_TIMESTAMP' === \$column['COLUMN_DEFAULT'] || \\MysqlSqliteBridge\\Dates::automatic( \$column ) )\n"
+            . "\t\t\t\t&& ( 'timestamp' === \$column['DATA_TYPE'] || 'datetime' === \$column['DATA_TYPE'] )\n"
+            . "\t\t\t) {\n"
+            . "\t\t\t\t\$sql .= ' DEFAULT ' . \$column['COLUMN_DEFAULT'];\n",
+    ],
+    'show-automatic-update' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\$sql .= ' ON UPDATE CURRENT_TIMESTAMP';\n",
+        'to' => "\t\t\t\t// mysql-sqlite-bridge: show-automatic-update.\n"
+            . "\t\t\t\t\$sql .= ' ON UPDATE CURRENT_TIMESTAMP';\n"
+            . "\t\t\t\tif ( \$column['DATETIME_PRECISION'] ) {\n"
+            . "\t\t\t\t\t\$sql .= '(' . (int) \$column['DATETIME_PRECISION'] . ')';\n"
+            . "\t\t\t\t}\n",
+    ],
     'decimal-zero-precision' => [
         'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
         'from' => "\t\tlist ( \$precision, \$scale )       = \$this->get_column_numeric_attributes( \$node, \$data_type );\n",
@@ -349,7 +433,15 @@ const TRANSLATOR_PATCHES = [
             . "\t * @var (Closure(list<array{string, string}>): string)|null It gets each column that is assigned and its value for SQLite.\n\t */\n"
             . "\tpublic \$shim_condition = null;\n\n"
             . "\t/** @var (Closure(string, Closure): PDOStatement)|null Count the rows that REPLACE deletes. */\n"
-            . "\tpublic \$shim_replace = null;\n",
+            . "\tpublic \$shim_replace = null;\n\n"
+            . "\t/** The same UTC instant as explicit calls to NOW(p) in this statement. */\n"
+            . "\tpublic ?string \$shim_now = null;\n\n"
+            . "\tprivate function shim_timestamp( int \$precision ): string {\n"
+            . "\t\tif ( 0 === \$precision ) {\n"
+            . "\t\t\treturn 'CURRENT_TIMESTAMP';\n"
+            . "\t\t}\n"
+            . "\t\treturn \$this->quote_sqlite_value( substr( \$this->shim_now ??= \\MysqlSqliteBridge\\Dates::now(), 0, 20 + \$precision ) );\n"
+            . "\t}\n",
     ],
     // INSERT and UPDATE must evaluate a generated default instead of storing its text.
     'update-list-default' => [
@@ -357,6 +449,9 @@ const TRANSLATOR_PATCHES = [
         'from' => "\tprivate function format_sqlite_column_default( array \$column ): string {\n",
         'to' => "\tprivate function format_sqlite_column_default( array \$column ): string {\n"
             . "\t\t// mysql-sqlite-bridge: update-list-default.\n"
+            . "\t\tif ( \\MysqlSqliteBridge\\Dates::automatic( \$column ) ) {\n"
+            . "\t\t\treturn \$this->shim_timestamp( (int) \$column['DATETIME_PRECISION'] );\n"
+            . "\t\t}\n"
             . "\t\tif ( str_contains( \$column['EXTRA'], 'DEFAULT_GENERATED' ) ) {\n"
             . "\t\t\t\$ast = \$this->create_parser( 'SELECT ' . \$column['COLUMN_DEFAULT'] )->parse();\n"
             . "\t\t\treturn '(' . \$this->translate( \$ast->get_first_descendant_node( 'selectItem' )->get_first_child_node() ) . ')';\n"
@@ -728,6 +823,9 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t\t}\n"
             . "\t\t\t\t\t\$is_nullable  = 'YES' === \$column['IS_NULLABLE'];\n",
         'to' => "\t\t\t\t\t// mysql-sqlite-bridge: insert-omitted-default.\n"
+            . "\t\t\t\t\tif ( \\MysqlSqliteBridge\\Dates::automatic( \$column ) ) {\n"
+            . "\t\t\t\t\t\treturn true;\n"
+            . "\t\t\t\t\t}\n"
             . "\t\t\t\t\tif ( \$is_strict_mode && 'enum' !== \$column['DATA_TYPE'] && \\MysqlSqliteBridge\\ColumnLimits::EVERYTHING !== \\MysqlSqliteBridge\\ColumnLimits::\$forgiven ) {\n"
             . "\t\t\t\t\t\treturn false;\n"
             . "\t\t\t\t\t}\n"
@@ -738,6 +836,10 @@ const TRANSLATOR_PATCHES = [
         'from' => "\t\t\t\t\$default   = self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$column['DATA_TYPE'] ] ?? null;\n"
             . "\t\t\t\t\$fragment .= null === \$default ? 'NULL' : \$this->quote_sqlite_value( \$default );\n",
         'to' => "\t\t\t\t// mysql-sqlite-bridge: insert-enum-default.\n"
+            . "\t\t\t\tif ( \\MysqlSqliteBridge\\Dates::automatic( \$column ) ) {\n"
+            . "\t\t\t\t\t\$fragment .= \$this->shim_timestamp( (int) \$column['DATETIME_PRECISION'] );\n"
+            . "\t\t\t\t\tcontinue;\n"
+            . "\t\t\t\t}\n"
             . "\t\t\t\t\$default = 'enum' === \$column['DATA_TYPE']\n"
             . "\t\t\t\t\t? \\MysqlSqliteBridge\\Functions::enumDefault( \$column['COLUMN_TYPE'] )\n"
             . "\t\t\t\t\t: self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$column['DATA_TYPE'] ] ?? null;\n"
@@ -836,7 +938,15 @@ const TRANSLATOR_PATCHES = [
             . "\t\t// mysql-sqlite-bridge: add-column-implicit-default.\n"
             . "\t\t\$shim_known = array_change_key_case( array_flip( \$column_map ) );\n"
             . "\t\tforeach ( \$shim_columns as \$shim_key => \$shim_column ) {\n"
-            . "\t\t\tif ( isset( \$shim_known[ \$shim_key ] ) || 'NO' !== \$shim_column['IS_NULLABLE'] || null !== \$shim_column['COLUMN_DEFAULT'] || 'auto_increment' === \$shim_column['EXTRA'] ) {\n"
+            . "\t\t\tif ( isset( \$shim_known[ \$shim_key ] ) ) {\n"
+            . "\t\t\t\tcontinue;\n"
+            . "\t\t\t}\n"
+            . "\t\t\tif ( \\MysqlSqliteBridge\\Dates::automatic( \$shim_column ) ) {\n"
+            . "\t\t\t\t\$column_map[]  = \$shim_column['COLUMN_NAME'];\n"
+            . "\t\t\t\t\$select_list[] = \$this->shim_timestamp( (int) \$shim_column['DATETIME_PRECISION'] );\n"
+            . "\t\t\t\tcontinue;\n"
+            . "\t\t\t}\n"
+            . "\t\t\tif ( 'NO' !== \$shim_column['IS_NULLABLE'] || null !== \$shim_column['COLUMN_DEFAULT'] || 'auto_increment' === \$shim_column['EXTRA'] ) {\n"
             . "\t\t\t\tcontinue;\n"
             . "\t\t\t}\n"
             . "\t\t\t\$shim_type    = \$shim_column['DATA_TYPE'];\n"

@@ -46,6 +46,7 @@ final class TranslatorPatchTest extends TestCase
         self::assertStringContainsString('\MysqlSqliteBridge\Collations::column( $mysql_collations,', $patched);
         foreach (['session-defaults', 'session-default-value', 'set-utf8-names',
             'function-calls', 'keyword-function-calls', 'having-without-group-by', 'month-arithmetic', 'trim-function', 'empty-information-schema-tables', 'update-with-outer-join', 'update-list-value', 'substring-function', 'show-create-collation',
+            'automatic-column-clock', 'automatic-update-value', 'automatic-sqlite-default', 'show-automatic-default', 'show-automatic-update',
             'temporal-default-modes', 'time-precision', 'store-time', 'store-datetime', 'ignore-invalid-dates', 'insert-ignore-null', 'update-ignore-null', 'insert-omitted-default', 'insert-enum-default', 'insert-list-default', 'insert-set-default', 'insert-value-count', 'insert-query-value-count', 'insert-query-columns', 'insert-query-source',
             'delete-tables', 'delete-with-one-alias', 'update-join-condition', 'alter-drop-missing', 'alter-change-missing', 'alter-column-position', 'show-create-missing', 'show-index-missing', 'show-spatial-key', 'show-index-condition', 'show-condition', 'geometry-types', 'alter-copy-types', 'alter-copy-arguments', 'alter-copy-columns', 'alter-temporal-columns', 'add-column-implicit-default', 'add-date-function', 'column-limit-check', 'column-default-length', 'insert-column-limit', 'update-column-limit',
             'update-list-default', 'update-changed-rows-condition', 'upsert-changed-rows', 'replace-affected-rows'] as $name) {
@@ -60,7 +61,7 @@ final class TranslatorPatchTest extends TestCase
         self::assertStringContainsString("'key_column_usage'", $builder);
         self::assertStringContainsString("'check_constraints'", $builder);
         self::assertStringContainsString('// mysql-sqlite-bridge: table-collation.', $builder);
-        foreach (['temporal-default-driver', 'temporal-signed-default', 'temporal-literal-default'] as $name) {
+        foreach (['automatic-default', 'automatic-update-type', 'automatic-update-arguments', 'automatic-update', 'temporal-default-driver', 'temporal-signed-default', 'temporal-literal-default'] as $name) {
             self::assertStringContainsString('// mysql-sqlite-bridge: ' . $name . '.', $builder);
         }
         self::assertStringContainsString('// mysql-sqlite-bridge: decimal-zero-precision.', $builder);

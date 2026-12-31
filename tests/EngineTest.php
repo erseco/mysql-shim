@@ -2036,6 +2036,87 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testAutomaticTimestampsShareTheStatementClock(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE moments (id INT PRIMARY KEY, n INT DEFAULT 0, made DATETIME(3) DEFAULT NOW(3),'
+                . ' stamp TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),'
+                . ' edited DATETIME(6) DEFAULT NULL ON UPDATE NOW(6), x DATETIME(6))');
+            $ddl = $db->query('SHOW CREATE TABLE moments')->rows[0][1];
+            self::assertStringContainsString('datetime(3) DEFAULT CURRENT_TIMESTAMP(3)', $ddl);
+            self::assertStringContainsString('timestamp(6) DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6)', $ddl);
+            self::assertStringContainsString('datetime(6) DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP(6)', $ddl);
+            self::assertSame([['CURRENT_TIMESTAMP(6)', 'DEFAULT_GENERATED on update CURRENT_TIMESTAMP(6)']], $db->query(
+                "SELECT COLUMN_DEFAULT, EXTRA FROM information_schema.columns WHERE TABLE_NAME='moments' AND COLUMN_NAME='stamp'",
+            )->rows);
+            $db->query('INSERT INTO moments (id,x) VALUES (1,NOW(6)),(2,CURRENT_TIMESTAMP(6)),(3,UTC_TIMESTAMP(6))');
+            $rows = $db->query('SELECT made,stamp,edited,x FROM moments ORDER BY id')->rows;
+            $instant = $rows[0][3];
+            self::assertMatchesRegularExpression('~^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{6}$~D', $instant);
+            self::assertSame(array_fill(0, 3, [substr($instant, 0, 23), $instant, null, $instant]), $rows);
+            self::assertSame(0, $db->query('UPDATE moments SET n=n WHERE id=1')->affectedRows);
+            self::assertSame(2, $db->query('UPDATE moments SET n=2,x=NOW(6) WHERE id>1')->affectedRows);
+            self::assertSame([$rows[0]], $db->query('SELECT made,stamp,edited,x FROM moments WHERE id=1')->rows);
+            self::assertSame([[1, 1, 1, 26]], $db->query('SELECT COUNT(DISTINCT stamp),MIN(stamp=x),MIN(edited=x),MIN(LENGTH(stamp)) FROM moments WHERE id>1')->rows);
+            $db->query('INSERT INTO moments VALUES(4,0,DEFAULT,DEFAULT,DEFAULT,NOW(6))');
+            $db->query('INSERT INTO moments (id,x) SELECT id+4,NOW(6) FROM moments');
+            $db->query('REPLACE INTO moments SET id=9,x=NOW(6)');
+            $db->query('UPDATE moments SET stamp=DEFAULT, x=CURRENT_TIMESTAMP(6) WHERE id=4');
+            self::assertSame([[6, 6]], $db->query('SELECT COUNT(*),SUM(stamp=x) FROM moments WHERE id>=4')->rows);
+            $db->query("UPDATE moments SET stamp='2024-01-05',n=9 WHERE id=1");
+            self::assertSame([['2024-01-05 00:00:00.000000']], $db->query('SELECT stamp FROM moments WHERE id=1')->rows);
+        }
+    }
+
+    public function testAutomaticTimestampsOnOmittedColumnsAndNativeWrites(): void
+    {
+        $db = self::engine();
+        foreach (['DATETIME', 'TIMESTAMP'] as $type) {
+            $db->query("CREATE TABLE t(id INT, d $type(6) DEFAULT CURRENT_TIMESTAMP(6))");
+            $before = $db->stats()['direct'];
+            $db->query('INSERT INTO t(id) VALUES (1),(2)');
+            self::assertSame($before, $db->stats()['direct']);
+            self::assertSame([[1, 26]], $db->query('SELECT COUNT(DISTINCT d),LENGTH(MIN(d)) FROM t')->rows);
+            $db->query('ALTER TABLE t ADD c DATETIME(2) DEFAULT CURRENT_TIMESTAMP(2), ADD e TIMESTAMP(6) DEFAULT NOW(6)');
+            self::assertSame([[1, 1, 26]], $db->query('SELECT COUNT(DISTINCT e),MIN(c=LEFT(e,22)),LENGTH(MIN(e)) FROM t')->rows);
+            $db->pdo()->exec('INSERT INTO t(id) VALUES(3)');
+            self::assertSame([[26, 22]], $db->query('SELECT DISTINCT LENGTH(d), LENGTH(c) FROM t')->rows);
+            $db->query('DROP TABLE t');
+        }
+        $db->query("CREATE TABLE st (id INT, d DATETIME(3) DEFAULT '2025-01-01', e DATETIME DEFAULT CURRENT_TIMESTAMP(0), n DECIMAL(4,2) DEFAULT (1+2))");
+        $before = $db->stats()['direct'];
+        $db->query('INSERT INTO st(id) VALUES (1)');
+        self::assertSame($before + 1, $db->stats()['direct']);
+        self::assertSame([['2025-01-01 00:00:00.000', 19, '3.00']], $db->query('SELECT d,LENGTH(e),n FROM st')->rows);
+    }
+
+    public function testAutomaticTimestampPrecisionMustMatch(): void
+    {
+        $db = self::engine();
+        $db->query('CREATE TABLE t(id INT)');
+        foreach ([
+            'TIME(3) DEFAULT NOW(3)' => [1067, '42000'],
+            'DATE DEFAULT NOW()' => [1067, '42000'],
+            'INT DEFAULT CURRENT_TIMESTAMP' => [1067, '42000'],
+            'TIME(3) ON UPDATE CURRENT_TIMESTAMP(3)' => [1294, 'HY000'],
+            'VARCHAR(24) ON UPDATE CURRENT_TIMESTAMP' => [1294, 'HY000'],
+            'DATETIME(3) DEFAULT CURRENT_TIMESTAMP' => [1067, '42000'],
+            'DATETIME DEFAULT NOW(3)' => [1067, '42000'],
+            'TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(6)' => [1067, '42000'],
+            'DATETIME(3) ON UPDATE CURRENT_TIMESTAMP' => [1294, 'HY000'],
+            'TIMESTAMP(3) DEFAULT NOW(3) ON UPDATE CURRENT_TIMESTAMP(6)' => [1294, 'HY000'],
+        ] as $definition => $error) {
+            try {
+                $db->query("ALTER TABLE t ADD d $definition");
+                self::fail($definition);
+            } catch (QueryException $e) {
+                self::assertSame($error, [$e->errno, $e->sqlState], $definition);
+                self::assertStringContainsString("'d'", $e->getMessage());
+            }
+        }
+    }
+
     public function testDateTimePrecisionAtTheLimits(): void
     {
         $db = self::engine();

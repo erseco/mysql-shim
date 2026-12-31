@@ -17,6 +17,28 @@ final class Dates
         return (new \DateTimeImmutable('now UTC'))->format('Y-m-d H:i:s.u');
     }
 
+    /** The precision has to agree in the type, DEFAULT and ON UPDATE. */
+    public static function columnClock(\WP_Parser_Node $attribute, string $column, string $type, int $precision, bool $update): string
+    {
+        $digits = (int) $attribute->get_first_descendant_token(\WP_MySQL_Lexer::INT_NUMBER)?->get_value();
+        if ($digits !== $precision || !in_array($type, ['datetime', 'timestamp'], true)) {
+            if ($update) {
+                throw new QueryException("Invalid ON UPDATE clause for '$column' column", 'HY000', 1294);
+            }
+            throw \WP_SQLite_Information_Schema_Exception::invalid_default_value($column);
+        }
+
+        return $precision ? "CURRENT_TIMESTAMP($precision)" : 'CURRENT_TIMESTAMP';
+    }
+
+    /** @param array<string, mixed> $column Includes older definitions that omitted the precision in the default. */
+    public static function automatic(array $column): bool
+    {
+        $precision = $column['DATETIME_PRECISION'];
+
+        return $precision > 0 && in_array($column['COLUMN_DEFAULT'], ['CURRENT_TIMESTAMP', "CURRENT_TIMESTAMP($precision)"], true);
+    }
+
     /**
      * @param bool $zeros Whether the month and the day may be zero, which depends on the SQL mode.
      *

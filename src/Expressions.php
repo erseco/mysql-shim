@@ -1536,6 +1536,9 @@ final class Expressions
                 $text = "mysql_sysdate($length)";
             } else {
                 $stamp = substr($this->now ??= Dates::now(), 0, $length);
+                if ($this->schema !== null) {
+                    $this->schema->now = $this->now;
+                }
                 $text = $this->add(self::DATE_FUNCTIONS[$word] === 'time' ? substr($stamp, 11) : $stamp);
             }
         }

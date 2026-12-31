@@ -242,6 +242,7 @@ final class Engine
             $this->endLostTransaction();
         }
         $this->ids->start();
+        $this->schema->now = null;
         // SQLite substitutes NULL for an unbound marker, even in a DELETE.
         if (str_contains($sql, '?') && !$this->markersAreQuoted($sql)) {
             throw new QueryException('Invalid SQL or unbound parameter marker', '42000', 1064);
@@ -610,6 +611,10 @@ final class Engine
                 return false;
             }
             if ($kind === PassthroughPolicy::INSERT && !in_array($name, $target['columns'], true)) {
+                if ($column['scale'] > 0 && ($column['type'] === 'datetime' || $column['type'] === 'timestamp') && str_contains($column['extra'], 'default_generated')) {
+                    // SQLite's current timestamp only has whole seconds.
+                    return false;
+                }
                 continue;
             }
             if (!isset(self::PLAIN_TYPES[$column['type']])) {
@@ -778,6 +783,7 @@ final class Engine
         }
 
         ++$this->stats['translated'];
+        $translator->shim_now = $this->schema->now;
         $this->writing = $verb !== 'SELECT';
         try {
             if (in_array($verb, ['ANALYZE', 'CHECK', 'OPTIMIZE', 'REPAIR'], true) || (SchemaChanges::handles($verb) && preg_match('~\bRENAME\b~i', $skeleton) === 1)) {

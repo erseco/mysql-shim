@@ -102,7 +102,9 @@
   UTC range from `1970-01-01 00:00:01` to `2038-01-19 03:14:07.999999`. A comparison with a literal
   pads it to the column precision. Mixed expressions and old rows without those zeros can still
   compare as text. Opening an older database does not rewrite it or recover discarded fractions.
-  An automatic default or an `ON UPDATE` timestamp can still lose precision.
+  `DEFAULT CURRENT_TIMESTAMP(p)` and `ON UPDATE CURRENT_TIMESTAMP(p)` use the same instant
+  as `NOW(p)` across the statement. Their precision must match the column. Writes directly to
+  SQLite outside the bridge get defaults with millisecond precision padded with zeros.
   In queries, `NOW(p)`, `CURTIME(p)` and their aliases share the same UTC time with up to six
   fractional digits. `SYSDATE(p)` reads the clock at each call. These explicit precisions require
   expression rewriting, which is off in ANSI mode. With string inputs, `TIMEDIFF()`,
