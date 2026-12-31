@@ -1565,7 +1565,7 @@ final class Expressions
             return $value + ['date' => $date, 'collated' => true];
         }
 
-        if ($word === 'POINT' || preg_match('~^ST_\w*(?:FROMTEXT|ASBINARY|ASWKB|BUFFER|EXTERIORRING|ENVELOPE|CONVEXHULL|CENTROID|COLLECT)$~D', $word) === 1 || ($word === 'ST_SRID' && count($arguments['items']) === 2)) {
+        if ($word === 'POINT' || preg_match('~^ST_\w*(?:FROMTE?XT|ASBINARY|ASWKB|BUFFER|EXTERIORRING|ENVELOPE|CONVEXHULL|CENTROID|COLLECT)$~D', $word) === 1 || ($word === 'ST_SRID' && count($arguments['items']) === 2)) {
             // Bytes: see Calls.
             return $value + ['collated' => true, 'binary' => true, 'bytes' => true];
         }

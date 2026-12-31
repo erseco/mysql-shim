@@ -357,8 +357,9 @@
   `RENAME TO` among other changes, `= ANY (…)`, `> ALL (…)`, `DEFAULT(column)` inside an expression,
   `@variable := value` inside a query, generated columns,
   and the spatial functions, except the ones that store a geometry and read it back:
-  `ST_GeomFromText()`, `ST_GeometryFromText()`, `ST_PointFromText()`, `ST_LineStringFromText()`,
-  `ST_PolygonFromText()`, `Point()`, `ST_AsBinary()`, `ST_AsWKB()`, `ST_AsText()`, `ST_AsWKT()`, `ST_AsGeoJSON()`,
+  the [MySQL constructors from WKT](https://dev.mysql.com/doc/refman/8.4/en/gis-wkt-functions.html)
+  including the multi-geometry and collection forms, `Point()`, `ST_AsBinary()`, `ST_AsWKB()`,
+  `ST_AsText()`, `ST_AsWKT()`, `ST_AsGeoJSON()`,
   `ST_GeometryType()`, `ST_SRID()`, `ST_X()`, `ST_Y()`, `ST_NumPoints()` and `ST_ExteriorRing()`,
   and the spatial operations described below. The column keeps the
   bytes that MySQL keeps, but it does not refuse a text. Of the reference systems that
