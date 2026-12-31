@@ -40,7 +40,7 @@ return [
         'documented' => 'A text that is longer than its',
     ],
     'check-constraint-error' => [
-        'title' => 'A row that breaks a `CHECK` constraint is error 19 with SQLSTATE 23000, which are the ones of SQLite. MySQL answers 3819 with HY000, and MariaDB 4025 with 23000',
+        'title' => 'A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000',
         'documented' => 'A row that breaks a `CHECK` constraint',
     ],
     'new-check-unseen' => [

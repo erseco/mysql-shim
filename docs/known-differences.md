@@ -130,10 +130,8 @@
   number that is out of the range of its column stays as it is. When the mode is not strict and the statement
   that cuts a text also adds a `CHECK` constraint, the rows are not looked at for the new constraint. MySQL
   refuses the statement when one of them breaks it.
-- A row that breaks a `CHECK` constraint is error 19 with SQLSTATE 23000, as SQLite says it. In MySQL it is
-  3819 with HY000, and in MariaDB 4025 with 23000. It is also the error of an `ALTER TABLE` that writes the rows
-  again when one of them does not pass a constraint of the table, or would not once it is cut to its new type.
-  `CHECK TABLE` does not look at the constraints, as in MySQL.
+- A row that breaks a `CHECK` constraint gives MySQL error 3819 with SQLSTATE HY000. MariaDB gives 4025
+  with 23000. `OPTIMIZE TABLE` and `REPAIR TABLE` can still report SQLite's error in a result row.
 - MySQL, and not MariaDB, answers 1265 and not 1406 to a text that it copies from a column, or from the temporary
   table of a query, into a shorter column, also when only the spaces at its end do not fit. Here it is 1406, and
   those spaces are cut.

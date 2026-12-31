@@ -16,7 +16,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="copied-text"></a>MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine | 1 | Under "MySQL, and not MariaDB, answers 1265 and not 1406" |
 | <a id="cut-then-read"></a>When the mode is not strict and an `UPDATE` cuts a text to its column, the assignments after it read the whole text | 1 | Under "When the mode is not strict and an `UPDATE` cuts a text" |
 | <a id="number-as-text"></a>A number with decimals or an exponent that is written into a text column is measured, and kept, as SQLite writes it | 1 | Under "A text that is longer than its" |
-| <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint is error 19 with SQLSTATE 23000, which are the ones of SQLite. MySQL answers 3819 with HY000, and MariaDB 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
+| <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
 | <a id="new-check-unseen"></a>An `ALTER TABLE` that cuts a text, when the mode is not strict, and adds a `CHECK` constraint in the same statement does not look at the rows for the new constraint | 1 | Under "An `ALTER TABLE` that makes a column smaller" |
 | <a id="spatial-functions"></a>The spatial functions that measure or build geometries, such as `ST_Distance()`, `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, with a reference system other than 0, both it and `ST_Intersects()` | 6 | Under "These fail with an error" |
 | <a id="fulltext-prefix"></a>A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
@@ -664,11 +664,11 @@ Reasons: [check-constraint-error](#check-constraint-error), [new-check-unseen](#
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 2 <code>ALTER TABLE stock MODIFY n TINYINT</code> | error | <code>3819</code> | <code>4025</code> | <code>19</code> |
-| 2 <code>ALTER TABLE stock MODIFY n TINYINT</code> | state | <code>"HY000"</code> | <code>"23000"</code> | <code>"23000"</code> (as MariaDB 11.8) |
+| 2 <code>ALTER TABLE stock MODIFY n TINYINT</code> | error | <code>3819</code> | <code>4025</code> | <code>3819</code> (as MySQL 8.4) |
+| 2 <code>ALTER TABLE stock MODIFY n TINYINT</code> | state | <code>"HY000"</code> | <code>"23000"</code> | <code>"HY000"</code> (as MySQL 8.4) |
 | 4 <code>ALTER TABLE stock MODIFY name VARCHAR(3), ADD CONSTRAINT positive CHECK (n &gt;= 0)</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
-| 6 <code>INSERT INTO stock VALUES (3, -1, 'x')</code> | error | <code>3819</code> | <code>4025</code> | <code>19</code> |
-| 6 <code>INSERT INTO stock VALUES (3, -1, 'x')</code> | state | <code>"HY000"</code> | <code>"23000"</code> | <code>"23000"</code> (as MariaDB 11.8) |
+| 6 <code>INSERT INTO stock VALUES (3, -1, 'x')</code> | error | <code>3819</code> | <code>4025</code> | <code>3819</code> (as MySQL 8.4) |
+| 6 <code>INSERT INTO stock VALUES (3, -1, 'x')</code> | state | <code>"HY000"</code> | <code>"23000"</code> | <code>"HY000"</code> (as MySQL 8.4) |
 | 12 <code>ALTER TABLE stock MODIFY name VARCHAR(2), ADD CONSTRAINT small CHECK (n &lt; 1000)</code> | answer | error 3819 (HY000) | error 4025 (23000) | 0 affected, id 0 |
 | 13 <code>SELECT id, name, n FROM stock ORDER BY id</code> | rows | <code>&#91;&#91;"1","abc","300"],&#91;"2","ab","3000"]]</code> | <code>&#91;&#91;"1","abc","300"],&#91;"2","ab","3000"]]</code> | <code>&#91;&#91;"1","ab","300"],&#91;"2","ab","3000"]]</code> |
 

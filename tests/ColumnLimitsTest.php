@@ -664,7 +664,7 @@ final class ColumnLimitsTest extends TestCase
             $engine->query("alter table t\n add constraint positive check (n > 0)");
             self::fail('Not refused');
         } catch (QueryException $e) {
-            self::assertStringContainsString('CHECK constraint failed: positive', $e->getMessage());
+            self::assertStringContainsString("Check constraint 'positive' is violated.", $e->getMessage());
         }
         self::assertStringNotContainsString('positive', self::rows($engine, 'SHOW CREATE TABLE t')[0][1]);
         $engine->query('UPDATE t SET n = 5');
@@ -994,8 +994,8 @@ final class ColumnLimitsTest extends TestCase
         $before = $state();
 
         // What an ALTER TABLE cuts when the mode is not strict has to pass them.
-        self::assertRefused($engine, 'ALTER TABLE t MODIFY n TINYINT', [19, '23000'], 'CHECK constraint failed: big');
-        self::assertRefused($engine, 'ALTER TABLE t MODIFY name VARCHAR(3)', [19, '23000'], 'CHECK constraint failed: longish');
+        self::assertRefused($engine, 'ALTER TABLE t MODIFY n TINYINT', [3819, 'HY000'], "Check constraint 'big' is violated.");
+        self::assertRefused($engine, 'ALTER TABLE t MODIFY name VARCHAR(3)', [3819, 'HY000'], "Check constraint 'longish' is violated.");
         self::assertSame($before, $state());
         self::assertFalse($engine->inTransaction());
 
@@ -1006,7 +1006,7 @@ final class ColumnLimitsTest extends TestCase
         $pdo->exec('PRAGMA ignore_check_constraints = OFF');
         $before = $state();
         foreach (['ALTER TABLE t ADD COLUMN extra INT', 'ALTER TABLE t ADD INDEX n_ix (n)', 'ALTER TABLE t MODIFY name VARCHAR(20)', 'ALTER TABLE t CHANGE id ref INT'] as $sql) {
-            self::assertRefused($engine, $sql, [19, '23000'], 'CHECK constraint failed: big');
+            self::assertRefused($engine, $sql, [3819, 'HY000'], "Check constraint 'big' is violated.");
         }
         self::assertSame($before, $state());
 
@@ -1047,7 +1047,7 @@ final class ColumnLimitsTest extends TestCase
         $engine->query("SET sql_mode = ''");
         $engine->query($alter);
         self::assertSame([[1, 'abc', 5], [2, 'ab', 1]], self::rows($engine, 'SELECT * FROM t ORDER BY id'));
-        self::assertRefused($engine, 'UPDATE t SET n = 0', [19, '23000'], 'CHECK constraint failed: positive');
+        self::assertRefused($engine, 'UPDATE t SET n = 0', [3819, 'HY000'], "Check constraint 'positive' is violated.");
         self::assertSame('0', (string) $engine->pdo()->query('PRAGMA ignore_check_constraints')->fetchColumn());
     }
 

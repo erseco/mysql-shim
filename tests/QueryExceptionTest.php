@@ -81,7 +81,9 @@ final class QueryExceptionTest extends TestCase
         self::assertSame(1452, QueryException::from(self::pdoException('x', ['23000', 19, 'FOREIGN KEY constraint failed']), 'INSERT')->errno);
         self::assertSame(1062, QueryException::from(self::pdoException('x', ['23000', 19, 'UNIQUE constraint failed: t.a']), 'INSERT')->errno);
         $other = QueryException::from(self::pdoException('x', ['23000', 19, 'CHECK constraint failed: t']));
-        self::assertSame(19, $other->errno);
+        self::assertSame([3819, 'HY000', "Check constraint 't' is violated."], [$other->errno, $other->sqlState, $other->getMessage()]);
+        self::assertSame(1, QueryException::from(self::pdoException('x', ['HY000', 1, 'CHECK constraint failed: t']))->errno);
+        self::assertSame(19, QueryException::from(self::pdoException('x', ['23000', 19, 'other constraint failed: t']))->errno);
 
         // The same words in another kind of error mean nothing.
         $syntax = QueryException::from(self::pdoException('x', ['HY000', 1, 'near "UNIQUE constraint failed": syntax error']));
