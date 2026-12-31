@@ -305,24 +305,24 @@ final class Engine
         if ($this->lexical) {
             // An application sends a few statements again and again, with other values.
             $shape = $this->schema->refresh() ? Rewriter::shape($scan) : null;
-            [$kind, $doubles, $scales] = $this->schema->plain[$shape ?? ''] ?? [null, [], []];
+            [$kind, $doubles, $scales, $special] = $this->schema->plain[$shape ?? ''] ?? [null, [], [], []];
             if ($kind === null) {
                 $sql = $this->rewrite($original, $scan, false, $doubles, $isPlain, $scales);
                 if ($sql !== $original) {
                     $scan = SqlScanner::scan($sql);
                 }
-                $kind = $this->passthrough ? PassthroughPolicy::directKind($scan) ?? '' : '';
+                $kind = $this->passthrough ? $this->directKind($scan, $special) : '';
                 if ($isPlain && $shape !== null && $this->schema->isKnown) {
                     if (count($this->schema->plain) >= self::STATEMENTS) {
                         // The ones of an import, which do not come back, must not keep the others out.
                         $this->schema->plain = [];
                     }
-                    $this->schema->plain[$shape] = [$kind, $doubles, $scales];
+                    $this->schema->plain[$shape] = [$kind, $doubles, $scales, $special];
                 }
             }
         }
 
-        if ($kind !== '' && !$this->informationSchema && $this->mayRunDirectly($kind, $scan)) {
+        if ($kind !== '' && !$this->informationSchema && ($special === [] || PassthroughPolicy::storesAsWritten($kind, $scan, $special))) {
             try {
                 $result = $this->runDirectly($kind, $sql, $scan, $doubles, $stream, $scales);
                 if ($result !== null) {
@@ -591,29 +591,30 @@ final class Engine
         return $this->stats;
     }
 
-    private function mayRunDirectly(string $kind, ScannedSql $scan): bool
+    /** @param array<string, string> $special Columns to check against the actual values, even for a known statement. */
+    private function directKind(ScannedSql $scan, array &$special): string
     {
-        if ($kind === PassthroughPolicy::SELECT || $kind === PassthroughPolicy::DELETE) {
-            return true;
+        $kind = PassthroughPolicy::directKind($scan) ?? '';
+        if ($kind !== PassthroughPolicy::INSERT && $kind !== PassthroughPolicy::UPDATE) {
+            return $kind;
         }
 
         // The translator casts written values by column type, and by SQL mode.
         $this->translator();
         if (!$this->strict || !$this->lexical) {
-            return false;
+            return '';
         }
         $target = PassthroughPolicy::writeTarget($kind, $scan->skeleton);
         // No columns: an unknown table. Let the translator handle it.
         $columns = $target === null ? [] : $this->schema->columns($target['table']);
-        $special = [];
         foreach ($columns as $name => $column) {
             if ($kind === PassthroughPolicy::UPDATE && str_contains($column['extra'], 'on update')) {
-                return false;
+                return '';
             }
             if ($kind === PassthroughPolicy::INSERT && !in_array($name, $target['columns'], true)) {
                 if ($column['scale'] > 0 && ($column['type'] === 'datetime' || $column['type'] === 'timestamp') && str_contains($column['extra'], 'default_generated')) {
                     // SQLite's current timestamp only has whole seconds.
-                    return false;
+                    return '';
                 }
                 continue;
             }
@@ -625,7 +626,7 @@ final class Engine
             }
         }
 
-        return $columns !== [] && ($special === [] || PassthroughPolicy::storesAsWritten($kind, $scan, $special));
+        return $columns === [] ? '' : $kind;
     }
 
     /**
