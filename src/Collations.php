@@ -91,6 +91,38 @@ final class Collations
     private static array $named = [];
 
     /**
+     * The session variables set by SET NAMES. The bridge only exchanges UTF-8 bytes.
+     *
+     * @return array<string, string>
+     */
+    public static function connection(string $charset, ?string $collation, int $version): array
+    {
+        $charset = match (strtolower($charset)) {
+            'default', 'utf8mb4' => 'utf8mb4',
+            'utf8', 'utf8mb3' => $version >= 80000 ? 'utf8mb3' : 'utf8',
+            default => null,
+        };
+        if ($charset === null) {
+            return [];
+        }
+        $collation = strtolower($collation ?? ($charset === 'utf8mb4' && $version >= 80000 ? 'utf8mb4_0900_ai_ci' : $charset . '_general_ci'));
+        if ($collation === 'default') {
+            throw new QueryException('Syntax error near COLLATE DEFAULT', '42000', 1064);
+        }
+        if (preg_match('~^' . self::NAME . '$~D', $collation) !== 1) {
+            throw new QueryException("Unknown collation: '$collation'", 'HY000', 1273);
+        }
+        if ($charset === 'utf8mb3' && str_starts_with($collation, 'utf8_')) {
+            $collation = 'utf8mb3_' . substr($collation, 5);
+        }
+        if (!str_starts_with($collation, $charset . '_')) {
+            throw new QueryException("COLLATION '$collation' is not valid for CHARACTER SET '$charset'", '42000', 1253);
+        }
+
+        return ['character_set_client' => $charset, 'character_set_connection' => $charset, 'character_set_results' => $charset, 'collation_connection' => $collation];
+    }
+
+    /**
      * @param bool $mysql Whether the tables that this connection creates get the collations of MySQL: see mysql().
      *                    A collation that a statement names is then the one of MySQL too: see comparison().
      *

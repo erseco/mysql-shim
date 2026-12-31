@@ -17,10 +17,7 @@
         "14": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "audit: what a session answers about its variables": {
-        "0": {"rows":{"both":{"is":[[null]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "1": {"rows":{"both":{"is":[[null]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "2": {"rows":{"both":{"is":[[null]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "3": {"rows":{"both":{"is":[[null]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "2": {"rows":{"both":{"is":[["utf8mb4_general_ci"]],"unlike":["mariadb-11.8"]}}},
         "7": {"answer":{"both":{"is":{"columns":["@@nosuch_variable"],"types":["null"],"rows":[[null]],"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "8": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },

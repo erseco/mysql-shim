@@ -44,7 +44,8 @@ final class TranslatorPatchTest extends TestCase
         $patched = file_get_contents($this->directory . '/sqlite/class-wp-mysql-on-sqlite.php');
         self::assertStringContainsString('$mysql_collations ??= \MysqlSqliteBridge\Collations::mysql( $this->connection->get_pdo(), $table_is_temporary, null === $new_table_name ? null : $table_name, fn () => array_column( $column_info, \'COLLATION_NAME\', \'COLUMN_NAME\' ) );', $patched);
         self::assertStringContainsString('\MysqlSqliteBridge\Collations::column( $mysql_collations,', $patched);
-        foreach (['function-calls', 'keyword-function-calls', 'having-without-group-by', 'month-arithmetic', 'trim-function', 'empty-information-schema-tables', 'update-with-outer-join', 'update-list-value', 'substring-function', 'show-create-collation', 'insert-value-count', 'insert-query-value-count',
+        foreach (['session-defaults', 'session-default-value', 'set-utf8-names',
+            'function-calls', 'keyword-function-calls', 'having-without-group-by', 'month-arithmetic', 'trim-function', 'empty-information-schema-tables', 'update-with-outer-join', 'update-list-value', 'substring-function', 'show-create-collation', 'insert-value-count', 'insert-query-value-count',
             'delete-tables', 'delete-with-one-alias', 'update-join-condition', 'alter-drop-missing', 'alter-change-missing', 'alter-column-position', 'show-create-missing', 'show-index-missing', 'show-spatial-key', 'show-index-condition', 'show-condition', 'geometry-types', 'add-column-implicit-default', 'add-date-function', 'column-limit-check', 'column-default-length', 'insert-column-limit', 'update-column-limit',
             'update-list-default', 'update-list-values', 'update-changed-rows-condition', 'upsert-changed-rows'] as $name) {
             self::assertStringContainsString('// mysql-sqlite-bridge: ' . $name . '.', $patched);

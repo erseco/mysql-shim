@@ -405,6 +405,47 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testSessionDefaultsAndSetNames(): void
+    {
+        $query = 'SELECT @@character_set_client, @@session.character_set_connection, @@CHARACTER_SET_RESULTS, @@collation_connection';
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            self::assertSame([[1, 1, '+00:00']], $db->query('SELECT @@AUTOCOMMIT, @@session.foreign_key_checks, @@time_zone')->rows);
+            self::assertSame([['utf8mb4', 'utf8mb4', 'utf8mb4', 'utf8mb4_general_ci']], $db->query($query)->rows);
+            $db->query("SET time_zone='+03:00', autocommit=OFF, foreign_key_checks=0");
+            self::assertSame([[0, 0, '+03:00']], $db->query('SELECT @@autocommit, @@foreign_key_checks, @@time_zone')->rows);
+            $db->query('SET autocommit=DEFAULT, time_zone=DEFAULT, foreign_key_checks=1');
+            self::assertSame([[1, 1, '+00:00']], $db->query('SELECT @@autocommit, @@foreign_key_checks, @@time_zone')->rows);
+            foreach ([
+                'utf8mb4' => ['utf8mb4', 'utf8mb4_0900_ai_ci'],
+                "'UTF8MB4' COLLATE 'UTF8MB4_BIN'" => ['utf8mb4', 'utf8mb4_bin'],
+                'utf8' => ['utf8mb3', 'utf8mb3_general_ci'],
+                'utf8mb3 COLLATE utf8_unicode_ci' => ['utf8mb3', 'utf8mb3_unicode_ci'],
+                'DEFAULT' => ['utf8mb4', 'utf8mb4_0900_ai_ci'],
+                'utf8mb4 COLLATE utf8mb4_unicode_ci' => ['utf8mb4', 'utf8mb4_unicode_ci'],
+            ] as $names => [$charset, $collation]) {
+                $db->query("SET NAMES $names");
+                self::assertSame([[$charset, $charset, $charset, $collation]], $db->query($query)->rows, $names);
+            }
+            foreach (['latin1_swedish_ci' => [1253, '42000'], 'utf8mb4_impossible_ci' => [1273, 'HY000'], 'DEFAULT' => [1064, '42000']] as $collation => $error) {
+                try {
+                    $db->query("SET NAMES utf8mb4 COLLATE $collation");
+                    self::fail($collation);
+                } catch (QueryException $e) {
+                    self::assertSame($error, [$e->errno, $e->sqlState]);
+                }
+            }
+            $db->query('SET NAMES latin1');
+            self::assertSame([['utf8mb4_unicode_ci']], $db->query('SELECT @@collation_connection')->rows);
+            self::assertSame([['utf8mb4_general_ci']], self::engine()->query('SELECT @@collation_connection')->rows);
+        }
+        $db = self::engine(['mysql_version' => 50744]);
+        $db->query('SET NAMES utf8mb4');
+        self::assertSame([['utf8mb4_general_ci']], $db->query('SELECT @@collation_connection')->rows);
+        $db->query('SET NAMES utf8');
+        self::assertSame([['utf8', 'utf8', 'utf8', 'utf8_general_ci']], $db->query($query)->rows);
+    }
+
     public function testConfiguredVariablesAreAnswered(): void
     {
         $engine = self::engine(['variables' => ['max_allowed_packet' => 123]]);

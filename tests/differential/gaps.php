@@ -140,8 +140,7 @@ return [
         'documented' => 'A foreign key to a table that does not exist',
     ],
     'session-variables' => [
-        'title' => 'A system variable that the engine does not keep is `NULL` until a `SET` gives it a value, as `@@autocommit`, `@@time_zone` and `@@collation_connection` are,'
-            . ' and so is one that no server has, which is error 1193 there, also in a `SET`',
+        'title' => 'A system variable that no server has is `NULL` and can be set here. The servers return error 1193. The default connection collation follows MySQL with PDO and differs from MariaDB',
         'documented' => 'A system variable that the library does not keep',
     ],
     'show-create-table' => [

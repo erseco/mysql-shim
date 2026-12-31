@@ -203,10 +203,15 @@
   and MariaDB 1005, unless `foreign_key_checks` is 0, so a schema that creates its tables in another order works here and
   stops on a server. Until that table is there, an `INSERT`, a `DELETE` or an `UPDATE` of the key is error 1146, also when
   the key is `NULL`.
-- A system variable that the library does not keep is `NULL` until a `SET` gives it a value: `@@autocommit` and
-  `@@foreign_key_checks`, which are 1 in MySQL, `@@time_zone`, `@@max_allowed_packet`, and `@@character_set_connection` and
-  `@@collation_connection`, to which `SET NAMES` gives none. One that does not exist is `NULL` too, and can be set, where
-  MySQL answers error 1193. `@@sql_mode`, `@@version`, `@@innodb_ft_min_token_size`,
+- A session starts with `@@autocommit` and `@@foreign_key_checks` set to 1, `@@time_zone` set to
+  `+00:00` and the UTF-8 settings of a PDO connection using `utf8mb4` and `utf8mb4_general_ci`.
+  `SET NAMES` for UTF-8 sets the client, connection and results character sets and the connection
+  collation. Other encodings are ignored. The bridge still exchanges UTF-8, uses UTC for the clock
+  and compares literals as described above. `SET` of a session variable to `DEFAULT` restores the
+  initial bridge value when it has one.
+- A system variable that the library does not keep, such as `@@max_allowed_packet`, is `NULL` until
+  a `SET` gives it a value. One that does not exist is `NULL` too, and can be set, where MySQL
+  answers error 1193. `@@sql_mode`, `@@version`, `@@innodb_ft_min_token_size`,
   `@@innodb_ft_max_token_size` and `@@innodb_ft_enable_stopword` have their value, the last three when a statement asks for one alone.
 - With `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode`, and so with `ANSI`, a statement goes to the translator
   as it is written, and much of this list does not describe it: `LIKE` and `ORDER BY` tell the accents apart, a

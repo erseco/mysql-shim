@@ -52,6 +52,42 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t\$mysql_collations ??= \\MysqlSqliteBridge\\Collations::mysql( \$this->connection->get_pdo(), \$table_is_temporary, null === \$new_table_name ? null : \$table_name, fn () => array_column( \$column_info, 'COLLATION_NAME', 'COLUMN_NAME' ) );\n"
             . "\t\t\t\t\$query .= \\MysqlSqliteBridge\\Collations::column( \$mysql_collations, (string) ( \$column['COLLATION_NAME'] ?? '' ) );\n\t\t\t}\n",
     ],
+    // Match a PDO connection opened with charset=utf8mb4. SQLite and the bridge use UTC.
+    'session-defaults' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\tprivate \$session_system_variables = array();\n",
+        'to' => "\tprivate \$session_system_variables = self::SESSION_DEFAULTS;\n"
+            . "\n"
+            . "\t// mysql-sqlite-bridge: session-defaults.\n"
+            . "\tprivate const SESSION_DEFAULTS = array(\n"
+            . "\t\t'autocommit'               => 1,\n"
+            . "\t\t'foreign_key_checks'       => 1,\n"
+            . "\t\t'time_zone'                => '+00:00',\n"
+            . "\t\t'character_set_client'     => 'utf8mb4',\n"
+            . "\t\t'character_set_connection' => 'utf8mb4',\n"
+            . "\t\t'character_set_results'    => 'utf8mb4',\n"
+            . "\t\t'collation_connection'     => 'utf8mb4_general_ci',\n"
+            . "\t);\n",
+    ],
+    'session-default-value' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\$this->session_system_variables[ \$name ] = \$value;\n",
+        'to' => "\t\t\t\t// mysql-sqlite-bridge: session-default-value.\n"
+            . "\t\t\t\tif ( \$value_node->has_child_token( WP_MySQL_Lexer::DEFAULT_SYMBOL ) && isset( self::SESSION_DEFAULTS[ \$name ] ) ) {\n"
+            . "\t\t\t\t\t\$value = self::SESSION_DEFAULTS[ \$name ];\n"
+            . "\t\t\t\t}\n"
+            . "\t\t\t\t\$this->session_system_variables[ \$name ] = \$value;\n",
+    ],
+    'set-utf8-names' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t// \"SET NAMES ...\" is a no-op for now.\n"
+            . "\t\t\t\t// TODO: Validate charset compatibility with UTF-8.\n"
+            . "\t\t\t\t//       See: https://github.com/WordPress/sqlite-database-integration/issues/192\n",
+        'to' => "\t\t\t\t// mysql-sqlite-bridge: set-utf8-names.\n"
+            . "\t\t\t\t\$charset = \$definition[0]->get_first_descendant_token()->get_value();\n"
+            . "\t\t\t\t\$collation = isset( \$definition[1] ) ? \$definition[1]->get_first_child_node( 'collationName' )->get_first_descendant_token()->get_value() : null;\n"
+            . "\t\t\t\t\$this->session_system_variables = \\MysqlSqliteBridge\\Collations::connection( \$charset, \$collation, \$this->mysql_version ) + \$this->session_system_variables;\n",
+    ],
     // Upstream forgets the foreign keys and the checks of a table it drops ("@TODO: RESTRICT
     // vs. CASCADE"). Their names stay taken, so the same table cannot be created again.
     'drop-table-constraints' => [
