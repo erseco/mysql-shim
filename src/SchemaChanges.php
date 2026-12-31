@@ -292,7 +292,7 @@ final class SchemaChanges
         $records = $temporary ? 'temp._wp_sqlite_mysql_information_schema_tmp_columns' : 'main._wp_sqlite_mysql_information_schema_columns';
         $where = 'table_name = ' . $pdo->quote($table);
         $positions = $pdo->query("SELECT LOWER(column_name), ordinal_position FROM $records WHERE $where ORDER BY ordinal_position")->fetchAll(\PDO::FETCH_KEY_PAIR);
-        $columns = array_map('strval', array_values(array_intersect(array_keys($positions), array_map('strtolower', $copied))));
+        $columns = array_intersect(array_map('strval', array_keys($positions)), array_map('strtolower', $copied));
         foreach ($node->get_descendant_nodes('alterListItem') as $action) {
             $place = $action->get_first_child_node('place');
             if ($action->get_first_child_token()->id === \WP_MySQL_Lexer::ADD_SYMBOL) {

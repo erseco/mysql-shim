@@ -201,9 +201,11 @@ final class SchemaChangesTest extends TestCase
                 $db,
                 "SELECT COLUMN_NAME, ORDINAL_POSITION FROM information_schema.columns WHERE TABLE_NAME = 't' ORDER BY ORDINAL_POSITION",
             ));
-            $db->query('CREATE TEMPORARY TABLE t (`1` INT, code INT)');
-            $db->query('ALTER TABLE t ADD (e INT, f INT), ADD g INT AFTER e, ADD h INT AFTER `1`, ADD i INT');
-            self::assertSame(['1', 'h', 'code', 'e', 'g', 'f', 'i'], $db->query('SELECT * FROM t')->columns);
+            $db->query('CREATE TEMPORARY TABLE t (`1` INT, Code INT)');
+            $db->query('ALTER TABLE t ADD (E INT, f INT), ADD G INT AFTER e, ADD h INT AFTER `1`, ADD I INT, ADD j INT AFTER i');
+            self::assertSame(['1', 'h', 'Code', 'E', 'G', 'f', 'I', 'j'], $db->query('SELECT * FROM t')->columns);
+            $db->query('ALTER TABLE t MODIFY Code INT AFTER g, MODIFY `1` TINYINT FIRST');
+            self::assertSame(['1', 'h', 'E', 'G', 'Code', 'f', 'I', 'j'], $db->query('SELECT * FROM t')->columns);
             $db->query('DROP TEMPORARY TABLE t');
             self::assertSame(['bb', 'd', 'n', 'c', 'label'], $db->query('SELECT * FROM t')->columns);
         }

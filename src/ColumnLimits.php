@@ -84,7 +84,7 @@ final class ColumnLimits
      * value fits and what makes it fit, both with %s for the value, its type, and the smallest and the largest
      * that it takes: of a text, its length. A DECIMAL also has its scale.
      *
-     * @return array<string, array{0: string, 1: string, 2: string, 3: float, 4: float, 5?: int}>
+     * @return array<array-key, array{0: string, 1: string, 2: string, 3: float, 4: float, 5?: int}>
      */
     public static function of(\PDO $pdo, bool $temporary, string $table): array
     {
@@ -107,17 +107,17 @@ final class ColumnLimits
      * a row that does not: a text is truncated when the type is the same with less length, and too long for a
      * type that is another one.
      *
-     * @param array<string, array{0: string, 1: string, 2: string, 3: float, 4: float, 5?: int}> $before  What of() gave before, by the names in lower case.
-     * @param array<string, array{0: string, 1: string, 2: string, 3: float, 4: float, 5?: int}> $after   What of() gives now.
+     * @param array<array-key, array{0: string, 1: string, 2: string, 3: float, 4: float, 5?: int}> $before  What of() gave before, by the names in lower case.
+     * @param array<array-key, array{0: string, 1: string, 2: string, 3: float, 4: float, 5?: int}> $after   What of() gives now.
      * @param array<string, string>                                                   $renamed The name that a column had, by the one that it has now, both in lower case.
      *
-     * @return array<string, array{0: string, 1: string, 2: array{0: string, 1: string, 2: int}, 3: int|null}>
+     * @return array<array-key, array{0: string, 1: string, 2: array{0: string, 1: string, 2: int}, 3: int|null}>
      */
     public static function smaller(array $before, array $after, array $renamed): array
     {
         $smaller = [];
         foreach ($after as $column => [$test, $cut, $type, $low, $high]) {
-            $name = strtolower($column);
+            $name = strtolower((string) $column);
             $old = $before[$renamed[$name] ?? $name] ?? null;
             $scale = $after[$column][5] ?? null;
             // A wider integer part can hide the loss of fractional digits.
@@ -141,14 +141,14 @@ final class ColumnLimits
      * which the caller answers by undoing the change.
      *
      * @param string                                                                              $from   The table, with its schema.
-     * @param array<string, array{0: string, 1: string, 2: array{0: string, 1: string, 2: int}, 3: int|null}> $limits The columns: see smaller().
+     * @param array<array-key, array{0: string, 1: string, 2: array{0: string, 1: string, 2: int}, 3: int|null}> $limits The columns: see smaller().
      */
     public static function fit(\PDO $pdo, string $from, array $limits, bool $strict): void
     {
         $tests = [];
         $assignments = [];
         foreach ($limits as $column => [$test, $cut, , $scale]) {
-            $name = self::quote($column);
+            $name = self::quote((string) $column);
             $tests[$column] = 'NOT (' . sprintf($test, $name) . ')';
             if ($scale !== null) {
                 $assignments[] = "$name = " . Calls::sql('ROUND', [$name, (string) $scale]);
