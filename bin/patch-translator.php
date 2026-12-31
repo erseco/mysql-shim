@@ -578,10 +578,18 @@ const TRANSLATOR_PATCHES = [
     // commit 5f0792e: here in two pieces, for a query and for a list of values.
     'insert-query-value-count' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
-        'from' => "\t\t\t\t'SELECT * FROM (' . \$this->translate( \$expr ) . ') LIMIT 1'\n\t\t\t);\n\t\t\t\$stmt->execute();\n",
-        'to' => "\t\t\t\t'SELECT * FROM (' . \$this->translate( \$expr ) . ') LIMIT 1'\n\t\t\t);\n\t\t\t\$stmt->execute();\n"
+        'from' => "\t\t\t\$stmt = \$this->execute_sqlite_query(\n"
+            . "\t\t\t\t'SELECT * FROM (' . \$this->translate( \$expr ) . ') LIMIT 1'\n\t\t\t);\n\t\t\t\$stmt->execute();\n",
+        'to' => "\t\t\t\$shim_from = \$this->translate( \$expr );\n"
+            . "\t\t\t\$stmt      = \$this->execute_sqlite_query( 'SELECT * FROM (' . \$shim_from . ') LIMIT 0' );\n"
             . "\t\t\t// mysql-sqlite-bridge: insert-query-value-count.\n"
             . "\t\t\t\\MysqlSqliteBridge\\Calls::checkValueCounts( array( \$stmt->columnCount() ), count( \$insert_list ) );\n",
+    ],
+    'insert-query-source' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$from = \$this->translate(\n\t\t\t\t\$node->get_first_child_node( 'queryExpressionOrParens' )\n\t\t\t);\n",
+        'to' => "\t\t\t// mysql-sqlite-bridge: insert-query-source. Reuse the query that gave us the column names.\n"
+            . "\t\t\t\$from = \$shim_from;\n",
     ],
     'insert-omitted-default' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
