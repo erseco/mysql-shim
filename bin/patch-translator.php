@@ -751,33 +751,71 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t\$expr     = \$update_element->get_first_child_node( 'expr' );\n"
             . "\t\t\t\t\$values[] = \$expr ? \$this->translate( \$expr ) : \$shim_default( count( \$values ) );\n",
     ],
-    // Upstream leaves a new column out when it copies the rows of a table that changes. When it is NOT NULL and
-    // has no default, the rows that are already there get the implicit default of its type.
-    'add-column-implicit-default' => [
+    'alter-original-types' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
-        'from' => "\t\t\t\$select_list[] = \$value;\n\t\t}\n",
-        'to' => "\t\t\t\$select_list[] = \$value;\n\t\t}\n"
-            . "\t\t// mysql-sqlite-bridge: add-column-implicit-default.\n"
-            . "\t\t\$shim_known   = array_change_key_case( array_flip( \$column_map ) );\n"
-            . "\t\t\$shim_columns = \$this->execute_sqlite_query(\n"
-            . "\t\t\tsprintf(\n"
-            . "\t\t\t\t'SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, DATETIME_PRECISION FROM %s WHERE table_schema = ? AND table_name = ?'\n"
-            . "\t\t\t\t. \" AND IS_NULLABLE = 'NO' AND COLUMN_DEFAULT IS NULL AND EXTRA <> 'auto_increment'\",\n"
+        'from' => "\t\t\t\t\tLOWER(COLUMN_NAME) AS COLUMN_NAME_LOWERCASE\n",
+        'to' => "\t\t\t\t\tLOWER(COLUMN_NAME) AS COLUMN_NAME_LOWERCASE, COLUMN_TYPE\n",
+    ],
+    'alter-copy-types' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$this->recreate_table_from_information_schema( \$table_is_temporary, \$table_name, \$column_map );\n",
+        'to' => "\t\t\t// mysql-sqlite-bridge: alter-copy-types. Only convert columns that changed type.\n"
+            . "\t\t\t\$this->recreate_table_from_information_schema( \$table_is_temporary, \$table_name, \$column_map, array_column( \$column_names, 'COLUMN_TYPE', 'COLUMN_NAME_LOWERCASE' ) );\n",
+    ],
+    'alter-copy-arguments' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t?array \$column_map = null\n"
+            . "\t): void {\n",
+        'to' => "\t\t?array \$column_map = null,\n"
+            . "\t\tarray \$original_types = array()\n"
+            . "\t): void {\n"
+            . "\t\t// mysql-sqlite-bridge: alter-copy-arguments.\n",
+    ],
+    'alter-copy-columns' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t'SELECT COLUMN_NAME, DATA_TYPE FROM %s WHERE table_schema = ? AND table_name = ?',\n"
             . "\t\t\t\t\$this->quote_sqlite_identifier( \$columns_table )\n"
             . "\t\t\t),\n"
             . "\t\t\tarray( \$this->get_saved_db_name( \$this->main_db_name ), \$table_name )\n"
-            . "\t\t)->fetchAll( PDO::FETCH_NUM );\n"
-            . "\t\tforeach ( \$shim_columns as list( \$shim_name, \$shim_type, \$shim_full_type, \$shim_precision ) ) {\n"
+            . "\t\t)->fetchAll( PDO::FETCH_KEY_PAIR );\n",
+        'to' => "\t\t\t\t'SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, DATETIME_PRECISION, IS_NULLABLE, COLUMN_DEFAULT, EXTRA FROM %s WHERE table_schema = ? AND table_name = ?',\n"
+            . "\t\t\t\t\$this->quote_sqlite_identifier( \$columns_table )\n"
+            . "\t\t\t),\n"
+            . "\t\t\tarray( \$this->get_saved_db_name( \$this->main_db_name ), \$table_name )\n"
+            . "\t\t)->fetchAll( PDO::FETCH_ASSOC );\n"
+            . "\t\t// mysql-sqlite-bridge: alter-copy-columns. Share one read with the defaults for new columns.\n"
+            . "\t\t\$shim_columns = array_change_key_case( array_column( \$column_types, null, 'COLUMN_NAME' ) );\n"
+            . "\t\t\$column_types = array_column( \$column_types, 'DATA_TYPE', 'COLUMN_NAME' );\n",
+    ],
+    'add-column-implicit-default' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$select_list[] = \$value;\n"
+            . "\t\t}\n",
+        'to' => "\t\t\t// mysql-sqlite-bridge: alter-temporal-columns.\n"
+            . "\t\t\tif ( isset( \$original_types[ \$old_name ] ) ) {\n"
+            . "\t\t\t\t\$value = \\MysqlSqliteBridge\\ColumnLimits::convertTime( \$value, \$original_types[ \$old_name ], \$shim_columns[ strtolower( \$new_name ) ], \$this->cast_value_for_saving(...) );\n"
+            . "\t\t\t}\n"
+            . "\t\t\t\$select_list[] = \$value;\n"
+            . "\t\t}\n"
+            . "\t\t// mysql-sqlite-bridge: add-column-implicit-default.\n"
+            . "\t\t\$shim_known = array_change_key_case( array_flip( \$column_map ) );\n"
+            . "\t\tforeach ( \$shim_columns as \$shim_key => \$shim_column ) {\n"
+            . "\t\t\tif ( isset( \$shim_known[ \$shim_key ] ) || 'NO' !== \$shim_column['IS_NULLABLE'] || null !== \$shim_column['COLUMN_DEFAULT'] || 'auto_increment' === \$shim_column['EXTRA'] ) {\n"
+            . "\t\t\t\tcontinue;\n"
+            . "\t\t\t}\n"
+            . "\t\t\t\$shim_type    = \$shim_column['DATA_TYPE'];\n"
             . "\t\t\t\$shim_default = 'enum' === \$shim_type\n"
-            . "\t\t\t\t? \\MysqlSqliteBridge\\Functions::enumDefault( \$shim_full_type )\n"
+            . "\t\t\t\t? \\MysqlSqliteBridge\\Functions::enumDefault( \$shim_column['COLUMN_TYPE'] )\n"
             . "\t\t\t\t: self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$shim_type ] ?? null;\n"
-            . "\t\t\tif ( null === \$shim_default || isset( \$shim_known[ strtolower( \$shim_name ) ] ) ) {\n"
+            . "\t\t\tif ( null === \$shim_default ) {\n"
             . "\t\t\t\tcontinue;\n"
             . "\t\t\t}\n"
             . "\t\t\t\$shim_default  = \$this->quote_sqlite_value( \$shim_default );\n"
-            . "\t\t\t\$column_map[]  = \$shim_name;\n"
+            . "\t\t\t\$column_map[]  = \$shim_column['COLUMN_NAME'];\n"
             . "\t\t\t// The SQL mode decides whether a date may be zero. MySQL does not ask it for a TIMESTAMP.\n"
-            . "\t\t\t\$select_list[] = 'timestamp' === \$shim_type ? \$shim_default : \$this->cast_value_for_saving( \$shim_type, \$shim_default, null, (int) \$shim_precision );\n"
+            . "\t\t\t\$select_list[] = 'timestamp' === \$shim_type\n"
+            . "\t\t\t\t? \\MysqlSqliteBridge\\ColumnLimits::implicit( \$shim_column, \$shim_default )\n"
+            . "\t\t\t\t: \$this->cast_value_for_saving( \$shim_type, \$shim_default, null, (int) \$shim_column['DATETIME_PRECISION'] );\n"
             . "\t\t}\n",
     ],
     // Upstream turns the word into AUTOINCREMENT everywhere, so a column with that name, such as the

@@ -246,6 +246,39 @@ final class ColumnLimits
     }
 
     /**
+     * Convert temporal columns during the copy, before checking unique keys and application constraints.
+     * Leave unrelated columns alone. They might have been written under a more permissive SQL mode.
+     *
+     * @param array<string, mixed> $column
+     * @param \Closure(string, string, ?string, int): string $cast
+     */
+    public static function convertTime(string $value, string $before, array $column, \Closure $cast): string
+    {
+        $type = $column['DATA_TYPE'];
+        if ($before === $column['COLUMN_TYPE'] || !in_array($type, ['date', 'datetime', 'timestamp', 'time', 'year'], true)) {
+            return $value;
+        }
+        $from = explode('(', $before)[0];
+        if ($type === 'year') {
+            // YEAR takes the numeric form of a temporal value. Only a text zero of four digits means 0000.
+            $value = match ($from) {
+                'date', 'datetime', 'timestamp' => "REPLACE(SUBSTR($value, 1, 10), '-', '')",
+                'time' => "REPLACE($value, ':', '')",
+                'char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext' => "CASE WHEN $value NOT IN ('', '0000') AND TRIM($value, '0') = '' THEN 2000 ELSE $value END",
+                default => $value,
+            };
+        } elseif ($type === 'time' && $from === 'date') {
+            $value .= " || ' 00:00:00'";
+        } elseif ($from === 'time' && $type !== 'time') {
+            $value = "mysql_timestamp(CURRENT_DATE, $value)";
+        }
+        $converted = $cast($type === 'date' ? 'datetime' : $type, $value, null, (int) $column['DATETIME_PRECISION']);
+
+        // MySQL rounds to whole seconds before dropping the time, including a carry into tomorrow.
+        return $type === 'date' ? "SUBSTR($converted, 1, 10)" : $converted;
+    }
+
+    /**
      * Times keep their precision and a binary column needs bytes, even for an empty default.
      *
      * @param array<string, mixed> $column

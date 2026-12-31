@@ -140,6 +140,71 @@ final class ColumnLimitsTest extends TestCase
     }
 
     #[DataProvider('bothPaths')]
+    public function testAlterConvertsDatesDuringTheCopy(bool $passthrough): void
+    {
+        $db = self::engine($passthrough);
+        $db->query('CREATE TABLE moments (id INT PRIMARY KEY, a DATETIME(6), b DATETIME(6), c DATETIME(6), d DATE, e TIME(3), f TIMESTAMP(3) NULL)');
+        $db->query("INSERT INTO moments VALUES (1,'2024-02-29 23:59:59.5','2024-02-29 23:59:59.999999','2024-02-29 23:59:59.999999',"
+            . " '2024-02-29','25:30:30.678','2024-02-29 23:59:59.456'),(2,NULL,NULL,NULL,NULL,NULL,NULL)");
+        $db->query('ALTER TABLE moments CHANGE A day DATE, MODIFY b TIME(2), MODIFY c TIMESTAMP(2) NULL,'
+            . ' MODIFY d TIME, MODIFY e DATETIME(2), CHANGE f stamp DATETIME(2) AFTER id');
+        self::assertSame([
+            [1, '2024-02-29 23:59:59.46', '2024-03-01', '24:00:00.00', '2024-03-01 00:00:00.00', '00:00:00', '01:30:30.68'],
+            [2, null, null, null, null, null, null],
+        ], $db->query('SELECT id, stamp, day, b, c, d, SUBSTRING(e,12) FROM moments ORDER BY id')->rows);
+        $db->query("SET sql_mode='STRICT_TRANS_TABLES,TIME_TRUNCATE_FRACTIONAL'");
+        $db->query('ALTER TABLE moments MODIFY stamp DATETIME(1), MODIFY b TIME(4), MODIFY day DATETIME(3)');
+        self::assertSame([['2024-02-29 23:59:59.4', '24:00:00.0000', '2024-03-01 00:00:00.000']], $db->query('SELECT stamp,b,day FROM moments WHERE id=1')->rows);
+        $db->query('ALTER TABLE moments ADD created TIMESTAMP(4) NOT NULL');
+        self::assertSame([['0000-00-00 00:00:00.0000']], $db->query('SELECT DISTINCT created FROM moments')->rows);
+    }
+
+    public function testAlterConvertsYearsAsNumbersAndPreservesLegacyDates(): void
+    {
+        $db = self::engine(true);
+        $db->query('CREATE TEMPORARY TABLE yy (id INT, a DATE, tm TIME, y INT, d DATETIME(3), c CHAR(5))');
+        $db->query("INSERT INTO yy VALUES (1,'2024-01-05','00:00:24',24,'2024-01-05 00:00:00.789','00'),(2,NULL,NULL,NULL,NULL,NULL)");
+        self::assertRefused($db, 'ALTER TABLE yy MODIFY a YEAR', [1264, '22003'], "Out of range value: '20240105'");
+        $db->query('ALTER TABLE yy MODIFY tm YEAR, MODIFY y YEAR, MODIFY c YEAR');
+        self::assertSame([['2024', '2024', '2000'], [null, null, null]], $db->query('SELECT tm,y,c FROM yy ORDER BY id')->rows);
+        $db->query("SET sql_mode=''");
+        $db->query('ALTER TABLE yy MODIFY d YEAR');
+        self::assertSame([['0000']], $db->query('SELECT d FROM yy WHERE id=1')->rows);
+        $db->query("UPDATE yy SET a='0000-00-00' WHERE id=1");
+        $db->query("SET sql_mode='STRICT_TRANS_TABLES,NO_ZERO_DATE'");
+        $db->query('ALTER TABLE yy ADD n INT, CHANGE a other DATE');
+        self::assertSame([['0000-00-00']], $db->query('SELECT other FROM yy WHERE id=1')->rows);
+    }
+
+    public function testFailedDateConversionsLeaveTheOriginalRowsAndKeys(): void
+    {
+        $db = self::engine(true);
+        $db->query('CREATE TABLE t (dt DATETIME(3) UNIQUE, v VARCHAR(30))');
+        $db->query("INSERT INTO t VALUES ('2024-01-05 10:20:30.111','2024-02-29'),('2024-01-05 10:20:31.112','2023-02-29')");
+        self::assertRefused($db, 'ALTER TABLE t CHANGE v day DATETIME', [1292, '22007'], "Incorrect datetime value: '2023-02-29'");
+        self::assertRefused($db, 'ALTER TABLE t CHANGE dt dd DATE', [1062, '23000'], 'UNIQUE constraint failed: t.dd');
+        self::assertSame([
+            ['2024-01-05 10:20:30.111', '2024-02-29'], ['2024-01-05 10:20:31.112', '2023-02-29'],
+        ], $db->query('SELECT dt,v FROM t ORDER BY dt')->rows);
+        $db->query("SET sql_mode=''");
+        $db->query('ALTER TABLE t MODIFY v DATETIME');
+        self::assertSame([['2024-02-29 00:00:00'], ['0000-00-00 00:00:00']], $db->query('SELECT v FROM t ORDER BY dt')->rows);
+    }
+
+    public function testAlterDistinguishesNumericAndTextZeroYears(): void
+    {
+        $db = self::engine(true);
+        $db->query('CREATE TABLE years (id INT, a TIMESTAMP(6) NULL, b VARCHAR(10), c TINYTEXT, d TEXT, e MEDIUMTEXT, f LONGTEXT, n INT)');
+        $db->query("INSERT INTO years VALUES (1,'2024-01-05','0','00','000','00000','00',0),(2,NULL,'69','70','1','0000','11',5)");
+        self::assertRefused($db, 'ALTER TABLE years MODIFY a YEAR', [1264, '22003'], "Out of range value: '20240105'");
+        $db->query('ALTER TABLE years MODIFY b YEAR, MODIFY c YEAR, MODIFY d YEAR, MODIFY e YEAR, MODIFY f YEAR, MODIFY n YEAR');
+        self::assertSame([
+            ['2000', '2000', '2000', '2000', '2000', '0000'],
+            ['2069', '1970', '2001', '0000', '2011', '2005'],
+        ], $db->query('SELECT b,c,d,e,f,n FROM years ORDER BY id')->rows);
+    }
+
+    #[DataProvider('bothPaths')]
     public function testNumericRangesApplyAfterRoundingAndRejectTheWholeStatement(bool $passthrough): void
     {
         $db = self::engine($passthrough);

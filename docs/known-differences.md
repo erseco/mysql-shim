@@ -293,8 +293,9 @@
   of a `DOUBLE` and assignments to names in double quotes under `ANSI_QUOTES`. An `UPDATE` of several
   tables or a database-qualified table still counts matches, as can a `CHAR` given trailing spaces.
   For assignments that can be compared, the translator compares the bytes, dates, times and years as
-  they will be stored, after conversion and truncation. An `ALTER TABLE` can leave a date in its old
-  form, so an `UPDATE` such as `day = day` can still change it where MySQL has already converted it.
+  they will be stored, after conversion and truncation. `ALTER TABLE … MODIFY` and `CHANGE` convert
+  dates, times and years as the rows are copied, before checking unique keys. A newly added column
+  can still have a literal default in another format until its first `UPDATE`.
   Other values can count as changed too, including an `ENUM` or a `SET` in other letters or in another
   order, a `JSON` with other spaces (which MariaDB counts too), and 0.3 given to a `DOUBLE` that holds
   `0.1 + 0.2`. An `ENUM` or a `SET` that is

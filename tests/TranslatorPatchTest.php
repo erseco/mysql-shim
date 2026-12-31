@@ -47,11 +47,12 @@ final class TranslatorPatchTest extends TestCase
         foreach (['session-defaults', 'session-default-value', 'set-utf8-names',
             'function-calls', 'keyword-function-calls', 'having-without-group-by', 'month-arithmetic', 'trim-function', 'empty-information-schema-tables', 'update-with-outer-join', 'update-list-value', 'substring-function', 'show-create-collation',
             'time-precision', 'store-time', 'store-datetime', 'ignore-invalid-dates', 'insert-ignore-null', 'update-ignore-null', 'insert-omitted-default', 'insert-enum-default', 'insert-list-default', 'insert-set-default', 'insert-value-count', 'insert-query-value-count', 'insert-query-columns', 'insert-query-source',
-            'delete-tables', 'delete-with-one-alias', 'update-join-condition', 'alter-drop-missing', 'alter-change-missing', 'alter-column-position', 'show-create-missing', 'show-index-missing', 'show-spatial-key', 'show-index-condition', 'show-condition', 'geometry-types', 'add-column-implicit-default', 'add-date-function', 'column-limit-check', 'column-default-length', 'insert-column-limit', 'update-column-limit',
+            'delete-tables', 'delete-with-one-alias', 'update-join-condition', 'alter-drop-missing', 'alter-change-missing', 'alter-column-position', 'show-create-missing', 'show-index-missing', 'show-spatial-key', 'show-index-condition', 'show-condition', 'geometry-types', 'alter-copy-types', 'alter-copy-arguments', 'alter-copy-columns', 'alter-temporal-columns', 'add-column-implicit-default', 'add-date-function', 'column-limit-check', 'column-default-length', 'insert-column-limit', 'update-column-limit',
             'update-list-default', 'update-changed-rows-condition', 'upsert-changed-rows', 'replace-affected-rows'] as $name) {
             self::assertStringContainsString('// mysql-sqlite-bridge: ' . $name . '.', $patched);
         }
-        // The two that only read one more column have no room for a comment.
+        // Single columns of a query have no room for a comment.
+        self::assertSame(1, substr_count($patched, TRANSLATOR_PATCHES['alter-original-types']['to']));
         self::assertSame(1, substr_count($patched, TRANSLATOR_PATCHES['insert-column-length']['to']));
         self::assertSame(1, substr_count($patched, TRANSLATOR_PATCHES['update-column-length']['to']));
         $builder = file_get_contents($this->directory . '/sqlite/class-wp-sqlite-information-schema-builder.php');

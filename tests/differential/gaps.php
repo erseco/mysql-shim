@@ -74,7 +74,7 @@ return [
         'documented' => 'A `DECIMAL` is read with the digits of its scale',
     ],
     'affected-rows' => [
-        'title' => 'An `UPDATE` can count unchanged rows for variables and trailing spaces in a `CHAR`, or convert dates left in their old form after `ALTER TABLE`',
+        'title' => 'An `UPDATE` can count unchanged rows for variables, trailing spaces in a `CHAR` and temporal defaults added by `ALTER TABLE`',
         'documented' => 'Affected rows are the rows that changed',
     ],
     'insert-id' => [

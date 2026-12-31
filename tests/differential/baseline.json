@@ -542,9 +542,6 @@
         "16": {"types":{"both":{"is":["float","float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["53.97","107.94"],["-15","-30"],["0.1","0.2"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "writes: an UPDATE writes a date in the form of its type, also one that ALTER TABLE left in another": {
-        "3": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "9": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "14": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "19": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
     }
 }
