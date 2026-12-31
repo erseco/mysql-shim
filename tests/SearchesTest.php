@@ -262,7 +262,6 @@ final class SearchesTest extends TestCase
             'SELECT id FROM f WHERE <A> OR id = 3',
             'SELECT id FROM f WHERE id = 3 OR n = 1 AND <A>',
             'SELECT id FROM f WHERE <A> AND n = 1 OR id = 3',
-            'SELECT id FROM f WHERE id = 3 XOR n = 1 AND <A>',
             'SELECT id FROM f WHERE CASE WHEN n AND <A> AND id THEN 1 END',
             'SELECT id FROM f WHERE n BETWEEN 1 AND <A>',
             'SELECT id FROM f WHERE (id > 1 OR (<A>)) AND n = 1',
@@ -310,6 +309,7 @@ final class SearchesTest extends TestCase
         ] as $sql) {
             yield $sql => [$sql];
         }
+        yield 'logical xor' => ['SELECT id FROM f WHERE id = 3 XOR n = 1 AND <A>', 'SELECT id FROM f WHERE ((NOT (id = 3)) <> (NOT (n = 1 AND <A>)))'];
         yield 'a straight join' => ['SELECT f.id FROM g STRAIGHT_JOIN f ON g.id = f.id WHERE <A>', 'SELECT f.id FROM g JOIN f ON g.id = f.id WHERE <A>'];
     }
 }
