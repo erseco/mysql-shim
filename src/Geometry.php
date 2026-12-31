@@ -53,15 +53,12 @@ final class Geometry
 
     public static function register(\PDO $pdo): void
     {
-        foreach (['ST_GeomFromText', 'ST_GeometryFromText'] as $name) {
-            Functions::define($pdo, $name, self::fromText(...), -1);
-        }
-        foreach (['Point', 'LineString', 'Polygon'] as $kind) {
-            Functions::define($pdo, 'ST_' . $kind . 'FromText', static function (?string $text, mixed $srid = 0, ?string $options = '') use ($kind): ?string {
-                $value = self::fromText($text, $srid, $options);
-
-                return $value === null || self::kind($value) === strtoupper($kind) ? $value : throw self::invalid();
-            }, -1);
+        foreach ([
+            'st_geomfromtext' => null, 'st_geometryfromtext' => null, 'st_pointfromtext' => 'POINT',
+            'st_linestringfromtext' => 'LINESTRING', 'st_polygonfromtext' => 'POLYGON',
+        ] as $name => $kind) {
+            Functions::define($pdo, $name, static fn (?string $text, mixed $srid = 0, ?string $options = ''): ?string
+                => self::fromText($name, $kind, $text, $srid, $options), -1);
         }
         Functions::define($pdo, 'POINT', static fn (?float $x, ?float $y): ?string => $x === null || $y === null
             ? null : pack('V', 0) . self::binary(['POINT', [[$x, $y]]]), 2);
@@ -72,8 +69,8 @@ final class Geometry
             'ST_AsText' => self::text(...), 'ST_AsWKT' => self::text(...),
             'ST_GeometryType' => self::kind(...),
             'ST_SRID' => static fn (string $value): string => (string) self::number($value, 0),
-            'ST_X' => static fn (string $value): float => self::coordinates($value)[0],
-            'ST_Y' => static fn (string $value): float => self::coordinates($value)[1],
+            'ST_X' => static fn (string $value): float => self::coordinates($value, 'st_x')[0],
+            'ST_Y' => static fn (string $value): float => self::coordinates($value, 'st_y')[1],
             'ST_NumPoints' => static fn (string $value): ?int => self::raw($value)[0] === 'LINESTRING' ? count(self::raw($value)[1]) : null,
             'ST_ExteriorRing' => static fn (string $value): ?string => self::raw($value)[0] === 'POLYGON' ? substr($value, 0, 4) . self::binary(['LINESTRING', self::raw($value)[1][0]]) : null,
         ];
@@ -178,8 +175,7 @@ final class Geometry
     {
         [$kind, $parts] = self::planar($value, 'ST_Area');
         if ($kind !== 'POLYGON' && $kind !== 'MULTIPOLYGON') {
-            $type = $kind === 'GEOMETRYCOLLECTION' ? 'GEOMCOLLECTION' : $kind;
-            throw new QueryException("POLYGON/MULTIPOLYGON value is a geometry of unexpected type $type in st_area.", '22S01', 3516);
+            throw self::unexpected('st_area', 'POLYGON/MULTIPOLYGON', $kind);
         }
         $area = 0.0;
         foreach ($kind === 'POLYGON' ? [$parts] : $parts as $rings) {
@@ -239,9 +235,19 @@ final class Geometry
         array_walk_recursive($geometry, static function (mixed $number, int $axis) use ($function): void {
             // The names of the kinds are in the geometry too.
             if (is_float($number) && ($axis === 0 ? $number * self::DEGREE <= -M_PI || $number * self::DEGREE > M_PI : abs($number * self::DEGREE) > M_PI_2)) {
+                if (str_ends_with($function, 'fromtext')) {
+                    throw self::outOfRange($function, $axis === 0, $number);
+                }
                 throw new \PDOException(sprintf('A parameter of function %s contains a geometry with %s %F, which is out of range. It must be within %s.', $function, ...($axis === 0 ? ['longitude', $number, '(-180.000000, 180.000000]'] : ['latitude', $number, '[-90.000000, 90.000000]'])));
             }
         });
+    }
+
+    private static function outOfRange(string $function, bool $longitude, float $number): QueryException
+    {
+        return $longitude
+            ? new QueryException(sprintf('Longitude %F is out of range in function %s. It must be within (-180.000000, 180.000000].', $number, $function), '22S02', 3616)
+            : new QueryException(sprintf('Latitude %F is out of range in function %s. It must be within [-90.000000, 90.000000].', $number, $function), '22S03', 3617);
     }
 
     /**
@@ -498,10 +504,10 @@ final class Geometry
         $result = [];
         foreach ($points as [$x, $y]) {
             if ($srid === 0 && ($x <= -180 || $x > 180)) {
-                throw new QueryException(sprintf('Longitude %F is out of range in function st_distance_sphere. It must be within (-180.000000, 180.000000].', $x), '22S02', 3616);
+                throw self::outOfRange('st_distance_sphere', true, $x);
             }
             if ($srid === 0 && abs($y) > 90) {
-                throw new QueryException(sprintf('Latitude %F is out of range in function st_distance_sphere. It must be within [-90.000000, 90.000000].', $y), '22S03', 3617);
+                throw self::outOfRange('st_distance_sphere', false, $y);
             }
             $result[] = [$x * $degree, $y * $degree, cos($y * $degree)];
         }
@@ -986,7 +992,7 @@ final class Geometry
     }
 
     /** What is stored for a geometry in WKT. */
-    private static function fromText(?string $text, mixed $srid = 0, ?string $options = ''): ?string
+    private static function fromText(string $name, ?string $kind, ?string $text, mixed $srid, ?string $options): ?string
     {
         if ($text === null || $srid === null || $options === null) {
             return null;
@@ -997,7 +1003,17 @@ final class Geometry
             throw self::invalid();
         }
 
-        return pack('V', (int) $srid) . self::binary((int) $srid === self::LATITUDE_FIRST && stripos($options, 'long-lat') === false ? self::swapped($geometry) : $geometry);
+        if ($kind !== null && $geometry[0] !== $kind) {
+            throw self::unexpected($name, 'WKT', $geometry[0]);
+        }
+        if ((int) $srid === self::LATITUDE_FIRST) {
+            if (stripos($options, 'long-lat') === false) {
+                $geometry = self::swapped($geometry);
+            }
+            self::geographic($geometry, $name);
+        }
+
+        return pack('V', (int) $srid) . self::binary($geometry);
     }
 
     /** @return array{string, array} The kind, and its points, or the geometries that it has. */
@@ -1144,12 +1160,23 @@ final class Geometry
         return $kind === 'GEOMETRYCOLLECTION' ? 'GEOMCOLLECTION' : $kind;
     }
 
+    private static function unexpected(string $name, string $expected, string $kind): QueryException
+    {
+        $type = $kind === 'GEOMETRYCOLLECTION' ? 'GEOMCOLLECTION' : $kind;
+
+        return new QueryException("$expected value is a geometry of unexpected type $type in $name.", '22S01', 3516);
+    }
+
     /** @return array{float, float} */
-    private static function coordinates(string $value): array
+    private static function coordinates(string $value, string $name): array
     {
         [$kind, $parts] = self::stored($value);
 
-        return $kind === 'POINT' && self::finite($parts) ? $parts[0] : throw self::invalid();
+        if ($kind !== 'POINT') {
+            throw self::unexpected($name, 'POINT', $kind);
+        }
+
+        return self::finite($parts) ? $parts[0] : throw self::invalid();
     }
 
     private static function geoJson(?string $value, string $digits = '2147483647', string $options = '0'): ?string
