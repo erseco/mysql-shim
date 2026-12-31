@@ -39,6 +39,13 @@ final class EngineTest extends TestCase
             $db->query('CREATE TABLE lengths (d DOUBLE, n DECIMAL(5,2))');
             $db->query('INSERT INTO lengths VALUES (2.5, 2.5)');
             self::assertSame([['ab', 'abc', 'abc']], $db->query("SELECT LEFT('abcd', d), LEFT('abcd', n), LEFT('abcd', 5 / 2) FROM lengths")->rows);
+            $db->query('UPDATE lengths SET d = 1.8');
+            foreach ([
+                "LEFT('abcd', d)" => 'ab', "RIGHT('abcd', d)" => 'cd', "REPEAT('c', d)" => 'cc', 'SPACE(d)' => '  ',
+                "LPAD('a', d, 'x')" => 'xa', "RPAD('a', d, 'x')" => 'ax', "INSERT('abc', d, d, 'z')" => 'az',
+            ] as $call => $expected) {
+                self::assertSame([[$expected]], $db->query("SELECT $call FROM lengths")->rows, $call);
+            }
         }
     }
 
