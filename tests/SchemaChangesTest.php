@@ -180,6 +180,67 @@ final class SchemaChangesTest extends TestCase
         self::assertSame([[7, '']], self::rows($engine, 'SELECT id, extra FROM lone'));
     }
 
+    public function testMissingDropTargetsLeaveTheWholeTableAlone(): void
+    {
+        $db = self::family();
+        $db->query('CREATE TABLE taxes (id INT PRIMARY KEY, label VARCHAR(8), KEY labels (label), CONSTRAINT positive CHECK (id > 0))');
+        $db->query("INSERT INTO taxes VALUES (1, 'general')");
+        $definition = self::rows($db, 'SHOW CREATE TABLE taxes');
+        foreach ([
+            'DROP COLUMN `no such`' => 'no such',
+            'DROP label, DROP COLUMN LABEL' => 'LABEL',
+            'DROP INDEX missing' => 'missing',
+            'DROP COLUMN label, DROP KEY missing' => 'missing',
+            'DROP INDEX labels, DROP KEY LABELS' => 'LABELS',
+            'DROP FOREIGN KEY labels' => 'labels',
+            'DROP FOREIGN KEY positive' => 'positive',
+            'DROP FOREIGN KEY c_pid' => 'c_pid',
+            'DROP PRIMARY KEY, DROP PRIMARY KEY' => 'PRIMARY',
+            'ADD extra INT, DROP COLUMN extra' => 'extra',
+        ] as $clause => $name) {
+            try {
+                $db->query("ALTER TABLE taxes $clause");
+                self::fail($clause);
+            } catch (QueryException $e) {
+                self::assertSame(["Can't DROP '$name'; check that column/key exists", 1091, '42000'], [$e->getMessage(), $e->errno, $e->sqlState], $clause);
+            }
+            self::assertSame($definition, self::rows($db, 'SHOW CREATE TABLE taxes'));
+            self::assertSame([[1, 'general']], self::rows($db, 'SELECT * FROM taxes'));
+        }
+        try {
+            $db->query('ALTER TABLE taxes DROP CHECK labels');
+            self::fail('An index is not a check.');
+        } catch (QueryException $e) {
+            self::assertSame(["Check constraint 'labels' is not found in the table.", 3821, 'HY000'], [$e->getMessage(), $e->errno, $e->sqlState]);
+        }
+        $db->query('ALTER TABLE taxes DROP COLUMN label, DROP KEY labels');
+        $db->query('ALTER TABLE taxes DROP CHECK positive, DROP PRIMARY KEY');
+        self::assertSame([[1]], self::rows($db, 'SELECT * FROM taxes'));
+        self::assertFamilyIsWhole($db);
+    }
+
+    public function testDropUsesTheRightTableAndKindOfKey(): void
+    {
+        $db = self::family();
+        $db->query('CREATE TABLE items (id INT PRIMARY KEY, pid INT, CONSTRAINT pid FOREIGN KEY (pid) REFERENCES p(id))');
+        $db->query('INSERT INTO items VALUES (2,1)');
+        $db->query('ALTER TABLE items DROP FOREIGN KEY pid');
+        self::assertSame([[2, 1]], self::rows($db, 'SELECT * FROM items'));
+        $db->query('CREATE TEMPORARY TABLE items (id INT, n INT, INDEX by_n (n))');
+        foreach (['DROP pid', 'DROP PRIMARY KEY'] as $clause) {
+            try {
+                $db->query("ALTER TABLE items $clause");
+                self::fail($clause);
+            } catch (QueryException $e) {
+                self::assertSame(1091, $e->errno);
+            }
+        }
+        $db->query('ALTER TABLE items DROP KEY by_n, DROP COLUMN n');
+        self::assertSame(['id'], $db->query('SELECT * FROM items')->columns);
+        $db->query('ALTER TABLE lone ADD CONSTRAINT positive CHECK (id > 0)');
+        $db->query('ALTER TABLE lone DROP CONSTRAINT positive');
+    }
+
     public function testAChangeThatFailsLeavesTheForeignKeysOn(): void
     {
         $engine = self::family();

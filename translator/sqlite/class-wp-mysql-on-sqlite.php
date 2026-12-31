@@ -3248,11 +3248,9 @@ class WP_MySQL_On_SQLite extends PDO {
 
 			switch ( $first_token->id ) {
 				case WP_MySQL_Lexer::DROP_SYMBOL:
-					$name = $this->translate( $action->get_first_child_node( 'fieldIdentifier' ) );
-					if ( null !== $name ) {
-						$name = $this->unquote_sqlite_identifier( $name );
-						unset( $column_map[ strtolower( $name ) ] );
-					}
+					// mysql-sqlite-bridge: alter-drop-missing.
+					$dropped ??= array();
+					\MysqlSqliteBridge\SchemaChanges::drop( $this->connection->get_pdo(), $table_is_temporary, $table_name, $action, $column_map, $dropped );
 					break;
 				case WP_MySQL_Lexer::CHANGE_SYMBOL:
 					$old_name = $this->unquote_sqlite_identifier(

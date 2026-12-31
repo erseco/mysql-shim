@@ -138,7 +138,7 @@ return [
     ],
     'what the audit found and is as it was' => [
         'origin' => 'The same audit: the drop of a column that is not there, the user of the connection, and the time now with a precision',
-        'gaps' => ['drop-missing', 'current-user', 'time-precision', 'servers-disagree'],
+        'gaps' => ['current-user', 'time-precision', 'servers-disagree'],
         'steps' => [
             'CREATE TABLE taxes (id INT PRIMARY KEY, name VARCHAR(30))',
             "INSERT INTO taxes (id, name) VALUES (1, 'general')",

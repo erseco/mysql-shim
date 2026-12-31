@@ -234,6 +234,53 @@ final class SchemaChanges
         return $renamed;
     }
 
+    /**
+     * Check each DROP against the original table. Dropping a column and its index together is valid.
+     *
+     * @param array<string, string> $columns The columns the translator will copy, by their old name in lower case.
+     * @param array<string, true> $dropped Keys and checks already named by the statement.
+     */
+    public static function drop(\PDO $pdo, bool $temporary, string $table, \WP_Parser_Node $action, array &$columns, array &$dropped): void
+    {
+        if ($action->has_child_token(\WP_MySQL_Lexer::CONSTRAINT_SYMBOL)) {
+            // The translator checks DROP CONSTRAINT itself, including ambiguous names.
+            return;
+        }
+        $primary = $action->has_child_token(\WP_MySQL_Lexer::PRIMARY_SYMBOL);
+        $identifiers = $action->get_descendant_nodes('identifier');
+        $name = $primary ? 'PRIMARY' : end($identifiers)->get_first_descendant_token()->get_value();
+        $kind = match (true) {
+            $primary, $action->has_child_node('keyOrIndex') => 'INDEX',
+            $action->has_child_token(\WP_MySQL_Lexer::FOREIGN_SYMBOL) => 'FOREIGN KEY',
+            $action->has_child_token(\WP_MySQL_Lexer::CHECK_SYMBOL) => 'CHECK',
+            default => 'COLUMN',
+        };
+        if ($kind === 'COLUMN') {
+            if (isset($columns[strtolower($name)])) {
+                unset($columns[strtolower($name)]);
+
+                return;
+            }
+        } else {
+            $records = $temporary ? 'temp._wp_sqlite_mysql_information_schema_tmp_' : 'main._wp_sqlite_mysql_information_schema_';
+            $source = $kind === 'INDEX' ? 'statistics' : 'table_constraints';
+            $test = $kind === 'INDEX' ? 'index_name = ?' : "constraint_name = ? AND constraint_type = '$kind'";
+            $query = $pdo->prepare("SELECT 1 FROM $records$source WHERE table_name = ? AND $test");
+            $query->execute([$table, $name]);
+            $key = $kind . strtolower($name);
+            if (!isset($dropped[$key]) && $query->fetchColumn() !== false) {
+                $dropped[$key] = true;
+
+                return;
+            }
+            if ($kind === 'CHECK') {
+                throw new QueryException("Check constraint '$name' is not found in the table.", 'HY000', 3821);
+            }
+        }
+
+        throw new QueryException("Can't DROP '$name'; check that column/key exists", '42000', 1091);
+    }
+
     /** Runs some statements, and undoes them all when one fails. */
     private static function atomically(\WP_MySQL_On_SQLite $translator, \Closure $work): void
     {
