@@ -272,14 +272,13 @@
   before. `UPPER()` and `LOWER()` of a number, and `ROUND()` of a `DOUBLE`, are not known either, and neither
   is what is given to a column whose name is in `"`, in the `ANSI_QUOTES` mode. So does an `UPDATE` with
   `ORDER BY`, `LIMIT`, `IGNORE`, `LOW_PRIORITY`, an alias, a table with its database or in `"`, or several
-  tables, and one that gives a `BLOB` the bytes that it has, a `CHAR` its text with spaces at the end, or a
-  value to the same column twice. And so does one that gives a `DATE`, a `DATETIME`, a `TIMESTAMP`, a `TIME`
-  or a `YEAR` anything but `NULL` or a literal, as in `day = day`: `ALTER TABLE` leaves the text of such a
-  column as it was, and the `UPDATE` puts it in the form of its type, where MySQL has converted it before. A
-  row also counts as changed when it is given the value that it has, written in another way than it is kept:
-  the bytes of a `BINARY`, a `VARBINARY` or a `BIT`, a `YEAR` as `24`, a `TIME` as `'10:00'`, an `ENUM` or a
-  `SET` in other letters or in another order, a `JSON` with other spaces (which MariaDB counts too), 0.3 to
-  a `DOUBLE` that holds `0.1 + 0.2`, or a text that is cut to the length of its column. An `ENUM` or a `SET` that is
+  tables, and one that gives a `CHAR` its text with spaces at the end or a value to the same column twice.
+  For assignments that can be compared, the translator compares the bytes, dates, times and years as
+  they will be stored, after conversion and truncation. An `ALTER TABLE` can leave a date in its old
+  form, so an `UPDATE` such as `day = day` can still change it where MySQL has already converted it.
+  Other values can count as changed too, including an `ENUM` or a `SET` in other letters or in another
+  order, a `JSON` with other spaces (which MariaDB counts too), and 0.3 given to a `DOUBLE` that holds
+  `0.1 + 0.2`. An `ENUM` or a `SET` that is
   given the number 2 does change because it keeps the text `'2'`. The other way round, a
   `DOUBLE` that holds `-0.0` and is given 0 stays as it is and does not count, as in MariaDB; MySQL writes the
   0. A row that an `UPDATE` leaves as it was is not written, so a trigger that was made in SQLite through

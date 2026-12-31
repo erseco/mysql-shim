@@ -161,13 +161,14 @@ final class ChangedRowsTest extends TestCase
         }
     }
 
-    /** What is stored in a date is not always what is written, so only a value that is already in its form is compared. */
+    /** The translator supplies converted values. The direct path can only compare values already in their stored form. */
     #[DataProvider('dateProvider')]
     public function testADateIsComparedWithAValueInTheFormOfItsType(string $type, string $value, bool $isCompared): void
     {
         // The name of a column has no case.
         $scan = SqlScanner::scan("UPDATE d SET n = 1, X = $value");
-        self::assertSame($isCompared, ChangedRows::condition($scan, self::dates($type)) !== null);
+        self::assertSame($isCompared, ChangedRows::update($scan, self::dates($type)) !== null);
+        self::assertNotNull(ChangedRows::condition($scan, self::dates($type)));
     }
 
     /** With the mode that takes a date of zeros, that is a form too. No other one with zeros. */
@@ -178,9 +179,9 @@ final class ChangedRowsTest extends TestCase
             ['datetime', '0000-00-00 00:00:00', true], ['timestamp', '0000-00-00 00:00:00', true], ['datetime', '0000-00-00', false],
         ] as [$type, $text, $isCompared]) {
             $schema = self::dates($type);
-            self::assertNull(ChangedRows::condition(SqlScanner::scan("UPDATE d SET x = '$text'"), $schema));
+            self::assertNull(ChangedRows::update(SqlScanner::scan("UPDATE d SET x = '$text'"), $schema));
             $schema->zeroInDate = true;
-            self::assertSame($isCompared, ChangedRows::condition(SqlScanner::scan("UPDATE d SET x = '$text'"), $schema) !== null, "$type $text");
+            self::assertSame($isCompared, ChangedRows::update(SqlScanner::scan("UPDATE d SET x = '$text'"), $schema) !== null, "$type $text");
         }
     }
 

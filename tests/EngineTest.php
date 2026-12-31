@@ -3427,18 +3427,44 @@ final class EngineTest extends TestCase
             self::assertSame($rows, $engine->query($read)->rows, $sql);
         }
 
-        // The bytes of a BLOB are not compared with a text: every row that matches is written, and counted.
+        // Compare the bytes that will actually be stored, including conversions to and from text.
         $engine->query('CREATE TABLE h (id INT PRIMARY KEY, i INT, t VARCHAR(20), bl BLOB)');
         $engine->query("INSERT INTO h VALUES (1, 5, '5', '5'), (2, 7, 'x', 'X')");
         foreach ([
-            ['UPDATE h SET bl = t', [[1, '5', '5'], [2, 'x', 'x']]],
-            ["UPDATE h SET bl = '5' WHERE id = 1", [[1, '5', '5'], [2, 'x', 'x']]],
-            ['UPDATE h SET bl = i', [[1, '5', '5'], [2, 'x', '7']]],
-            ['UPDATE h SET t = bl', [[1, '5', '5'], [2, '7', '7']]],
-        ] as [$sql, $rows]) {
-            self::assertSame(substr_count($sql, 'WHERE') === 1 ? 1 : 2, $engine->query($sql)->affectedRows, $sql);
+            ['UPDATE h SET bl = t', 1, [[1, '5', '5'], [2, 'x', 'x']]],
+            ["UPDATE h SET bl = '5' WHERE id = 1", 0, [[1, '5', '5'], [2, 'x', 'x']]],
+            ['UPDATE h SET bl = i', 1, [[1, '5', '5'], [2, 'x', '7']]],
+            ['UPDATE h SET t = bl', 1, [[1, '5', '5'], [2, '7', '7']]],
+        ] as [$sql, $count, $rows]) {
+            self::assertSame($count, $engine->query($sql)->affectedRows, $sql);
             self::assertSame($rows, $engine->query('SELECT id, t, bl FROM h ORDER BY id')->rows, $sql);
         }
+    }
+
+    /** @param array<string, mixed> $options */
+    #[DataProvider('pathProvider')]
+    public function testUpdateAndUpsertCompareTheValueAfterConversion(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TEMPORARY TABLE u (id INT PRIMARY KEY, tm TIME, y YEAR, b VARBINARY(2), dt DATETIME, s VARCHAR(3))');
+        $engine->query("INSERT INTO u VALUES (1,'10:00:00',2024,'a','2024-01-01','abc'), (2,NULL,NULL,NULL,NULL,NULL)");
+        foreach ([
+            ["UPDATE u SET tm=100000, y=24, b='a', dt=dt WHERE id=1", 0],
+            ["UPDATE u SET tm='10:00', y=24, b='a', dt='2024-01-01'", 1],
+            ["UPDATE u SET tm='10:00', y=24, b='a', dt='2024-01-01'", 0],
+            ["INSERT INTO u (id) VALUES (1) ON DUPLICATE KEY UPDATE tm=100000,y=24,b='a'", 0],
+            ["UPDATE u SET s='abc  ' WHERE id=1", 0],
+            ["SET sql_mode=''", 0],
+            ["UPDATE u SET s='abcdef',b='a12' WHERE id=1", 1],
+            ["UPDATE u SET s='abcdxx',b='a1b' WHERE id=1", 0],
+        ] as [$sql, $count]) {
+            self::assertSame($count, $engine->query($sql)->affectedRows, $sql);
+            self::assertSame([[$count]], $engine->query('SELECT ROW_COUNT()')->rows, $sql);
+        }
+        self::assertSame([
+            [1, '10:00:00', '2024', 'a1', '2024-01-01 00:00:00', 'abc'],
+            [2, '10:00:00', '2024', 'a', '2024-01-01 00:00:00', null],
+        ], $engine->query('SELECT * FROM u ORDER BY id')->rows);
     }
 
     /**
@@ -3768,7 +3794,7 @@ final class EngineTest extends TestCase
             self::assertSame([$rows = str_starts_with($sql, 'UPDATE') ? 1 : 2, 0], [$engine->query($sql)->affectedRows, $engine->query($sql)->affectedRows], $sql);
             self::assertSame($sql, $translator->get_last_mysql_query());
             // SQLite works out the condition with the values of the statement.
-            self::assertStringContainsString("`note` IS (+('" . ($rows === 1 ? 'once' : 'twice') . "')) COLLATE `BINARY`", implode('', array_column($translator->get_last_sqlite_queries(), 'sql')));
+            self::assertStringContainsString("`note` IS (+(CAST('" . ($rows === 1 ? 'once' : 'twice') . "' AS TEXT))) COLLATE `BINARY`", implode('', array_column($translator->get_last_sqlite_queries(), 'sql')));
         }
         // And only the statement that asks for it gets one.
         $translator->query('UPDATE c SET v = v');

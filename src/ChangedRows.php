@@ -68,7 +68,7 @@ final class ChangedRows
      */
     public static function condition(ScannedSql $scan, Schema $schema): ?\Closure
     {
-        return self::read($scan, $schema) === null ? null : static fn (array $assigned): string => 'NOT (' . self::same($assigned) . ')';
+        return self::read($scan, $schema, true) === null ? null : static fn (array $assigned): string => 'NOT (' . self::same($assigned) . ')';
     }
 
     /**
@@ -118,7 +118,7 @@ final class ChangedRows
      *
      * @return array{array<int, string>, non-empty-list<array{string, string}>}|null Null when it is not known that the new values can be worked out twice.
      */
-    private static function read(ScannedSql $scan, Schema $schema): ?array
+    private static function read(ScannedSql $scan, Schema $schema, bool $translated = false): ?array
     {
         $numbered = self::numbered($scan);
         // "a--1" is a comment for SQLite.
@@ -129,7 +129,7 @@ final class ChangedRows
         $columns = $schema->columns($match[2]);
         foreach ($assignments ?? [] as [$column, $value]) {
             $type = $columns[strtolower($column)]['type'] ?? '';
-            if (!self::isPure($value, $columns) || (isset(self::CONVERTED[$type]) && !self::isKept($type, $value, $scan->literals, $schema->zeroInDate))) {
+            if (!self::isPure($value, $columns) || (!$translated && isset(self::CONVERTED[$type]) && !self::isKept($type, $value, $scan->literals, $schema->zeroInDate))) {
                 return null;
             }
         }

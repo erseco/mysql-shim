@@ -289,6 +289,8 @@ const TRANSLATOR_PATCHES = [
         'from' => "\t\t\t// Compose the UPDATE list item.\n",
         'to' => "\t\t\t// mysql-sqlite-bridge: update-list-value.\n"
             . "\t\t\tif ( null !== \$shim_source ) {\n\t\t\t\t\$value = '(SELECT ' . \$value . ' ' . \$shim_source . ')';\n\t\t\t}\n\n"
+            . "\t\t\t// Compare the values after type conversion and truncation.\n"
+            . "\t\t\t\$shim_values[] = array( \$column_name, \$value );\n"
             . "\t\t\t// Compose the UPDATE list item.\n",
     ],
     // MySQL counts the rows that change. What tells them apart needs the new values, and here they are already in SQLite's
@@ -313,13 +315,6 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\$ast = \$this->create_parser( 'SELECT ' . \$column['COLUMN_DEFAULT'] )->parse();\n"
             . "\t\t\treturn '(' . \$this->translate( \$ast->get_first_descendant_node( 'selectItem' )->get_first_child_node() ) . ')';\n"
             . "\t\t}\n",
-    ],
-    'update-list-values' => [
-        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
-        'from' => "\t\t\t\t\$value = \$this->translate( \$expr );\n\t\t\t}\n\n\t\t\t// Apply type casting.\n",
-        'to' => "\t\t\t\t\$value = \$this->translate( \$expr );\n\t\t\t}\n"
-            . "\t\t\t// mysql-sqlite-bridge: update-list-values.\n"
-            . "\t\t\t\$shim_values[] = array( \$column_name, \$value );\n\n\t\t\t// Apply type casting.\n",
     ],
     'update-changed-rows' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
