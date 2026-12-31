@@ -360,9 +360,8 @@
   `ST_GeomFromText()`, `ST_GeometryFromText()`, `ST_PointFromText()`, `ST_LineStringFromText()`,
   `ST_PolygonFromText()`, `Point()`, `ST_AsBinary()`, `ST_AsWKB()`, `ST_AsText()`, `ST_AsWKT()`, `ST_AsGeoJSON()`,
   `ST_GeometryType()`, `ST_SRID()`, `ST_X()`, `ST_Y()`, `ST_NumPoints()` and `ST_ExteriorRing()`,
-  and the spatial operations described below. The following functions give error 1305:
-  `ST_Centroid()`, used by DataTypeGeometry and Cartography,
-  and `ST_Collect()`, which the groups of maps of Mapping ask for. The column keeps the
+  and the spatial operations described below. `ST_Collect()`, used by the groups of maps of
+  Mapping, gives error 1305. The column keeps the
   bytes that MySQL keeps, but it does not refuse a text. Of the reference systems that
   have the latitude first, only 4326 does here. `ST_SRID()` with a second argument, which MariaDB
   does not have, changes the number as MySQL does, and no coordinate. For 4326 it refuses a
@@ -375,6 +374,9 @@
 - `ST_AsGeoJSON()` writes longitude first for SRID 4326. It accepts a decimal limit and the
   bounding box and CRS flags. Spacing and the decimal point in whole coordinates follow
   MySQL 8.4. MariaDB writes a more compact representation.
+- `ST_Centroid()` uses the highest dimension in a collection. It averages points, weights line
+  segments by length and subtracts holes from polygons. It supports SRIDs 0 and 3857.
+  An empty collection gives `NULL` and SRID 4326 gives error 3618, as in MySQL 8.4.
 - `ST_ConvexHull()` supports Cartesian SRIDs 0 and 3857. A single distinct point gives a point,
   collinear vertices give a line, and an empty collection gives `NULL`. Almost collinear points
   can give a different hull at the limits of floating-point precision. MariaDB can list the same

@@ -67,7 +67,7 @@ final class Geometry
             ? null : pack('V', 0) . self::binary(['POINT', [[$x, $y]]]), 2);
         $read = [
             'ST_Length' => self::length(...), 'ST_Area' => self::polygonArea(...), 'ST_Envelope' => self::envelope(...),
-            'ST_ConvexHull' => self::convexHull(...),
+            'ST_ConvexHull' => self::convexHull(...), 'ST_Centroid' => self::centroid(...),
             'ST_AsBinary' => self::toBinary(...), 'ST_AsWKB' => self::toBinary(...),
             'ST_AsText' => self::text(...), 'ST_AsWKT' => self::text(...),
             'ST_GeometryType' => self::kind(...),
@@ -257,6 +257,59 @@ final class Geometry
         }
 
         return $shapes;
+    }
+
+    private static function centroid(string $value): ?string
+    {
+        $shapes = self::planarShapes($value, 'ST_Centroid');
+        if ($shapes === []) {
+            return null;
+        }
+        // Only the highest dimension contributes. Translate polygons to their first vertex to avoid cancellation.
+        $dimensions = array_column($shapes, 0);
+        $dimension = max($dimensions);
+        $first = $shapes[array_search($dimension, $dimensions, true)][1][0][0];
+        [$x0, $y0] = $dimension === 2 ? $first : [0.0, 0.0];
+        $x = $y = $total = 0.0;
+        foreach ($shapes as [$kind, $lines]) {
+            if ($kind !== $dimension) {
+                continue;
+            }
+            if ($kind === 0) {
+                $x += $lines[0][0][0];
+                $y += $lines[0][0][1];
+                ++$total;
+                continue;
+            }
+            foreach ($lines as $line) {
+                // MySQL visits the exterior counterclockwise and the holes clockwise.
+                if ($kind === 2) {
+                    $line = array_reverse($line);
+                }
+                $a = $line[0][0] - $x0;
+                $b = $line[0][1] - $y0;
+                for ($i = 1, $n = count($line); $i < $n; ++$i) {
+                    $c = $line[$i][0] - $x0;
+                    $d = $line[$i][1] - $y0;
+                    $weight = $kind === 1 ? sqrt(($c - $a) ** 2 + ($d - $b) ** 2) : $a * $d - $b * $c;
+                    $x += $weight * ($a + $c);
+                    $y += $weight * ($b + $d);
+                    $total += $weight;
+                    [$a, $b] = [$c, $d];
+                }
+            }
+        }
+        if ($dimension === 2 && $total === 0.0) {
+            throw self::invalid();
+        }
+        // Average the points, segment midpoints or triangle centroids by count, length or signed area.
+        $divisor = $total * ($dimension + 1);
+        $point = self::same($total, 0.0) ? $first : [$x0 + $x / $divisor, $y0 + $y / $divisor];
+        if (!self::finite($point)) {
+            throw self::invalid();
+        }
+
+        return substr($value, 0, 4) . self::binary(['POINT', [$point]]);
     }
 
     private static function convexHull(string $value): ?string
