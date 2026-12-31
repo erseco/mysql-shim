@@ -6915,7 +6915,7 @@ class WP_MySQL_On_SQLite extends PDO {
 			// Apply type casting.
 			$target_column = $this->quote_sqlite_identifier( $table_alias ?? $table_name ) . '.' . $this->translate( end( $column_ref_parts ) );
 			// mysql-sqlite-bridge: update-column-limit.
-			$value         = \MysqlSqliteBridge\ColumnLimits::cut( $this->cast_value_for_saving( $data_type, $value, $target_column, (int) $column_info['DATETIME_PRECISION'] ), $column_info, $is_strict_mode );
+			$value         = \MysqlSqliteBridge\ColumnLimits::cut( $this->cast_value_for_saving( $data_type, $value, $target_column, (int) $column_info['DATETIME_PRECISION'] ), $column_info, $is_strict_mode, $target_column );
 
 			/*
 			 * In MySQL non-STRICT mode, when a column is declared as NOT NULL,

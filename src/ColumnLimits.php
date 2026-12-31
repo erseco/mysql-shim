@@ -259,7 +259,7 @@ final class ColumnLimits
      *
      * @param array<string, mixed> $column What the translator knows about the column.
      */
-    public static function cut(string $value, array $column, bool $strict): string
+    public static function cut(string $value, array $column, bool $strict, ?string $target = null): string
     {
         $forgiven = $strict ? self::$forgiven : self::EVERYTHING;
         $limit = $forgiven === null ? null : self::text($column['DATA_TYPE'], (int) $column['CHARACTER_MAXIMUM_LENGTH']);
@@ -270,8 +270,10 @@ final class ColumnLimits
         [$test, $cut] = $limit;
         $kept = sprintf($test, 'value') . ($forgiven === self::SPACES ? ' OR NOT (' . sprintf($test, 'rtrim(value)') . ')' : '');
 
-        // What fits is written as it is: SQLite cuts a text at its first NUL character. The value is worked out once.
-        return "(SELECT CASE WHEN $kept THEN value ELSE " . sprintf($cut, 'value') . " END FROM (SELECT $value AS value))";
+        // Correlate an UPDATE to its row. Otherwise SQLite computes even UUID() only once per statement.
+        $outer = $target === null ? '' : ", $target IS NULL";
+        // What fits is written as it is: SQLite cuts a text at its first NUL character.
+        return "(SELECT CASE WHEN $kept THEN value ELSE " . sprintf($cut, 'value') . " END FROM (SELECT $value AS value$outer))";
     }
 
     /**
