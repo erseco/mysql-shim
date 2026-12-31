@@ -218,8 +218,8 @@
   read. `SHOW COUNT(*) WARNINGS` is an error.
 - A file is one database: `select_db()` of the mysqli classes gives `true` and changes nothing, also for a name
   that does not exist, and `USE` with another name, except `information_schema`, is error 1105, and not 1049.
-- The mysqli classes have no `prepare()`, `begin_transaction()`, `commit()`, `rollback()` nor `real_query()`: a
-  call to one of them is an `Error` of PHP. A transaction is written with `START TRANSACTION` and `COMMIT`.
+- The mysqli classes have no `prepare()`. A call to it is an `Error` of PHP.
+  `begin_transaction()`, `commit()` and `rollback()` accept a name but refuse nonzero flags with error 1235.
   There are no `mysqli_*()` functions. Only the global class of `mysqli.php` is a `mysqli` for a type declaration:
   a `Connection` is not, nor a result a `mysqli_result`, and there is no `mysqli_sql_exception`.
   `close()` does not release the file: PHP does, at the end of the request or when it collects cycles.

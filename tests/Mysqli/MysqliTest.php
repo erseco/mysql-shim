@@ -334,6 +334,18 @@ final class MysqliTest extends TestCase
         self::assertStringContainsString('unable to open database file', (string) $db->connect_error);
     }
 
+    public function testANewStatementDiscardsPendingBatches(): void
+    {
+        $db = self::connection();
+        foreach (['begin_transaction', 'commit', 'rollback', 'REAL_QUERY'] as $method) {
+            self::assertTrue($db->multi_query('SELECT 1; INSERT INTO t VALUES ' . self::rows(4000)));
+            self::assertTrue($db->more_results());
+            self::assertTrue($method === 'REAL_QUERY' ? $db->$method('SELECT 2') : $db->$method());
+            self::assertFalse($db->more_results());
+        }
+        self::assertSame('2', $db->store_result()->fetch_column());
+    }
+
     public function testWithoutAutocommitTheApplicationStillOpensItsTransactions(): void
     {
         $db = self::connection();

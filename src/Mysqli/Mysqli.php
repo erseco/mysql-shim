@@ -230,6 +230,10 @@ final class Mysqli
 
     public function __call(string $name, array $arguments): mixed
     {
+        if (in_array(strtolower($name), ['real_query', 'begin_transaction', 'commit', 'rollback'], true)) {
+            $this->pending = [];
+        }
+
         return $this->connection->$name(...$arguments);
     }
 }
