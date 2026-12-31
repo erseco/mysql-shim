@@ -7,8 +7,10 @@ namespace MysqlSqliteBridge\Mysqli;
 /**
  * The part of mysqli_result that applications use. Values are strings or null,
  * as mysqli returns them for statements that are not prepared.
+ *
+ * @implements \IteratorAggregate<int, array<string, string|null>>
  */
-final class Result
+final class Result implements \IteratorAggregate
 {
     public const ASSOC = 1;
     public const NUM = 2;
@@ -40,6 +42,27 @@ final class Result
         return $this->fetch_array(self::NUM);
     }
 
+    public function fetch_column(int $column = 0): string|false|null
+    {
+        if ($column < 0) {
+            throw new \ValueError('mysqli_result::fetch_column(): Argument #1 ($column) must be greater than or equal to 0');
+        }
+        if ($column >= $this->field_count) {
+            throw new \ValueError('mysqli_result::fetch_column(): Argument #1 ($column) must be less than the number of fields for this result set');
+        }
+        $row = $this->fetch_row();
+
+        return $row === null ? false : $row[$column];
+    }
+
+    public function getIterator(): \Traversable
+    {
+        $this->position = 0;
+        while (($row = $this->fetch_assoc()) !== null) {
+            yield $row;
+        }
+    }
+
     public function fetch_object(): ?\stdClass
     {
         $row = $this->fetch_array(self::ASSOC);
@@ -60,6 +83,12 @@ final class Result
     /** @return list<array<int|string, string|null>> */
     public function fetch_all(int $mode = self::NUM): array
     {
+        if ($mode === self::NUM) {
+            $rows = $this->position === 0 ? $this->rows : array_slice($this->rows, $this->position);
+            $this->position = $this->num_rows;
+
+            return $rows;
+        }
         $all = [];
         while (($row = $this->fetch_array($mode)) !== null) {
             $all[] = $row;
@@ -104,6 +133,9 @@ final class Result
     {
         if ($mode === self::NUM) {
             return $row;
+        }
+        if ($mode === self::ASSOC) {
+            return array_combine($this->columns, $row);
         }
         $shaped = [];
         foreach ($row as $i => $value) {

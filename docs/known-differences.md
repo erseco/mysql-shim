@@ -229,7 +229,7 @@
 - When a statement fails, `query()` of the mysqli classes answers `false`. The mysqli of PHP throws a
   `mysqli_sql_exception` since PHP 8.1 unless the application turns that off, so code that only catches the exception
   goes on after an error here. There is no `mysqli_report()`, no `MYSQLI_REPORT_*` and no `mysqli_driver`. A result has
-  no `fetch_fields()`, `fetch_field()` nor `fetch_column()`, and `foreach` over it gives its public properties and no row.
+  no `fetch_fields()` or `fetch_field()`.
 - The id of an `INSERT` is the first one that it generated, as in MySQL, also when some of its rows bring
   their own id as a plain number. The numbers may not be the ones of MySQL, because the ids that are taken and
   not used are not the same: MySQL loses some after rows that bring their own id, and does not give again the
