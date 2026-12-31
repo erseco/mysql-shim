@@ -80,6 +80,7 @@ final class Geometry
         foreach ($read as $name => $function) {
             Functions::define($pdo, $name, static fn (?string $value): string|float|int|null => $value === null ? null : $function($value), 1);
         }
+        Functions::aggregate($pdo, 'ST_Collect', self::collect(...), self::collection(...));
         Functions::define($pdo, 'ST_SRID', self::moved(...), 2);
         foreach ([1, 2, 3] as $count) {
             Functions::define($pdo, 'ST_AsGeoJSON', self::geoJson(...), $count);
@@ -91,6 +92,52 @@ final class Geometry
         foreach (['ST_Intersects', 'ST_Disjoint', 'ST_Contains', 'ST_Within', 'MBRIntersects', 'MBRDisjoint', 'MBRContains', 'MBRWithin'] as $name) {
             Functions::define($pdo, $name, static fn (?string $a, ?string $b): ?int => self::relation($name, $a, $b), 2);
         }
+    }
+
+    /**
+     * Keep each member in WKB. PDO passes the group by value, so a plain array would copy all members per row.
+     *
+     * @param array{int, int, \ArrayObject<int, string>}|\RuntimeException|null $group
+     * @return array{int, int, \ArrayObject<int, string>}|\RuntimeException|null
+     */
+    private static function collect(array|\RuntimeException|null $group, int $row, ?string $value): array|\RuntimeException|null
+    {
+        if ($value === null || $group instanceof \RuntimeException) {
+            return $group;
+        }
+        // PDO SQLite on PHP 8.1 can crash if the step throws. Report the first error at finalization.
+        try {
+            $geometry = self::checked($value);
+        } catch (\PDOException $e) {
+            return $e;
+        }
+        $srid = self::number($value, 0);
+        // WKB types 1–3 become 4–6. Everything else goes in a GeometryCollection.
+        $kind = min(7, self::KINDS[$geometry[0]][0] + 3);
+        $group ??= [$srid, $kind, new \ArrayObject()];
+        if ($group[0] !== $srid) {
+            return new QueryException("Arguments to function st_collect contains geometries with different SRIDs: {$group[0]} and $srid. All geometries must have the same SRID.", '22S05', 4034);
+        }
+        if ($group[1] !== $kind) {
+            $group[1] = 7;
+        }
+        $group[2][] = substr($value, 4);
+
+        return $group;
+    }
+
+    /** @param array{int, int, \ArrayObject<int, string>}|\RuntimeException|null $group */
+    private static function collection(array|\RuntimeException|null $group): ?string
+    {
+        if ($group instanceof \RuntimeException) {
+            throw $group;
+        }
+        if ($group === null) {
+            return null;
+        }
+        [$srid, $kind, $members] = $group;
+
+        return pack('VCVV', $srid, 1, $kind, count($members)) . implode('', $members->getArrayCopy());
     }
 
     /** @return array{string, array} */
@@ -165,17 +212,25 @@ final class Geometry
         if ($value === null) {
             return null;
         }
-        $geometry = self::raw($value);
-        if (!self::finite($geometry)) {
-            throw self::invalid();
-        }
-        // Nor does MySQL take what it does not compare: a line of one point, a ring of three.
-        self::simple($geometry);
+        $geometry = self::checked($value);
         if ($srid === self::LATITUDE_FIRST) {
             self::geographic($geometry, 'st_srid');
         }
 
         return pack('V', $srid) . substr($value, 4);
+    }
+
+    /** @return array{string, array} */
+    private static function checked(string $value): array
+    {
+        $geometry = self::raw($value);
+        if (!self::finite($geometry)) {
+            throw self::invalid();
+        }
+        // MySQL also refuses a line of one point or a ring of three.
+        self::simple($geometry);
+
+        return $geometry;
     }
 
     private static function geographic(array $geometry, string $function): void

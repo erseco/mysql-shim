@@ -54,6 +54,8 @@ final class CallsTest extends TestCase
         yield 'a geometry is bytes' => ['ST_GEOMFROMTEXT', ['a', 'b'], 'CAST(ST_GEOMFROMTEXT(a, b) AS BLOB)'];
         yield 'convex hull' => ['ST_CONVEXHULL', ['a'], 'CAST(ST_CONVEXHULL(a) AS BLOB)'];
         yield 'centroid' => ['ST_CENTROID', ['a'], 'CAST(ST_CENTROID(a) AS BLOB)'];
+        yield 'collect' => ['ST_COLLECT', ['a'], 'CAST(ST_COLLECT(a) AS BLOB)'];
+        yield 'distinct geometries' => ['MYSQL_COLLECT_DISTINCT', ['a'], 'CAST(ST_COLLECT(DISTINCT a) AS BLOB)'];
         yield 'options of GeoJSON' => ['ST_ASGEOJSON', ['a', 'b', 'c'], 'ST_ASGEOJSON(a, quote(b), quote(c))'];
         yield 'the ring of a polygon is bytes' => ['ST_EXTERIORRING', ['a'], 'CAST(ST_EXTERIORRING(a) AS BLOB)'];
         yield 'a buffer, whose radius is not an integer for PHP' => ['ST_BUFFER', ['a', 'b + 1'], "CAST(ST_BUFFER(a, CASE TYPEOF(b + 1) WHEN 'integer' THEN (b + 1) * 1.0 ELSE b + 1 END) AS BLOB)"];

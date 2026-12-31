@@ -126,7 +126,7 @@ final class Expressions
     private const COMPARING = ['GREATEST' => true, 'LEAST' => true, 'FIELD' => true, 'STRCMP' => true];
 
     /** Functions that may have DISTINCT before their argument. */
-    private const AGGREGATES = ['COUNT' => true, 'SUM' => true, 'AVG' => true, 'MIN' => true, 'MAX' => true];
+    private const AGGREGATES = ['COUNT' => true, 'SUM' => true, 'AVG' => true, 'MIN' => true, 'MAX' => true, 'ST_COLLECT' => true];
 
     /** Words between SELECT and the first value. */
     private const MODIFIERS = '~^(?:ALL|DISTINCT|DISTINCTROW|HIGH_PRIORITY|SQL_\w+)$~D';
@@ -1459,6 +1459,10 @@ final class Expressions
         $isDistinct = isset(self::AGGREGATES[$word]) && $this->word($this->next()) === 'DISTINCT';
         if ($isDistinct || ($word === 'GROUP_CONCAT' && $this->word($this->next()) === 'DISTINCT')) {
             $text .= $this->space() . $this->tokens[$this->at++] . $this->space();
+            if ($word === 'ST_COLLECT') {
+                // The MySQL parser only accepts DISTINCT in the aggregates it knows.
+                $text = 'MYSQL_COLLECT_DISTINCT(';
+            }
         }
         $opening = $text;
         [$named, $assigned] = [$this->named, $this->assigned];
@@ -1561,7 +1565,7 @@ final class Expressions
             return $value + ['date' => $date, 'collated' => true];
         }
 
-        if ($word === 'POINT' || preg_match('~^ST_\w*(?:FROMTEXT|ASBINARY|ASWKB|BUFFER|EXTERIORRING|ENVELOPE|CONVEXHULL|CENTROID)$~D', $word) === 1 || ($word === 'ST_SRID' && count($arguments['items']) === 2)) {
+        if ($word === 'POINT' || preg_match('~^ST_\w*(?:FROMTEXT|ASBINARY|ASWKB|BUFFER|EXTERIORRING|ENVELOPE|CONVEXHULL|CENTROID|COLLECT)$~D', $word) === 1 || ($word === 'ST_SRID' && count($arguments['items']) === 2)) {
             // Bytes: see Calls.
             return $value + ['collated' => true, 'binary' => true, 'bytes' => true];
         }

@@ -360,8 +360,7 @@
   `ST_GeomFromText()`, `ST_GeometryFromText()`, `ST_PointFromText()`, `ST_LineStringFromText()`,
   `ST_PolygonFromText()`, `Point()`, `ST_AsBinary()`, `ST_AsWKB()`, `ST_AsText()`, `ST_AsWKT()`, `ST_AsGeoJSON()`,
   `ST_GeometryType()`, `ST_SRID()`, `ST_X()`, `ST_Y()`, `ST_NumPoints()` and `ST_ExteriorRing()`,
-  and the spatial operations described below. `ST_Collect()`, used by the groups of maps of
-  Mapping, gives error 1305. The column keeps the
+  and the spatial operations described below. The column keeps the
   bytes that MySQL keeps, but it does not refuse a text. Of the reference systems that
   have the latitude first, only 4326 does here. `ST_SRID()` with a second argument, which MariaDB
   does not have, changes the number as MySQL does, and no coordinate. For 4326 it refuses a
@@ -371,6 +370,8 @@
   `ST_GeomFromText('POINT(200 100)', 4326)` is not refused, which it is in MySQL.
   Bytes with a coordinate that is not a finite number have no text, and what computes with them
   is error 3037, as in MySQL, which writes a 0 for one in the ring of a polygon.
+- `ST_Collect()` groups geometries for the maps in Omeka Mapping as in MySQL. MariaDB 11.8
+  lacks this function. `DISTINCT` compares the stored bytes. Window calls with `OVER` are unsupported.
 - `ST_AsGeoJSON()` writes longitude first for SRID 4326. It accepts a decimal limit and the
   bounding box and CRS flags. Spacing and the decimal point in whole coordinates follow
   MySQL 8.4. MariaDB writes a more compact representation.
