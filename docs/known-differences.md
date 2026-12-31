@@ -82,6 +82,8 @@
   only counts if it ends in `_bin`, or in a table that has the collations of MySQL.
 - What gives values of a `DATE` and a `DATETIME`, such as `UNION` or `COALESCE()`,
   shows the `DATE` without a time, and `DISTINCT` takes it for another value.
+- `EXTRACT()` with a compound unit reads a date written as text like a `DATE` column. For a time unit
+  MySQL may read the leading digits of that text as a time instead.
 - A date in a row, or next to `IN (SELECT …)`, is only equal to a value of its own
   type: `day IN (SELECT n FROM t)` does not find the number 20240105.
 - A `TIME` is compared with a `DATE` or a `DATETIME` as text. For MySQL it is a time
@@ -322,8 +324,7 @@
 - These fail with an error: an `UPDATE` that writes to two tables, `INSERT
   IGNORE` with a row that breaks a foreign key, `RENAME COLUMN` or
   `RENAME TO` among other changes, `= ANY (…)`, `> ALL (…)`, `DEFAULT` in a list of values, `INSERT INTO t () VALUES ()`,
-  `@variable := value` inside a query, `EXTRACT()` of two parts
-  (`YEAR_MONTH`), generated columns,
+  `@variable := value` inside a query, generated columns,
   and the spatial functions, except the ones that store a geometry and read it back:
   `ST_GeomFromText()`, `ST_GeometryFromText()`, `ST_PointFromText()`, `ST_LineStringFromText()`,
   `ST_PolygonFromText()`, `ST_AsBinary()`, `ST_AsWKB()`, `ST_AsText()`, `ST_AsWKT()`,

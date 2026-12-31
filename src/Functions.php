@@ -15,7 +15,7 @@ final class Functions
         'md5' => 'md5', 'sha' => 'sha1', 'sha1' => 'sha1', 'sha2' => 'sha2', 'crc32' => 'crc32',
         'substring_index' => 'substringIndex', 'lpad' => 'lpad', 'rpad' => 'rpad', 'right' => 'right',
         'insert' => 'insert', 'repeat' => 'repeat', 'reverse' => 'reverse', 'locate' => 'locate', 'find_in_set' => 'findInSet',
-        'truncate' => 'truncate', 'week' => 'week', 'timestampdiff' => 'timestampDiff',
+        'truncate' => 'truncate', 'week' => 'week', 'timestampdiff' => 'timestampDiff', 'extract_part' => 'extractPart',
         'date_format' => 'dateFormat', 'str_to_date' => 'strToDate', 'trim' => 'trim', 'soundex' => 'soundex',
         'format' => 'format', 'json_unquote' => 'jsonUnquote', 'round' => 'round', 'signed' => 'signed',
         'substring' => 'substring', 'timediff' => 'timeDiff', 'timestamp' => 'timestamp',
@@ -507,6 +507,41 @@ final class Functions
             (int) $m[1], (int) $m[2], (int) $m[3], (int) ($m[4] ?? 0), (int) ($m[5] ?? 0), (int) ($m[6] ?? 0),
             str_pad($m[7] ?? '', 6, '0'),
         ];
+    }
+
+    /** Compound units take consecutive fields as one number, with the sign of a TIME. */
+    private static function extractPart(string $unit, string $text): ?string
+    {
+        $date = Dates::read($text, true);
+        if ($unit === 'YEAR_MONTH') {
+            return !is_array($date) || $date['date'] === '0000-00-00' ? null : substr($date['date'], 0, 4) . substr($date['date'], 5, 2);
+        }
+        $time = self::microseconds($date['time'] ?? $text)[0] ?? null;
+        if ($time === null) {
+            return null;
+        }
+        $seconds = intdiv(abs($time), 1000000);
+        $hour = sprintf('%02d', intdiv($seconds, 3600));
+        $dayHour = substr($date['date'] ?? '', -2) . $hour;
+        $minute = sprintf('%02d', intdiv($seconds, 60) % 60);
+        $second = sprintf('%02d', $seconds % 60);
+        $fraction = sprintf('%06d', abs($time) % 1000000);
+        $part = match ($unit) {
+            'DAY_HOUR' => $dayHour,
+            'DAY_MINUTE' => $dayHour . $minute,
+            'DAY_SECOND' => $dayHour . $minute . $second,
+            'HOUR_MINUTE' => $hour . $minute,
+            'HOUR_SECOND' => $hour . $minute . $second,
+            'MINUTE_SECOND' => $minute . $second,
+            'DAY_MICROSECOND' => $dayHour . $minute . $second . $fraction,
+            'HOUR_MICROSECOND' => $hour . $minute . $second . $fraction,
+            'MINUTE_MICROSECOND' => $minute . $second . $fraction,
+            'SECOND_MICROSECOND' => $second . $fraction,
+            'MICROSECOND' => $fraction,
+            default => null,
+        };
+
+        return $part !== null && $time < 0 ? '-' . $part : $part;
     }
 
     private static function timestampDiff(string $unit, string $from, string $to): ?string

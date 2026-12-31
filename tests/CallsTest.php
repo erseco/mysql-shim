@@ -73,7 +73,7 @@ final class CallsTest extends TestCase
         yield 'a function the translator knows' => ['CONCAT_WS', ['a', 'b']];
         yield 'an argument that could not be translated' => ['MD5', [null]];
         yield 'a unit that does not exist' => ['TIMESTAMPDIFF', ['MICROSECOND', 'a', 'b']];
-        foreach (['MD5' => 0, 'SHA2' => 1, 'LPAD' => 2, 'WEEK' => 3, 'LOCATE' => 1, 'GREATEST' => 1, 'LEAST' => 1, 'FIELD' => 1, 'ELT' => 1, 'STRCMP' => 1,
+        foreach (['MD5' => 0, 'SHA2' => 1, 'LPAD' => 2, 'WEEK' => 3, 'EXTRACT_PART' => 1, 'LOCATE' => 1, 'GREATEST' => 1, 'LEAST' => 1, 'FIELD' => 1, 'ELT' => 1, 'STRCMP' => 1,
             'TRUNCATE' => 1, 'FROM_UNIXTIME' => 3, 'UNIX_TIMESTAMP' => 2, 'DATEDIFF' => 1, 'TIMESTAMPDIFF' => 2, 'LAST_DAY' => 0, 'DATE_FORMAT' => 1,
             'WEEKOFYEAR' => 0, 'QUARTER' => 0, 'DAYOFWEEK' => 0, 'WEEKDAY' => 0, 'INSTR' => 1, 'ISNULL' => 0, 'LCASE' => 0, 'UCASE' => 0, 'LENGTH' => 0,
             'SPACE' => 0, 'UUID' => 1, 'ANY_VALUE' => 2, 'SOUNDEX' => 2, 'FORMAT' => 3, 'JSON_UNQUOTE' => 2, 'LAST_INSERT_ID' => 2, 'YEAR' => 0, 'SUBSTRING_INDEX' => 4, 'CRC32' => 2, 'ADDDATE' => 1, 'SUBDATE' => 3,
@@ -96,7 +96,7 @@ final class CallsTest extends TestCase
         Functions::register($pdo);
 
         foreach (['INSERT' => 4, 'MD5' => 1, 'SHA' => 1, 'SHA1' => 1, 'SHA2' => 2, 'SUBSTRING_INDEX' => 3, 'LPAD' => 3, 'RPAD' => 3, 'RIGHT' => 2, 'REPEAT' => 2, 'REVERSE' => 1,
-            'STR_TO_DATE' => 2, 'CRC32' => 1, 'FIND_IN_SET' => 2, 'LOCATE' => 3, 'WEEK' => 2, 'TRUNCATE' => 2, 'SPACE' => 1, 'WEEKOFYEAR' => 1] as $name => $count) {
+            'STR_TO_DATE' => 2, 'CRC32' => 1, 'FIND_IN_SET' => 2, 'LOCATE' => 3, 'WEEK' => 2, 'EXTRACT_PART' => 2, 'TRUNCATE' => 2, 'SPACE' => 1, 'WEEKOFYEAR' => 1] as $name => $count) {
             $sql = 'SELECT ' . Calls::sql($name, array_fill(0, $count, 'NULL'));
             self::assertSame([null], $pdo->query($sql)->fetch(\PDO::FETCH_NUM), $sql);
         }

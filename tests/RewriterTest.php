@@ -90,6 +90,10 @@ final class RewriterTest extends TestCase
             "SELECT EXTRACT(YEAR FROM a), extract( Month\n FROM b) AS m, EXTRACT(DAY FROM '2024-05-06') FROM t WHERE EXTRACT(HOUR FROM (a)) = 5",
             "SELECT YEAR(a) AS `EXTRACT(YEAR FROM a)`, Month(b) AS m, DAY('2024-05-06') AS `EXTRACT(DAY FROM '2024-05-06')` FROM t WHERE HOUR((a)) = 5",
         ];
+        yield 'extract of two parts' => [
+            'SELECT EXTRACT(year_month FROM a) FROM t',
+            "SELECT EXTRACT_PART('YEAR_MONTH', a) AS `EXTRACT(year_month FROM a)` FROM t",
+        ];
         yield 'extract of a query' => ['SELECT EXTRACT(SECOND FROM (SELECT MAX(a) FROM t))', 'SELECT SECOND((SELECT MAX(a) FROM t)) AS `EXTRACT(SECOND FROM (SELECT MAX(a) FROM t))`'];
         yield 'bitwise xor of groups' => ['SELECT ((10) ^ (3)) AS res', 'SELECT (CAST(bitxor(CAST((10) AS CHAR), CAST((3) AS CHAR)) AS SIGNED)) AS res'];
         yield 'bitwise xor of plain operands' => ['SELECT a.flags ^ 255, 1^`b`', 'SELECT CAST(bitxor(CAST(a.flags AS CHAR), CAST(255 AS CHAR)) AS SIGNED) AS `a.flags ^ 255`, CAST(bitxor(CAST(1 AS CHAR), CAST(`b` AS CHAR)) AS SIGNED) AS `1^``b```'];
@@ -365,7 +369,7 @@ final class RewriterTest extends TestCase
         yield 'placeholder' => ["SELECT * FROM t WHERE a = ? AND b LIKE 'x' ESCAPE '\\\\'"];
         yield 'nul byte' => ["SELECT 1 \0 LIMIT 1, 18446744073709551615"];
         yield 'position without in' => ['SELECT POSITION(a, b)'];
-        yield 'extract of two parts' => ['SELECT EXTRACT(YEAR_MONTH FROM a) FROM t'];
+        yield 'unknown extract unit' => ['SELECT EXTRACT(YEAR_MINUTE FROM a) FROM t'];
         yield 'extract from the name of a function' => ['SELECT JSON_EXTRACT(a, b), EXTRACT(YEAR, a) FROM t'];
         yield 'names like the ones of the cache' => ['SELECT a.sql_cache, sql_no_cache_id, x HIGH_PRIORITY FROM a'];
         yield 'words of the cache where they do not go' => ['INSERT HIGH_PRIORITY INTO a (b) VALUES (1)'];

@@ -365,11 +365,23 @@ final class Rewriter
         }, $names);
 
         // EXTRACT(YEAR FROM x) is YEAR(x).
-        $sql = self::eachCall($sql, 'EXTRACT', static fn (string $arguments): ?string => preg_match(
-            '~^\s*(YEAR|QUARTER|MONTH|WEEK|DAY|HOUR|MINUTE|SECOND)\s+FROM\b(.*)$~Dis',
-            $arguments,
-            $match,
-        ) === 1 ? $match[1] . '(' . ltrim($match[2], self::BLANKS) . ')' : null, $names);
+        $sql = self::eachCall($sql, 'EXTRACT', static function (string $arguments) use (&$literals): ?string {
+            if (preg_match('~^\s*(\w+)\s+FROM\b(.*)$~Dis', $arguments, $match) !== 1) {
+                return null;
+            }
+            $unit = strtoupper($match[1]);
+            $value = ltrim($match[2], self::BLANKS);
+            if (in_array($unit, ['YEAR', 'QUARTER', 'MONTH', 'WEEK', 'DAY', 'HOUR', 'MINUTE', 'SECOND'], true)) {
+                return $match[1] . '(' . $value . ')';
+            }
+            if (!in_array($unit, ['YEAR_MONTH', 'DAY_HOUR', 'DAY_MINUTE', 'DAY_SECOND', 'HOUR_MINUTE', 'HOUR_SECOND', 'MINUTE_SECOND',
+                'DAY_MICROSECOND', 'HOUR_MICROSECOND', 'MINUTE_MICROSECOND', 'SECOND_MICROSECOND', 'MICROSECOND'], true)) {
+                return null;
+            }
+            $literals[] = $unit;
+
+            return "EXTRACT_PART(\0" . array_key_last($literals) . "\0, $value)";
+        }, $names);
 
         // GROUP_CONCAT(x ORDER BY y SEPARATOR s) is SQLite's GROUP_CONCAT(x, s ORDER BY y).
         $sql = self::eachCall($sql, 'GROUP_CONCAT', static function (string $arguments) use (&$literals): ?string {

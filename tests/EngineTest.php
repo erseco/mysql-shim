@@ -22,6 +22,29 @@ final class EngineTest extends TestCase
         return Engine::open(':memory:', $options + ['translator' => MYSQL_SHIM_TRANSLATOR]);
     }
 
+    public function testCompoundExtractUnits(): void
+    {
+        $units = 'YEAR_MONTH DAY_HOUR DAY_MINUTE DAY_SECOND HOUR_MINUTE HOUR_SECOND MINUTE_SECOND DAY_MICROSECOND HOUR_MICROSECOND MINUTE_MICROSECOND SECOND_MICROSECOND MICROSECOND';
+        $fields = array_map(static fn (string $unit): string => "EXTRACT($unit FROM stamp)", explode(' ', $units));
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE moments (id INT PRIMARY KEY, stamp VARCHAR(40))');
+            $db->query("INSERT INTO moments VALUES (1, '2024-01-03 04:05:06.12345'), (2, '-127:38:05.321'), (3, 'bad'), (4, NULL)");
+            $result = $db->query('SELECT ' . implode(', ', $fields) . ' FROM moments ORDER BY id');
+            self::assertSame($fields, $result->columns);
+            self::assertSame([
+                [202401, 304, 30405, 3040506, 405, 40506, 506, 3040506123450, 40506123450, 506123450, 6123450, 123450],
+                [null, -127, -12738, -1273805, -12738, -1273805, -3805, -1273805321000, -1273805321000, -3805321000, -5321000, -321000],
+                array_fill(0, 12, null), array_fill(0, 12, null),
+            ], $result->rows);
+            self::assertSame([[1]], $db->query("SELECT id FROM moments WHERE extract(year_month FROM stamp) = '202401'")->rows);
+            self::assertSame([[202402, 29000000, -1, 0, null, null]], $db->query(
+                "SELECT EXTRACT(YEAR_MONTH FROM (SELECT '2024-02-29')), EXTRACT(DAY_SECOND FROM '2024-02-29'), EXTRACT(MICROSECOND FROM '-00:00:00.000001'),"
+                . " EXTRACT(MICROSECOND FROM '12:00:00'), EXTRACT(YEAR_MONTH FROM '2024-02-30'), EXTRACT(YEAR_MONTH FROM '0000-00-00')",
+            )->rows);
+        }
+    }
+
     public function testFractionalTimeArithmetic(): void
     {
         foreach ([true, false] as $passthrough) {
