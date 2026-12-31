@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 410 in another way than at least one of the two, in 76 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 408 in another way than at least one of the two, in 76 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -12,7 +12,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="unicode-equality"></a>`=`, `<>`, `IN`, `GROUP BY`, `DISTINCT`, `UNION` and unique keys take two texts for the same one only when they differ in the case of ASCII letters | 20 | Under "`LIKE` and `ORDER BY` ignore the case and the accents" |
 | <a id="letter-order"></a>`<`, `>`, `BETWEEN`, `MIN()` and `MAX()` put a letter with an accent, or one such as `ø`, after `z` | 1 | Under "With the option `mysql_collations`" |
 | <a id="trailing-spaces"></a>Spaces at the end of a text count in a comparison and in a unique key | 10 | Under "Trailing spaces count" |
-| <a id="column-limits"></a>The range of a number is not enforced on a write, nor the bytes of a `TEXT` or a `BLOB`, nor a text after a NUL character | 2 | Under "The range of a number is not enforced when it is written" |
+| <a id="column-limits"></a>A write can exceed the range of a number or the length of a `VARCHAR` after a NUL character | 2 | Under "The range of a number is not enforced when it is written" |
 | <a id="copied-text"></a>MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine | 1 | Under "MySQL, and not MariaDB, answers 1265 and not 1406" |
 | <a id="cut-then-read"></a>When the mode is not strict and an `UPDATE` cuts a text to its column, the assignments after it read the whole text | 1 | Under "When the mode is not strict and an `UPDATE` cuts a text" |
 | <a id="number-as-text"></a>A number with decimals or an exponent that is written into a text column is measured, and kept, as SQLite writes it | 1 | Under "A text that is longer than its" |
@@ -594,10 +594,8 @@ Reasons: [column-limits](#column-limits).
 | 3 <code>INSERT INTO counts (id, positive) VALUES (3, -1)</code> | answer | error 1264 (22003) | error 1264 (22003) | 1 affected, id 0 |
 | 4 <code>INSERT INTO counts (id, price) VALUES (4, 1000)</code> | answer | error 1264 (22003) | error 1264 (22003) | 1 affected, id 0 |
 | 5 <code>UPDATE counts SET small = small + 1 WHERE id = 1</code> | answer | error 1264 (22003) | error 1264 (22003) | 1 affected, id 0 |
-| 6 <code>INSERT INTO counts (id, short) VALUES (5, REPEAT('a', 256))</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 0 |
-| 7 <code>INSERT INTO counts (id, raw) VALUES (6, REPEAT('b', 256))</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 0 |
-| 8 <code>SELECT id, small, positive, CHAR&#95;LENGTH(short) AS short, LENGTH(raw) AS raw FROM counts ORDER BY id</code> | rows | <code>&#91;&#91;"1","127","0","255","255"]]</code> | <code>&#91;&#91;"1","127","0","255","255"]]</code> | <code>&#91;&#91;"1","128","0","255","255"],&#91;"2","128",null,null,null],&#91;"3",null,"-1",null,null],&#91;"4",null,null,null,null],&#91;"5",null,null,"256",null],&#91;"6",null,null,…</code> |
-| 9 <code>ALTER TABLE counts MODIFY price DECIMAL(6,1)</code> | affected | <code>1</code> | <code>1</code> | <code>6</code> |
+| 8 <code>SELECT id, small, positive, CHAR&#95;LENGTH(short) AS short, LENGTH(raw) AS raw FROM counts ORDER BY id</code> | rows | <code>&#91;&#91;"1","127","0","255","255"]]</code> | <code>&#91;&#91;"1","127","0","255","255"]]</code> | <code>&#91;&#91;"1","128","0","255","255"],&#91;"2","128",null,null,null],&#91;"3",null,"-1",null,null],&#91;"4",null,null,null,null]]</code> |
+| 9 <code>ALTER TABLE counts MODIFY price DECIMAL(6,1)</code> | affected | <code>1</code> | <code>1</code> | <code>4</code> |
 | 12 <code>INSERT INTO codes VALUES (1, CONCAT('a', CHAR(0), 'bcdef'))</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 0 |
 | 13 <code>SELECT id, HEX(code) AS code FROM codes</code> | rows | <code>&#91;]</code> | <code>&#91;]</code> | <code>&#91;&#91;"1","61006263646566"]]</code> |
 
@@ -1356,7 +1354,7 @@ Reasons: [affected-rows](#affected-rows).
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 410 statements, it then answers 131 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 408 statements, it then answers 131 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1389,7 +1387,7 @@ the collation that it has in MySQL. Of the 410 statements, it then answers 131 l
 | limits: spaces after the length are cut, and IGNORE cuts the rest | 2 | 0 | 2 |
 | limits: a text that is copied from a column into a shorter one | 5 | 0 | 5 |
 | limits: a text is cut to its column when the mode is not strict | 1 | 0 | 1 |
-| limits: what is not measured | 10 | 0 | 10 |
+| limits: what is not measured | 8 | 0 | 8 |
 | limits: an ALTER TABLE on a table with CHECK constraints of its own | 3 | 0 | 3 |
 | limits: a default that is longer than its column is refused | 3 | 0 | 3 |
 | limits: a number that is written into a text column | 3 | 0 | 3 |
