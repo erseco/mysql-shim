@@ -139,6 +139,15 @@ final class EngineTest extends TestCase
                 . ' TIMESTAMPDIFF(HOUR,a,b), TIMESTAMPDIFF(DAY,a,b), TIMESTAMPDIFF(WEEK,a,b) FROM moments WHERE id IN (2,3) ORDER BY id',
             )->rows);
             self::assertSame([[2]], $db->query("SELECT id FROM moments WHERE TIMESTAMPDIFF(MICROSECOND,a,b) = '110000'")->rows);
+            self::assertSame([[315569433599999999, -315569433599999999, 0, null]], $db->query(
+                "SELECT TIMESTAMPDIFF(MICROSECOND,'0000-01-01','9999-12-31 23:59:59.999999'),"
+                . " TIMESTAMPDIFF(MICROSECOND,'9999-12-31 23:59:59.999999','0000-01-01'),"
+                . " TIMESTAMPDIFF(SECOND,'0000-02-28 23:59:59.999999','0000-03-01'), TIMESTAMPDIFF(DAY,NULL,'2024-01-01')",
+            )->rows);
+            self::assertSame([[86400, 0]], $db->query(
+                "SELECT TIMESTAMPDIFF(SECOND,IF(GET_LOCK('bound',0),'2020-01-01','2020-01-02'),"
+                . " IF(RELEASE_LOCK('bound'),'2020-01-02','2020-01-03')), RELEASE_ALL_LOCKS()",
+            )->rows);
             self::assertSame([[86400000000, 0, 1, null]], $db->query(
                 "SELECT TIMESTAMPDIFF(MICROSECOND,20240101,20240102), TIMESTAMPDIFF(MICROSECOND,'2024-01-01 00:00:00.9999995','2024-01-01 00:00:01'),"
                 . " TIMESTAMPDIFF(MICROSECOND,'2024-01-01','2024-01-01 00:00:00.0000005'), TIMESTAMPDIFF(MICROSECOND,'2024-01-01','24:00:00')",

@@ -135,6 +135,9 @@ final class FunctionsTest extends TestCase
         yield 'zero time' => ["mysql_extract_part('DAY_SECOND', '00:00:00')", '000000'];
         yield 'a date with no day' => ["mysql_extract_part('YEAR_MONTH', '2024-10-00')", '202410'];
         yield 'timestampdiff trims both dates' => ["mysql_timestampdiff('MICROSECOND', ' 2024-01-01 ', ' 2024-01-01 00:00:00.100009 ')", '100009'];
+        yield 'timestampdiff without a unit' => ["mysql_timestampdiff(NULL, '2024-01-01', '2024-01-02')", null];
+        yield 'timestampdiff without a start' => ["mysql_timestampdiff('YEAR', NULL, '2024-01-02')", null];
+        yield 'timestampdiff without an end' => ["mysql_timestampdiff('YEAR', '2024-01-01', NULL)", null];
         yield 'timestampdiff before year 101' => ["mysql_timestampdiff('MICROSECOND', '0100-01-01 01:02:03.33', '0101-01-01 01:02:03.33')", '31536000000000'];
         yield 'timestampdiff counts no leap day in year zero' => ["mysql_timestampdiff('DAY', '0000-02-28', '0000-03-01')", '1'];
         yield 'timestampdiff counts backwards to year zero' => ["mysql_timestampdiff('DAY', '0000-03-01', '0000-02-28')", '-1'];

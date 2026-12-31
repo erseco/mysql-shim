@@ -270,6 +270,13 @@ final class Calls
         if (preg_match('~^(?|(MICROSECOND)|(?:SQL_TSI_)?(SECOND|MINUTE|HOUR|DAY|WEEK|MONTH|QUARTER|YEAR))$~D', $unit, $match) !== 1) {
             return null;
         }
+        // SQLite evaluates a constant endpoint once. Keep the start first for expressions with side effects.
+        if (isset(Functions::MICROSECONDS[$match[1]])) {
+            $start = self::php('TO_MICROSECONDS', [$arguments[1]]);
+            $end = self::php('TO_MICROSECONDS', [$arguments[2]]);
+
+            return "((-CAST($start AS INTEGER) + CAST($end AS INTEGER)) / " . Functions::MICROSECONDS[$match[1]] . ')';
+        }
 
         return 'CAST(' . self::php('TIMESTAMPDIFF', ["'" . $match[1] . "'", $arguments[1], $arguments[2]]) . ' AS INTEGER)';
     }
