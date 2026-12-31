@@ -5,7 +5,7 @@ const examples = [
   ['CONCAT', "SELECT CONCAT('#', id, ' ', title) AS label\nFROM book ORDER BY id", 'Compare CONCAT in MySQL with the || operator in SQLite.'],
   ['Book lookup', 'SELECT id, title FROM book WHERE id = 1', 'A simple lookup can go straight to SQLite.'],
   ['Pagination', 'SELECT title FROM book ORDER BY id LIMIT 1, 2', 'Skip the first book and return the next two. SQLite also accepts this MySQL syntax.'],
-  ['Grouping', 'SELECT LENGTH(title) AS letters, COUNT(*) AS books\nFROM book GROUP BY LENGTH(title) ORDER BY letters', 'MySQL LENGTH counts bytes. Look for the BLOB cast that preserves this in SQLite.'],
+  ['Grouping', 'SELECT LENGTH(title) AS bytes, COUNT(*) AS books\nFROM book GROUP BY LENGTH(title) ORDER BY bytes', 'MySQL LENGTH counts bytes. Look for OCTET_LENGTH in the SQLite query.'],
   ['Missing values', "SELECT title, IFNULL(NULLIF(id, 1), 'missing') AS shelf\nFROM book ORDER BY id", 'NULLIF turns the first ID into NULL. IFNULL supplies a fallback.'],
   ['Self join', 'SELECT a.title, b.title AS next_title FROM book a\nLEFT JOIN book b ON b.id = a.id + 1 ORDER BY a.id', 'The last book has no successor. A left join keeps it in the results.'],
   ['Table structure', 'SHOW COLUMNS FROM book', 'Inspect the MySQL column metadata, which the translator keeps in its own tables.'],

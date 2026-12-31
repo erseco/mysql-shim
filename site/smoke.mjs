@@ -34,7 +34,7 @@ try {
       assert.doesNotMatch(trace, /CONCAT/i);
     }
     if (label === 'Grouping') {
-      assert.match(trace, /AS BLOB/i);
+      assert.match(trace, /\bOCTET_LENGTH\s*\(/i);
       assert.deepEqual(await page.locator('#result td').allTextContents(), ['11', '2', '12', '1']);
     }
     if (label === 'Book lookup') {
@@ -47,6 +47,10 @@ try {
       assert.match(trace, /SELECT|PRAGMA/i);
     }
   }
+  await page.fill('#sql', "SELECT LENGTH('niño') AS bytes, CHAR_LENGTH('niño') AS characters");
+  await page.click('#run');
+  await page.waitForSelector('#run:enabled');
+  assert.deepEqual(await page.locator('#result td').allTextContents(), ['5', '4']);
   await page.fill('#sql', 'SELECT title FROM book WHERE id = 1;');
   assert.equal(await page.innerText('#outcome'), 'SQLite');
   await page.press('#sql', 'Control+Enter');
