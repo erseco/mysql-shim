@@ -824,7 +824,7 @@ final class Functions
         if (!is_array($date)) {
             return null;
         }
-        $seconds = (int) strtotime($date['date'] . ' ' . substr($date['time'], 0, 8) . ' UTC');
+        $seconds = strtotime("{$date['date']} {$date['time']} UTC");
 
         return [$seconds * 1000000 + $fraction, true, $precision];
     }
