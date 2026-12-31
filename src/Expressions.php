@@ -1236,8 +1236,9 @@ final class Expressions
             $text .= $this->space() . $this->tokens[$this->at++];
         }
         $type = $this->movedDate('DATE_ADD', $date, $text);
+        $moved = $this->dateType($date) === 'time' ? $this->movedTime($date, $type, fn (string $from): string => $from . $operator . $text) : $date['text'] . $operator . $text;
 
-        return self::value($date['text'] . $operator . $text, $type === null ? self::UNKNOWN : self::TEXT)
+        return self::value($moved, $type === null ? self::UNKNOWN : self::TEXT)
             + ['collated' => true] + ($type === null ? [] : ['date' => $type]);
     }
 
@@ -1507,7 +1508,13 @@ final class Expressions
             // What it gives is JSON, but it is compared by the value in it.
             return $value + ['plain' => 'mysql_json_value(' . $arguments['text'] . ')', 'collated' => true];
         }
-        $date = self::DATE_FUNCTIONS[$word] ?? $this->movedDate($word, $arguments['items'][0] ?? null, $arguments['text'])
+        $first = $arguments['items'][0] ?? null;
+        $moved = $this->movedDate($word, $first, $arguments['text']);
+        if ($first !== null && ($moved !== null || $word === 'DATE') && $this->dateType($first) === 'time') {
+            $call = static fn (string $from): string => $opening . $from . substr($inner, (int) strpos($inner, $first['text']) + strlen($first['text'])) . ')';
+            $value['text'] = $moved === null ? $call($this->today($first)) : $this->movedTime($first, $moved, $call);
+        }
+        $date = self::DATE_FUNCTIONS[$word] ?? $moved
             // ELT() gives text.
             ?? ($word === 'ELT' ? null : $this->commonDate(self::chosen($word, $arguments['items'])));
         if ($date !== null) {
@@ -1559,8 +1566,35 @@ final class Expressions
 
         // The INTERVAL of the date itself, as in ADDDATE(DATE_ADD(d, INTERVAL 1 DAY), hours), does not count.
         $arguments = (string) preg_replace('~\((?:[^()]++|(?R))*+\)~', '', (string) preg_replace('~^\s*\((.*)\)\s*$~s', '$1', $arguments));
+        $movesTime = preg_match('~\bINTERVAL\b.*(?:HOUR|MINUTE|SECOND)\w*\s*$~is', $arguments) === 1;
 
-        return ($type === 'date' || $type === 'mixed') && preg_match('~\bINTERVAL\b.*(?:HOUR|MINUTE|SECOND)\w*\s*$~is', $arguments) === 1 ? 'datetime' : $type;
+        return match ($type) {
+            'date', 'mixed' => $movesTime ? 'datetime' : $type,
+            'time' => $movesTime ? 'time' : 'datetime',
+            default => $type,
+        };
+    }
+
+    /**
+     * A time and an INTERVAL. SQLite has no times: it moves a date, which is the one of today when the INTERVAL has
+     * days, and any other one when what is left is a time again.
+     *
+     * @param \Closure(string): string $move Writes the date that it gets, and the INTERVAL.
+     */
+    private function movedTime(array $time, ?string $type, \Closure $move): string
+    {
+        if ($type !== 'time') {
+            return $move($this->today($time));
+        }
+        $day = $this->add('2000-01-01 00:00:00');
+
+        return 'TIMEDIFF(' . $move('TIMESTAMP(' . $day . ', ' . $time['text'] . ')') . ', ' . $day . ')';
+    }
+
+    /** A time as the date that it is for MySQL, which is one of today. For SQLite it is one of the first day of 2000. */
+    private function today(array $time): string
+    {
+        return 'TIMESTAMP(CURRENT_DATE(), ' . $time['text'] . ')';
     }
 
     /**
@@ -1630,6 +1664,9 @@ final class Expressions
         $text = isset($value['literal']) ? $this->literals[$value['literal']] : ($value['kind'] === self::NUMBER ? $value['text'] : null);
         if ($text !== null && $type !== 'time' && ($date = Dates::toStore($type, $text)) !== null) {
             return self::value($date === false ? 'NULL' : $this->add($date), self::TEXT) + ['date' => $type, 'collated' => true];
+        }
+        if ($from === 'time' && $type !== 'time') {
+            $value['text'] = $this->today($value);
         }
         $sql = match (true) {
             $from === $type || ($type === 'datetime' && $from === 'timestamp') => $value['text'],
@@ -2619,6 +2656,9 @@ final class Expressions
     /** A date as the column keeps it. SQLite would take a day that does not exist for the next month. */
     private function storeDate(array $value, string $type, string $column): string
     {
+        if ($this->dateType($value['operand'] ?? $value) === 'time') {
+            return $this->today($value);
+        }
         $literal = $value['operand']['literal'] ?? null;
         $text = $literal !== null ? $this->literals[$literal] : ($value['kind'] === self::NUMBER ? $value['text'] : null);
         $zeros = $this->schema->zeroInDate;

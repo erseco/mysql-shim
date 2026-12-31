@@ -5,8 +5,8 @@ This library installs its release 3.2.1, and [stays on it for now](adr/0002-stay
 `bin/patch-translator.php` when a release has the fix and the library moves to it.
 
 Checked on 2026-12-27 against trunk `13cf432`: none of the 28 patches that there were is unnecessary there. Each one makes tests
-fail when it is left out, and so do the twelve that came later: the six of the column lengths, the five of the rows that change, and `current-date-keyword`. That trunk has the two lines that `current-date-keyword` removes, and it was not
-tried there.
+fail when it is left out, and so do the thirteen that came later: the six of the column lengths, the five of the rows that change, `current-date-keyword` and `update-list-default`. That trunk has the two lines that
+`current-date-keyword` removes and the one that `update-list-default` comes after, and they were not tried there.
 
 ## Before moving to the release after 3.2.1
 
@@ -49,6 +49,7 @@ A patch of the first two classes may call `Calls` too: `update-with-outer-join`,
 | `add-date-function` | `ADDDATE()` and `SUBDATE()` with an `INTERVAL` are syntax errors | Keep | Not reported yet |
 | `add-column-implicit-default` | `ALTER TABLE t ADD x INT NOT NULL` fails when the table has rows. The servers give them 0 | Keep | Not reported yet |
 | `current-date-keyword` | `CURRENT_DATE` and `CURRENT_TIME` without parentheses are unknown columns | Keep | Not reported yet |
+| `update-list-default` | `UPDATE … SET column = DEFAULT` stores the text of a default that is an expression, or fails: `'CURRENT_TIMESTAMP'` is no date | Keep | Not reported yet |
 | `function-calls`, `keyword-function-calls` | Hooks for `Calls`, the functions that upstream lacks or gets wrong | Adapter | Partly in open pull requests, such as [#583](https://github.com/WordPress/sqlite-database-integration/pull/583) |
 | `trim-function` | `TRIM(LEADING 'x' FROM y)` fails | Adapter | [#588](https://github.com/WordPress/sqlite-database-integration/pull/588), conflicts with trunk |
 | `substring-function` | Position 0 and some negative positions give other text | Adapter | Not reported yet |

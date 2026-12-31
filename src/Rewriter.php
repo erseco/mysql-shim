@@ -81,8 +81,8 @@ final class Rewriter
     private const COMPARED = '~\b(?:BY|DISTINCT|MAX|MIN)\b~i';
     private const TEXT = '~\b(?!(?:COUNT|SUM|AVG|MIN|MAX|IN|VALUES|AND|OR|ON|WHERE|FROM|JOIN|NOT|EXISTS|AS|BY|SELECT|ABS|FLOOR|CEIL|ROUND|RAND|LENGTH|DISTINCT)\b)[A-Za-z_]\w*\s*\(~i';
 
-    /** A string that may be a date. */
-    private const DATE = '~^(?:\d{4}-\d{1,2}-\d{1,2}|\d{8}(?:\d{6})?$)~D';
+    /** A string that may be a date. One that looks like a time is a date too where a date is stored. */
+    private const DATE = '~^(?:\d{4}-\d{1,2}-\d{1,2}|\d{8}(?:\d{6})?$|\d+:\d+(?::\d+(?:\.\d*)?)?$)~D';
 
     /** A string with a number that may need rounding. */
     private const DECIMAL = '~^-?\d*(?:\.\d+(?:e[+-]?\d+)?|\.?e[+-]?\d+)$~Di';

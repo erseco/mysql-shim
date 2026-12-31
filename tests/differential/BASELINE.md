@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2310 statements in 124 scenarios, the engine answers 468 in another way than at least one of the two, in 83 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 469 in another way than at least one of the two, in 84 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -34,7 +34,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="upsert-insert-id"></a>`ON DUPLICATE KEY UPDATE` gives no id for the row when it gives the `AUTO_INCREMENT` column a value that is built from another assignment | 1 | Under "`ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0" |
 | <a id="unused-ids"></a>The ids that are taken and not used are not the same ones, so the next id may be another number: the servers lose some after rows that bring their own id and keep the ones of a `ROLLBACK`, and the engine loses the one of a row that is ignored or updated | 4 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
-| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 23 | No |
+| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 24 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
 | <a id="drop-missing"></a>`ALTER TABLE … DROP COLUMN` of a column that the table does not have is not an error | 1 | Under "`ADD COLUMN … AFTER` and `FIRST` put the column at the end" |
 | <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
@@ -53,6 +53,7 @@ The engine can be like one of them at most. Each has its own file in `answers/`.
 
 | Scenario | Statement | Part | MySQL 8.4 | MariaDB 11.8 |
 | --- | --- | --- | --- | --- |
+| audit: a time and an interval of days | 2 <code>SELECT id, start + INTERVAL 1 DAY = CONCAT(CURDATE() + INTERVAL 1 DAY,…</code> | rows | <code>&#91;&#91;"1","1","1"],&#91;"2",null,null]]</code> | <code>&#91;&#91;"1","0",null],&#91;"2",null,null]]</code> |
 | audit: what the audit found and is as it was | 7 <code>SELECT LENGTH(LOCALTIME) AS a, LENGTH(LOCALTIME()) AS b</code> | rows | <code>&#91;&#91;"19","19"]]</code> | <code>&#91;&#91;"8","8"]]</code> |
 | audit: what the audit found and is as it was | 8 <code>CREATE TABLE plain (id INT PRIMARY KEY, made DATE DEFAULT CURRENT&#95;DATE…</code> | answer | error 1064 (42000) | 0 affected, id 0 |
 | audit: a foreign key to a table that is made later | 0 <code>CREATE TABLE order&#95;lines (id INT PRIMARY KEY, order&#95;id INT, CONSTRAINT…</code> | error | <code>1824</code> | <code>1005</code> |
@@ -227,6 +228,16 @@ The engine can be like one of them at most. Each has its own file in `answers/`.
 | writes: what a DECIMAL still shows in another way | 14 <code>SELECT ROUND(price, 4), TRUNCATE(price, 4), ROUND(1.2, 3) FROM amounts…</code> | rows | <code>&#91;&#91;"53.97","53.97","1.2"],&#91;"-15.00","-15.00","1.2"],&#91;"0.10","0.10","1.2"]]</code> | <code>&#91;&#91;"53.9700","53.9700","1.200"],&#91;"-15.0000","-15.0000","1.200"],&#91;"0.1000","0.1000","1.200"]]</code> |
 
 ## By scenario
+
+### audit: a time and an interval of days
+
+The same review: for MySQL it is a time of today that gets a date, and for MariaDB a longer time.
+
+Reasons: [servers-disagree](#servers-disagree).
+
+| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
+| --- | --- | --- | --- | --- |
+| 2 <code>SELECT id, start + INTERVAL 1 DAY = CONCAT(CURDATE() + INTERVAL 1 DAY, ' 10:20:30') AS a, DATE&#95;SUB(start, INTE…</code> | rows | <code>&#91;&#91;"1","1","1"],&#91;"2",null,null]]</code> | <code>&#91;&#91;"1","0",null],&#91;"2",null,null]]</code> | <code>&#91;&#91;"1","1","1"],&#91;"2",null,null]]</code> (as MySQL 8.4) |
 
 ### audit: what the audit found and is as it was
 
@@ -1487,10 +1498,11 @@ Reasons: [affected-rows](#affected-rows), [alter-affected-rows](#alter-affected-
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 468 statements, it then answers 131 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 469 statements, it then answers 131 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
+| audit: a time and an interval of days | 1 | 0 | 1 |
 | audit: what the audit found and is as it was | 6 | 0 | 6 |
 | audit: a foreign key to a table that is made later | 5 | 0 | 5 |
 | audit: what a session answers about its variables | 6 | 0 | 6 |
