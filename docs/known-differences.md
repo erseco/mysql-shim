@@ -97,6 +97,10 @@
   other function that reads a date, as `YEAR()` or `LAST_DAY()`, takes a day of 2000. So does a text that looks like a time
   with an `INTERVAL`, `'10:20:30' + INTERVAL 1 HOUR`, which is `NULL` for MySQL. In a column of dates such a text is a date
   with the year first, as in MySQL, and `'10:11:12.5'`, where MySQL takes the 5 for the hour, is error 1292.
+- A write to `DATE`, `DATETIME` or `TIMESTAMP` reads a numeric `101` as `2000-01-01`. The string
+  `'101'` is invalid. Compact strings such as `'240229'` and `'240229235959.5'` work, but not every
+  separator that MySQL accepts. A `DATE` rounds the time to whole seconds before dropping it.
+  The second example becomes `2024-03-01`, or `2024-02-29` with `TIME_TRUNCATE_FRACTIONAL`.
 - Explicit writes to `DATETIME(p)` and `TIMESTAMP(p)` round to zero through six fractional digits.
   `TIME_TRUNCATE_FRACTIONAL` truncates instead, as MariaDB does by default. A `TIMESTAMP` uses the
   UTC range from `1970-01-01 00:00:01` to `2038-01-19 03:14:07.999999`. A comparison with a literal

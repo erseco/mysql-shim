@@ -70,7 +70,7 @@ final class Functions
         self::define($pdo, 'mysql_exact', self::exact(...), 1);
         self::define($pdo, 'mysql_decimal_text', static fn (?float $number, int $scale): ?string => $number === null ? null : Numbers::decimal($number, min(30, max(0, $scale))) ?? Numbers::text($number), 2);
         self::define($pdo, 'mysql_store_time', self::storeTime(...), 4);
-        self::define($pdo, 'mysql_store_datetime', self::storeDateTime(...), 7);
+        self::define($pdo, 'mysql_store_datetime', self::storeDateTime(...), 8);
         self::define($pdo, 'mysql_cut_text', static fn (?string $value, int $bytes): ?string => $value === null ? null : mb_strcut($value, 0, $bytes, 'UTF-8'), 2);
         self::aggregate($pdo, 'mysql_sum_double', self::addDouble(...), static fn (?array $total): ?float => $total[0] ?? null);
         self::aggregate($pdo, 'mysql_avg_double', self::addDouble(...), static fn (?array $total): ?float => $total === null ? null : $total[0] / $total[1]);
@@ -1032,33 +1032,52 @@ final class Functions
                     $value = '0000-00-00';
                 }
             }
-            $date = self::storeDateTime(
+            return self::storeDateTime(
                 $value,
                 $precision,
                 1,
                 $truncate,
                 (int) ($strict && $driver->is_sql_mode_active('NO_ZERO_DATE')),
                 (int) $noPartial,
-                (int) ($type === 'timestamp'),
+                $type,
             );
-
-            return $type === 'date' ? substr($date, 0, 10) : $date;
         } catch (QueryException) {
             throw \WP_SQLite_Information_Schema_Exception::invalid_default_value($column);
         }
     }
 
-    private static function storeDateTime(?string $value, int $precision, int $strict, int $truncate, int $noZero, int $noPartial, int $timestamp): ?string
+    private static function storeDateTime(string|int|float|null $value, int $precision, int $strict, int $truncate, int $noZero, int $noPartial, string $type, int $quoted = 0): ?string
     {
-        if ($value === null) {
+        if ($value === null || ($quoted && $value === 'NULL')) {
             return null;
         }
-        $precision = max(0, min(6, $precision));
-        // Most INSERT ... SELECT statements copy a whole second already in the right format.
-        if (Dates::wholeSecond($value) && (!$timestamp || Dates::inTimestampRange($value))) {
-            return $precision ? $value . '.' . str_repeat('0', $precision) : $value;
+        if ($precision !== 0) {
+            $precision = max(0, min(6, $precision));
         }
-        $text = trim($value);
+        if (is_string($value) && (!$quoted || !is_numeric($value))) {
+            if ($quoted) {
+                $value = str_starts_with($value, "X'") ? hex2bin(substr($value, 2, -1)) : substr($value, 1, -1);
+            }
+            // Most INSERT ... SELECT statements copy a day or a whole second already in storage format.
+            if (Dates::canonicalDate($value)) {
+                if ($type === 'date') {
+                    return substr($value, 0, 10);
+                }
+                $seconds = strlen($value) === 10 ? $value . ' 00:00:00' : $value;
+                if ($type !== 'timestamp' || Dates::inTimestampRange($seconds)) {
+                    return $precision ? $seconds . '.' . str_repeat('0', $precision) : $seconds;
+                }
+            }
+            $text = trim($value);
+        } else {
+            // A number can omit its leading zeros: 101 is 2000-01-01, but the string '101' is invalid.
+            $parts = Dates::fromNumber((string) $value, true);
+            $text = $parts === null ? '' : $parts['date'] . ' ' . $parts['time'];
+        }
+        if (preg_match('~^(\d\d)(?:\d{4}(?:\d{6}(?:\.\d+)?)?|-\d{1,2}-\d{1,2})\z~', $text, $short) === 1) {
+            $text = trim($text, '0-.') === '' ? '0000-00-00' : ($short[1] < 70 ? '20' : '19') . $text;
+        }
+        $timestamp = $type === 'timestamp';
         $date = Dates::read($text === '0' ? '0000-00-00' : $text, true);
         if (is_array($date)) {
             $day = $date['date'];
@@ -1076,14 +1095,15 @@ final class Functions
             }
             if (!($zero ? $noZero : $noPartial && $partial) && $micros < 1000000 && strlen($seconds) === 19
                 && (!$timestamp || Dates::inTimestampRange($seconds) || ($zero && $date['time'] === '00:00:00'))) {
-                return $seconds . self::fraction($micros, $precision);
+                return $type === 'date' ? substr($seconds, 0, 10) : $seconds . self::fraction($micros, $precision);
             }
         }
         if ($strict) {
-            throw new QueryException("Incorrect datetime value: '$value'", '22007', 1292);
+            $name = $type === 'date' ? 'date' : 'datetime';
+            throw new QueryException("Incorrect $name value: '$value'", '22007', 1292);
         }
 
-        return '0000-00-00 00:00:00' . self::fraction(0, $precision);
+        return $type === 'date' ? '0000-00-00' : '0000-00-00 00:00:00' . self::fraction(0, $precision);
     }
 
     /** The date and time that a day has after some time, which can be longer than a day, or negative. */

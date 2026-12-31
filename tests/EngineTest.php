@@ -3332,6 +3332,76 @@ final class EngineTest extends TestCase
         ], $db->query('SELECT tm FROM durations ORDER BY id')->rows);
     }
 
+    /** @param array<string, mixed> $options */
+    #[DataProvider('pathProvider')]
+    public function testADateExpressionIsEvaluatedOncePerRow(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE d (id INT PRIMARY KEY, day DATE)');
+        $engine->query('INSERT INTO d VALUES (1, NULL), (2, NULL)');
+        $engine->query("UPDATE d SET day = IF(GET_LOCK('write', 0), '2020-03-19', '2020-03-20')");
+        self::assertSame([[2]], $engine->query('SELECT RELEASE_ALL_LOCKS()')->rows);
+        self::assertSame([['2020-03-19'], ['2020-03-19']], $engine->query('SELECT day FROM d')->rows);
+        try {
+            $engine->query("UPDATE d SET day = CONCAT('2024-02-', 28 + id)");
+            self::fail('An impossible day must undo the entire UPDATE.');
+        } catch (QueryException $error) {
+            self::assertSame([1292, '22007', "Incorrect date value: '2024-02-30'"], [$error->errno, $error->sqlState, $error->getMessage()]);
+        }
+        self::assertSame([['2020-03-19'], ['2020-03-19']], $engine->query('SELECT day FROM d')->rows);
+        $engine->query("UPDATE IGNORE d SET day = CONCAT('2024-02-', 28 + id)");
+        self::assertSame([['2024-02-29'], ['0000-00-00']], $engine->query('SELECT day FROM d ORDER BY id')->rows);
+    }
+
+    /** @param array<string, mixed> $options */
+    #[DataProvider('pathProvider')]
+    public function testNumericAndCompactCalendarWrites(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query('CREATE TABLE d (id INT PRIMARY KEY, day DATE, dt DATETIME, ts TIMESTAMP(3) NULL)');
+        foreach (['101' => '2000-01-01', '229' => '2000-02-29', '10101' => '2001-01-01', '11225' => '2001-12-25'] as $value => $date) {
+            $engine->query("INSERT INTO d VALUES ($value, $value, $value, $value)");
+            self::assertSame([[$date, "$date 00:00:00", "$date 00:00:00.000"]], $engine->query("SELECT day, dt, ts FROM d WHERE id = $value")->rows);
+        }
+        $engine->query("INSERT INTO d VALUES (1, '691231', '700101', '000101012345.5'), (2, '241231235959.8', '24-12-29', NULL)");
+        $engine->query('INSERT INTO d (id, day, dt, ts) VALUES (3, 10101235959, 10101235959, 10101235959)');
+        self::assertSame([
+            ['2069-12-31', '1970-01-01 00:00:00', '2000-01-01 01:23:45.500'],
+            ['2025-01-01', '2024-12-29 00:00:00', null],
+            ['2001-01-01', '2001-01-01 23:59:59', '2001-01-01 23:59:59.000'],
+        ], $engine->query('SELECT day, dt, ts FROM d WHERE id < 4 ORDER BY id')->rows);
+        $engine->query('CREATE TABLE source_dates (n BIGINT)');
+        $engine->query('INSERT INTO source_dates VALUES (20240229153000), (NULL)');
+        $engine->query('INSERT INTO d SELECT IF(n IS NULL, 7, 6), n, n, n FROM source_dates');
+        self::assertSame([
+            ['2024-02-29', '2024-02-29 15:30:00', '2024-02-29 15:30:00.000'],
+            [null, null, null],
+        ], $engine->query('SELECT day, dt, ts FROM d WHERE id IN (6, 7) ORDER BY id')->rows);
+        foreach (["'101'", "'10101'", "'240230'", '1', '230', '100', '0'] as $bad) {
+            try {
+                $engine->query("INSERT INTO d (id, day) VALUES (4, $bad)");
+                self::fail($bad);
+            } catch (QueryException $error) {
+                self::assertSame([1292, '22007'], [$error->errno, $error->sqlState]);
+            }
+        }
+        $engine->query("SET sql_mode = 'STRICT_ALL_TABLES'");
+        $engine->query("INSERT INTO d VALUES (4, '000000', '000000000000', NULL), (5, '000010', '000100', NULL)");
+        self::assertSame([['0000-00-00', '0000-00-00 00:00:00'], ['2000-00-10', '2000-01-00 00:00:00']], $engine->query('SELECT day, dt FROM d WHERE id IN (4, 5) ORDER BY id')->rows);
+        $engine->query("INSERT INTO d VALUES (8, '00-00-00', '000000000000.000', NULL)");
+        self::assertSame([['0000-00-00', '0000-00-00 00:00:00']], $engine->query('SELECT day, dt FROM d WHERE id = 8')->rows);
+    }
+
+    public function testADateRoundsBeforeDroppingTheTime(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE days (id INT, day DATE)');
+        $engine->query("INSERT INTO days VALUES (1, '2024-02-29 23:59:59.499999'), (2, '2024-02-29 23:59:59.5')");
+        $engine->query("SET sql_mode = 'STRICT_ALL_TABLES,TIME_TRUNCATE_FRACTIONAL'");
+        $engine->query("INSERT INTO days VALUES (3, '2024-02-29 23:59:59.999999')");
+        self::assertSame([['2024-02-29'], ['2024-03-01'], ['2024-02-29']], $engine->query('SELECT day FROM days ORDER BY id')->rows);
+    }
+
     public function testADateThatDoesNotExist(): void
     {
         foreach ([true, false] as $passthrough) {

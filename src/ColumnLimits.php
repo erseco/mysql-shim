@@ -272,10 +272,7 @@ final class ColumnLimits
         } elseif ($from === 'time' && $type !== 'time') {
             $value = "mysql_timestamp(CURRENT_DATE, $value)";
         }
-        $converted = $cast($type === 'date' ? 'datetime' : $type, $value, null, (int) $column['DATETIME_PRECISION']);
-
-        // MySQL rounds to whole seconds before dropping the time, including a carry into tomorrow.
-        return $type === 'date' ? "SUBSTR($converted, 1, 10)" : $converted;
+        return $cast($type, $value, null, (int) $column['DATETIME_PRECISION']);
     }
 
     /**
@@ -287,7 +284,7 @@ final class ColumnLimits
     {
         return match ($column['DATA_TYPE']) {
             'time' => sprintf("mysql_store_time('00:00:00', %d, 0, 0)", $column['DATETIME_PRECISION']),
-            'datetime', 'timestamp' => sprintf("mysql_store_datetime('0000-00-00', %d, 0, 0, 0, 0, 0)", $column['DATETIME_PRECISION']),
+            'datetime', 'timestamp' => sprintf("mysql_store_datetime('0000-00-00', %d, 0, 0, 0, 0, 'datetime', 0)", $column['DATETIME_PRECISION']),
             'binary' => sprintf('zeroblob(%d)', $column['CHARACTER_MAXIMUM_LENGTH']),
             'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob' => "X''",
             default => $quoted,
