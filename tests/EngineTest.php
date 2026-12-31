@@ -1346,6 +1346,12 @@ final class EngineTest extends TestCase
             "INSERT INTO t (n, d) VALUES ('a', '0000-00-00')" => false,
             "INSERT INTO t (n, d) VALUES ('a', '')" => false,
             "INSERT INTO t (n, dt) VALUES ('a', '2024-01-05')" => true,
+            "INSERT INTO t (n, dt) VALUES ('a', '1969-12-31 23:59:59')" => true,
+            "INSERT INTO t (n, ts) VALUES ('a', '1970-01-01 00:00:01')" => true,
+            "INSERT INTO t (n, ts) VALUES ('a', '2038-01-19 03:14:07')" => true,
+            "INSERT INTO t (n, ts) VALUES ('a', '2038-01-19 03:14:08')" => false,
+            "INSERT INTO t (n, ts) VALUES ('a', '1970-01-01 00:00:00')" => false,
+            "INSERT INTO t (n, dt3) VALUES ('a', '2024-01-05 10:00:00')" => false,
             "INSERT INTO t (n, dt) VALUES ('a', DATE('2024-01-05'))" => false,
             "INSERT INTO t (n, dt) VALUES ('a')" => false,
             "INSERT INTO t (id, n) VALUES (50, 'x'), ('51', 'y'), (NULL, 'z');" => true,
@@ -1379,7 +1385,7 @@ final class EngineTest extends TestCase
         foreach ([true, false] as $passthrough) {
             $engine = self::engine(['passthrough' => $passthrough]);
             $engine->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, n VARCHAR(20), d DATE, dt DATETIME DEFAULT \'2020-01-01 00:00:00\','
-                . ' b BLOB, y YEAR, h TIME, e ENUM(\'a\', \'b\'), s SET(\'x\', \'y\'))');
+                . ' b BLOB, y YEAR, h TIME, e ENUM(\'a\', \'b\'), s SET(\'x\', \'y\'), ts TIMESTAMP NULL, dt3 DATETIME(3))');
             $engine->query("INSERT INTO t (n) VALUES ('one')");
             $before = $engine->stats()['direct'];
             try {
@@ -1994,12 +2000,92 @@ final class EngineTest extends TestCase
         self::assertEquals([[1.2645, 240105]], $engine->query('SELECT price, day FROM x')->rows);
     }
 
-    public function testATimeIsStoredWithoutTheFractionOfASecond(): void
+    public function testDateTimePrecisionOnWritesAndComparisons(): void
     {
-        $engine = self::engine();
-        $engine->query('CREATE TABLE t (id INT, made DATETIME(3))');
-        $engine->query("INSERT INTO t VALUES (1, 20240105102030.75), (2, '2024-01-05 10:20:30.75')");
-        self::assertEquals([['2024-01-05 10:20:30', 2]], $engine->query('SELECT made, COUNT(*) FROM t GROUP BY made')->rows);
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE t (id INT PRIMARY KEY, made DATETIME(3), stamp TIMESTAMP(6) NULL, d DATETIME, INDEX (made))');
+            $db->query("INSERT INTO t VALUES (1,20240105102030.75,'20240105102030.75',NULL), (2,'2024-01-05 10:20:30.75',NULL,NULL),"
+                . " (3,'2024-02-29 23:59:59.9994995','2024-02-29 23:59:59.9999995','2024-02-29 23:59:59.5')");
+            $db->query("INSERT INTO t (id,made) VALUES (4,'2024-01-05 10:20:30')");
+            self::assertSame([
+                ['2024-01-05 10:20:30.750', '2024-01-05 10:20:30.750000', null],
+                ['2024-01-05 10:20:30.750', null, null],
+                ['2024-03-01 00:00:00.000', '2024-03-01 00:00:00.000000', '2024-03-01 00:00:00'],
+                ['2024-01-05 10:20:30.000', null, null],
+            ], $db->query('SELECT made, stamp, d FROM t ORDER BY id')->rows);
+            foreach ([
+                "made='2024-01-05 10:20:30.75'" => [1, 2], 'made = 20240105102030.75' => [1, 2],
+                "made<'2024-01-05 10:20:30.75001'" => [1, 2, 4], "made = '2024-01-05 10:20:30'" => [4],
+                'stamp=made' => [1, 3], 'stamp=d' => [3], 'DATE(made)=made' => [3], 'made=stamp' => [1, 3],
+                "stamp='2024-03-01'" => [3], 'made=DATE(stamp)' => [3], "made='2024-01-05 10:20:30.7501'" => [],
+            ] as $condition => $ids) {
+                self::assertSame($ids, array_column($db->query("SELECT id FROM t WHERE $condition ORDER BY id")->rows, 0), $condition);
+            }
+            self::assertSame(0, $db->query("UPDATE t SET made='2024-01-05 10:20:30.7495' WHERE id=1")->affectedRows);
+            $db->query('CREATE TEMPORARY TABLE u (d DATETIME(2), ts TIMESTAMP(1) NULL)');
+            $db->query('INSERT INTO u SELECT made, stamp FROM t WHERE id=1');
+            self::assertSame([['2024-01-05 10:20:30.75', '2024-01-05 10:20:30.8']], $db->query("SELECT * FROM u WHERE ts='2024-01-05 10:20:30.80'")->rows);
+            $db->query('INSERT INTO t (id, made, stamp) VALUES (10,NOW(3),CURRENT_TIMESTAMP(3))');
+            self::assertSame([[1, 23, 26]], $db->query('SELECT made=stamp,LENGTH(made),LENGTH(stamp) FROM t WHERE id=10')->rows);
+            $db->query("INSERT INTO t (id, made, d) VALUES (5,' 2024-01-05 10:20:30.12345 ', '2024-01-01 10:00:00.5')");
+            self::assertSame([['2024-01-01 10:00:01']], $db->query("SELECT d FROM t WHERE MADE='2024-01-05 10:20:30.123'")->rows);
+            $db->query("SET sql_mode='STRICT_TRANS_TABLES,TIME_TRUNCATE_FRACTIONAL'");
+            $db->query("UPDATE t SET made='2024-12-31 23:59:59.9999',stamp='2024-01-01 00:00:00.1234569',d='2024-01-01 23:59:59.9' WHERE id=3");
+            self::assertSame([['2024-12-31 23:59:59.999', '2024-01-01 00:00:00.123456', '2024-01-01 23:59:59']], $db->query('SELECT made,stamp,d FROM t WHERE id=3')->rows);
+        }
+    }
+
+    public function testDateTimePrecisionAtTheLimits(): void
+    {
+        $db = self::engine();
+        $db->query('CREATE TABLE t (id INT PRIMARY KEY, dt DATETIME(3) NOT NULL, ts TIMESTAMP(6) NOT NULL, whole TIMESTAMP NULL)');
+        foreach (['CREATE TABLE invalid (d TIME(7))', 'ALTER TABLE t ADD d DATETIME(7)', 'ALTER TABLE t ADD d TIMESTAMP(7)'] as $sql) {
+            try {
+                $db->query($sql);
+                self::fail($sql);
+            } catch (QueryException $e) {
+                self::assertSame([1426, '42000', "Too-big precision 7 specified for 'd'. Maximum is 6."], [$e->errno, $e->sqlState, $e->getMessage()]);
+            }
+        }
+        foreach ([
+            "'9999-12-31 23:59:59.9995','2024-01-01',NULL" => [1441, '22008'],
+            "'2024-01-01','2038-01-19 03:14:08',NULL" => [1292, '22007'],
+            "'2024-01-01','1970-01-01 00:00:00.99',NULL" => [1292, '22007'],
+            "'2024-01-01','2024-01-01','1969-12-31 23:59:59'" => [1292, '22007'],
+            "'0000-00-00','2024-01-01',NULL" => [1292, '22007'],
+            "'2024-01-00','2024-01-01',NULL" => [1292, '22007'],
+        ] as $row => $error) {
+            try {
+                $db->query("INSERT INTO t VALUES (1,'2024-01-01','2024-01-01',NULL),(2,$row)");
+                self::fail($row);
+            } catch (QueryException $e) {
+                self::assertSame($error, [$e->errno, $e->sqlState], $row);
+            }
+        }
+        $db->query("INSERT IGNORE INTO t VALUES (1,'9999-12-31 23:59:59.9995','2038-01-19 03:14:08',NULL),(2,NULL,NULL,NULL)");
+        $db->query('INSERT IGNORE INTO t (id) VALUES (3)');
+        $db->query("SET sql_mode='STRICT_TRANS_TABLES'");
+        $db->query("INSERT INTO t VALUES (4,'2024-00-01 02:03:04.5678','0000-00-00',NULL),(5,0,'1970-01-01 00:00:01',NULL),"
+            . " (6,'9999-12-31 23:59:59.99949','2038-01-19 03:14:07.999999',NULL)");
+        $zero = ['0000-00-00 00:00:00.000', '0000-00-00 00:00:00.000000'];
+        self::assertSame([
+            $zero, $zero, $zero,
+            ['2024-00-01 02:03:04.568', $zero[1]],
+            [$zero[0], '1970-01-01 00:00:01.000000'],
+            ['9999-12-31 23:59:59.999', '2038-01-19 03:14:07.999999'],
+        ], $db->query('SELECT dt,ts FROM t ORDER BY id')->rows);
+
+        $db->query('CREATE TABLE raw_dates (v VARCHAR(30))');
+        $db->query("INSERT INTO raw_dates VALUES ('2024-02-29 23:59:59'),('2023-02-29 12:34:56'),('2024-12-31 24:00:00'),('2040-01-01 00:00:00')");
+        $db->query('CREATE TABLE copied (d DATETIME, dt DATETIME(2), ts TIMESTAMP(1) NULL)');
+        $db->query('INSERT IGNORE INTO copied SELECT v,v,v FROM raw_dates');
+        $invalid = ['0000-00-00 00:00:00', '0000-00-00 00:00:00.00', '0000-00-00 00:00:00.0'];
+        self::assertSame([
+            $invalid, $invalid,
+            ['2024-02-29 23:59:59', '2024-02-29 23:59:59.00', '2024-02-29 23:59:59.0'],
+            ['2040-01-01 00:00:00', '2040-01-01 00:00:00.00', $invalid[2]],
+        ], $db->query('SELECT * FROM copied ORDER BY d')->rows);
     }
 
     public function testADateWrittenWithDecimals(): void

@@ -58,6 +58,7 @@ A patch of the first two classes may call `Calls` too: `update-with-outer-join`,
 | `current-date-keyword` | `CURRENT_DATE` and `CURRENT_TIME` without parentheses are unknown columns | Keep | Not reported yet |
 | `ignore-invalid-dates` | With `IGNORE`, a zero date can still abort a write in strict mode | Keep | Not reported yet |
 | `time-precision`, `store-time` | SQLite reads a duration as a time of day or a Julian day number. Use the column precision and SQL modes when storing a MySQL `TIME` | Adapter | Not reported yet |
+| `store-datetime` | SQLite drops fractions of a second. Round or truncate to the precision of the column and validate the UTC range of a `TIMESTAMP` | Adapter | Not reported yet |
 | `insert-ignore-null`, `update-ignore-null` | `IGNORE` skips rows when a required column receives NULL, instead of storing its type default | Keep | Not reported yet |
 | `insert-list-default`, `insert-set-default`, `insert-omitted-default`, `insert-enum-default` | An empty row and explicit defaults in INSERT and REPLACE are syntax errors. IGNORE skips rows with omitted required fields | Keep | |
 | `update-list-default` | `UPDATE … SET column = DEFAULT` stores the text of a default that is an expression, or fails: `'CURRENT_TIMESTAMP'` is no date | Keep | Not reported yet |

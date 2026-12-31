@@ -625,6 +625,16 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t\t// mysql-sqlite-bridge: store-time. SQLite wraps or rejects durations outside one day.\n"
             . "\t\t\t\t\treturn sprintf( 'mysql_store_time(%s, %d, %d, %d)', \$translated_value, \$precision, \$is_strict_mode, \$this->is_sql_mode_active( 'TIME_TRUNCATE_FRACTIONAL' ) );\n",
     ],
+    'store-datetime' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\t\$function_call = sprintf( 'DATETIME(%s)', \$translated_value );\n",
+        'to' => "\t\t\t\t\t// mysql-sqlite-bridge: store-datetime. SQLite drops fractions of a second.\n"
+            . "\t\t\t\t\treturn sprintf(\n"
+            . "\t\t\t\t\t\t'mysql_store_datetime(%s, %d, %d, %d, %d, %d, %d)',\n"
+            . "\t\t\t\t\t\t\$translated_value, \$precision, \$is_strict_mode, \$this->is_sql_mode_active( 'TIME_TRUNCATE_FRACTIONAL' ),\n"
+            . "\t\t\t\t\t\t\$this->is_sql_mode_active( 'NO_ZERO_DATE' ), \$this->is_sql_mode_active( 'NO_ZERO_IN_DATE' ), 'timestamp' === \$mysql_data_type\n"
+            . "\t\t\t\t\t);\n",
+    ],
     'ignore-invalid-dates' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\tcase 'timestamp':\n\t\t\tcase 'year':\n",

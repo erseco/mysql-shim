@@ -73,7 +73,7 @@ final class Engine
         $this->sqlMode = $options['sql_mode'] ?? null;
         $this->canned = new CannedAnswers($options['variables'] ?? []);
         $this->schema = new Schema($pdo, fn (string $table): array => $this->translator()->query(
-            'SELECT COLUMN_NAME, DATA_TYPE, NUMERIC_SCALE, EXTRA FROM information_schema.columns'
+            'SELECT COLUMN_NAME, DATA_TYPE, COALESCE(NUMERIC_SCALE, DATETIME_PRECISION), EXTRA FROM information_schema.columns'
             . ' WHERE table_schema = DATABASE() AND table_name = ' . $this->pdo->quote($table) . ' ORDER BY ORDINAL_POSITION',
         )->fetchAll(\PDO::FETCH_NUM), $this->parse(...), $this->value(...));
         // Until the translator is loaded and tells.
@@ -613,7 +613,8 @@ final class Engine
                 continue;
             }
             if (!isset(self::PLAIN_TYPES[$column['type']])) {
-                $special[$name] = $column['type'];
+                // Only plain dates can pass through unchanged. DATETIME(3) needs zeros even at a whole second.
+                $special[$name] = $column['scale'] > 0 ? "{$column['type']}({$column['scale']})" : $column['type'];
             } elseif ($kind === PassthroughPolicy::INSERT && str_contains($column['extra'], 'auto_increment')) {
                 $special[$name] = 'auto_increment';
             }

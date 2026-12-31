@@ -1584,7 +1584,7 @@ final class Expressions
             // ELT() gives text.
             ?? ($word === 'ELT' ? null : $this->commonDate(self::chosen($word, $arguments['items'])));
         if ($date !== null) {
-            return $value + ['date' => $date, 'collated' => true];
+            return $value + ['date' => $date, 'collated' => true, 'precision' => $precision ?? 0];
         }
 
         if ($word === 'POINT' || preg_match('~^ST_\w*(?:FROMTE?XT|ASBINARY|ASWKB|BUFFER|EXTERIORRING|ENVELOPE|CONVEXHULL|CENTROID|COLLECT)$~D', $word) === 1 || ($word === 'ST_SRID' && count($arguments['items']) === 2)) {
@@ -2137,7 +2137,10 @@ final class Expressions
         }
         [[$left, $leftType], [$right, $rightType]] = [$this->dated($left), $this->dated($right)];
         if ($leftType !== null && $rightType !== null) {
-            return [self::withTime($left, $leftType, $rightType), self::withTime($right, $rightType, $leftType)];
+            $a = $this->datePrecision($left, $leftType);
+            $b = $this->datePrecision($right, $rightType);
+
+            return [self::withTime($left, $leftType, $rightType, $a, $b), self::withTime($right, $rightType, $leftType, $b, $a)];
         }
         if ($leftType !== null) {
             return $this->matchDate($left, $leftType, $right);
@@ -2178,6 +2181,11 @@ final class Expressions
         $read = $this->dateIn($other);
         $text = $read === null ? null : Dates::compared($type, $read);
         if ($text !== null) {
+            $precision = $this->datePrecision($date, $type);
+            if ($precision > 0) {
+                // Pad the literal so an index can still be used. Extra nonzero digits matter.
+                $text = str_pad(strlen($text) === 19 ? $text . '.' : $text, 20 + $precision, '0');
+            }
             $literal = $this->add($text);
 
             return [$date, ['text' => $literal, 'kind' => self::LITERAL, 'literal' => self::index($literal)]];
@@ -2207,12 +2215,25 @@ final class Expressions
         return is_array($date) ? $date : null;
     }
 
-    /** A DATE next to a DATETIME is its midnight. */
-    private static function withTime(array $value, string $type, string $other): array
+    private function datePrecision(array $value, string $type): int
     {
-        return $type === 'date' && ($other === 'datetime' || $other === 'timestamp')
-            ? self::value('CONCAT(' . $value['text'] . ", ' 00:00:00')", self::TEXT) + ['collated' => true]
-            : $value;
+        if ($type !== 'datetime') {
+            return 0;
+        }
+        $source = $this->sources($value)[0];
+
+        return isset($source['table']) ? $this->schema->datePrecision($source['table'], $source['column']) : ($source['precision'] ?? 0);
+    }
+
+    /** A DATE next to a DATETIME is its midnight, with as many fractional digits as the other column. */
+    private static function withTime(array $value, string $type, string $other, int $precision, int $target): array
+    {
+        $suffix = $type === 'date' && ($other === 'datetime' || $other === 'timestamp') ? ' 00:00:00' : '';
+        if ($type !== 'time' && $precision < $target) {
+            $suffix .= ($precision === 0 ? '.' : '') . str_repeat('0', $target - $precision);
+        }
+
+        return $suffix === '' ? $value : self::value('CONCAT(' . $value['text'] . ", '$suffix')", self::TEXT) + ['collated' => true];
     }
 
     /**
@@ -2733,7 +2754,7 @@ final class Expressions
         $text = $literal !== null ? $this->literals[$literal] : ($value['kind'] === self::NUMBER ? $value['text'] : null);
         $zeros = $this->schema->zeroInDate;
         $read = $value['kind'] === self::NUMBER ? Dates::fromNumber($value['text'], $zeros) : null;
-        $date = $text === null ? null : Dates::toStore($type, $read === null ? $text : $read['date'] . ' ' . $read['time'], $zeros);
+        $date = $text === null ? null : Dates::toStore($type, $read === null ? $text : $read['date'] . ' ' . $read['time'], $zeros, true);
         if ($date === false) {
             if ($this->schema->strict && ColumnLimits::$forgiven !== ColumnLimits::EVERYTHING) {
                 throw new QueryException('Incorrect ' . ($type === 'date' ? 'date' : 'datetime') . " value: '$text' for column '$column' at row 1", '22007', 1292);

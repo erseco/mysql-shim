@@ -63,6 +63,10 @@ final class ColumnLimits
      */
     public static function check(array $column): string
     {
+        $precision = $column['DATETIME_PRECISION'] ?? null;
+        if ($precision > 6) {
+            throw new QueryException("Too-big precision $precision specified for '{$column['COLUMN_NAME']}'. Maximum is 6.", '42000', 1426);
+        }
         $limit = self::text($column['DATA_TYPE'], (int) $column['CHARACTER_MAXIMUM_LENGTH']) ?? self::number($column);
 
         return $limit === null ? '' : ' CHECK (' . sprintf($limit[0], self::quote($column['COLUMN_NAME'])) . ')';
@@ -242,7 +246,7 @@ final class ColumnLimits
     }
 
     /**
-     * A TIME keeps its precision and a binary column needs bytes, even for an empty default.
+     * Times keep their precision and a binary column needs bytes, even for an empty default.
      *
      * @param array<string, mixed> $column
      */
@@ -250,6 +254,7 @@ final class ColumnLimits
     {
         return match ($column['DATA_TYPE']) {
             'time' => sprintf("mysql_store_time('00:00:00', %d, 0, 0)", $column['DATETIME_PRECISION']),
+            'datetime', 'timestamp' => sprintf("mysql_store_datetime('0000-00-00', %d, 0, 0, 0, 0, 0)", $column['DATETIME_PRECISION']),
             'binary' => sprintf('zeroblob(%d)', $column['CHARACTER_MAXIMUM_LENGTH']),
             'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob' => "X''",
             default => $quoted,

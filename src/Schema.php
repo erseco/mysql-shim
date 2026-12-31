@@ -108,6 +108,11 @@ final class Schema
         return $this->described($table)[strtolower($column)]['type'] ?? null;
     }
 
+    public function datePrecision(string $table, string $column): int
+    {
+        return min(6, $this->described($table)[strtolower($column)]['scale'] ?? 0);
+    }
+
     /**
      * The digits after the point of a column with exact numbers, -1 for a FLOAT or a DOUBLE, -2 for a DOUBLE(10,2), and
      * null for any other type.
@@ -219,7 +224,7 @@ final class Schema
     {
         try {
             return self::byName($this->pdo->query(
-                'SELECT column_name, data_type, numeric_scale, extra FROM ' . sprintf(self::COLUMNS, $from, $this->pdo->quote($table)) . ' ORDER BY ordinal_position',
+                'SELECT column_name, data_type, COALESCE(numeric_scale, datetime_precision), extra FROM ' . sprintf(self::COLUMNS, $from, $this->pdo->quote($table)) . ' ORDER BY ordinal_position',
             )->fetchAll(\PDO::FETCH_NUM));
         } catch (\PDOException) {
             return null;

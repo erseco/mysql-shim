@@ -66,7 +66,11 @@ final class MysqlReferenceTest extends TestCase
     #[DataProvider('scriptProvider')]
     public function testRunsLikeTheServer(bool $passthrough, array $statements, array $expected): void
     {
-        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR, 'database' => 'shim_scripts', 'passthrough' => $passthrough]);
+        // record.php uses MariaDB, whose default for fractional seconds is truncation.
+        $engine = Engine::open(':memory:', [
+            'translator' => MYSQL_SHIM_TRANSLATOR, 'database' => 'shim_scripts', 'passthrough' => $passthrough,
+            'sql_mode' => 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION,TIME_TRUNCATE_FRACTIONAL',
+        ]);
         $isOld = version_compare((string) $engine->pdo()->getAttribute(\PDO::ATTR_SERVER_VERSION), '3.46', '<');
         self::assertCount(count($statements), $expected);
         foreach ($statements as $i => $sql) {
