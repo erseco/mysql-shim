@@ -1529,10 +1529,10 @@ final class EngineTest extends TestCase
         $schema = (fn () => $this->schema)->call($engine);
         $engine->query("INSERT INTO mdl_user (name, age) VALUES ('ana', 1), ('eva', 2)");
         self::assertSame([[1]], $engine->query("SELECT id FROM mdl_user WHERE name = 'ana'")->rows);
-        self::assertSame(['1SELECT id FROM mdl_user WHERE name = ?' => ['SELECT', [], []]], array_slice($schema->plain, 1));
+        self::assertSame(['1SELECT id FROM mdl_user WHERE name = ?' => ['SELECT', [], [], []]], array_slice($schema->plain, 1));
 
         // It goes where that says.
-        $schema->plain = ['1SELECT id FROM mdl_user WHERE name = ?' => ['', [], []]];
+        $schema->plain = ['1SELECT id FROM mdl_user WHERE name = ?' => ['', [], [], []]];
         $before = $engine->stats();
         self::assertEquals([[2]], $engine->query("SELECT id FROM mdl_user WHERE name = 'eva'")->rows);
         self::assertSame([$before['direct'], $before['translated'] + 1], [$engine->stats()['direct'], $engine->stats()['translated']]);
@@ -1551,11 +1551,11 @@ final class EngineTest extends TestCase
         $empty->query('SELECT 1 AS name ORDER BY name');
         self::assertSame([], (fn () => $this->schema)->call($empty)->plain);
 
-        $schema->plain = array_fill(0, 999, ['', [], []]);
+        $schema->plain = array_fill(0, 999, ['', [], [], []]);
         $engine->query('SELECT id FROM mdl_user');
         self::assertCount(1000, $schema->plain);
         $engine->query('SELECT age FROM mdl_user');
-        self::assertSame(['0SELECT age FROM mdl_user' => ['SELECT', [], []]], $schema->plain);
+        self::assertSame(['0SELECT age FROM mdl_user' => ['SELECT', [], [], []]], $schema->plain);
     }
 
     /**
@@ -1573,17 +1573,17 @@ final class EngineTest extends TestCase
         $shape = '0SELECT price, id, COALESCE(ratio, 0) FROM amounts WHERE id = 1';
         $schema->plain = [];
         self::assertSame([['1.00', 2, 2.0]], $engine->query('SELECT price, id, COALESCE(ratio, 0) FROM amounts WHERE id = 2')->rows);
-        self::assertSame([$shape => [$kind, [false, false, true], [2, 0, -1]]], $schema->plain);
+        self::assertSame([$shape => [$kind, [false, false, true], [2, 0, -1], []]], $schema->plain);
 
         // Another value: the same shape, and nothing new.
         $again = $engine->query('SELECT price, id, COALESCE(ratio, 0) FROM amounts WHERE id = 3');
         self::assertSame([['-15.00', 3, 2.25]], $again->rows);
         self::assertSame([false, false, false], $again->computed);
         self::assertSame([['-15.00', 3, 2.25]], iterator_to_array($engine->cursor('SELECT price, id, COALESCE(ratio, 0) FROM amounts WHERE id = 3')));
-        self::assertSame([$shape => [$kind, [false, false, true], [2, 0, -1]]], $schema->plain);
+        self::assertSame([$shape => [$kind, [false, false, true], [2, 0, -1], []]], $schema->plain);
 
         // It is what was kept that tells.
-        $schema->plain = [$shape => [$kind, [], [null, 3, null]]];
+        $schema->plain = [$shape => [$kind, [], [null, 3, null], []]];
         $kept = $engine->query('SELECT price, id, COALESCE(ratio, 0) FROM amounts WHERE id = 3');
         self::assertSame([[-15.0, '3.000', 2.25]], $kept->rows);
         self::assertSame([false, false, true], $kept->computed);
@@ -1594,8 +1594,8 @@ final class EngineTest extends TestCase
         self::assertSame([[2, '1.00', '1234.567891', '2.500', 4, 2.0, 'b']], $engine->query('SELECT * FROM amounts WHERE id = 2')->rows);
         self::assertSame([[3, '0.50']], $engine->query('SELECT units, 0.50 FROM amounts WHERE id = 1')->rows);
         self::assertSame([
-            '0SELECT * FROM amounts WHERE id = 1' => [$kind, [], [0, 2, 6, 3, 0, -1, null]],
-            '0SELECT units, 0.50 FROM amounts WHERE id = 1' => [$kind, [false, false], [0, 2]],
+            '0SELECT * FROM amounts WHERE id = 1' => [$kind, [], [0, 2, 6, 3, 0, -1, null], []],
+            '0SELECT units, 0.50 FROM amounts WHERE id = 1' => [$kind, [false, false], [0, 2], []],
         ], $schema->plain);
 
         // Another scale for the column: what was kept is of the tables that were.
@@ -1813,6 +1813,31 @@ final class EngineTest extends TestCase
 
         self::assertSame(1, $result->insertId);
         self::assertSame(['direct' => 0, 'translated' => 2, 'canned' => 0], $engine->stats());
+    }
+
+    public function testTheSameInsertChecksEachValueOfAnAutoIncrementColumn(): void
+    {
+        $engine = self::withUsers();
+        $schema = (fn () => $this->schema)->call($engine);
+        foreach ([8 => 8, 0 => 9, 20 => 20] as $given => $id) {
+            self::assertSame($id, $engine->query("INSERT INTO mdl_user (id, name) VALUES ('$given', 'name$id')")->insertId);
+        }
+
+        self::assertSame(['direct' => 2, 'translated' => 2, 'canned' => 0], $engine->stats());
+        self::assertSame(['INSERT', [], [], ['id' => 'auto_increment']], $schema->plain['2INSERT INTO mdl_user (id, name) VALUES (?, ?)']);
+    }
+
+    public function testAnAlterForgetsTheColumnsCheckedForWrites(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE t (v VARCHAR(10))');
+        $engine->query("INSERT INTO t (v) VALUES ('1234')");
+        $engine->query("UPDATE t SET v = '1235'");
+        $engine->query('ALTER TABLE t MODIFY v TIME');
+        $engine->query("INSERT INTO t (v) VALUES ('1236')");
+        self::assertSame([['00:12:35'], ['00:12:36']], $engine->query('SELECT v FROM t ORDER BY v')->rows);
+        self::assertSame(1, $engine->query("UPDATE t SET v = '1235'")->affectedRows);
+        self::assertSame([['00:12:35'], ['00:12:35']], $engine->query('SELECT v FROM t')->rows);
     }
 
     public function testTemporaryTablesAreWrittenDirectly(): void

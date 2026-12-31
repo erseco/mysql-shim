@@ -93,7 +93,7 @@ require $target . '/autoload.php';
 require $target . '/translator/load.php';
 
 $methods = [
-    'Engine' => ['runDirectly' => 'direct', 'translate' => 'translate', 'translator' => 'lazyLoad', 'mayRunDirectly' => 'policy'],
+    'Engine' => ['runDirectly' => 'direct', 'translate' => 'translate', 'translator' => 'lazyLoad', 'directKind' => 'policy'],
     'SqlScanner' => ['scan' => 'scan'],
     'CannedAnswers' => ['answer' => 'canned'],
     'PassthroughPolicy' => ['directKind' => 'classify'],

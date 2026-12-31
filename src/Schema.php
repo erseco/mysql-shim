@@ -53,8 +53,10 @@ final class Schema
     /** Whether has() could read them for the last statement. */
     public bool $isKnown = true;
     /**
-     * @var array<string, array{string, list<bool>, list<int|string|null>}> What the engine knows of the statements that it
-     *                                                                       does not have to rewrite, by their Rewriter::shape(): where each goes, and the doubles and the scales of what it reads.
+     * Statements that need no rewrite, by Rewriter::shape(): where each goes, its doubles and scales,
+     * and which columns still depend on the values being written.
+     *
+     * @var array<string, array{string, list<bool>, list<int|string|null>, array<string, string>}>
      */
     public array $plain = [];
     /** Whether translated cursors already know the collations used in this schema. */
