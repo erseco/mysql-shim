@@ -3520,6 +3520,10 @@ class WP_MySQL_On_SQLite extends PDO {
 					$table_is_temporary = $this->information_schema_builder->temporary_table_exists( $table_name );
 
 					$sql = $this->get_mysql_create_table_statement( $table_is_temporary, $table_name );
+					// mysql-sqlite-bridge: show-create-missing.
+					if ( null === $sql ) {
+						throw $this->new_table_not_found_exception( $database . '.' . $table_name );
+					}
 
 					$this->last_column_meta = array(
 						array(
@@ -3723,6 +3727,16 @@ class WP_MySQL_On_SQLite extends PDO {
 		}
 
 		$table_is_temporary = $this->information_schema_builder->temporary_table_exists( $table_name );
+
+		// mysql-sqlite-bridge: show-index-missing.
+		$tables = $this->information_schema_builder->get_table_name( $table_is_temporary, 'tables' );
+		$exists = $this->execute_sqlite_query(
+			'SELECT 1 FROM ' . $this->quote_sqlite_identifier( $tables ) . ' WHERE table_schema = ? AND table_name = ?',
+			array( $this->get_saved_db_name( $database ), $table_name )
+		)->fetchColumn();
+		if ( ! $exists && 'information_schema' !== strtolower( $database ) ) {
+			throw $this->new_table_not_found_exception( $database . '.' . $table_name );
+		}
 
 		/*
 		 * TODO: Index naming.
@@ -8050,9 +8064,7 @@ class WP_MySQL_On_SQLite extends PDO {
 					ORDER BY
 						INDEX_NAME = 'PRIMARY' DESC,
 						NON_UNIQUE = '0' DESC,
-						INDEX_TYPE = 'SPATIAL' DESC,
-						INDEX_TYPE = 'BTREE' DESC,
-						INDEX_TYPE = 'FULLTEXT' DESC,
+						INDEX_TYPE = 'FULLTEXT' ASC,
 						ROWID,
 						SEQ_IN_INDEX
 				",
@@ -8180,7 +8192,8 @@ class WP_MySQL_On_SQLite extends PDO {
 		// 7. Generate CREATE TABLE statement constraints, collect indexes.
 		$format_index_column = function ( $column ) {
 			$definition = $this->quote_mysql_identifier( $column['COLUMN_NAME'] );
-			if ( null !== $column['SUB_PART'] ) {
+			// mysql-sqlite-bridge: show-spatial-key.
+			if ( null !== $column['SUB_PART'] && 'SPATIAL' !== $column['INDEX_TYPE'] ) {
 				$definition .= sprintf( '(%d)', $column['SUB_PART'] );
 			}
 			if ( 'D' === $column['COLLATION'] ) {

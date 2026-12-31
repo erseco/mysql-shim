@@ -26,7 +26,7 @@
         "8": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "audit: how SHOW CREATE TABLE writes a spatial index and a text column": {
-        "1": {"rows":{"both":{"is":[["shapes","CREATE TABLE `shapes` (\n  `id` int NOT NULL AUTO_INCREMENT,\n  `owner_id` int NOT NULL,\n  `shape` geometry NOT NULL,\n  PRIMARY KEY (`id`),\n  SPATIAL KEY `shapes_shape` (`shape`(32)),\n  KEY `shapes_owner` (`owner_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "1": {"rows":{"both":{"is":[["shapes","CREATE TABLE `shapes` (\n  `id` int NOT NULL AUTO_INCREMENT,\n  `owner_id` int NOT NULL,\n  `shape` geometry NOT NULL,\n  PRIMARY KEY (`id`),\n  KEY `shapes_owner` (`owner_id`),\n  SPATIAL KEY `shapes_shape` (`shape`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"]],"unlike":["mariadb-11.8"]}}},
         "3": {"rows":{"both":{"is":[["labels","CREATE TABLE `labels` (\n  `code` varchar(20) NOT NULL,\n  `label` varchar(255) DEFAULT NULL,\n  `exact` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL,\n  PRIMARY KEY (`code`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"]],"unlike":["mysql-8.4"]}}}
     },
     "audit: what measures a geometry or builds one, asked one by one": {
