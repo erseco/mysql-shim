@@ -17,14 +17,14 @@ final class InsertIds
     private const LEAVES_GAPS = '~\b(?:DUPLICATE|IGNORE)\b~i';
 
     /** The state before a statement. */
-    private const NOTHING = ['given' => null, 'updated' => 0, 'same' => 0, 'row' => 0];
+    private const NOTHING = ['given' => null, 'updated' => 0, 'same' => 0, 'deleted' => 0, 'row' => 0];
 
     /** What the function LAST_INSERT_ID() gives. It is shared with SQLite, so it holds nothing else. */
     private readonly \ArrayObject $last;
 
     /**
      * What the statement that is running did: the value given to LAST_INSERT_ID(), the rows that an upsert updated, how
-     * many of them it left as they were, and the id of the last one.
+     * many of them it left as they were, the id of the last one and the rows that REPLACE deleted.
      */
     private readonly \ArrayObject $current;
 
@@ -38,6 +38,7 @@ final class InsertIds
 
             return $id;
         }, 1, false);
+        Functions::define($pdo, 'mysql_replaced_row', static fn (): int => ++$current['deleted'], 0, false);
         // True, so that it can be the condition to update a row: see ChangedRows::upsert().
         Functions::define($pdo, 'mysql_updated_id', static function (mixed $id, mixed $isSame) use ($current): int {
             ++$current['updated'];
@@ -70,6 +71,36 @@ final class InsertIds
     }
 
     /**
+     * SQLite omits the rows that REPLACE deletes, even from total_changes(). Count them in the transaction
+     * of the statement, once per row even when several unique keys find it.
+     *
+     * @param \Closure(): \PDOStatement $write
+     */
+    public function replace(string $table, \Closure $write): \PDOStatement
+    {
+        $target = SchemaChanges::quote($table);
+        // Enabling recursive triggers would also change the behaviour of triggers installed through pdo().
+        if ($this->pdo->query("SELECT 1 FROM sqlite_master WHERE type = 'trigger' UNION ALL SELECT 1 FROM sqlite_temp_master WHERE type = 'trigger' LIMIT 1")->fetchColumn() !== false) {
+            $count = fn (): int => (int) $this->pdo->query("SELECT COUNT(*) FROM $target")->fetchColumn();
+            $before = $count();
+            $statement = $write();
+            $this->current['deleted'] = max(0, $before + $statement->rowCount() - $count());
+
+            return $statement;
+        }
+        $recursive = (int) $this->pdo->query('PRAGMA recursive_triggers')->fetchColumn();
+        try {
+            $this->pdo->exec("PRAGMA recursive_triggers = ON; CREATE TEMP TRIGGER mysql_replaced AFTER DELETE ON $target BEGIN SELECT mysql_replaced_row(); END");
+            $statement = $write();
+            $this->pdo->exec('DROP TRIGGER temp.mysql_replaced');
+
+            return $statement;
+        } finally {
+            $this->pdo->exec("PRAGMA recursive_triggers = $recursive");
+        }
+    }
+
+    /**
      * The rows that MySQL counts: an upsert counts 2 for a row that it changes, and none for one that it leaves as it was.
      *
      * @param int  $rows      The ones that SQLite wrote.
@@ -77,7 +108,7 @@ final class InsertIds
      */
     public function counted(int $rows, bool $foundRows): int
     {
-        return $rows + $this->current['updated'] - ($foundRows ? 1 : 2) * $this->current['same'];
+        return $rows + $this->current['deleted'] + $this->current['updated'] - ($foundRows ? 1 : 2) * $this->current['same'];
     }
 
     /** @param array<string, array{extra: string}> $columns */

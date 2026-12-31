@@ -46,7 +46,7 @@ return [
     ],
     'a unique key refuses what its collation takes for the same text' => [
         'origin' => 'Shared: mdl_user.username, the titles of Omeka S vocabularies and the references of FacturaScripts are all unique texts',
-        'gaps' => ['unicode-equality', 'trailing-spaces', 'replace-affected-rows', 'refused-row-id'],
+        'gaps' => ['unicode-equality', 'trailing-spaces', 'refused-row-id'],
         'steps' => [
             'CREATE TABLE tags (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(40) NOT NULL, code VARCHAR(40) COLLATE utf8mb4_bin NOT NULL, UNIQUE KEY name_uix (name), UNIQUE KEY code_uix (code))'
                 . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
@@ -104,7 +104,7 @@ return [
     ],
     'an upsert tells whether it inserted, changed or left the row' => [
         'origin' => 'Shared: INSERT … ON DUPLICATE KEY UPDATE, REPLACE and INSERT IGNORE, as the caches and the settings of the three applications write',
-        'gaps' => ['replace-affected-rows', 'unused-ids'],
+        'gaps' => ['unused-ids'],
         'steps' => [
             $counters,
             "INSERT INTO counters (k, v) VALUES ('a', 1), ('b', 1)",

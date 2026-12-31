@@ -84,10 +84,6 @@ return [
         'title' => '`ON DUPLICATE KEY UPDATE` counts 2, and gives its id, for a row that it leaves as it was, when a new value may not be the same if it is worked out twice',
         'documented' => 'Affected rows are the rows that changed',
     ],
-    'replace-affected-rows' => [
-        'title' => '`REPLACE` counts 1 for each row that it writes, and not the rows that it deletes too',
-        'documented' => 'Affected rows are the rows that changed',
-    ],
     'insert-id' => [
         'title' => '`LAST_INSERT_ID()` keeps its value after an `INSERT` of several rows that fails, or whose first row brings an id that is not a plain number, and it may be'
             . ' the id of another row after an `INSERT IGNORE` of which some rows bring their own',

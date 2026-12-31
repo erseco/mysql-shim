@@ -279,8 +279,11 @@
   `DOUBLE` that holds `-0.0` and is given 0 stays as it is and does not count, as in MariaDB; MySQL writes the
   0. A row that an `UPDATE` leaves as it was is not written, so a trigger that was made in SQLite through
   `pdo()` does not run for it, and in MySQL a trigger runs for every row that matches; with `found_rows` every
-  row is written. `REPLACE` counts 1 for each row that it writes, and not the rows that it deletes too.
-  `ROW_COUNT()` gives what the last statement counted.
+  row is written. `ROW_COUNT()` gives what the last statement counted.
+- `REPLACE` counts each row it inserts and each row it deletes, even if several keys conflict with the
+  same row. If SQLite triggers are installed through `pdo()`, it compares the table size before and
+  after the statement to preserve those triggers' behaviour. This can take longer on a large table.
+  Cascading deletes or triggers that also change the number of rows in the same table can affect the count.
 - For `ALTER TABLE … MODIFY` and `CHANGE`, the affected-row count follows MySQL's usual copy rules.
   A type change, a shorter `VARCHAR` or `VARBINARY`, or a wider one that crosses the 255-byte length
   boundary counts every row once. A rename, a new position, or a wider integer display alone counts none.

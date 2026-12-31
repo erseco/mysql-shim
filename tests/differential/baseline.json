@@ -247,7 +247,7 @@
         "3": {"answer":{"both":{"is":{"affected":1,"id":3,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "4": {"answer":{"both":{"is":{"affected":1,"id":4,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "8": {"id":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "9": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}},"id":{"both":{"is":9,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "9": {"id":{"both":{"is":9,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "11": {"rows":{"both":{"is":[["1","José","a"],["2","jose","h"],["3","JOSÉ","c"],["4","José ","d"],["7","Pepe","f"],["9","JOSEFA","i"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "shared: two literals are equal under the collation of the connection": [
@@ -263,8 +263,6 @@
     "shared: an upsert tells whether it inserted, changed or left the row": {
         "7": {"id":{"both":{"is":7,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "8": {"rows":{"both":{"is":[["7"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "12": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "15": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "18": {"id":{"both":{"is":14,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "19": {"rows":{"both":{"is":[["14"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "20": {"rows":{"both":{"is":[["2","b","1"],["5","z","9"],["7","y","9"],["10","a","8"],["11","new","8"],["14","w","3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
@@ -545,14 +543,6 @@
         "3": {"rows":{"both":{"is":[["2"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "4": {"affected":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}},"id":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "5": {"affected":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}},"id":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
-    "writes: REPLACE counts the rows that it deletes too": {
-        "3": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "4": {"rows":{"both":{"is":[["1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "5": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "6": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "7": {"affected":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "8": {"rows":{"both":{"is":[["2"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "writes: the id of an upsert that gives its id a value built from another assignment": {
         "2": {"id":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}}

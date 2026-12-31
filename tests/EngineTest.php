@@ -674,6 +674,68 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testReplaceCountsEachDeletedRowOnceAndKeepsTheGeneratedId(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough, 'found_rows' => $passthrough]);
+            $db->query('CREATE TABLE r (id INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(10) UNIQUE, n INT)');
+            $db->query("INSERT INTO r (code,n) VALUES ('a',1),('b',2)");
+            self::assertSame(2, $db->query("REPLACE INTO r SET id=1, code='a', n=1")->affectedRows);
+            self::assertSame(3, $db->query("REPLACE INTO r SELECT 1,'b',3")->affectedRows);
+            $result = $db->query("REPLACE INTO r (code,n) VALUES ('b',3),('x',1),('x',2)");
+            self::assertSame(5, $result->affectedRows);
+            self::assertSame(3, $result->insertId);
+            self::assertSame([[5, 3]], $db->query('SELECT ROW_COUNT(), LAST_INSERT_ID()')->rows);
+            self::assertSame([[3, 'b', 3], [5, 'x', 2]], $db->query('SELECT * FROM r ORDER BY id')->rows);
+            self::assertSame(1, $db->query("REPLACE INTO r (code,n) VALUES ('y',3)")->affectedRows);
+        }
+    }
+
+    public function testReplaceRestoresTheConnectionAfterAnErrorInsideATransaction(): void
+    {
+        foreach ([0, 1] as $recursive) {
+            $db = self::engine();
+            $pdo = $db->pdo();
+            $pdo->exec("PRAGMA recursive_triggers = $recursive");
+            $db->query('CREATE TABLE r (id INT PRIMARY KEY, n INT)');
+            $db->query('CREATE TEMPORARY TABLE r (id INT PRIMARY KEY, n INT CHECK(n>0))');
+            $db->query('START TRANSACTION');
+            $db->query('INSERT INTO r VALUES (1,1)');
+            try {
+                $db->query('REPLACE INTO r VALUES (1,2),(2,-1)');
+                self::fail('The second row violates the check.');
+            } catch (QueryException $e) {
+                self::assertSame(3819, $e->errno);
+            }
+            self::assertSame($recursive, $pdo->query('PRAGMA recursive_triggers')->fetchColumn());
+            self::assertSame(0, $pdo->query("SELECT COUNT(*) FROM sqlite_temp_master WHERE type = 'trigger'")->fetchColumn());
+            self::assertSame([[1, 1]], $db->query('SELECT * FROM r')->rows);
+            self::assertSame(2, $db->query('REPLACE INTO r VALUES (1,2)')->affectedRows);
+            self::assertSame($recursive, $pdo->query('PRAGMA recursive_triggers')->fetchColumn());
+            self::assertSame(0, $pdo->query("SELECT COUNT(*) FROM sqlite_temp_master WHERE type = 'trigger'")->fetchColumn());
+            $db->query('ROLLBACK');
+            self::assertSame([], $db->query('SELECT * FROM r')->rows);
+        }
+    }
+
+    public function testReplaceLeavesNativeTriggersAlone(): void
+    {
+        foreach (['main', 'temp'] as $schema) {
+            $db = self::engine();
+            $db->query('CREATE TABLE `two keys` (id INT PRIMARY KEY, n INT UNIQUE)');
+            $db->query('INSERT INTO `two keys` VALUES (1,1),(2,2)');
+            $pdo = $db->pdo();
+            $pdo->exec('CREATE TABLE audit (id INT)');
+            $pdo->exec("CREATE TRIGGER $schema.mysql_replaced AFTER DELETE ON `two keys` BEGIN INSERT INTO audit VALUES (OLD.id); END");
+            $pdo->exec('PRAGMA recursive_triggers = OFF');
+            self::assertSame(3, $db->query('REPLACE INTO `two keys` VALUES (1,2)')->affectedRows);
+            self::assertSame([], $pdo->query('SELECT * FROM audit')->fetchAll());
+            $pdo->exec('PRAGMA recursive_triggers = ON');
+            self::assertSame(2, $db->query('REPLACE INTO `two keys` VALUES (1,2)')->affectedRows);
+            self::assertSame([[1]], $pdo->query('SELECT * FROM audit')->fetchAll(\PDO::FETCH_NUM));
+        }
+    }
+
     public function testTheInsertIdIsReportedForInsertsAndReplacesOnly(): void
     {
         foreach ([true, false] as $passthrough) {

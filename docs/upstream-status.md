@@ -62,6 +62,7 @@ A patch of the first two classes may call `Calls` too: `update-with-outer-join`,
 | `geometry-types` | Two different points are equal, as in a text column | Adapter | No geometry functions there |
 | `empty-information-schema-tables` | Tables such as `VIEWS` do not exist | Adapter | Not reported yet |
 | `column-limit-check`, `column-default-length`, `insert-column-length`, `insert-column-limit`, `update-column-length`, `update-column-limit` | A text that is longer than its `VARCHAR` is stored whole, and so is a `DEFAULT`. Hooks for `ColumnLimits` | Adapter | Not reported yet. Trunk has it as a `TODO` in `cast_value_for_saving()` |
+| `replace-affected-rows` | Let `InsertIds` count the rows that `REPLACE` deletes inside the statement transaction | Adapter | Not reported yet |
 | `changed-rows`, `update-list-values`, `update-changed-rows`, `update-changed-rows-condition`, `upsert-changed-rows` | Hooks for `ChangedRows`: the affected rows are the ones that the statement finds, and an upsert does not tell which rows it updated | Adapter | Not reported yet |
 | `translator-speed.diff`, 15 pieces | The same answers, more slowly: parsing takes most of the time of a simple statement | Speed | [#667](https://github.com/WordPress/sqlite-database-integration/pull/667), merged after 3.2.1, and three drafts in our fork: [4](https://github.com/erseco/sqlite-database-integration/pull/4), [5](https://github.com/erseco/sqlite-database-integration/pull/5) and [6](https://github.com/erseco/sqlite-database-integration/pull/6) |
 
