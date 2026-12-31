@@ -67,8 +67,8 @@ $db->query("INSERT INTO book (title) VALUES ('The Odyssey')");
 echo $db->query('SELECT title FROM book WHERE id = 1')->rows[0][0]; // The Odyssey
 ```
 
-An error is a `QueryException` with the `errno` and the `sqlState` of MySQL. One that the library does not
-know keeps the code of SQLite: a `CHECK` that fails is 19, and in MySQL 3819.
+A `QueryException` exposes the MySQL `errno` and `sqlState`. For example, a failed `CHECK` constraint
+returns 3819 and `HY000`. Unrecognized errors keep their SQLite code.
 [Options of `Engine::open()`](docs/how-it-works.md).
 
 ### Like mysqli
@@ -163,16 +163,10 @@ share the connection and the transaction.
 
 ## Known differences from MySQL
 
-There is one writer at a time, and nothing waits for a lock of a row. `=` and unique keys do not ignore
-the accents, numbers have 64 bits with a sign and their range is not enforced, and there are no views,
-triggers or routines. [The complete list](docs/known-differences.md) also has the SQL that is refused.
-
-## Coming from mysql-shim
-
-It is the same library: this was its name until version 0.2. Change `erseco/mysql-shim` to
-`erseco/mysql-sqlite-bridge`, and the namespace `MysqlShim\` to `MysqlSqliteBridge\`. With the
-`autoload.php` of the package, instead of Composer's, the old names of the classes still work.
-Databases do not change.
+SQLite allows one writer at a time. By default, `=` and unique keys distinguish accented letters.
+New and rebuilt tables enforce integer and `DECIMAL` ranges, but `BIGINT UNSIGNED` is limited to
+the largest signed 64-bit integer. The bridge does not support views, triggers or stored routines.
+[The complete list](docs/known-differences.md) also covers unsupported SQL.
 
 ## Contributing
 
