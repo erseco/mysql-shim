@@ -6627,6 +6627,13 @@ class WP_MySQL_On_SQLite extends PDO {
 				}
 				$select_list[] = $stmt->getColumnMeta( $i )['name'];
 			}
+			// mysql-sqlite-bridge: insert-query-columns. SQLite can randomize duplicate column suffixes on each prepare.
+			if ( preg_grep( '~:[0-9]+$~D', $select_list ) ) {
+				foreach ( array_keys( $insert_list ) as $position ) {
+					$select_list[ $position ] = 'column' . ( $position + 1 );
+				}
+				$shim_from = 'SELECT NULL AS ' . implode( ', NULL AS ', $select_list ) . ' WHERE 0 UNION ALL SELECT * FROM (' . $shim_from . ')';
+			}
 		} else {
 			// When inserting from a VALUES list, SQLite uses a "columnN" naming.
 			// This also applies to the SET syntax, which is converted to VALUES.
