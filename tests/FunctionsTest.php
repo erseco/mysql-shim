@@ -373,6 +373,17 @@ final class FunctionsTest extends TestCase
         self::assertSame($position, Functions::position($value, $list));
     }
 
+    public function testBytesUsedByListColumns(): void
+    {
+        $members = static fn (int $n): string => implode(',', array_map(static fn (int $i): string => "'v$i'", range(1, $n)));
+        self::assertSame(1, Functions::listBytes('enum(' . $members(255) . ')'));
+        self::assertSame(2, Functions::listBytes('enum(' . $members(256) . ')'));
+        self::assertSame(2, Functions::listBytes("set('a','A','b','c','d','e','f','g','h')"));
+        foreach ([8 => 1, 16 => 2, 24 => 3, 32 => 4, 33 => 8, 64 => 8] as $n => $bytes) {
+            self::assertSame($bytes, Functions::listBytes('set(' . $members($n) . ')'));
+        }
+    }
+
     /** @return iterable<array{string, bool}> Whether a number that is written may be another value. */
     public static function ambiguousProvider(): iterable
     {

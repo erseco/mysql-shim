@@ -373,6 +373,17 @@ final class ColumnLimitsTest extends TestCase
         self::assertSame(3, $db->query('INSERT INTO docs (total) VALUES (3)')->insertId);
     }
 
+    public function testACopyAfterSeveralMetadataOnlyChangesStillCounts(): void
+    {
+        $db = self::engine(true);
+        $db->query("CREATE TABLE sample (n INT, msg VARCHAR(4), state ENUM('a','b'), MixedCase INT)");
+        $db->query("INSERT INTO sample VALUES (1,'yes','b',9)");
+        self::assertSame(1, $db->query('ALTER TABLE sample ADD COLUMN extra INT FIRST, MODIFY n INT(7), MODIFY msg VARCHAR(5),'
+            . " MODIFY state ENUM('a','b','c'), MODIFY MixedCase BIGINT")->affectedRows);
+        self::assertSame(1, $db->query("ALTER TABLE sample MODIFY state ENUM('b','a','c')")->affectedRows);
+        self::assertSame([[null, 1, 'yes', 'b', 9]], self::rows($db, 'SELECT * FROM sample'));
+    }
+
     public function testExtendingAListOnlyCountsRowsWhenItNeedsMoreBytes(): void
     {
         $db = self::engine(true);
