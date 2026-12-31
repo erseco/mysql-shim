@@ -286,10 +286,54 @@ final class Calls
         return $tables;
     }
 
-    /** How many values a row of an INSERT has. */
-    public static function countValues(\WP_Parser_Node $row): int
+    /**
+     * SQLite only accepts DEFAULT for an entire row. Expand it by position in a single VALUES
+     * list, so a failed row also undoes the ones before it. Ordinary lists use the translator.
+     *
+     * @param callable(\WP_Parser_Node): string $translate
+     * @param callable(int): string $default
+     */
+    public static function insertValues(\WP_Parser_Node $list, int $width, bool $named, callable $translate, callable $default): ?string
     {
-        return count($row->get_child_nodes()) + count($row->get_child_tokens(\WP_MySQL_Lexer::DEFAULT_SYMBOL));
+        $rows = $counts = [];
+        $row = null;
+        $hasDefault = false;
+        foreach ($list->get_children() as $item) {
+            if ($item instanceof \WP_Parser_Node) {
+                $row = $item;
+            } elseif ($item->id === \WP_MySQL_Lexer::CLOSE_PAR_SYMBOL) {
+                // An empty pair of parentheses has no "values" node.
+                $defaults = $row?->get_child_tokens(\WP_MySQL_Lexer::DEFAULT_SYMBOL) ?? [];
+                $counts[] = count($row?->get_child_nodes() ?? []) + count($defaults);
+                $hasDefault = $hasDefault || $defaults !== [];
+                $rows[] = $row;
+                $row = null;
+            }
+        }
+        $empty = !$named && $counts[0] === 0;
+        self::checkValueCounts($counts, $empty ? 0 : $width);
+        if ($empty) {
+            $tuple = '(' . implode(', ', array_map($default, range(0, $width - 1))) . ')';
+
+            return 'VALUES ' . implode(', ', array_fill(0, count($rows), $tuple));
+        }
+        if (!$hasDefault) {
+            return null;
+        }
+        $tuples = [];
+        foreach ($rows as $values) {
+            $cells = [];
+            foreach ($values->get_children() as $cell) {
+                if ($cell instanceof \WP_Parser_Node) {
+                    $cells[] = $translate($cell);
+                } elseif ($cell->id === \WP_MySQL_Lexer::DEFAULT_SYMBOL) {
+                    $cells[] = $default(count($cells));
+                }
+            }
+            $tuples[] = '(' . implode(', ', $cells) . ')';
+        }
+
+        return 'VALUES ' . implode(', ', $tuples);
     }
 
     /** @param list<int> $counts The number of values of each row, which has to be the number of columns. */

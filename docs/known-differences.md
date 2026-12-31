@@ -324,7 +324,7 @@
   which of the two foreign keys counts first may not be the same.
 - These fail with an error: an `UPDATE` that writes to two tables, `INSERT
   IGNORE` with a row that breaks a foreign key, `RENAME COLUMN` or
-  `RENAME TO` among other changes, `= ANY (…)`, `> ALL (…)`, `DEFAULT` in a list of values, `INSERT INTO t () VALUES ()`,
+  `RENAME TO` among other changes, `= ANY (…)`, `> ALL (…)`, `DEFAULT(column)` inside an expression,
   `@variable := value` inside a query, generated columns,
   and the spatial functions, except the ones that store a geometry and read it back:
   `ST_GeomFromText()`, `ST_GeometryFromText()`, `ST_PointFromText()`, `ST_LineStringFromText()`,

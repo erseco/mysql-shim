@@ -73,6 +73,9 @@ final class PassthroughPolicy
         if ($kind !== self::SELECT && self::writeTarget($kind, $skeleton) === null) {
             return null;
         }
+        if ($kind === self::INSERT && preg_match('~\bDEFAULT\b|\(\s*\)~i', $skeleton) === 1) {
+            return null;
+        }
         // One by one: see Rewriter::EXPRESSIONS.
         foreach (self::RISKY as $pattern) {
             if (preg_match($pattern, $skeleton) === 1) {

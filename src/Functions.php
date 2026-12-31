@@ -151,6 +151,12 @@ final class Functions
         return (string) $position;
     }
 
+    /** The implicit default of a NOT NULL ENUM is its first member. */
+    public static function enumDefault(string $type): string
+    {
+        return (string) array_key_first(self::numbers($type)[0]);
+    }
+
     /** Whether a number in such a column may be a value of the list or the place of another one, as the 1 of ENUM('0','1'). */
     public static function isAmbiguous(string $list): bool
     {
