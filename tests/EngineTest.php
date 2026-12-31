@@ -792,6 +792,29 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testInsertSelectOnlyEvaluatesTheSourceWhenWriting(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE src (id INT PRIMARY KEY)');
+            $db->query('INSERT INTO src VALUES (1), (2), (3)');
+            $db->query('CREATE TABLE dst (id INT PRIMARY KEY, n INT)');
+            self::assertSame(3, $db->query("INSERT INTO dst SELECT id, GET_LOCK('once', 0) AS n FROM src")->affectedRows);
+            self::assertSame([[3, 3]], $db->query('SELECT ROW_COUNT(), RELEASE_ALL_LOCKS()')->rows);
+            self::assertSame(2, $db->query("REPLACE INTO dst SELECT 1, SUM(GET_LOCK('sum', 0)) FROM src")->affectedRows);
+            self::assertSame([[3]], $db->query('SELECT RELEASE_ALL_LOCKS()')->rows);
+            self::assertSame([[1, 3], [2, 1], [3, 1]], $db->query('SELECT * FROM dst ORDER BY id')->rows);
+            self::assertSame(0, $db->query("INSERT INTO dst SELECT id, GET_LOCK('empty', 0) FROM src WHERE 0")->affectedRows);
+            try {
+                $db->query("INSERT INTO dst (id) SELECT id, GET_LOCK('mismatch', 0) FROM src");
+                self::fail('Too many columns in the source.');
+            } catch (QueryException $e) {
+                self::assertSame(1136, $e->errno);
+            }
+            self::assertSame([[0]], $db->query('SELECT RELEASE_ALL_LOCKS()')->rows);
+        }
+    }
+
     public function testTheInsertIdIsReportedForInsertsAndReplacesOnly(): void
     {
         foreach ([true, false] as $passthrough) {

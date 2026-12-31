@@ -6602,10 +6602,8 @@ class WP_MySQL_On_SQLite extends PDO {
 			// When inserting from a SELECT query, we don't know the column names.
 			// Let's wrap the query with a "SELECT (...) LIMIT 0" to obtain them.
 			$expr = $node->get_first_child_node( 'queryExpressionOrParens' );
-			$stmt = $this->execute_sqlite_query(
-				'SELECT * FROM (' . $this->translate( $expr ) . ') LIMIT 1'
-			);
-			$stmt->execute();
+			$shim_from = $this->translate( $expr );
+			$stmt      = $this->execute_sqlite_query( 'SELECT * FROM (' . $shim_from . ') LIMIT 0' );
 			// mysql-sqlite-bridge: insert-query-value-count.
 			\MysqlSqliteBridge\Calls::checkValueCounts( array( $stmt->columnCount() ), count( $insert_list ) );
 
@@ -6774,9 +6772,8 @@ class WP_MySQL_On_SQLite extends PDO {
 			}
 		} elseif ( 'insertQueryExpression' === $node->rule_name ) {
 			// SELECT ...
-			$from = $this->translate(
-				$node->get_first_child_node( 'queryExpressionOrParens' )
-			);
+			// mysql-sqlite-bridge: insert-query-source. Reuse the query that gave us the column names.
+			$from = $shim_from;
 		} else {
 			// SET c1 = v1, c2 = v2, ...
 			$values = array();
