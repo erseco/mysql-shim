@@ -815,6 +815,22 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testInsertSelectMapsRepeatedNamesByPosition(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE dst (id INT PRIMARY KEY, b INT, c INT, d INT, e INT, f BLOB)');
+            $db->query("INSERT INTO dst SELECT 1 AS x, GET_LOCK('once', 0) AS x, 3 AS x, 4 AS x, 5 AS x, X'00FF' AS x");
+            self::assertSame([[1]], $db->query('SELECT RELEASE_ALL_LOCKS()')->rows);
+            self::assertSame([[1, 1, 3, 4, 5, '00FF']], $db->query('SELECT id, b, c, d, e, HEX(f) FROM dst')->rows);
+            $result = $db->query('REPLACE INTO dst (b, c, d, e, f, id) WITH s AS (SELECT 2 AS n UNION ALL SELECT 1) '
+                . "SELECT 10 AS x, 20 AS x, 30 AS x, 40 AS x, X'0123' AS x, n AS x FROM s ORDER BY n LIMIT 1");
+            self::assertSame(2, $result->affectedRows);
+            $db->query("INSERT INTO dst SELECT 1 AS `a:2`, 2, 2, 2, 2, X'FF' ON DUPLICATE KEY UPDATE b=VALUES(b)");
+            self::assertSame([[1, 2, 20, 30, 40, '0123']], $db->query('SELECT id, b, c, d, e, HEX(f) FROM dst')->rows);
+        }
+    }
+
     public function testTheInsertIdIsReportedForInsertsAndReplacesOnly(): void
     {
         foreach ([true, false] as $passthrough) {

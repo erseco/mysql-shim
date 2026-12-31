@@ -39,6 +39,7 @@ A patch of the first two classes may call `Calls` too: `update-with-outer-join`,
 | `month-arithmetic` | January 31 plus a month is March 2 | Upstream | [#683](https://github.com/WordPress/sqlite-database-integration/pull/683), by us |
 | `auto-increment-name` | `SELECT AUTO_INCREMENT FROM information_schema.TABLES` fails | Upstream | [#684](https://github.com/WordPress/sqlite-database-integration/pull/684), by us |
 | `insert-query-source` and the metadata read in `insert-query-value-count` | `INSERT … SELECT` and `REPLACE … SELECT` can evaluate the source twice before writing the first row | Keep | Not reported yet |
+| `insert-query-columns` | SQLite can assign a different name to the sixth repeated field each time it prepares an `INSERT … SELECT` | Keep | Not reported yet |
 | `insert-value-count`, `insert-query-value-count` | `INSERT INTO t (a) VALUES (1, 2)` stores the row and drops the 2 | Upstream | [#688](https://github.com/WordPress/sqlite-database-integration/pull/688), by us; taken from commit `5f0792e` |
 | `table-collation`, `column-default-collation`, `show-create-collation` | A table takes the collation of its first column, and its columns do not take the one of the table; `SHOW CREATE TABLE` leaves out `COLLATE utf8mb4_bin`, and a renamed table loses it | Upstream | [#689](https://github.com/WordPress/sqlite-database-integration/pull/689), by us |
 | `drop-table-constraints` | A dropped table cannot be created again | Upstream | [#645](https://github.com/WordPress/sqlite-database-integration/pull/645) |

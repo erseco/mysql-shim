@@ -585,6 +585,18 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t// mysql-sqlite-bridge: insert-query-value-count.\n"
             . "\t\t\t\\MysqlSqliteBridge\\Calls::checkValueCounts( array( \$stmt->columnCount() ), count( \$insert_list ) );\n",
     ],
+    'insert-query-columns' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\$select_list[] = \$stmt->getColumnMeta( \$i )['name'];\n\t\t\t}\n",
+        'to' => "\t\t\t\t\$select_list[] = \$stmt->getColumnMeta( \$i )['name'];\n\t\t\t}\n"
+            . "\t\t\t// mysql-sqlite-bridge: insert-query-columns. SQLite can randomize duplicate column suffixes on each prepare.\n"
+            . "\t\t\tif ( preg_grep( '~:[0-9]+$~D', \$select_list ) ) {\n"
+            . "\t\t\t\tforeach ( array_keys( \$insert_list ) as \$position ) {\n"
+            . "\t\t\t\t\t\$select_list[ \$position ] = 'column' . ( \$position + 1 );\n"
+            . "\t\t\t\t}\n"
+            . "\t\t\t\t\$shim_from = 'SELECT NULL AS ' . implode( ', NULL AS ', \$select_list ) . ' WHERE 0 UNION ALL SELECT * FROM (' . \$shim_from . ')';\n"
+            . "\t\t\t}\n",
+    ],
     'insert-query-source' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\$from = \$this->translate(\n\t\t\t\t\$node->get_first_child_node( 'queryExpressionOrParens' )\n\t\t\t);\n",

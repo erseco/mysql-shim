@@ -41,7 +41,7 @@ final class ColumnLimitsTest extends TestCase
         self::assertSame([2, 1], [$result->affectedRows, $result->insertId]);
         self::assertSame(1, $db->query('UPDATE IGNORE ni SET label=NULL, n=NULL, state=NULL, b=NULL, dt=NULL, tm=NULL, opt=NULL WHERE id=2')->affectedRows);
         $db->query('INSERT IGNORE INTO ni SET id=NULL, label=NULL, n=NULL, state=NULL, b=NULL, dt=NULL, tm=NULL, opt=NULL');
-        $db->query('INSERT IGNORE INTO ni SELECT NULL AS i, NULL AS l, NULL AS n, NULL AS s, NULL AS b, NULL AS d, NULL AS t, NULL AS opt');
+        $db->query('INSERT IGNORE INTO ni SELECT NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL');
         $db->query('INSERT IGNORE INTO ni (label) VALUES (NULL)');
         $db->query('INSERT IGNORE INTO ni (label,n) VALUES (DEFAULT,DEFAULT)');
         self::assertSame([
