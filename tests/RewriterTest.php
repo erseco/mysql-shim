@@ -95,6 +95,10 @@ final class RewriterTest extends TestCase
             "SELECT EXTRACT_PART('YEAR_MONTH', a) AS `EXTRACT(year_month FROM a)` FROM t",
         ];
         yield 'extract of a query' => ['SELECT EXTRACT(SECOND FROM (SELECT MAX(a) FROM t))', 'SELECT SECOND((SELECT MAX(a) FROM t)) AS `EXTRACT(SECOND FROM (SELECT MAX(a) FROM t))`'];
+        yield 'logical xor evaluates each side once' => [
+            'SELECT a OR f(b) XOR c AND d XOR e AS v FROM t',
+            'SELECT a OR ((NOT (((NOT (f(b))) <> (NOT (c AND d))))) <> (NOT (e))) AS v FROM t',
+        ];
         yield 'bitwise xor of groups' => ['SELECT ((10) ^ (3)) AS res', 'SELECT (CAST(bitxor(CAST((10) AS CHAR), CAST((3) AS CHAR)) AS SIGNED)) AS res'];
         yield 'bitwise xor of plain operands' => ['SELECT a.flags ^ 255, 1^`b`', 'SELECT CAST(bitxor(CAST(a.flags AS CHAR), CAST(255 AS CHAR)) AS SIGNED) AS `a.flags ^ 255`, CAST(bitxor(CAST(1 AS CHAR), CAST(`b` AS CHAR)) AS SIGNED) AS `1^``b```'];
         yield 'bitwise xor of nested groups' => ['SELECT (a + (b * 2))^(c)', 'SELECT CAST(bitxor(CAST((a + (b * 2)) AS CHAR), CAST((c) AS CHAR)) AS SIGNED) AS `(a + (b * 2))^(c)`'];

@@ -311,7 +311,7 @@
   row), a `READ ONLY` transaction, which writes, and the content of a `JSON` column. A system variable that
   does not exist is `NULL` and not error 1193.
 - The index that a foreign key needs in the child table can be dropped. SQLite does not use it.
-- `XOR` is an error. So is an `UPDATE` that reads a column
+- An `UPDATE` fails if it reads a column
   after giving it a random value: `SET a = UUID(), b = a`. After `SET a = DEFAULT`, `b = a` gives `b` the value
   that `a` had before the `UPDATE`.
 - A full disk undoes the whole transaction, and not only the statement that fails with

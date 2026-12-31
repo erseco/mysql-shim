@@ -1075,7 +1075,7 @@ final class Expressions
      *
      * @return array{text: string, kind: int, operand: array|null} "operand" is set when it is a single value.
      */
-    private function expression(): array
+    private function expression(bool $andOnly = false): array
     {
         $value = $this->listedValue();
         if ($value !== null) {
@@ -1083,7 +1083,7 @@ final class Expressions
         }
 
         $text = '';
-        $gap = '';
+        $start = 0;
         $operands = 0;
         $last = null;
         $isValue = false;
@@ -1092,6 +1092,9 @@ final class Expressions
         while (($i = $this->next()) < $this->count) {
             $token = $this->tokens[$i];
             $word = $this->word($i);
+            if ($andOnly && ($word === 'XOR' || $word === 'OR' || $token === '||')) {
+                break;
+            }
             if ($token === ')' || $token === ',' || $token === ';' || $word === 'AS'
                 || (isset(self::CLAUSES[$word]) && !$this->isCall($word, $i))
                 || $word === 'WHEN' || $word === 'THEN' || $word === 'ELSE' || $word === 'END'
@@ -1122,6 +1125,16 @@ final class Expressions
                 continue;
             }
             ++$this->at;
+            if ($word === 'XOR') {
+                // AND binds more tightly than XOR, and OR less. NOT keeps NULL and evaluates each side once.
+                $this->space();
+                $left = substr($text, $start);
+                $right = $this->expression(true)['text'];
+                $text = substr($text, 0, $start) . "((NOT ($left)) <> (NOT ($right)))";
+                ++$operands;
+                $isValue = true;
+                continue;
+            }
             $isValue = false;
             if ($token === '||' || $token === '&&') {
                 // OR and AND in MySQL. SQLite joins strings with the first, and does not know the second.
@@ -1129,6 +1142,10 @@ final class Expressions
             } else {
                 $text .= $gap . $token;
                 $isPattern = in_array($word, ['LIKE', 'REGEXP', 'RLIKE'], true) && $this->word($this->next()) !== 'BINARY';
+            }
+            if ($word === 'OR' || $token === '||' || $word === 'DISTINCT' || $word === 'ALL') {
+                $text .= $this->space();
+                $start = strlen($text);
             }
             if ($word === 'NOT' || $word === '' || isset(self::CONNECTORS[$word])) {
                 $operands += $word === 'DISTINCT' || $word === 'ALL' ? 0 : 2;

@@ -22,6 +22,31 @@ final class EngineTest extends TestCase
         return Engine::open(':memory:', $options + ['translator' => MYSQL_SHIM_TRANSLATOR]);
     }
 
+    public function testLogicalXor(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            foreach ([
+                '0 XOR 0, 0 XOR 1, 1 XOR 0, 1 XOR 1, 2 XOR -1' => [0, 1, 1, 0, 0],
+                'NULL XOR 1, 0 XOR NULL, NULL XOR NULL, TRUE OR NULL XOR 1' => [null, null, null, 1],
+                '1 OR 0 XOR 1, 1 XOR 1 OR 1, 1 XOR 1 AND 0, 0 AND 1 XOR 1' => [1, 1, 1, 1],
+                '1||0 XOR 1, 1 XOR 1||1, 1 XOR 1&&0, (1 XOR 1) AND 0' => [1, 1, 1, 0],
+                "1 XOR 2 BETWEEN 1 AND 2, NOT 1 XOR NOT 1, '11abc' XOR 1, 'a' XOR 0" => [0, 0, 0, 0],
+                'COUNT(DISTINCT 1 XOR 0), SUM(ALL 1 XOR 1), 1 XOR (SELECT 2), 1 XOR CASE WHEN 1 THEN 0 END' => [1, 0, 0, 1],
+            ] as $sql => $expected) {
+                self::assertSame([$expected], $db->query("SELECT $sql")->rows, $sql);
+            }
+            $db->query('CREATE TABLE flags (id INT PRIMARY KEY, a INT, b INT)');
+            $db->query('INSERT INTO flags VALUES (1, 0, 1), (2, 2, 3), (3, NULL, 0)');
+            $value = $db->query('SELECT a xor b, a XOR b XOR 1 toggled FROM flags ORDER BY id');
+            self::assertSame(['a xor b', 'toggled'], $value->columns);
+            self::assertSame([[1, 0], [0, 1], [null, null]], $value->rows);
+            self::assertSame([[1]], $db->query('SELECT id FROM flags WHERE a XOR b')->rows);
+            $db->query('UPDATE flags SET a = a XOR b');
+            self::assertSame([[1], [0], [null]], $db->query('SELECT a FROM flags ORDER BY id')->rows);
+        }
+    }
+
     public function testCompoundExtractUnits(): void
     {
         $units = 'YEAR_MONTH DAY_HOUR DAY_MINUTE DAY_SECOND HOUR_MINUTE HOUR_SECOND MINUTE_SECOND DAY_MICROSECOND HOUR_MICROSECOND MINUTE_MICROSECOND SECOND_MICROSECOND MICROSECOND';
