@@ -44,6 +44,10 @@ final class NumbersTest extends TestCase
         yield 'sixteen digits' => [12345678901234.5, 2, '12345678901234.50'];
         yield 'fifteen digits after the point' => [0.5, 15, '0.500000000000000'];
         yield 'sixteen digits after the point' => [0.5, 16, '0.5000000000000000'];
+        yield 'more than fifteen digits in a small amount' => [0.061263907036879506, 16, null];
+        yield 'a large float that would show extra digits' => [-60000000000000100.0, 2, '-60000000000000100.00'];
+        yield 'fifteen digits in minor units' => [-9999999999999.99, 2, '-9999999999999.99'];
+        yield 'precision of the scaled integer at its limit' => [999999999999999.0, 0, '999999999999999'];
         yield 'sixteen digits with the whole one' => [1.5, 15, '1.500000000000000'];
         yield 'a whole number in a wide column' => [42.0, 16, '42.0000000000000000'];
         yield 'an integer in a wide column' => [42, 16, '42.0000000000000000'];

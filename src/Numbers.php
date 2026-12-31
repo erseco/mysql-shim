@@ -50,6 +50,13 @@ final class Numbers
      */
     public static function decimal(int|float $number, int $scale): ?string
     {
+        // A whole number of minor units within fifteen digits needs no rounding.
+        if ($scale < 16) {
+            $units = $number * (10.0 ** $scale);
+            if (abs($units) < 1e15 && (int) $units == $units) {
+                return sprintf('%.*F', $scale, $number);
+            }
+        }
         if (preg_match('~^(-?)(\d+)\.?(\d*)$~D', is_int($number) ? (string) $number : self::text($number, false), $match) !== 1) {
             return null;
         }
@@ -69,8 +76,8 @@ final class Numbers
         if (strlen(ltrim($whole, '0')) + $scale > 15 && strlen(trim(strtr(self::text($number), ['-' => '', '.' => '']), '0')) > 15) {
             return null;
         }
-        $digits = rtrim($whole . '.' . str_pad($decimals, $scale, '0'), '.');
+        $digits = $scale === 0 ? $whole : $whole . '.' . str_pad($decimals, $scale, '0');
 
-        return (trim($digits, '0.') === '' ? '' : $sign) . $digits;
+        return $sign === '-' && trim($digits, '0.') !== '' ? '-' . $digits : $digits;
     }
 }
