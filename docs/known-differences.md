@@ -290,8 +290,7 @@
   `SET flags = flags | 0x08` changes nothing, and an integer column refuses `0x10` with error 1366.
 - Trailing spaces count: `'a ' = 'a'` is false. It is true in MySQL with the older
   collations, such as `utf8mb4_unicode_ci`.
-- `LEFT()`, `RIGHT()`, `REPEAT()` and `LPAD()` cut a length with decimals instead
-  of rounding it, and `TIMEDIFF()` drops the fraction of a second.
+- `TIMEDIFF()` drops the fraction of a second.
 - `CONCAT(5 / 2)` gives `2.5`, and MySQL gives `2.5000`. A `DOUBLE` without decimals has them
   in a text: `CONCAT(d, 'x')` gives `3.0x`, and not `3x`. `CONCAT(ROUND(d), 'x')` gives `3x`.
 - `GROUP_CONCAT(DISTINCT … ORDER BY …)` sorts text that looks like a number as a
@@ -313,7 +312,7 @@
   does not exist is `NULL` and not error 1193, and `SHOW INDEX` or `SHOW CREATE TABLE` of a table that does not
   exist have no rows, where MySQL gives error 1146.
 - The index that a foreign key needs in the child table can be dropped. SQLite does not use it.
-- `INSERT()`, the function, and `XOR` are errors. So is an `UPDATE` that reads a column
+- `XOR` is an error. So is an `UPDATE` that reads a column
   after giving it a random value: `SET a = UUID(), b = a`. After `SET a = DEFAULT`, `b = a` gives `b` the value
   that `a` had before the `UPDATE`.
 - A full disk undoes the whole transaction, and not only the statement that fails with
