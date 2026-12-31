@@ -21,6 +21,41 @@ use PHPUnit\Framework\TestCase;
 final class GeometryTest extends TestCase
 {
     #[DataProvider('bothPaths')]
+    public function testGeoJson(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        $place = "ST_GeomFromText('POINT(28.46 -16.25)',4326)";
+        $collection = "ST_GeomFromText('GEOMETRYCOLLECTION(POINT(1 1), MULTIPOINT(0 1,2 2), LINESTRING(0 0,1.255 1), GEOMETRYCOLLECTION EMPTY)',3857)";
+        foreach ([
+            'Point(1,2)' => '{"type": "Point", "coordinates": [1.0, 2.0]}',
+            'Point(1e-16, 1e-15)' => '{"type": "Point", "coordinates": [1e-16, 0.000000000000001]}',
+            'Point(1.255, -1.255), 2' => '{"type": "Point", "coordinates": [1.25, -1.25]}',
+            'Point(0.005, -0.005), 2' => '{"type": "Point", "coordinates": [0.0, -0.0]}',
+            'Point(1.5, -2.5), 0' => '{"type": "Point", "coordinates": [2.0, -2.0]}',
+            'Point(0.125, 0.075), 2, 7' => '{"bbox": [0.12, 0.08, 0.12, 0.08], "type": "Point", "coordinates": [0.12, 0.08]}',
+            $place => '{"type": "Point", "coordinates": [-16.25, 28.46]}',
+            "$place, 2, 1" => '{"bbox": [-16.25, 28.46, -16.25, 28.46], "type": "Point", "coordinates": [-16.25, 28.46]}',
+            "$place, 2147483647, 2" => '{"crs": {"type": "name", "properties": {"name": "EPSG:4326"}}, "type": "Point", "coordinates": [-16.25, 28.46]}',
+            "$place, '0', '3'" => '{"crs": {"type": "name", "properties": {"name": "EPSG:4326"}}, "bbox": [-16.0, 28.0, -16.0, 28.0], "type": "Point", "coordinates": [-16.0, 28.0]}',
+            "ST_GeomFromText('POLYGON((0 0,1 0,0 1,0 0))')" => '{"type": "Polygon", "coordinates": [[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 0.0]]]}',
+            "ST_GeomFromText('MULTIPOLYGON(((1 1,3 3,5 5,1 1)))')" => '{"type": "MultiPolygon", "coordinates": [[[[1.0, 1.0], [3.0, 3.0], [5.0, 5.0], [1.0, 1.0]]]]}',
+            "ST_GeomFromText('MULTILINESTRING((1 1,3 3),(2 2,1 0))'),1,1" => '{"bbox": [1.0, 0.0, 3.0, 3.0], "type": "MultiLineString", "coordinates": [[[1.0, 1.0], [3.0, 3.0]], [[2.0, 2.0], [1.0, 0.0]]]}',
+            "$collection, 2, 7" => '{"crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::3857"}}, "bbox": [0.0, 0.0, 2.0, 2.0], "type": "GeometryCollection", "geometries": ['
+                . '{"bbox": [1.0, 1.0, 1.0, 1.0], "type": "Point", "coordinates": [1.0, 1.0]}, '
+                . '{"bbox": [0.0, 1.0, 2.0, 2.0], "type": "MultiPoint", "coordinates": [[0.0, 1.0], [2.0, 2.0]]}, '
+                . '{"bbox": [0.0, 0.0, 1.25, 1.0], "type": "LineString", "coordinates": [[0.0, 0.0], [1.25, 1.0]]}, '
+                . '{"type": "GeometryCollection", "geometries": []}]}',
+            'NULL' => null, "$place, NULL" => null, "$place, 2, NULL" => null,
+        ] as $arguments => $expected) {
+            self::assertSame([[$expected]], $db->query("SELECT ST_AsGeoJSON($arguments)")->rows, $arguments);
+        }
+        foreach (['-1' => 1411, '2147483648' => 1411, '1, 8' => 1411, '1, -1' => 1411, '1.5' => 3064, '2, 1.5' => 3064] as $arguments => $error) {
+            $this->assertRefused("SELECT ST_AsGeoJSON($place, $arguments)", $error, 'HY000', $passthrough);
+        }
+        $this->assertRefused('SELECT ST_AsGeoJSON(x\'01\')', 3037, '22023', $passthrough);
+    }
+
+    #[DataProvider('bothPaths')]
     public function testPointsAndPlanarMeasures(bool $passthrough): void
     {
         $db = self::with('no features', $passthrough);
@@ -1125,7 +1160,7 @@ final class GeometryTest extends TestCase
             $engine->query("SELECT ST_AsText(ST_GeomFromText('POINT(1.7976931348623157e308 -1.7976931348623157e308)'))")->rows,
         );
         $refused = [
-            "ST_X($far)", "ST_Y($none)", "ST_SRID($far, 4326)", "ST_Area($polygon)", "ST_Length($line)",
+            "ST_X($far)", "ST_Y($none)", "ST_SRID($far, 4326)", "ST_Area($polygon)", "ST_Length($line)", "ST_AsGeoJSON($far)",
             "ST_Distance($far, POINT(0,0))", "ST_Distance_Sphere(POINT(0,0), $none)",
             "ST_Buffer($far, 1)", "ST_Buffer($none, 1)", "ST_Buffer($line, 1)", "ST_Buffer($far, -1)",
             "ST_Intersects($far, ST_GeomFromText('POINT(0 0)'))", "ST_Intersects(ST_GeomFromText('POINT(5 5)'), $line)",
@@ -1397,7 +1432,6 @@ final class GeometryTest extends TestCase
             // The block of groups of maps of Mapping builds its groups with these.
             "ST_Collect($point)" => 'no such function: ST_Collect',
             "ST_ConvexHull($polygon)" => 'no such function: ST_ConvexHull',
-            "ST_AsGeoJSON($point)" => 'no such function: ST_AsGeoJSON',
             // No application of the three asked for these.
             "ST_Touches($point, $polygon)" => 'no such function: ST_Touches',
             "ST_Area(ST_GeomFromText('POLYGON((0 0,1 0,1 1,0 0))',4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Area() in the reference system 4326'",

@@ -295,7 +295,7 @@ Reasons: [spatial-functions](#spatial-functions), [servers-disagree](#servers-di
 | --- | --- | --- | --- | --- |
 | 2 <code>SELECT id, ST&#95;Length(shape) AS length FROM shapes ORDER BY id</code> | rows | <code>&#91;&#91;"1",null],&#91;"2","5"],&#91;"3",null]]</code> | <code>&#91;&#91;"1","0"],&#91;"2","5"],&#91;"3",null]]</code> | <code>&#91;&#91;"1",null],&#91;"2","5"],&#91;"3",null]]</code> (as MySQL 8.4) |
 | 4 <code>SELECT ST&#95;Area(shape) AS area FROM shapes WHERE id = 1</code> | answer | error 3516 (22S01) | <code>&#91;&#91;"0"]]</code> | error 3516 (22S01) (as MySQL 8.4) |
-| 7 <code>SELECT ST&#95;AsGeoJSON(shape) AS json FROM shapes WHERE id = 1</code> | answer | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1.0, 2.0]}"]]</code> | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1, 2]}"]]</code> | error 1305 (42000) |
+| 7 <code>SELECT ST&#95;AsGeoJSON(shape) AS json FROM shapes WHERE id = 1</code> | rows | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1.0, 2.0]}"]]</code> | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1, 2]}"]]</code> | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1.0, 2.0]}"]]</code> (as MySQL 8.4) |
 | 8 <code>SELECT ST&#95;AsText(ST&#95;ConvexHull(shape)) AS hull FROM shapes WHERE id = 3</code> | answer | <code>&#91;&#91;"POLYGON((0 0,4 0,4 4,0 4,0 0))"]]</code> | <code>&#91;&#91;"POLYGON((0 0,0 4,4 4,4 0,0 0))"]]</code> | error 1305 (42000) |
 
 ### audit: a number of more than 15 digits in a DECIMAL column

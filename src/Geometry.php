@@ -11,11 +11,11 @@ namespace MysqlSqliteBridge;
  */
 final class Geometry
 {
-    /** The kinds of geometry, with the number and the name that MySQL gives them, and what is inside each one. */
+    /** WKB type number, member type of a multi-geometry, and GeoJSON name. */
     private const KINDS = [
-        'POINT' => [1, null], 'LINESTRING' => [2, null], 'POLYGON' => [3, null],
-        'MULTIPOINT' => [4, 'POINT'], 'MULTILINESTRING' => [5, 'LINESTRING'], 'MULTIPOLYGON' => [6, 'POLYGON'],
-        'GEOMETRYCOLLECTION' => [7, null],
+        'POINT' => [1, null, 'Point'], 'LINESTRING' => [2, null, 'LineString'], 'POLYGON' => [3, null, 'Polygon'],
+        'MULTIPOINT' => [4, 'POINT', 'MultiPoint'], 'MULTILINESTRING' => [5, 'LINESTRING', 'MultiLineString'],
+        'MULTIPOLYGON' => [6, 'POLYGON', 'MultiPolygon'], 'GEOMETRYCOLLECTION' => [7, null, 'GeometryCollection'],
     ];
 
     /**
@@ -80,6 +80,9 @@ final class Geometry
             Functions::define($pdo, $name, static fn (?string $value): string|float|int|null => $value === null ? null : $function($value), 1);
         }
         Functions::define($pdo, 'ST_SRID', self::moved(...), 2);
+        foreach ([1, 2, 3] as $count) {
+            Functions::define($pdo, 'ST_AsGeoJSON', self::geoJson(...), $count);
+        }
         Functions::define($pdo, 'ST_Buffer', self::buffer(...), 2);
         Functions::define($pdo, 'ST_Distance', self::distance(...), 2);
         Functions::define($pdo, 'ST_Distance_Sphere', static fn (?string $a, ?string $b): ?float => self::distance($a, $b, true), 2);
@@ -996,6 +999,75 @@ final class Geometry
         [$kind, $parts] = self::stored($value);
 
         return $kind === 'POINT' && self::finite($parts) ? $parts[0] : throw self::invalid();
+    }
+
+    private static function geoJson(?string $value, string $digits = '2147483647', string $options = '0'): ?string
+    {
+        $precision = self::jsonOption($digits, 'max decimal digits', 2147483647);
+        if ($precision === null || ($flags = self::jsonOption($options, 'options', 7)) === null || $value === null) {
+            return null;
+        }
+        // GeoJSON always has longitude first, also when the WKT of the SRS starts with latitude.
+        return self::jsonGeometry(self::raw($value), 10.0 ** $precision, $flags, self::number($value, 0));
+    }
+
+    /** Calls passes the optional arguments through SQLite's quote() to retain the type and all integer bits. */
+    private static function jsonOption(string $value, string $name, int $max): ?int
+    {
+        if (is_numeric($value) && strpbrk($value, '.eE') !== false) {
+            throw new QueryException("Incorrect type for argument $name in function st_asgeojson.", 'HY000', 3064);
+        }
+        $number = Functions::signed($value);
+        if ($number === null) {
+            return null;
+        }
+        if ($number < 0 || $number > $max) {
+            throw new QueryException("Incorrect $name value: '$number' for function st_asgeojson", 'HY000', 1411);
+        }
+
+        return (int) $number;
+    }
+
+    /** @param array{string, array} $geometry */
+    private static function jsonGeometry(array $geometry, float $factor, int $flags, int $srid = 0): string
+    {
+        [$kind, $parts] = $geometry;
+        $fields = [];
+        if ($srid && ($flags & 6)) {
+            $crs = ($flags & 4) ? 'urn:ogc:def:crs:EPSG::' : 'EPSG:';
+            $fields[] = '"crs": {"type": "name", "properties": {"name": "' . $crs . $srid . '"}}';
+        }
+        if (($flags & 1) && ($shapes = self::simple($geometry)) !== []) {
+            $fields[] = '"bbox": ' . self::jsonCoordinates(self::bounds($shapes), $factor);
+        }
+        $fields[] = '"type": "' . self::KINDS[$kind][2] . '"';
+        $fields[] = $kind === 'GEOMETRYCOLLECTION'
+            ? '"geometries": [' . implode(', ', array_map(static fn (array $part): string => self::jsonGeometry($part, $factor, $flags), $parts)) . ']'
+            : '"coordinates": ' . self::jsonCoordinates($kind === 'POINT' ? $parts[0] : $parts, $factor);
+
+        return '{' . implode(', ', $fields) . '}';
+    }
+
+    private static function jsonCoordinates(array $parts, float $factor): string
+    {
+        $values = [];
+        foreach ($parts as $number) {
+            if (is_array($number)) {
+                $values[] = self::jsonCoordinates($number, $factor);
+                continue;
+            }
+            if (!is_finite($number)) {
+                throw self::invalid();
+            }
+            // Round the scaled binary value to even, keeping negative zero on all supported PHP versions.
+            if (is_finite($number * $factor)) {
+                $number = (float) sprintf('%.0F', $number * $factor) / $factor;
+            }
+            $text = self::coordinate($number);
+            $values[] = strpbrk($text, '.e') === false ? $text . '.0' : $text;
+        }
+
+        return '[' . implode(', ', $values) . ']';
     }
 
     /** The text of a stored value. */

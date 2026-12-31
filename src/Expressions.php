@@ -97,11 +97,11 @@ final class Expressions
         'TRIM' => true, 'LTRIM' => true, 'RTRIM' => true, 'REPLACE' => true, 'INSERT' => true, 'LPAD' => true, 'RPAD' => true, 'REPEAT' => true,
         'REVERSE' => true, 'SPACE' => true, 'HEX' => true, 'UNHEX' => true, 'MD5' => true, 'SHA' => true, 'SHA1' => true, 'SHA2' => true,
         'UUID' => true, 'TO_BASE64' => true, 'FROM_BASE64' => true, 'QUOTE' => true, 'CHAR' => true, 'FORMAT' => true, 'DATE_FORMAT' => true,
-        'REGEXP_REPLACE' => true, 'REGEXP_SUBSTR' => true, 'INET_NTOA' => true, 'DATABASE' => true, 'VERSION' => true,
+        'REGEXP_REPLACE' => true, 'REGEXP_SUBSTR' => true, 'INET_NTOA' => true, 'DATABASE' => true, 'VERSION' => true, 'ST_ASGEOJSON' => true,
     ];
 
     /** Functions that write a text of their own, without the collation of the argument. */
-    private const DIGESTS = ['HEX' => true, 'MD5' => true, 'SHA' => true, 'SHA1' => true, 'SHA2' => true, 'TO_BASE64' => true, 'ST_ASTEXT' => true, 'ST_ASWKT' => true, 'ST_GEOMETRYTYPE' => true, 'ST_SRID' => true, 'ST_X' => true, 'ST_Y' => true];
+    private const DIGESTS = ['HEX' => true, 'MD5' => true, 'SHA' => true, 'SHA1' => true, 'SHA2' => true, 'TO_BASE64' => true, 'ST_ASTEXT' => true, 'ST_ASWKT' => true, 'ST_ASGEOJSON' => true, 'ST_GEOMETRYTYPE' => true, 'ST_SRID' => true, 'ST_X' => true, 'ST_Y' => true];
 
     /** Functions that return one of their arguments, and how many come before those. */
     private const CHOOSERS = [
