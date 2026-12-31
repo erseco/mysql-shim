@@ -942,25 +942,21 @@ final class Geometry
      */
     private static function coordinate(float $number): string
     {
-        // Not the "precision" setting of PHP, which applications change. A finite number is digits, a point, digits and perhaps an exponent.
-        preg_match('~(-?)(\d+)\.(\d+)(?:E([+-]\d+))?~', var_export($number, true), $match);
-        [$sign, $whole, $decimals] = [$match[1] ?? '', ltrim($match[2] ?? '', '0'), $match[3] ?? ''];
-        $digits = rtrim($whole . $decimals, '0');
-        if ($digits === '') {
-            return $sign . '0';
+        // As in Numbers::text(), independent of PHP's precision and serialize_precision.
+        $text = sprintf('%.*H', -1, $number);
+        if (!str_contains($text, 'E') && (abs($number) < 1e15 || str_contains($text, '.'))) {
+            return $text;
         }
-        // How many of the digits come before the point: none or less when the number is under 1.
-        $point = strlen($whole) + (int) ($match[4] ?? 0);
-        // MySQL gives a number 25 characters. Only one under 1 can need more: "0.", its zeros and its digits.
-        if (strlen($digits) - $point + 2 > 25 - strlen($sign) || $point < -14 || ($point > 15 && $point >= strlen($digits))) {
-            return $sign . $digits[0] . rtrim('.' . substr($digits, 1), '.') . 'e' . ($point - 1);
+        $sign = $number < 0 ? '-' : '';
+        [$mantissa, $power] = explode('E', ltrim($text, '-')) + [1 => 0];
+        $digits = rtrim(str_replace('.', '', $mantissa), '0');
+        $exponent = strcspn($mantissa, '.') - 1 + (int) $power;
+        // MySQL expands a small number when the sign, "0.", leading zeros and digits fit in 25 characters.
+        if ($exponent < 0 && $exponent >= -15 && strlen($sign . $digits) + 1 - $exponent <= 25) {
+            return $sign . '0.' . str_repeat('0', -1 - $exponent) . $digits;
         }
 
-        return $sign . match (true) {
-            $point <= 0 => '0.' . str_repeat('0', -$point) . $digits,
-            $point < strlen($digits) => substr($digits, 0, $point) . '.' . substr($digits, $point),
-            default => str_pad($digits, $point, '0'),
-        };
+        return $sign . $digits[0] . rtrim('.' . substr($digits, 1), '.') . 'e' . $exponent;
     }
 
     /** @param array{string, array} $geometry */

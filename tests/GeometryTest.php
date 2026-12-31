@@ -20,6 +20,21 @@ use PHPUnit\Framework\TestCase;
  */
 final class GeometryTest extends TestCase
 {
+    public function testCoordinatePrecisionIsIndependentOfPhpSettings(): void
+    {
+        $db = self::with('no features', true);
+        $precision = ini_set('serialize_precision', '6');
+        try {
+            $point = "ST_GeomFromText('POINT(1.2345678901234567 -16.25184567)')";
+            self::assertSame(
+                [['POINT(1.2345678901234567 -16.25184567)', '{"type": "Point", "coordinates": [1.2345678901234567, -16.25184567]}']],
+                $db->query("SELECT ST_AsText($point), ST_AsGeoJSON($point)")->rows,
+            );
+        } finally {
+            ini_set('serialize_precision', $precision);
+        }
+    }
+
     #[DataProvider('bothPaths')]
     public function testGeoJson(bool $passthrough): void
     {
