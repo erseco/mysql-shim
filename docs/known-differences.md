@@ -97,9 +97,10 @@
   other function that reads a date, as `YEAR()` or `LAST_DAY()`, takes a day of 2000. So does a text that looks like a time
   with an `INTERVAL`, `'10:20:30' + INTERVAL 1 HOUR`, which is `NULL` for MySQL. In a column of dates such a text is a date
   with the year first, as in MySQL, and `'10:11:12.5'`, where MySQL takes the 5 for the hour, is error 1292.
-- `DATETIME` and `TIMESTAMP` columns do not keep the fraction of a second,
-  not even as `DATETIME(3)`. It is dropped and not rounded. `NOW(3)`, `CURTIME(3)` and
-  the other functions that tell the time now give none. With string inputs, `TIMEDIFF()`,
+- `DATETIME` and `TIMESTAMP` columns drop the fraction of a second, even as `DATETIME(3)`.
+  In queries, `NOW(p)`, `CURTIME(p)` and their aliases share the same UTC time with up to six
+  fractional digits. `SYSDATE(p)` reads the clock at each call. These explicit precisions require
+  expression rewriting, which is off in ANSI mode. With string inputs, `TIMEDIFF()`,
   two-argument `TIMESTAMP()` and `TIMESTAMPDIFF()` can use all six digits.
   `TIMESTAMPDIFF(MICROSECOND, a, b)` gives a signed integer, and larger units count only whole intervals.
 - `TO_DAYS()`, `TO_SECONDS()` and `WEEK()` accept dates with hyphens and compact dates with six or eight

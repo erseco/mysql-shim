@@ -12,6 +12,11 @@ namespace MysqlSqliteBridge;
  */
 final class Dates
 {
+    public static function now(): string
+    {
+        return (new \DateTimeImmutable('now UTC'))->format('Y-m-d H:i:s.u');
+    }
+
     /**
      * @param bool $zeros Whether the month and the day may be zero, which depends on the SQL mode.
      *

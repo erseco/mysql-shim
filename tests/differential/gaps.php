@@ -107,10 +107,6 @@ return [
         'title' => '`CURRENT_USER` is an error, with and without parentheses: the engine has no users',
         'documented' => '`GROUP BY … WITH ROLLUP` is refused',
     ],
-    'time-precision' => [
-        'title' => 'The time now has no fraction of a second, also when one is asked for, as in `NOW(3)`',
-        'documented' => '`DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second',
-    ],
     'missing-parent-table' => [
         'title' => 'A foreign key to a table that does not exist is taken, in `CREATE TABLE` and in `ALTER TABLE`. Until that table is there, a row for the table with the key is error 1146,'
             . ' also when the key is `NULL`',

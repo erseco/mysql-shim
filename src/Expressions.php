@@ -119,6 +119,14 @@ final class Expressions
     /** The ones that MySQL reads without parentheses too. It reserves these words: a column of that name has its quotes. */
     private const NOW = ['CURRENT_DATE', 'CURRENT_TIME', 'CURRENT_TIMESTAMP', 'LOCALTIME', 'LOCALTIMESTAMP', 'UTC_DATE', 'UTC_TIME', 'UTC_TIMESTAMP'];
 
+    private const CLOCK = [
+        'NOW' => 'now', 'CURRENT_TIMESTAMP' => 'now', 'LOCALTIMESTAMP' => 'now', 'LOCALTIME' => 'now',
+        'CURTIME' => 'curtime', 'CURRENT_TIME' => 'curtime', 'UTC_TIME' => 'utc_time',
+        'UTC_TIMESTAMP' => 'utc_timestamp', 'SYSDATE' => 'sysdate',
+    ];
+
+    private ?string $now = null;
+
     /** The collation of a binary column. The parser of the translator needs the quotes: BINARY is a word of MySQL. */
     private const BYTES = ' COLLATE `BINARY`';
 
@@ -1517,6 +1525,20 @@ final class Expressions
             $inner = implode(', ', $values);
         }
         $text .= $inner . $this->tokens[$this->at++];
+        if (isset(self::CLOCK[$word]) && ctype_digit($digits = trim($inner, " \t\r\n"))) {
+            $precision = (int) $digits;
+            if ($precision > 6) {
+                throw new QueryException("Too-big precision $precision specified for '" . self::CLOCK[$word] . "'. Maximum is 6.", '42000', 1426);
+            }
+            // NOW and its aliases share one instant across rows. SYSDATE reads the clock at each call.
+            $length = $precision === 0 ? 19 : 20 + $precision;
+            if ($word === 'SYSDATE') {
+                $text = "mysql_sysdate($length)";
+            } else {
+                $stamp = substr($this->now ??= Dates::now(), 0, $length);
+                $text = $this->add(self::DATE_FUNCTIONS[$word] === 'time' ? substr($stamp, 11) : $stamp);
+            }
+        }
         $kinds = $arguments['kinds'];
         if ($this->word($this->next()) === 'OVER') {
             $text .= $this->space() . $this->tokens[$this->at++] . $this->space();

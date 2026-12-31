@@ -45,7 +45,7 @@ final class Rewriter
         '~\b(?:CAST|CONVERT|ROUND|FORMAT|LEFT|RIGHT|LPAD|RPAD|REPEAT|SPACE|INSERT|FROM_DAYS|LOWER|UPPER|LCASE|UCASE|JSON_EXTRACT|GREATEST|LEAST|FIELD|STRCMP)\s*\(~i', '~\b(?:DATE|TIME|TIMESTAMP)\s*\?~i',
         '~\bCOUNT\s*\(\s*DISTINCT\b[^()]*,~i',
         // The time now as a word, which is a date like the call that gives one.
-        '~\b(?:(?:CURRENT|UTC)_(?:DATE|TIME)|LOCALTIME)~i',
+        '~\b(?:(?:CURRENT|UTC)_(?:DATE|TIME)|LOCALTIME|(?:NOW|CURTIME|SYSDATE)\s*\(\s*\d)~i',
     ];
 
     /** How many rows a query has: nothing uses its columns. */
