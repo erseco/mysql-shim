@@ -452,6 +452,22 @@ final class GeometryTest extends TestCase
     }
 
     #[DataProvider('bothPaths')]
+    public function testGeometryArguments(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        self::assertSame([[4326, 4326, 3857, 0, null, null]], $db->query(
+            "SELECT ST_SRID(ST_PointFromText('POINT(30 12)',4325.5)), ST_SRID(ST_GeomFromText('POINT(30 12)','4326.9')),
+                ST_SRID(ST_GeomCollFromTxt('GEOMETRYCOLLECTION EMPTY',' 3857 metres')), ST_SRID(ST_GeomFromText('POINT(1 1)',-0.4)),
+                ST_GeomFromText('POINT(0 1)',NULL), ST_PointFromText(NULL,-1)",
+        )->rows);
+        foreach (['-0.5', '4294967296', "'4294967296'"] as $srid) {
+            $this->assertRefused("SELECT ST_PointFromText('POINT(1 1)',$srid)", 1690, '22003', $passthrough);
+        }
+        self::assertSame([[4326, 'POLYGON']], $db->query("SELECT ST_SRID(ST_SRID(Point(1,1),4325+GET_LOCK('sr',0))), ST_GeometryType(ST_Buffer(Point(0,0),GET_LOCK('radius',0)))")->rows);
+        self::assertSame([[2]], $db->query('SELECT RELEASE_ALL_LOCKS()')->rows);
+    }
+
+    #[DataProvider('bothPaths')]
     public function testGeographicText(bool $passthrough): void
     {
         $db = self::with('no features', $passthrough);

@@ -77,6 +77,14 @@ final class Calls
         if ($name === 'ST_ASGEOJSON' && $count > 1) {
             return 'ST_ASGEOJSON(' . $arguments[0] . ', quote(' . implode('), quote(', array_slice($arguments, 1)) . '))';
         }
+        // Keep the type and all 32 unsigned bits of the SRID without evaluating it twice.
+        if (($name === 'ST_SRID' && $count === 2) || (str_starts_with($name, 'ST_') && preg_match('~FROMTE?XT$~D', $name) === 1)) {
+            if ($count > 1) {
+                $arguments[1] = 'quote(' . $arguments[1] . ')';
+            }
+
+            return 'CAST(' . $name . '(' . implode(', ', $arguments) . ') AS BLOB)';
+        }
 
         return match (true) {
             // "||" binds tighter than any other operator of SQLite.
@@ -91,10 +99,10 @@ final class Calls
             $name === 'MYSQL_ROUND_DOUBLE' => 'CAST(mysql_round_double(CAST(' . $arguments[0] . ' AS REAL), CAST(' . ($arguments[1] ?? '0') . ' AS INTEGER)) AS NUMERIC)',
             // Bytes, and not a text. An integer goes as a REAL: before PHP 8.4, a function gets it in 32 bits.
             $name === 'POINT' && $count === 2 => 'CAST(POINT(CAST(' . $arguments[0] . ' AS REAL), CAST(' . $arguments[1] . ' AS REAL)) AS BLOB)',
-            ($name === 'ST_BUFFER' || $name === 'ST_SRID') && $count === 2 => 'CAST(' . $name . '(' . $arguments[0] . ', CASE TYPEOF(' . $arguments[1] . ") WHEN 'integer' THEN (" . $arguments[1] . ') * 1.0 ELSE ' . $arguments[1] . ' END) AS BLOB)',
+            $name === 'ST_BUFFER' && $count === 2 => 'CAST(ST_BUFFER(' . $arguments[0] . ', CAST(' . $arguments[1] . ' AS REAL)) AS BLOB)',
             $name === 'MYSQL_COLLECT_DISTINCT' && $count === 1 => 'CAST(ST_COLLECT(DISTINCT ' . $arguments[0] . ') AS BLOB)',
             $name === 'ST_EXTERIORRING', $name === 'ST_ENVELOPE', $name === 'ST_CONVEXHULL', $name === 'ST_CENTROID', $name === 'ST_COLLECT',
-            str_starts_with($name, 'ST_') && preg_match('~(?:FROMTE?XT|ASBINARY|ASWKB)$~D', $name) === 1 => 'CAST(' . $name . '(' . implode(', ', $arguments) . ') AS BLOB)',
+            $name === 'ST_ASBINARY', $name === 'ST_ASWKB' => 'CAST(' . $name . '(' . implode(', ', $arguments) . ') AS BLOB)',
             // A number, which PDO would not give back whole before PHP 8.4.
             $name === 'ST_DISTANCE_SPHERE' && $count === 3 => 'ST_DISTANCE_SPHERE(' . $arguments[0] . ', ' . $arguments[1] . ', CAST(' . $arguments[2] . ' AS REAL))',
             $name === 'ST_SRID' && $count === 1 => 'CAST(ST_SRID(' . $arguments[0] . ') AS INTEGER)',
