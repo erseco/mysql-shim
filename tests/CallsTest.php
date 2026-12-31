@@ -73,7 +73,8 @@ final class CallsTest extends TestCase
     {
         yield 'a function the translator knows' => ['CONCAT_WS', ['a', 'b']];
         yield 'an argument that could not be translated' => ['MD5', [null]];
-        yield 'a unit that does not exist' => ['TIMESTAMPDIFF', ['MICROSECOND', 'a', 'b']];
+        yield 'no ODBC alias for microseconds' => ['TIMESTAMPDIFF', ['SQL_TSI_MICROSECOND', 'a', 'b']];
+        yield 'a unit that does not exist' => ['TIMESTAMPDIFF', ['MILLISECOND', 'a', 'b']];
         foreach (['MD5' => 0, 'SHA2' => 1, 'LPAD' => 2, 'WEEK' => 3, 'EXTRACT_PART' => 1, 'LOCATE' => 1, 'GREATEST' => 1, 'LEAST' => 1, 'FIELD' => 1, 'ELT' => 1, 'STRCMP' => 1,
             'TRUNCATE' => 1, 'FROM_UNIXTIME' => 3, 'UNIX_TIMESTAMP' => 2, 'DATEDIFF' => 1, 'TIMESTAMPDIFF' => 2, 'LAST_DAY' => 0, 'DATE_FORMAT' => 1,
             'WEEKOFYEAR' => 0, 'QUARTER' => 0, 'DAYOFWEEK' => 0, 'WEEKDAY' => 0, 'INSTR' => 1, 'ISNULL' => 0, 'LCASE' => 0, 'UCASE' => 0, 'LENGTH' => 0,

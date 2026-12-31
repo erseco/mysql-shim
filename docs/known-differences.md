@@ -97,7 +97,9 @@
   with the year first, as in MySQL, and `'10:11:12.5'`, where MySQL takes the 5 for the hour, is error 1292.
 - `DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second,
   not even as `DATETIME(3)`. It is dropped and not rounded. `NOW(3)`, `CURTIME(3)` and
-  the other functions that tell the time now give none.
+  the other functions that tell the time now give none. With string inputs, `TIMEDIFF()`,
+  two-argument `TIMESTAMP()` and `TIMESTAMPDIFF()` can use all six digits.
+  `TIMESTAMPDIFF(MICROSECOND, a, b)` gives a signed integer, and larger units count only whole intervals.
 - A date is compared as text with a text that is not a constant, such as a
   `VARCHAR` column, or whose year has two digits, as in `'240101'`. MySQL reads a
   date in that text.

@@ -247,7 +247,7 @@ final class Calls
     {
         // The unit is a word, which the translator took for a column.
         $unit = strtoupper(trim($arguments[0], '`"'));
-        if (preg_match('~^(?:SQL_TSI_)?(SECOND|MINUTE|HOUR|DAY|WEEK|MONTH|QUARTER|YEAR)$~D', $unit, $match) !== 1) {
+        if (preg_match('~^(?|(MICROSECOND)|(?:SQL_TSI_)?(SECOND|MINUTE|HOUR|DAY|WEEK|MONTH|QUARTER|YEAR))$~D', $unit, $match) !== 1) {
             return null;
         }
 

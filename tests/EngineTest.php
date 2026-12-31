@@ -80,6 +80,32 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testTimestampDiffCountsOnlyWholeUnits(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE moments (id INT PRIMARY KEY, a VARCHAR(40), b VARCHAR(40))');
+            $db->query("INSERT INTO moments VALUES (1,'1969-12-31 23:59:59.999999','1970-01-01'),"
+                . "(2,'2024-01-01 10:00:00.99','2024-01-01 10:00:01.1'), (3,'2024-01-01 00:00:00.1','2024-01-08'),"
+                . "(4,'1000-01-01','9999-12-31 23:59:59.999999'), (5,NULL,'1970-01-01'), (6,'bad','2024-01-01')");
+            $result = $db->query('SELECT TIMESTAMPDIFF(MICROSECOND,a,b), TIMESTAMPDIFF(microsecond,b,a) AS backwards FROM moments ORDER BY id');
+            self::assertSame(['TIMESTAMPDIFF(MICROSECOND,a,b)', 'backwards'], $result->columns);
+            self::assertSame([
+                [1, -1], [110000, -110000], [604799900000, -604799900000],
+                [284012524799999999, -284012524799999999], [null, null], [null, null],
+            ], $result->rows);
+            self::assertSame([[0, 0, 0, 0, 0, 0], [604799, -604799, 10079, 167, 6, 0]], $db->query(
+                'SELECT TIMESTAMPDIFF(SECOND,a,b), TIMESTAMPDIFF(SECOND,b,a), TIMESTAMPDIFF(MINUTE,a,b),'
+                . ' TIMESTAMPDIFF(HOUR,a,b), TIMESTAMPDIFF(DAY,a,b), TIMESTAMPDIFF(WEEK,a,b) FROM moments WHERE id IN (2,3) ORDER BY id',
+            )->rows);
+            self::assertSame([[2]], $db->query("SELECT id FROM moments WHERE TIMESTAMPDIFF(MICROSECOND,a,b) = '110000'")->rows);
+            self::assertSame([[86400000000, 0, 1, null]], $db->query(
+                "SELECT TIMESTAMPDIFF(MICROSECOND,20240101,20240102), TIMESTAMPDIFF(MICROSECOND,'2024-01-01 00:00:00.9999995','2024-01-01 00:00:01'),"
+                . " TIMESTAMPDIFF(MICROSECOND,'2024-01-01','2024-01-01 00:00:00.0000005'), TIMESTAMPDIFF(MICROSECOND,'2024-01-01','24:00:00')",
+            )->rows);
+        }
+    }
+
     public function testStringPositionsAndLengths(): void
     {
         foreach ([true, false] as $passthrough) {
