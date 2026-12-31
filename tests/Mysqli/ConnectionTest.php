@@ -136,6 +136,40 @@ final class ConnectionTest extends TestCase
         self::assertSame([[0 => '4', 'id' => '4', 1 => 'd', 'name' => 'd']], $result->fetch_all(Result::BOTH));
     }
 
+    public function testFetchColumnDistinguishesNullFromTheEnd(): void
+    {
+        $result = self::connection()->query('SELECT 1 a, NULL b UNION ALL SELECT 2, 3');
+        foreach ([-1 => 'greater than or equal to 0', 2 => 'less than the number of fields'] as $index => $message) {
+            try {
+                $result->fetch_column($index);
+                self::fail('Invalid column accepted');
+            } catch (\ValueError $e) {
+                self::assertStringContainsString($message, $e->getMessage());
+            }
+        }
+        self::assertNull($result->fetch_column(1));
+        self::assertSame('2', $result->fetch_column());
+        self::assertFalse($result->fetch_column());
+        $result->data_seek(1);
+        self::assertSame('3', $result->fetch_column(1));
+    }
+
+    public function testIterationRewindsAndSharesTheFetchPosition(): void
+    {
+        $result = self::connection()->query('SELECT 1 a, NULL b UNION ALL SELECT 2, 3');
+        self::assertSame('1', $result->fetch_column());
+        foreach ($result as $key => $row) {
+            self::assertSame(0, $key);
+            self::assertSame(['a' => '1', 'b' => null], $row);
+            break;
+        }
+        self::assertSame([['2', '3']], $result->fetch_all());
+        self::assertSame([['a' => '1', 'b' => null], ['a' => '2', 'b' => '3']], iterator_to_array($result));
+        self::assertNull($result->fetch_row());
+        $result->free();
+        self::assertSame([], iterator_to_array($result));
+    }
+
     public function testDuplicateColumnNamesKeepTheLastValueByName(): void
     {
         $result = self::connection()->query("SELECT 'first' AS a, 'second' AS a");
