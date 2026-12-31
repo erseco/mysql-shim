@@ -130,8 +130,12 @@
   strings keep the first bytes and text keeps complete UTF-8 characters. The same applies when
   shortening a column in permissive mode, even where MySQL's `ALTER TABLE` cuts inside a character.
   SQLite's own size limit comes first for `LONGTEXT` and `LONGBLOB`.
-- The range of a number is not enforced when it is written: a `TINYINT` keeps 300. A `DOUBLE(20,8)` or a
-  `FLOAT(7,3)` keeps every digit.
+- Newly created or rebuilt tables enforce integer and `DECIMAL` ranges. In strict mode, a value
+  outside the range after rounding gives error 1264 (22003). The message names the column and omits
+  the row number. With `IGNORE` or in permissive mode, values are clipped to the nearest bound.
+  For example, 300 in a signed `TINYINT` becomes 127. SQLite's 64-bit signed integer and floating-point
+  limits still apply. Very large decimals may round to the same value as the column limit. A
+  `DOUBLE(20,8)` or `FLOAT(7,3)` does not enforce the declared scale.
 - A `DEFAULT` that is longer than its `CHAR`, `VARCHAR`, `BINARY` or `VARBINARY` column is error 1067, as in
   MySQL. The spaces at the end of the default of a text that are too many are cut, which MariaDB refuses for a
   `VARCHAR`, and `SHOW CREATE TABLE` still shows them. A default that is a number out of the range of its
@@ -158,7 +162,7 @@
   `ALTER TABLE` that changes its columns or its indexes, a `RENAME TABLE`, an `OPTIMIZE TABLE` or a `REPAIR TABLE`.
   The last two change nothing else. Until then it takes a text that is longer than its column, but for what
   MySQL cuts: when the mode is not strict or the statement has `IGNORE`, the text is cut for this table too.
-  Its rows keep what they have, also a text that is longer than its column. Once the table is made again, such
+  Its rows keep what they have, including overlong text and out-of-range numbers. Once the table is made again, such
   a row cannot be written with that text: an `UPDATE` that names the column is error 1406, also when it gives
   the column the text that it has, as an application that saves whole records does. Find those rows with
   `SELECT … WHERE CHAR_LENGTH(col) > n`, or `LENGTH(col)` for a byte limit, and shorten them.
@@ -166,8 +170,8 @@
   An `ALTER TABLE` can preserve these older values while still enforcing application `CHECK` constraints.
 - `rowid`, `oid` and `_rowid_` can be read in any table, because they are SQLite's names for
   its key. Assigning one is error 1054, as in MySQL.
-- Numbers follow SQLite: 64-bit signed integers, no unsigned types. What does not fit an
-  integer or decimal column, or is not in an `ENUM`, is stored and not refused.
+- Integer arithmetic uses SQLite's signed 64-bit range. An `UNSIGNED` column checks its lower bound,
+  but `BIGINT UNSIGNED` cannot hold the full range of MySQL. An `ENUM` can still store an unlisted value.
   A number above 9223372036854775807 is refused with error 1366, except 18446744073709551615, which is stored
   as 9223372036854775807. `~0` is -1.
 - A `DECIMAL` is read with the digits of its scale, as a string, which is what MySQL gives:

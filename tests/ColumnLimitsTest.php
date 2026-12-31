@@ -140,6 +140,68 @@ final class ColumnLimitsTest extends TestCase
     }
 
     #[DataProvider('bothPaths')]
+    public function testNumericRangesApplyAfterRoundingAndRejectTheWholeStatement(bool $passthrough): void
+    {
+        $db = self::engine($passthrough);
+        $db->query('CREATE TABLE nums (id INT PRIMARY KEY, s TINYINT, u INT UNSIGNED, n DECIMAL(5,2), us DECIMAL(4,2) UNSIGNED)');
+        $db->query('INSERT INTO nums VALUES (1,127,0,999.994,99.99),(2,-128,4294967295,-999.99,0)');
+        $db->query('START TRANSACTION');
+        foreach ([
+            'INSERT INTO nums (id,s) VALUES (3,1),(4,128)' => 's',
+            'INSERT INTO nums (id,u) VALUES (3,-1)' => 'u',
+            'INSERT INTO nums (id,n) VALUES (3,999.995)' => 'n',
+            'INSERT INTO nums (id,us) SELECT 3,-0.01' => 'us',
+            'UPDATE nums SET s = s + 1 WHERE id = 1' => 's',
+            'INSERT INTO nums (id) VALUES (1) ON DUPLICATE KEY UPDATE u = 4294967296' => 'u',
+            'REPLACE INTO nums (id,s) VALUES (2,-129)' => 's',
+        ] as $sql => $column) {
+            self::assertRefused($db, $sql, [1264, '22003'], "Out of range value for column '$column'");
+            self::assertTrue($db->inTransaction());
+        }
+        self::assertSame([[1, 127, 0, '999.99', '99.99'], [2, -128, 4294967295, '-999.99', '0.00']], self::rows($db, 'SELECT * FROM nums ORDER BY id'));
+        $db->query('COMMIT');
+        $db->query('ALTER TABLE nums RENAME COLUMN s TO `new s`');
+        self::assertRefused($db, 'UPDATE nums SET `new s` = 300', [1264, '22003'], "Out of range value for column 'new s'");
+    }
+
+    #[DataProvider('bothPaths')]
+    public function testIgnoreAndPermissiveWritesClipNumbersAndKeepNulls(bool $passthrough): void
+    {
+        $db = self::engine($passthrough);
+        $db->query('CREATE TEMPORARY TABLE nums (id INT PRIMARY KEY, s TINYINT, u INT UNSIGNED, n DECIMAL(5,2), us DECIMAL(4,2) UNSIGNED)');
+        $db->query("INSERT IGNORE INTO nums VALUES (1,'300','-1',999.995,-1),(2,-200,4294967296,-1000,100),(3,NULL,NULL,NULL,NULL),(4,'5','7','2.3',0)");
+        self::assertSame(0, $db->query('UPDATE IGNORE nums SET s = 128, n = 1000 WHERE id = 1')->affectedRows);
+        self::assertSame(0, $db->query('INSERT IGNORE INTO nums (id) VALUES (1) ON DUPLICATE KEY UPDATE s = 130, u = -2')->affectedRows);
+        $db->query("SET sql_mode = ''");
+        $db->query('INSERT INTO nums (id,s,u,n) SELECT 5,-129,4294967296,-1000');
+        $db->query('UPDATE nums SET s = 300, u = -2, us = us - 200 WHERE id = 2');
+        self::assertSame([
+            [1, 127, 0, '999.99', '0.00'], [2, 127, 0, '-999.99', '0.00'], [3, null, null, null, null],
+            [4, 5, 7, '2.30', '0.00'], [5, -128, 4294967295, '-999.99', null],
+        ], self::rows($db, 'SELECT * FROM nums ORDER BY id'));
+    }
+
+    public function testDecimalPrecisionAndScaleAreCheckedBeforeBuildingTheTable(): void
+    {
+        $db = self::engine(true);
+        $db->query('CREATE TABLE nums (d DECIMAL(0,0), a NUMERIC(0) UNSIGNED, b DECIMAL(65,30), f DECIMAL(2,2))');
+        foreach ([
+            '66,31' => [1425, "Too big scale 31 specified for column 'cost'. Maximum is 30."],
+            '66,30' => [1426, "Too-big precision 66 specified for 'cost'. Maximum is 65."],
+            '2,4' => [1427, "For float(M,D), double(M,D) or decimal(M,D), M must be >= D (column 'cost')."],
+        ] as $size => [$code, $message]) {
+            self::assertRefused($db, "CREATE TABLE invalid (cost DECIMAL($size))", [$code, '42000'], $message);
+            self::assertRefused($db, "ALTER TABLE nums ADD cost NUMERIC($size)", [$code, '42000'], $message);
+        }
+        self::assertSame([['nums']], self::rows($db, 'SHOW TABLES'));
+        self::assertSame(
+            [['decimal(10,0)'], ['decimal(10,0) unsigned'], ['decimal(65,30)'], ['decimal(2,2)']],
+            self::rows($db, "SELECT column_type FROM information_schema.columns WHERE table_name = 'nums' ORDER BY ordinal_position"),
+        );
+        self::assertRefused($db, 'INSERT INTO nums (f) VALUES (-0.995)', [1264, '22003'], "Out of range value for column 'f'");
+    }
+
+    #[DataProvider('bothPaths')]
     public function testATextFitsUpToTheLengthOfItsColumn(bool $passthrough): void
     {
         $engine = self::withTexts($passthrough);
@@ -416,7 +478,7 @@ final class ColumnLimitsTest extends TestCase
         self::assertSame('(SELECT CASE WHEN length(value) <= 3 THEN value ELSE substr(value, 1, 3) END FROM (SELECT x AS value))', ColumnLimits::cut('x', $char, false));
         self::assertSame($bytes, ColumnLimits::cut('x', $varbinary, false));
         self::assertSame('(SELECT CASE WHEN length(CAST(value AS BLOB)) <= 2 THEN value ELSE substr(CAST(value AS BLOB), 1, 2) END FROM (SELECT x AS value))', ColumnLimits::cut('x', $binary, false));
-        self::assertSame('x', ColumnLimits::cut('x', $int, false));
+        self::assertSame('MAX(-2147483648, MIN(2147483647, x))', ColumnLimits::cut('x', $int, false));
         self::assertSame('x', ColumnLimits::cut('x', ['DATA_TYPE' => 'longtext', 'CHARACTER_MAXIMUM_LENGTH' => '4294967295'], false));
 
         try {
@@ -430,7 +492,7 @@ final class ColumnLimitsTest extends TestCase
             ColumnLimits::$forgiven = ColumnLimits::EVERYTHING;
             self::assertSame($cut, ColumnLimits::cut('x', $varchar, true));
             self::assertSame($bytes, ColumnLimits::cut('x', $varbinary, true));
-            self::assertSame('x', ColumnLimits::cut('x', $int, true));
+            self::assertSame('MAX(-2147483648, MIN(2147483647, CAST(x AS NUMERIC)))', ColumnLimits::cut('x', $int, true));
         } finally {
             ColumnLimits::$forgiven = null;
         }
@@ -874,13 +936,13 @@ final class ColumnLimitsTest extends TestCase
         $made = static fn (): string => (string) $engine->pdo()->query("SELECT group_concat(sql, '') FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE '\_%' ESCAPE '\'")->fetchColumn();
         preg_match_all('~ CHECK .+?\)(?=,?\n)~', $made(), $checks);
         self::assertSame(
-            [' CHECK (length(`name`) <= 5)', ' CHECK (length(`c`) <= 3)', ' CHECK (length(CAST(`vb` AS BLOB)) <= 4)', ' CHECK (length(CAST(`b` AS BLOB)) <= 2)',
-                ' CHECK (length(CAST(`body` AS BLOB)) <= 65535)'],
+            [' CHECK (+`id` BETWEEN -2147483648 AND 2147483647)', ' CHECK (length(`name`) <= 5)', ' CHECK (length(`c`) <= 3)', ' CHECK (length(CAST(`vb` AS BLOB)) <= 4)', ' CHECK (length(CAST(`b` AS BLOB)) <= 2)',
+                ' CHECK (+`n` BETWEEN -2147483648 AND 2147483647)', ' CHECK (length(CAST(`body` AS BLOB)) <= 65535)'],
             $checks[0],
         );
         self::assertStringNotContainsString('TRIGGER', $made());
         // A table without such columns has none.
-        $engine->query('ALTER TABLE t DROP COLUMN name, DROP COLUMN c, DROP COLUMN vb, DROP COLUMN b, DROP COLUMN body');
+        $engine->query('ALTER TABLE t DROP COLUMN name, DROP COLUMN c, DROP COLUMN vb, DROP COLUMN b, DROP COLUMN body, MODIFY id BIGINT, MODIFY n BIGINT');
         self::assertStringNotContainsString('CHECK', $made());
         $engine->query('INSERT INTO t (id, n) VALUES (1, 2)');
         self::assertSame(1, $engine->query('UPDATE t SET n = 3')->affectedRows);
@@ -942,7 +1004,7 @@ final class ColumnLimitsTest extends TestCase
             $written = $pdo->query("SELECT sql FROM sqlite_master WHERE tbl_name <> 'made' AND name NOT LIKE '\_%' ESCAPE '\' AND sql IS NOT NULL ORDER BY type DESC")->fetchAll(\PDO::FETCH_COLUMN);
             $pdo->exec('DROP TABLE old; DROP TABLE named; DROP TABLE moved; DROP TABLE tidied; DROP TABLE mended');
             foreach ($written as $sql) {
-                $pdo->exec((string) preg_replace('~ CHECK \(length\(`\w+`\) <= 5\)~', '', $sql));
+                $pdo->exec((string) preg_replace('~ CHECK \((?:length\(`\w+`\) <= 5|\+`\w+` BETWEEN -2147483648 AND 2147483647)\)~', '', $sql));
             }
             self::assertSame(['made'], $pdo->query("SELECT name FROM sqlite_master WHERE sql LIKE '%CHECK%' AND name NOT LIKE '\_%' ESCAPE '\'")->fetchAll(\PDO::FETCH_COLUMN));
             self::assertSame(6, (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\_%' ESCAPE '\'")->fetchColumn());
@@ -1133,7 +1195,7 @@ final class ColumnLimitsTest extends TestCase
     }
 
     /**
-     * The library takes a number that is out of the range of its column (docs/known-differences.md), so an
+     * An older file can contain a number outside the range of its column (docs/known-differences.md). An
      * ALTER TABLE that does not make the column smaller must not find it: it would refuse a change of name, or
      * cut the rows for it.
      */
@@ -1143,7 +1205,9 @@ final class ColumnLimitsTest extends TestCase
         foreach (['STRICT_TRANS_TABLES', 'NO_ENGINE_SUBSTITUTION'] as $mode) {
             $engine = self::engine($passthrough, ['sql_mode' => $mode]);
             $engine->query('CREATE TABLE t (id INT PRIMARY KEY, n TINYINT, u INT UNSIGNED, d DECIMAL(4,2), s SMALLINT, `old name` VARCHAR(5), vb VARBINARY(4), word VARCHAR(4), below INT)');
-            $engine->query("INSERT INTO t VALUES (1, 300, -5, 12345.678, 70000, 'abc', 'abcd', 'ññññ', -7)");
+            $engine->pdo()->exec('PRAGMA ignore_check_constraints = ON');
+            $engine->pdo()->exec("INSERT INTO t VALUES (1, 300, -5, 12345.68, 70000, 'abc', X'61626364', 'ññññ', -7)");
+            $engine->pdo()->exec('PRAGMA ignore_check_constraints = OFF');
             foreach ([
                 'ALTER TABLE t CHANGE n m TINYINT',
                 'ALTER TABLE T MODIFY M TINYINT NOT NULL',

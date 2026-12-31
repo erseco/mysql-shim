@@ -59,6 +59,7 @@ final class TranslatorPatchTest extends TestCase
         self::assertStringContainsString("'key_column_usage'", $builder);
         self::assertStringContainsString("'check_constraints'", $builder);
         self::assertStringContainsString('// mysql-sqlite-bridge: table-collation.', $builder);
+        self::assertStringContainsString('// mysql-sqlite-bridge: decimal-zero-precision.', $builder);
         self::assertStringContainsString('// mysql-sqlite-bridge: column-default-collation.', $builder);
         self::assertStringContainsString('-- mysql-sqlite-bridge: column-key.', $builder);
         self::assertStringContainsString(TRANSLATOR_PATCHES['drop-table-constraints']['from'], $builder);
