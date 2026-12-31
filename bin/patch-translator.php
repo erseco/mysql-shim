@@ -603,6 +603,23 @@ const TRANSLATOR_PATCHES = [
         'to' => "\t\t\t// mysql-sqlite-bridge: insert-query-source. Reuse the query that gave us the column names.\n"
             . "\t\t\t\$from = \$shim_from;\n",
     ],
+    'time-precision' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t?string \$target_column = null\n"
+            . "\t): string {\n",
+        'to' => "\t\t?string \$target_column = null,\n"
+            . "\t\tint \$precision = 0\n"
+            . "\t): string {\n"
+            . "\t\t// mysql-sqlite-bridge: time-precision.\n",
+    ],
+    'store-time' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t} elseif ( 'time' === \$mysql_data_type ) {\n"
+            . "\t\t\t\t\t\$function_call = sprintf( 'TIME(%s)', \$translated_value );\n",
+        'to' => "\t\t\t\t} elseif ( 'time' === \$mysql_data_type ) {\n"
+            . "\t\t\t\t\t// mysql-sqlite-bridge: store-time. SQLite wraps or rejects durations outside one day.\n"
+            . "\t\t\t\t\treturn sprintf( 'mysql_store_time(%s, %d, %d, %d)', \$translated_value, \$precision, \$is_strict_mode, \$this->is_sql_mode_active( 'TIME_TRUNCATE_FRACTIONAL' ) );\n",
+    ],
     'ignore-invalid-dates' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\tcase 'timestamp':\n\t\t\tcase 'year':\n",
@@ -729,13 +746,13 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\$shim_known   = array_change_key_case( array_flip( \$column_map ) );\n"
             . "\t\t\$shim_columns = \$this->execute_sqlite_query(\n"
             . "\t\t\tsprintf(\n"
-            . "\t\t\t\t'SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE FROM %s WHERE table_schema = ? AND table_name = ?'\n"
+            . "\t\t\t\t'SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, DATETIME_PRECISION FROM %s WHERE table_schema = ? AND table_name = ?'\n"
             . "\t\t\t\t. \" AND IS_NULLABLE = 'NO' AND COLUMN_DEFAULT IS NULL AND EXTRA <> 'auto_increment'\",\n"
             . "\t\t\t\t\$this->quote_sqlite_identifier( \$columns_table )\n"
             . "\t\t\t),\n"
             . "\t\t\tarray( \$this->get_saved_db_name( \$this->main_db_name ), \$table_name )\n"
             . "\t\t)->fetchAll( PDO::FETCH_NUM );\n"
-            . "\t\tforeach ( \$shim_columns as list( \$shim_name, \$shim_type, \$shim_full_type ) ) {\n"
+            . "\t\tforeach ( \$shim_columns as list( \$shim_name, \$shim_type, \$shim_full_type, \$shim_precision ) ) {\n"
             . "\t\t\t\$shim_default = 'enum' === \$shim_type\n"
             . "\t\t\t\t? \\MysqlSqliteBridge\\Functions::enumDefault( \$shim_full_type )\n"
             . "\t\t\t\t: self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ \$shim_type ] ?? null;\n"
@@ -745,7 +762,7 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\$shim_default  = \$this->quote_sqlite_value( \$shim_default );\n"
             . "\t\t\t\$column_map[]  = \$shim_name;\n"
             . "\t\t\t// The SQL mode decides whether a date may be zero. MySQL does not ask it for a TIMESTAMP.\n"
-            . "\t\t\t\$select_list[] = 'timestamp' === \$shim_type ? \$shim_default : \$this->cast_value_for_saving( \$shim_type, \$shim_default );\n"
+            . "\t\t\t\$select_list[] = 'timestamp' === \$shim_type ? \$shim_default : \$this->cast_value_for_saving( \$shim_type, \$shim_default, null, (int) \$shim_precision );\n"
             . "\t\t}\n",
     ],
     // Upstream turns the word into AUTOINCREMENT everywhere, so a column with that name, such as the
@@ -774,24 +791,24 @@ const TRANSLATOR_PATCHES = [
     'insert-column-length' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "is_nullable, column_default, data_type, extra\n",
-        'to' => "is_nullable, column_default, data_type, extra, character_maximum_length, column_type\n",
+        'to' => "is_nullable, column_default, data_type, extra, character_maximum_length, column_type, datetime_precision\n",
     ],
     'insert-column-limit' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\t\$value             = \$this->cast_value_for_saving( \$column['DATA_TYPE'], \$identifier );\n",
         'to' => "\t\t\t\t// mysql-sqlite-bridge: insert-column-limit.\n"
-            . "\t\t\t\t\$value             = \\MysqlSqliteBridge\\ColumnLimits::cut( \$this->cast_value_for_saving( \$column['DATA_TYPE'], \$identifier ), \$column, \$is_strict_mode );\n",
+            . "\t\t\t\t\$value             = \\MysqlSqliteBridge\\ColumnLimits::cut( \$this->cast_value_for_saving( \$column['DATA_TYPE'], \$identifier, null, (int) \$column['DATETIME_PRECISION'] ), \$column, \$is_strict_mode );\n",
     ],
     'update-column-length' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "is_nullable, data_type, column_default, extra\n",
-        'to' => "is_nullable, data_type, column_default, extra, character_maximum_length\n",
+        'to' => "is_nullable, data_type, column_default, extra, character_maximum_length, datetime_precision\n",
     ],
     'update-column-limit' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\$value         = \$this->cast_value_for_saving( \$data_type, \$value, \$target_column );\n",
         'to' => "\t\t\t// mysql-sqlite-bridge: update-column-limit.\n"
-            . "\t\t\t\$value         = \\MysqlSqliteBridge\\ColumnLimits::cut( \$this->cast_value_for_saving( \$data_type, \$value, \$target_column ), \$column_info, \$is_strict_mode );\n",
+            . "\t\t\t\$value         = \\MysqlSqliteBridge\\ColumnLimits::cut( \$this->cast_value_for_saving( \$data_type, \$value, \$target_column, (int) \$column_info['DATETIME_PRECISION'] ), \$column_info, \$is_strict_mode );\n",
     ],
 ];
 
