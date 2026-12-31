@@ -66,7 +66,7 @@ final class ChangedRowsTest extends TestCase
         ];
         yield 'a column twice, and spaces around the values' => [
             'UPDATE c SET v =  1 , v = (2) ',
-            'UPDATE c SET v =  1 , v = (2) WHERE NOT (`v` IS (+(1)) COLLATE `BINARY` AND `v` IS (+((2))) COLLATE `BINARY`) ',
+            'UPDATE c SET v =  1 , v = (2) WHERE NOT (`v` IS (+((2))) COLLATE `BINARY`) ',
         ];
         yield 'columns with their table as a value' => [
             'UPDATE c SET v = c.v, note = CONCAT(`c` . `k`, c.note)',
@@ -90,10 +90,31 @@ final class ChangedRowsTest extends TestCase
         self::assertSame("NOT (`v` IS (+(`c`.`v` + 1)) COLLATE `BINARY` AND `note` IS (+('it''s')) COLLATE `BINARY`)", $condition([['v', '`c`.`v` + 1'], ['note', "'it''s'"]]));
     }
 
+    public function testTheTranslatorSelectsTheRowsBeforeExcludingUnchangedOnes(): void
+    {
+        foreach (['LIMIT 1', "WHERE k = 'a' limit 1", 'ORDER  BY id', "WHERE k = 'a' ORDER\nBY id"] as $end) {
+            $scan = SqlScanner::scan("UPDATE c SET v = 1 $end");
+            self::assertNull(ChangedRows::update($scan, self::schema()));
+            self::assertNotNull(ChangedRows::condition($scan, self::schema()));
+        }
+    }
+
+    public function testConditionalValuesAndConstantSelectsAreComparable(): void
+    {
+        foreach ([
+            'UPDATE c x SET x.v = IF(x.v != 2, 1, 2)',
+            'UPDATE LOW_PRIORITY IGNORE c AS x SET x.v = CAST(x.v AS UNSIGNED)',
+            'UPDATE c SET v = CASE WHEN v <> 1 THEN CAST(v AS SIGNED) ELSE 1 END',
+            "UPDATE c SET v = (SELECT -1), note = (select 'abc'), k = (SELECT NULL)",
+        ] as $sql) {
+            self::assertNotNull(ChangedRows::condition(SqlScanner::scan($sql), self::schema()), $sql);
+        }
+    }
+
     /** @return iterable<string, array{string}> */
     public static function matchedProvider(): iterable
     {
-        yield 'a query' => ['UPDATE c SET v = (SELECT 1)'];
+        yield 'a query that reads a value' => ['UPDATE c SET v = (SELECT RAND())'];
         yield 'a query with a condition' => ['UPDATE c SET v = (SELECT 1 FROM c WHERE id = 1) WHERE id = 2'];
         yield 'the time' => ['UPDATE c SET made = NOW()'];
         yield 'the time without parentheses' => ['UPDATE c SET made = CURRENT_TIMESTAMP'];
@@ -105,20 +126,14 @@ final class ChangedRowsTest extends TestCase
         yield 'a quoted column that the table does not have' => ['UPDATE c SET v = `NOW`'];
         yield 'the default' => ['UPDATE c SET v = DEFAULT'];
         yield 'an operator that is a word' => ['UPDATE c SET v = v DIV 2'];
-        yield 'a comparison' => ['UPDATE c SET v = v > 1'];
+        yield 'a condition that calls a function' => ['UPDATE c SET v = CASE WHEN v > 1 THEN v ELSE RAND() END'];
         yield 'pipes' => ["UPDATE c SET note = note || 'x'"];
-        yield 'a function that is not in the list' => ['UPDATE c SET v = IF(v, 1, 2)'];
+        yield 'a function that may change' => ['UPDATE c SET v = IF(v, RAND(), 2)'];
         yield 'a name with its table that the table does not have' => ['UPDATE c SET v = c.other'];
-        yield 'a limit' => ['UPDATE c SET v = 1 LIMIT 1'];
-        yield 'a limit after a condition' => ["UPDATE c SET v = 1 WHERE k = 'a' limit 1"];
-        yield 'an order' => ['UPDATE c SET v = 1 ORDER  BY id'];
-        yield 'an order after a condition' => ["UPDATE c SET v = 1 WHERE k = 'a' ORDER\nBY id"];
         yield 'a word before UPDATE' => ['EXPLAIN UPDATE c SET v = 1'];
         yield 'a value that does not end, after one that does' => ['UPDATE c SET v = 1, note = (2'];
         yield 'a question mark that is not a literal, in the condition' => ['UPDATE c SET v = 1 WHERE `what?` = 1'];
-        yield 'an alias' => ['UPDATE c x SET x.v = 1'];
         yield 'two tables' => ['UPDATE c, d SET c.v = 1'];
-        yield 'a word after UPDATE' => ['UPDATE IGNORE c SET v = 1'];
         yield 'a table of another database' => ['UPDATE db.c SET v = 1'];
         yield 'what SQLite reads as a comment' => ['UPDATE c SET v = v--1'];
         yield 'a comment for some versions' => ['UPDATE c SET v = 1 /*!40000 WHERE id = 1 */'];

@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 424 in another way than at least one of the two, in 78 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 410 in another way than at least one of the two, in 76 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -24,11 +24,9 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="fulltext-unsupported"></a>`WITH QUERY EXPANSION`, and a distance after a phrase of a boolean search, are errors | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="decimal-display"></a>A `DECIMAL` has no zeros of its scale when it becomes a text inside the statement, as in `CONCAT()`, `CAST(… AS CHAR)` and `GROUP_CONCAT()`; with more than 15 digits it is the number that SQLite keeps; `IF()` and `CASE` show every row with their longest scale, as MariaDB does; next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="result-types"></a>A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
-| <a id="affected-rows"></a>An `UPDATE` counts the rows it matched, also the ones it left as they were, when a new value may not be the same if it is worked out twice, and with `ORDER BY`, `LIMIT`, `IGNORE`, an alias, a column given twice, a `BLOB`, the spaces that a `CHAR` drops, and a date, a time or a year that is given anything but `NULL` or a literal in the form of its type | 2 | Under "Affected rows are the rows that changed" |
-| <a id="upsert-affected-rows"></a>`ON DUPLICATE KEY UPDATE` counts 2, and gives its id, for a row that it leaves as it was, when a new value may not be the same if it is worked out twice | 1 | Under "Affected rows are the rows that changed" |
+| <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables and trailing spaces in a `CHAR`, or convert dates left in their old form after `ALTER TABLE` | 2 | Under "Affected rows are the rows that changed" |
 | <a id="insert-id"></a>`LAST_INSERT_ID()` keeps its value after an `INSERT` of several rows that fails, or whose first row brings an id that is not a plain number, and it may be the id of another row after an `INSERT IGNORE` of which some rows bring their own | 2 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="refused-row-id"></a>A row that a unique key refuses takes no `AUTO_INCREMENT` id, and the next row gets the one that the servers skip | 9 | Under "A row that a unique key refuses" |
-| <a id="upsert-insert-id"></a>`ON DUPLICATE KEY UPDATE` gives no id for the row when it gives the `AUTO_INCREMENT` column a value that is built from another assignment | 1 | Under "`ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0" |
 | <a id="unused-ids"></a>The ids that are taken and not used are not the same ones, so the next id may be another number: the servers lose some after rows that bring their own id and keep the ones of a `ROLLBACK`, and the engine loses the one of a row that is ignored or updated | 4 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 26 | No |
@@ -1284,43 +1282,8 @@ Reasons: [affected-rows](#affected-rows).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 2 <code>UPDATE c SET v = (SELECT 1) WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-| 3 <code>UPDATE c SET v = 1 WHERE k IN ('a', 'b', 'c') ORDER BY id LIMIT 2</code> | affected | <code>0</code> | <code>0</code> | <code>2</code> |
-| 4 <code>UPDATE c SET v = 2 WHERE k = 'c' LIMIT 1</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-| 5 <code>UPDATE c SET v = IF(v = 1, 1, v)</code> | affected | <code>0</code> | <code>0</code> | <code>3</code> |
-| 6 <code>UPDATE c SET v = CASE WHEN k = 'a' THEN 1 ELSE v END</code> | affected | <code>0</code> | <code>0</code> | <code>3</code> |
-| 7 <code>UPDATE c SET v = v + 0, amount = v WHERE k = 'c'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-| 8 <code>UPDATE IGNORE c SET v = 1 WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-| 9 <code>UPDATE c AS x SET x.v = 1 WHERE x.k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-| 10 <code>UPDATE c SET v = 2, v = 1 WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
 | 12 <code>UPDATE c SET ch = 'a ' WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
 | 14 <code>UPDATE c SET v = @one WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-
-### writes: an upsert that may not give the same value twice counts 2 for a row that it leaves
-
-The same page of the manual: the servers count none and give no id.
-
-Reasons: [upsert-affected-rows](#upsert-affected-rows).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 2 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = (SELECT 11)</code> | affected | <code>0</code> | <code>0</code> | <code>2</code> |
-| 2 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = (SELECT 11)</code> | id | <code>0</code> | <code>0</code> | <code>1</code> |
-| 3 <code>SELECT ROW&#95;COUNT() AS n</code> | rows | <code>&#91;&#91;"0"]]</code> | <code>&#91;&#91;"0"]]</code> | <code>&#91;&#91;"2"]]</code> |
-| 4 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = IF(v &gt; 0, v, 0)</code> | affected | <code>0</code> | <code>0</code> | <code>2</code> |
-| 4 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = IF(v &gt; 0, v, 0)</code> | id | <code>0</code> | <code>0</code> | <code>1</code> |
-| 5 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = 12, v = 11</code> | affected | <code>0</code> | <code>0</code> | <code>2</code> |
-| 5 <code>INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = 12, v = 11</code> | id | <code>0</code> | <code>0</code> | <code>1</code> |
-
-### writes: the id of an upsert that gives its id a value built from another assignment
-
-The same rule: the servers give the id that the row is left with.
-
-Reasons: [upsert-insert-id](#upsert-insert-id).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 2 <code>INSERT INTO u (k, n) VALUES ('y', 3) ON DUPLICATE KEY UPDATE n = n + 2, id = id + n</code> | id | <code>6</code> | <code>6</code> | <code>0</code> |
 
 ### writes: the ids that are taken and not used are not the same ones
 
@@ -1393,7 +1356,7 @@ Reasons: [affected-rows](#affected-rows).
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 424 statements, it then answers 131 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 410 statements, it then answers 131 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1468,9 +1431,7 @@ the collation that it has in MySQL. Of the 424 statements, it then answers 131 l
 | unicode: a text column next to one of another collation | 8 | 3 | 6 |
 | unicode: which letter comes first | 6 | 1 | 5 |
 | unicode: a row that a unique key refuses takes an id | 3 | 0 | 3 |
-| writes: an UPDATE that may not give the same value twice counts the rows that it matches | 11 | 0 | 11 |
-| writes: an upsert that may not give the same value twice counts 2 for a row that it leaves | 4 | 0 | 4 |
-| writes: the id of an upsert that gives its id a value built from another assignment | 1 | 0 | 1 |
+| writes: an UPDATE that may not give the same value twice counts the rows that it matches | 2 | 0 | 2 |
 | writes: the ids that are taken and not used are not the same ones | 3 | 0 | 3 |
 | writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers | 4 | 0 | 4 |
 | writes: what a DECIMAL still shows in another way | 14 | 0 | 14 |

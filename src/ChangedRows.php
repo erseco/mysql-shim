@@ -16,27 +16,31 @@ final class ChangedRows
 {
     /** Functions that give the same for the same arguments, here and in the translator. VALUES() is the row of an upsert. */
     private const PURE = [
-        'ABS' => true, 'COALESCE' => true, 'CONCAT' => true, 'GREATEST' => true, 'IFNULL' => true, 'LEAST' => true,
+        'ABS' => true, 'CAST' => true, 'COALESCE' => true, 'CONCAT' => true, 'GREATEST' => true, 'IF' => true, 'IFNULL' => true, 'LEAST' => true,
         'LOWER' => true, 'NULLIF' => true, 'ROUND' => true, 'TRIM' => true, 'UPPER' => true, 'VALUES' => true,
     ];
 
     /** The types whose value the translator converts to store it: see cast_value_for_saving(). */
     private const CONVERTED = ['date' => true, 'time' => true, 'datetime' => true, 'timestamp' => true, 'year' => true];
 
-    /** Words that are a value. */
-    private const CONSTANTS = ['NULL' => true, 'TRUE' => true, 'FALSE' => true];
+    /** Constants and keywords in conditional expressions and integer casts. */
+    private const WORDS_IN_VALUES = [
+        'NULL' => true, 'TRUE' => true, 'FALSE' => true, 'CASE' => true, 'WHEN' => true, 'THEN' => true, 'ELSE' => true, 'END' => true,
+        'AS' => true, 'SIGNED' => true, 'UNSIGNED' => true,
+    ];
 
     /** A name, with or without quotes. */
     private const NAME = '(?|`([^`]+)`|([\w$\x80-\xff]+))';
 
-    /** One table, and no LIMIT, which counts the rows that match. */
-    private const UPDATE = '~^(\s*UPDATE\s+' . self::NAME . '\s+SET\s)([^;]+?)(?:\sWHERE\s([^;]+?))?(;?\s*)$~iD';
+    /** One table with an optional alias. The translator applies ORDER BY and LIMIT in a rowid subquery. */
+    private const UPDATE = '~^(\s*UPDATE\s+(?:LOW_PRIORITY\s+)?(?:IGNORE\s+)?' . self::NAME . '(?:\s+(?:AS\s+)?' . self::NAME
+        . ')?\s+SET\s)([^;]+?)(?:\s(?:WHERE|ORDER\s+BY|LIMIT)\s([^;]+?))?(;?\s*)$~iD';
 
     /** One assignment of a list: the column, and its value up to the next comma that is not in parentheses. */
     private const ASSIGNMENT = '~\G\s*(?:' . self::NAME . '\s*\.\s*)?' . self::NAME . '\s*=\s*((?:[^(),]++|(\((?:[^()]++|(?4))*+\)))+)(?:,|$)~D';
 
-    /** What a value that can be worked out twice is made of: numbers, literals, names and the signs of arithmetic. */
-    private const VALUE = '~^(?:[\s\d.+*/%(),-]|\x00\d+\x00|`[^`]+`|[A-Za-z_$\x80-\xff][\w$\x80-\xff]*)*+$~D';
+    /** Numbers, literals, names and the signs of arithmetic and comparisons. */
+    private const VALUE = '~^(?:[\s\d.+*/%(),=<>-]|!=|\x00\d+\x00|`[^`]+`|[A-Za-z_$\x80-\xff][\w$\x80-\xff]*)*+$~D';
 
     /**
      * Its names: one in quotes, or a word and the parenthesis that makes it a call. Not a literal, nor a number such as 1e3,
@@ -44,7 +48,7 @@ final class ChangedRows
      */
     private const WORDS = '~(?:\x00\d+\x00|\d[\w$.]*|(?:`[^`]+`|[A-Za-z_$\x80-\xff][\w$\x80-\xff]*)\s*\.)(*SKIP)(*FAIL)|`([^`]+)`|([A-Za-z_$\x80-\xff][\w$\x80-\xff]*)(\s*\()?~';
 
-    /** An UPDATE for SQLite that skips the rows that it would leave as they are. Null when condition() is. */
+    /** An UPDATE for SQLite that skips the rows that it would leave as they are. */
     public static function update(ScannedSql $scan, Schema $schema): ?string
     {
         $read = self::read($scan, $schema);
@@ -52,12 +56,12 @@ final class ChangedRows
             return null;
         }
         [$match, $assignments] = $read;
-        $where = ($match[4] ?? '') === '' ? '' : '(' . $match[4] . ') AND ';
+        $where = ($match[5] ?? '') === '' ? '' : '(' . $match[5] . ') AND ';
 
         return (string) preg_replace_callback(
             '~\x00(\d+)\x00~',
             static fn (array $m): string => "'" . str_replace("'", "''", $scan->literals[(int) $m[1]]) . "'",
-            $match[1] . $match[3] . ' WHERE ' . $where . 'NOT (' . self::same($assignments) . ')' . $match[5],
+            $match[1] . $match[4] . ' WHERE ' . $where . 'NOT (' . self::same($assignments) . ')' . $match[6],
         );
     }
 
@@ -122,10 +126,10 @@ final class ChangedRows
     {
         $numbered = self::numbered($scan);
         // "a--1" is a comment for SQLite.
-        if ($numbered === null || str_contains($numbered, '--') || preg_match('~\b(?:LIMIT|ORDER\s+BY)\b~i', $numbered) === 1 || preg_match(self::UPDATE, $numbered, $match) !== 1) {
+        if ($numbered === null || str_contains($numbered, '--') || (!$translated && preg_match('~\b(?:LIMIT|ORDER\s+BY)\b~i', $numbered) === 1) || preg_match(self::UPDATE, $numbered, $match) !== 1) {
             return null;
         }
-        $assignments = self::assignments($match[3]);
+        $assignments = self::assignments($match[4]);
         $columns = $schema->columns($match[2]);
         foreach ($assignments ?? [] as [$column, $value]) {
             $type = $columns[strtolower($column)]['type'] ?? '';
@@ -148,7 +152,13 @@ final class ChangedRows
      */
     private static function same(array $assigned): string
     {
-        return implode(' AND ', array_map(static fn (array $one): string => '`' . $one[0] . '` IS (+(' . $one[1] . ')) COLLATE `BINARY`', $assigned)) ?: '1';
+        // Only the last assignment to each column determines the stored row.
+        $conditions = [];
+        foreach ($assigned as [$column, $value]) {
+            $conditions[strtolower($column)] = "`$column` IS (+($value)) COLLATE `BINARY`";
+        }
+
+        return implode(' AND ', $conditions) ?: '1';
     }
 
     /**
@@ -192,6 +202,9 @@ final class ChangedRows
     /** @param array<string, mixed> $columns */
     private static function isPure(string $value, array $columns): bool
     {
+        if (str_starts_with($value, '(') && preg_match('~^\(\s*SELECT\s+(?:[+-]?\d+|\x00\d+\x00|NULL)\s*\)$~iD', $value) === 1) {
+            return true;
+        }
         if (preg_match(self::VALUE, $value) !== 1) {
             return false;
         }
@@ -200,7 +213,7 @@ final class ChangedRows
             $isKnown = match (true) {
                 ($word[3] ?? '') !== '' => isset(self::PURE[strtoupper($word[2])]),
                 $word[1] !== '' => isset($columns[strtolower($word[1])]),
-                default => isset(self::CONSTANTS[strtoupper($word[2])]) || isset($columns[strtolower($word[2])]),
+                default => isset(self::WORDS_IN_VALUES[strtoupper($word[2])]) || isset($columns[strtolower($word[2])]),
             };
             if (!$isKnown) {
                 return false;

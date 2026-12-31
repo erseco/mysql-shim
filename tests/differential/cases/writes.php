@@ -199,7 +199,6 @@ return [
     ],
     'an upsert that may not give the same value twice counts 2 for a row that it leaves' => [
         'origin' => 'The same page of the manual: the servers count none and give no id',
-        'gaps' => ['upsert-affected-rows'],
         'steps' => [
             $keyed,
             "INSERT INTO b (k, v) VALUES ('a', 11)",
@@ -251,7 +250,6 @@ return [
     ],
     'the id of an upsert that gives its id a value built from another assignment' => [
         'origin' => 'The same rule: the servers give the id that the row is left with',
-        'gaps' => ['upsert-insert-id'],
         'steps' => [
             'CREATE TABLE u (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(99) UNIQUE, n INT)',
             "INSERT INTO u (k, n) VALUES ('x', 1), ('y', 2)",

@@ -525,26 +525,8 @@
         "6": {"rows":{"both":{"is":[["1","a"],["2","b"],["4","c"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "writes: an UPDATE that may not give the same value twice counts the rows that it matches": {
-        "2": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "3": {"affected":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "4": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "5": {"affected":{"both":{"is":3,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "6": {"affected":{"both":{"is":3,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "7": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "8": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "9": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "10": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "12": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "14": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
-    "writes: an upsert that may not give the same value twice counts 2 for a row that it leaves": {
-        "2": {"affected":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}},"id":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "3": {"rows":{"both":{"is":[["2"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "4": {"affected":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}},"id":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "5": {"affected":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}},"id":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
-    "writes: the id of an upsert that gives its id a value built from another assignment": {
-        "2": {"id":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "writes: the ids that are taken and not used are not the same ones": {
         "3": {"id":{"both":{"is":303,"unlike":["mysql-8.4","mariadb-11.8"]}}},

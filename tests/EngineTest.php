@@ -2745,9 +2745,9 @@ final class EngineTest extends TestCase
             }
             self::assertSame([[2, 'y', 4], [101, 'x', 9]], $engine->query("SELECT * FROM $table ORDER BY id")->rows);
         }
-        // The value of a column that has just changed is not a plain one, so the id is not known. MySQL gives 8.
+        // The new id uses the value that n has after its assignment.
         $result = $engine->query("INSERT INTO b (k, n) VALUES ('y', 3) ON DUPLICATE KEY UPDATE n = n + 2, id = id + n");
-        self::assertSame([2, 0], [$result->affectedRows, $result->insertId]);
+        self::assertSame([2, 8], [$result->affectedRows, $result->insertId]);
         self::assertSame([[8, 'y', 6], [101, 'x', 9]], $engine->query('SELECT * FROM b ORDER BY id')->rows);
     }
 
@@ -3586,30 +3586,33 @@ final class EngineTest extends TestCase
         self::assertGreaterThan(80, $fewer);
     }
 
-    /**
-     * Where the new value may not be the same if it is worked out twice, the rows that match are counted, as before.
-     * MySQL gives 0 for each of these, which leave the row as it was.
-     *
-     * @param array<string, mixed> $options
-     */
+    /** @param array<string, mixed> $options */
     #[DataProvider('pathProvider')]
-    public function testAnUpdateThatCannotBeComparedCountsTheRowsThatItMatches(array $options): void
+    public function testAnUpdateComparesTheFinalValuesOfTheSelectedRows(array $options): void
     {
         $engine = self::engine($options);
         $engine->query(self::COUNTERS);
         $engine->query(self::COUNTED);
         foreach ([
-            ["UPDATE c SET v = (SELECT 1) WHERE k = 'a'", 1],
-            ["UPDATE c SET v = 1 WHERE k IN ('a', 'b', 'c') ORDER BY id LIMIT 2", 2],
-            ["UPDATE c SET v = IF(v = 1, 1, v) WHERE k IN ('a', 'b', 'c')", 3],
-            // IGNORE, and a table with another name.
-            ['UPDATE IGNORE c SET v = v', 3],
-            ['UPDATE c x SET x.v = x.v', 3],
-            // None matches.
-            ["UPDATE c SET v = (SELECT 2) WHERE k = 'none'", 0],
-        ] as [$sql, $rows]) {
-            self::assertSame($rows, $engine->query($sql)->affectedRows, $sql);
+            "UPDATE c SET v = (SELECT 1) WHERE k = 'a'",
+            "UPDATE c SET v = 1 WHERE k IN ('a', 'b', 'c') ORDER BY id LIMIT 2",
+            'UPDATE c SET v = IF(v = 1, 1, v)',
+            'UPDATE c SET v = CASE WHEN v <> 1 THEN v ELSE 1 END',
+            'UPDATE IGNORE c SET v = v',
+            'UPDATE c x SET x.v = x.v',
+            'UPDATE LOW_PRIORITY IGNORE c AS x SET x.v = IF(x.v = 1, CAST(1 AS SIGNED), x.v)',
+            'UPDATE c SET v = 2, V = 1 WHERE id = 1',
+            "UPDATE c SET v = (SELECT 2) WHERE k = 'none'",
+        ] as $sql) {
+            self::assertSame(0, $engine->query($sql)->affectedRows, $sql);
         }
+        // LIMIT counts matches, including unchanged rows. The third row is still 2.
+        self::assertSame([[1], [1], [2]], $engine->query('SELECT v FROM c ORDER BY id')->rows);
+        self::assertSame(1, $engine->query('UPDATE c SET v = 1 ORDER BY id DESC LIMIT 1')->affectedRows);
+        self::assertSame([[1], [1], [1]], $engine->query('SELECT v FROM c ORDER BY id')->rows);
+        // An expression with side effects still counts matches and runs just once per row.
+        self::assertSame(3, $engine->query("UPDATE c SET v = IF(v = 1, GET_LOCK('x', 0), 0)")->affectedRows);
+        self::assertSame([[3]], $engine->query('SELECT RELEASE_ALL_LOCKS()')->rows);
         // A value that changes with the time, or with each row, is worked out once for each row.
         $engine->query('UPDATE c SET note = LEFT(UUID(), 8)');
         self::assertSame([[3]], $engine->query('SELECT COUNT(DISTINCT note) FROM c')->rows);
@@ -3645,8 +3648,8 @@ final class EngineTest extends TestCase
             self::assertSame([[4]], $engine->query('SELECT ROW_COUNT()')->rows);
             // The upserts that added no row took ids, as they do in MySQL, so the number is not the next one.
             self::assertSame([['e', $three->insertId]], $engine->query('SELECT k, id FROM c WHERE id = LAST_INSERT_ID()')->rows);
-            // The servers count 1 for this row, which stays as it was: that is not known of a subquery.
-            self::assertSame(2, $engine->query("INSERT INTO c (k, v) VALUES ('d', 2) ON DUPLICATE KEY UPDATE v = (SELECT 2)")->affectedRows);
+            // A constant subquery leaves the row as it was.
+            self::assertSame(1, $engine->query("INSERT INTO c (k, v) VALUES ('d', 2) ON DUPLICATE KEY UPDATE v = (SELECT 2)")->affectedRows);
         }
         foreach ([false, 0, '', null, '0', 'false', 'OFF', 'no'] as $off) {
             $engine = self::engine($options + ['found_rows' => $off]);
@@ -3814,9 +3817,12 @@ final class EngineTest extends TestCase
         $engine->query('CREATE TABLE days (day DATE PRIMARY KEY, seen DATETIME)');
         $engine->query("INSERT INTO b (k, v) VALUES ('a', 1)");
         $engine->query("INSERT INTO days VALUES ('2024-01-05', NULL)");
-        // A value that may change: the row counts as changed. MySQL gives 0 and no id.
+        // A constant subquery leaves the row unchanged.
         $same = $engine->query("INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = (SELECT 1)");
-        self::assertSame([2, 1], [$same->affectedRows, $same->insertId]);
+        self::assertSame([0, 0], [$same->affectedRows, $same->insertId]);
+        $changed = $engine->query("INSERT INTO b (k, v) VALUES ('a', 1) ON DUPLICATE KEY UPDATE v = (SELECT GET_LOCK('once', 0))");
+        self::assertSame([2, 1], [$changed->affectedRows, $changed->insertId]);
+        self::assertSame([[1]], $engine->query('SELECT RELEASE_ALL_LOCKS()')->rows);
         // Nothing but dates.
         foreach (["('2024-01-05', NULL)" => 2, "('2024-01-05',  NULL)" => 0, "('2024-01-05', NULL), ('2024-01-06', NULL)" => 1] as $values => $rows) {
             self::assertSame($rows, $engine->query("INSERT INTO days VALUES $values ON DUPLICATE KEY UPDATE seen = '2024-01-05 10:00:00'")->affectedRows, $values);

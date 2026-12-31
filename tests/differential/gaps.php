@@ -75,13 +75,7 @@ return [
         'documented' => 'A `DECIMAL` is read with the digits of its scale',
     ],
     'affected-rows' => [
-        'title' => 'An `UPDATE` counts the rows it matched, also the ones it left as they were, when a new value may not be the same if it is worked out twice,'
-            . ' and with `ORDER BY`, `LIMIT`, `IGNORE`, an alias, a column given twice, a `BLOB`, the spaces that a `CHAR` drops,'
-            . ' and a date, a time or a year that is given anything but `NULL` or a literal in the form of its type',
-        'documented' => 'Affected rows are the rows that changed',
-    ],
-    'upsert-affected-rows' => [
-        'title' => '`ON DUPLICATE KEY UPDATE` counts 2, and gives its id, for a row that it leaves as it was, when a new value may not be the same if it is worked out twice',
+        'title' => 'An `UPDATE` can count unchanged rows for variables and trailing spaces in a `CHAR`, or convert dates left in their old form after `ALTER TABLE`',
         'documented' => 'Affected rows are the rows that changed',
     ],
     'insert-id' => [
@@ -92,10 +86,6 @@ return [
     'refused-row-id' => [
         'title' => 'A row that a unique key refuses takes no `AUTO_INCREMENT` id, and the next row gets the one that the servers skip',
         'documented' => 'A row that a unique key refuses',
-    ],
-    'upsert-insert-id' => [
-        'title' => '`ON DUPLICATE KEY UPDATE` gives no id for the row when it gives the `AUTO_INCREMENT` column a value that is built from another assignment',
-        'documented' => '`ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0',
     ],
     'unused-ids' => [
         'title' => 'The ids that are taken and not used are not the same ones, so the next id may be another number: the servers lose some after rows that bring their own id'
