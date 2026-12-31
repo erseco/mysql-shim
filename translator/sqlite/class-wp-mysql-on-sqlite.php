@@ -3246,7 +3246,7 @@ class WP_MySQL_On_SQLite extends PDO {
 			sprintf(
 				'SELECT
 					COLUMN_NAME,
-					LOWER(COLUMN_NAME) AS COLUMN_NAME_LOWERCASE
+					LOWER(COLUMN_NAME) AS COLUMN_NAME_LOWERCASE, COLUMN_TYPE
 				FROM %s WHERE table_schema = ? AND table_name = ?',
 				$this->quote_sqlite_identifier( $columns_table )
 			),
@@ -3317,7 +3317,8 @@ class WP_MySQL_On_SQLite extends PDO {
 			if ( count( $column_names ) !== count( $column_map ) || null !== $node->get_first_descendant_node( 'place' ) ) {
 				\MysqlSqliteBridge\SchemaChanges::position( $this->connection->get_pdo(), $table_is_temporary, $table_name, $node, $column_map );
 			}
-			$this->recreate_table_from_information_schema( $table_is_temporary, $table_name, $column_map );
+			// mysql-sqlite-bridge: alter-copy-types. Only convert columns that changed type.
+			$this->recreate_table_from_information_schema( $table_is_temporary, $table_name, $column_map, array_column( $column_names, 'COLUMN_TYPE', 'COLUMN_NAME_LOWERCASE' ) );
 		}
 
 		// Apply AUTO_INCREMENT = N table option, if any.
@@ -6191,16 +6192,21 @@ class WP_MySQL_On_SQLite extends PDO {
 	private function recreate_table_from_information_schema(
 		bool $table_is_temporary,
 		string $table_name,
-		?array $column_map = null
+		?array $column_map = null,
+		array $original_types = array()
 	): void {
+		// mysql-sqlite-bridge: alter-copy-arguments.
 		$columns_table = $this->information_schema_builder->get_table_name( $table_is_temporary, 'columns' );
 		$column_types  = $this->execute_sqlite_query(
 			sprintf(
-				'SELECT COLUMN_NAME, DATA_TYPE FROM %s WHERE table_schema = ? AND table_name = ?',
+				'SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, DATETIME_PRECISION, IS_NULLABLE, COLUMN_DEFAULT, EXTRA FROM %s WHERE table_schema = ? AND table_name = ?',
 				$this->quote_sqlite_identifier( $columns_table )
 			),
 			array( $this->get_saved_db_name( $this->main_db_name ), $table_name )
-		)->fetchAll( PDO::FETCH_KEY_PAIR );
+		)->fetchAll( PDO::FETCH_ASSOC );
+		// mysql-sqlite-bridge: alter-copy-columns. Share one read with the defaults for new columns.
+		$shim_columns = array_change_key_case( array_column( $column_types, null, 'COLUMN_NAME' ) );
+		$column_types = array_column( $column_types, 'DATA_TYPE', 'COLUMN_NAME' );
 
 		if ( null === $column_map ) {
 			$column_names = array_keys( $column_types );
@@ -6222,29 +6228,31 @@ class WP_MySQL_On_SQLite extends PDO {
 			if ( 'TEXT' === $sqlite_type || 'BLOB' === $sqlite_type ) {
 				$value = sprintf( 'CAST(%s AS %s)', $value, $sqlite_type );
 			}
+			// mysql-sqlite-bridge: alter-temporal-columns.
+			if ( isset( $original_types[ $old_name ] ) ) {
+				$value = \MysqlSqliteBridge\ColumnLimits::convertTime( $value, $original_types[ $old_name ], $shim_columns[ strtolower( $new_name ) ], $this->cast_value_for_saving(...) );
+			}
 			$select_list[] = $value;
 		}
 		// mysql-sqlite-bridge: add-column-implicit-default.
-		$shim_known   = array_change_key_case( array_flip( $column_map ) );
-		$shim_columns = $this->execute_sqlite_query(
-			sprintf(
-				'SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, DATETIME_PRECISION FROM %s WHERE table_schema = ? AND table_name = ?'
-				. " AND IS_NULLABLE = 'NO' AND COLUMN_DEFAULT IS NULL AND EXTRA <> 'auto_increment'",
-				$this->quote_sqlite_identifier( $columns_table )
-			),
-			array( $this->get_saved_db_name( $this->main_db_name ), $table_name )
-		)->fetchAll( PDO::FETCH_NUM );
-		foreach ( $shim_columns as list( $shim_name, $shim_type, $shim_full_type, $shim_precision ) ) {
+		$shim_known = array_change_key_case( array_flip( $column_map ) );
+		foreach ( $shim_columns as $shim_key => $shim_column ) {
+			if ( isset( $shim_known[ $shim_key ] ) || 'NO' !== $shim_column['IS_NULLABLE'] || null !== $shim_column['COLUMN_DEFAULT'] || 'auto_increment' === $shim_column['EXTRA'] ) {
+				continue;
+			}
+			$shim_type    = $shim_column['DATA_TYPE'];
 			$shim_default = 'enum' === $shim_type
-				? \MysqlSqliteBridge\Functions::enumDefault( $shim_full_type )
+				? \MysqlSqliteBridge\Functions::enumDefault( $shim_column['COLUMN_TYPE'] )
 				: self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ $shim_type ] ?? null;
-			if ( null === $shim_default || isset( $shim_known[ strtolower( $shim_name ) ] ) ) {
+			if ( null === $shim_default ) {
 				continue;
 			}
 			$shim_default  = $this->quote_sqlite_value( $shim_default );
-			$column_map[]  = $shim_name;
+			$column_map[]  = $shim_column['COLUMN_NAME'];
 			// The SQL mode decides whether a date may be zero. MySQL does not ask it for a TIMESTAMP.
-			$select_list[] = 'timestamp' === $shim_type ? $shim_default : $this->cast_value_for_saving( $shim_type, $shim_default, null, (int) $shim_precision );
+			$select_list[] = 'timestamp' === $shim_type
+				? \MysqlSqliteBridge\ColumnLimits::implicit( $shim_column, $shim_default )
+				: $this->cast_value_for_saving( $shim_type, $shim_default, null, (int) $shim_column['DATETIME_PRECISION'] );
 		}
 
 		/*

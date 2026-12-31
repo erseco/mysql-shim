@@ -3607,9 +3607,6 @@ final class EngineTest extends TestCase
     }
 
     /**
-     * ALTER TABLE leaves the text of a date as it was, so a column can hold one that is not in the form of its type. The
-     * servers convert it then, and here the next UPDATE does, also one that gives the column to itself.
-     *
      * @param array<string, mixed> $options
      */
     #[DataProvider('pathProvider')]
@@ -3629,6 +3626,11 @@ final class EngineTest extends TestCase
             ['UPDATE a SET x = x', "SELECT x FROM a WHERE x = '2026-01-05'", [['2026-01-05']]],
             ['UPDATE b SET x = COALESCE(x, NULL)', "SELECT x FROM b WHERE x = '2026-01-05 00:00:00'", [['2026-01-05 00:00:00']]],
             ['UPDATE y SET x = y.x', 'SELECT x FROM y WHERE x = 2024', [['2024']]],
+        ] as [$sql, $read, $rows]) {
+            self::assertSame($rows, $engine->query($read)->rows, $read);
+            self::assertSame(0, $engine->query($sql)->affectedRows, $sql);
+        }
+        foreach ([
             ["UPDATE d SET tm = '10:00', y = 24", 'SELECT tm, y FROM d', [['10:00:00', '2024']]],
             ['UPDATE d SET ts = ts, tm2 = tm2', 'SELECT ts, tm2 FROM d', [['2026-01-05 00:00:00', '10:00:00']]],
         ] as [$sql, $read, $rows]) {
