@@ -72,7 +72,7 @@ return [
     ],
     'a table that changes keeps the collation of its columns' => [
         'origin' => 'Moodle 5.2, xmldb and its temporary tables; Omeka S 4.2, the migrations of Doctrine; FacturaScripts 2026.85, DbUpdater',
-        'gaps' => ['unicode-equality', 'trailing-spaces', 'alter-affected-rows', 'refused-row-id'],
+        'gaps' => ['unicode-equality', 'trailing-spaces', 'servers-disagree', 'refused-row-id'],
         'steps' => [
             'CREATE TABLE notes (id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(40) NOT NULL, slug VARCHAR(40) COLLATE utf8mb4_bin NOT NULL, UNIQUE KEY title_uix (title)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
             "INSERT INTO notes (title, slug) VALUES ('Café', 'cafe'), ('Té', 'te ')",

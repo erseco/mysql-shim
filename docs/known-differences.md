@@ -279,6 +279,13 @@
   `pdo()` does not run for it, and in MySQL a trigger runs for every row that matches; with `found_rows` every
   row is written. `REPLACE` counts 1 for each row that it writes, and not the rows that it deletes too.
   `ROW_COUNT()` gives what the last statement counted.
+- For `ALTER TABLE … MODIFY` and `CHANGE`, the affected-row count follows MySQL's usual copy rules.
+  A type change, a shorter `VARCHAR` or `VARBINARY`, or a wider one that crosses the 255-byte length
+  boundary counts every row once. A rename, a new position, or a wider integer display alone counts none.
+  Changing the collation of an indexed column counts the rows as in MySQL. MariaDB can report zero.
+  The count uses the rows present here, which can differ after a write the server would have refused.
+  This is an estimate of which operations would use a copy. The engine does not implement InnoDB's
+  choice of algorithm for every table option, index or storage format.
 - `ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0 when it gives the `AUTO_INCREMENT`
   column a value that reads a column that the same statement assigns before, as in `n = n + 1, id = id + n`, or
   that has a function other than the ones above. MySQL gives the id that the row is left with, as is done here

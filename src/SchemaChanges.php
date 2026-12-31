@@ -33,7 +33,7 @@ final class SchemaChanges
     private const RENAME_COLUMN = '~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')\s+RENAME\s+COLUMN\s+(`(?:[^`]|``)+`|[A-Za-z0-9_$]+)\s+TO\s+(`(?:[^`]|``)+`|[A-Za-z0-9_$]+)\s*;?\s*$~i';
 
     /** Changing a type or a CHECK may require validating rows after the translator has copied them. */
-    private const VALIDATES_ROWS = '~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')\s.*\b(?:MODIFY|CHANGE|CHECK)\b~is';
+    private const VALIDATES_ROWS = '~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')\s.*\b(?:MODIFY|CHANGE|CHECK|ALGORITHM)\b~is';
 
     /** A foreign key in the output of SHOW CREATE TABLE, with the comma that precedes its line. */
     private const FOREIGN_KEY = '~,\s*\n\s*(CONSTRAINT `((?:[^`]|``)+)` FOREIGN KEY [^\n]*?)(?=,?\n)~';
@@ -143,9 +143,7 @@ final class SchemaChanges
             }
         }
         if (preg_match(self::VALIDATES_ROWS, $skeleton, $match) === 1) {
-            self::atomically($translator, fn () => $this->resize($translator, $sql, self::name($match[1])));
-
-            return Result::done();
+            return Result::done(self::atomically($translator, fn (): int => $this->resize($translator, $sql, self::name($match[1]))));
         }
         // MySQL does not look at the CHECK constraints when it checks a table.
         return $verb === 'CHECK' ? $this->unchecked(static fn (): Result => self::answer($translator, $sql)) : $this->rebuild($translator, $sql)[0];
@@ -207,14 +205,17 @@ final class SchemaChanges
      * Runs an ALTER TABLE and sees that the rows fit the columns that it made smaller: the translator copies
      * them as they are. When they do not, the caller undoes it.
      */
-    private function resize(\WP_MySQL_On_SQLite $translator, string $sql, string $table): void
+    private function resize(\WP_MySQL_On_SQLite $translator, string $sql, string $table): int
     {
         $temporary = $this->exists($table, true);
-        $before = array_change_key_case(ColumnLimits::of($this->pdo, $temporary, $table));
+        $before = array_change_key_case(ColumnLimits::of($this->pdo, $temporary, $table, $old));
         [, $retried] = $this->rebuild($translator, $sql);
-        $smaller = ColumnLimits::smaller($before, ColumnLimits::of($this->pdo, $temporary, $table), self::renamed($translator, $sql));
+        [$renamed, $copy] = self::alterations($translator, $sql);
+        $after = ColumnLimits::of($this->pdo, $temporary, $table, $columns);
+        $smaller = ColumnLimits::smaller($before, $after, $renamed);
         $strict = $translator->is_sql_mode_active('STRICT_TRANS_TABLES') || $translator->is_sql_mode_active('STRICT_ALL_TABLES');
-        ColumnLimits::fit($this->pdo, ($temporary ? 'temp.' : 'main.') . self::quote($table), $smaller, $strict);
+        $from = ($temporary ? 'temp.' : 'main.') . self::quote($table);
+        ColumnLimits::fit($this->pdo, $from, $smaller, $strict);
         if ($retried) {
             // The retry bypassed every CHECK. Updating a shortened column only rechecks constraints that use it.
             foreach ($this->checks($table, $temporary, true) as $name => $clause) {
@@ -223,6 +224,10 @@ final class SchemaChanges
                 }
             }
         }
+
+        // The last SQLite write may be to the metadata or the sequence, not the table.
+        return $temporary || $copy || ColumnLimits::copiesRows($old, $columns, $renamed)
+            ? (int) $this->pdo->query("SELECT COUNT(*) FROM $from")->fetchColumn() : 0;
     }
 
     /** @return array<string, string> MySQL expressions by constraint name. */
@@ -235,13 +240,21 @@ final class SchemaChanges
             . $this->pdo->quote($table) . ($enforced ? " AND t.enforced = 'YES'" : ''))->fetchAll(\PDO::FETCH_KEY_PAIR);
     }
 
-    /** @return array<string, string> The name that each column had before a CHANGE clause gave it another, by the new one, both in lower case. */
-    private static function renamed(\WP_MySQL_On_SQLite $translator, string $sql): array
+    /** @return array{array<string, string>, bool} Old names by new lower-case name, and whether the statement requests a copy or validates a CHECK. */
+    private static function alterations(\WP_MySQL_On_SQLite $translator, string $sql): array
     {
         $parser = $translator->create_parser($sql);
         $parser->next_query();
         $renamed = [];
-        foreach ($parser->get_query_ast()?->get_descendant_nodes('alterListItem') ?? [] as $item) {
+        $tree = $parser->get_query_ast();
+        $algorithm = $tree?->get_first_descendant_node('alterAlgorithmOption')?->get_first_child_node('identifier');
+        $copy = strcasecmp($algorithm?->get_first_descendant_token()?->get_value() ?? '', 'COPY') === 0;
+        foreach ($tree?->get_descendant_nodes('alterListItem') ?? [] as $item) {
+            $enforcement = $item->get_first_descendant_node('constraintEnforcement');
+            if (($enforcement !== null || $item->get_first_descendant_node('checkConstraint') !== null)
+                && !$enforcement?->has_child_token(\WP_MySQL_Lexer::NOT_SYMBOL)) {
+                $copy = true;
+            }
             if ($item->has_child_token(\WP_MySQL_Lexer::CHANGE_SYMBOL)) {
                 [$old, $new] = array_map(
                     static fn (\WP_Parser_Node $node): string => strtolower(self::name(substr($sql, $node->get_start(), $node->get_length()))),
@@ -251,7 +264,7 @@ final class SchemaChanges
             }
         }
 
-        return $renamed;
+        return [$renamed, $copy];
     }
 
     /**
@@ -347,17 +360,27 @@ final class SchemaChanges
         }
     }
 
-    /** Runs some statements, and undoes them all when one fails. */
-    private static function atomically(\WP_MySQL_On_SQLite $translator, \Closure $work): void
+    /**
+     * Runs some statements, and undoes them all when one fails.
+     *
+     * @template T
+     *
+     * @param \Closure(): T $work
+     *
+     * @return T
+     */
+    private static function atomically(\WP_MySQL_On_SQLite $translator, \Closure $work): mixed
     {
         $translator->query('START TRANSACTION');
         try {
-            $work();
+            $result = $work();
         } catch (\Throwable $e) {
             $translator->query('ROLLBACK');
             throw $e;
         }
         $translator->query('COMMIT');
+
+        return $result;
     }
 
     private static function hasGeneratedColumn(\WP_MySQL_On_SQLite $translator, string $sql): bool

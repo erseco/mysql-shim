@@ -344,7 +344,6 @@ return [
     ],
     'a DECIMAL column is read with the digits of its scale' => [
         'origin' => 'FacturaScripts 2026.85, the DECIMAL(10,2) amounts of a document, which came back as 1.5 and 1 and are 1.50 and 1.00; and any application that keeps money in a DECIMAL',
-        'gaps' => ['alter-affected-rows'],
         'steps' => [
             $amounts,
             $priced,
@@ -454,7 +453,7 @@ return [
     'an UPDATE writes a date in the form of its type, also one that ALTER TABLE left in another' => [
         'origin' => 'MySQL manual, ALTER TABLE, "Changing the Column Data Type": the values are converted; an update of a plugin that makes a DATETIME a DATE and writes it back',
         // Here the UPDATE converts the value, so it counts the row.
-        'gaps' => ['affected-rows', 'alter-affected-rows'],
+        'gaps' => ['affected-rows'],
         'steps' => [
             'CREATE TABLE a (id INT PRIMARY KEY, x DATETIME)',
             "INSERT INTO a VALUES (1, '2026-01-05 10:20:30')",

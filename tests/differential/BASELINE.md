@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 453 in another way than at least one of the two, in 84 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 433 in another way than at least one of the two, in 79 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -27,13 +27,12 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="affected-rows"></a>An `UPDATE` counts the rows it matched, also the ones it left as they were, when a new value may not be the same if it is worked out twice, and with `ORDER BY`, `LIMIT`, `IGNORE`, an alias, a column given twice, a `BLOB`, the spaces that a `CHAR` drops, and a date, a time or a year that is given anything but `NULL` or a literal in the form of its type | 2 | Under "Affected rows are the rows that changed" |
 | <a id="upsert-affected-rows"></a>`ON DUPLICATE KEY UPDATE` counts 2, and gives its id, for a row that it leaves as it was, when a new value may not be the same if it is worked out twice | 1 | Under "Affected rows are the rows that changed" |
 | <a id="replace-affected-rows"></a>`REPLACE` counts 1 for each row that it writes, and not the rows that it deletes too | 3 | Under "Affected rows are the rows that changed" |
-| <a id="alter-affected-rows"></a>An `ALTER TABLE` that rewrites a table counts no rows | 10 | No |
 | <a id="insert-id"></a>`LAST_INSERT_ID()` keeps its value after an `INSERT` of several rows that fails, or whose first row brings an id that is not a plain number, and it may be the id of another row after an `INSERT IGNORE` of which some rows bring their own | 2 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="refused-row-id"></a>A row that a unique key refuses takes no `AUTO_INCREMENT` id, and the next row gets the one that the servers skip | 9 | Under "A row that a unique key refuses" |
 | <a id="upsert-insert-id"></a>`ON DUPLICATE KEY UPDATE` gives no id for the row when it gives the `AUTO_INCREMENT` column a value that is built from another assignment | 1 | Under "`ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0" |
 | <a id="unused-ids"></a>The ids that are taken and not used are not the same ones, so the next id may be another number: the servers lose some after rows that bring their own id and keep the ones of a `ROLLBACK`, and the engine loses the one of a row that is ignored or updated | 4 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
-| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 25 | No |
+| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 26 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
 | <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
 | <a id="time-precision"></a>The time now has no fraction of a second, also when one is asked for, as in `NOW(3)` | 1 | Under "`DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second" |
@@ -418,12 +417,11 @@ Reasons: [warnings](#warnings), [insert-id](#insert-id).
 
 FacturaScripts 2026.85, the same table on a server without STRICT_TRANS_TABLES, which hosting providers still have.
 
-Reasons: [warnings](#warnings), [alter-affected-rows](#alter-affected-rows).
+Reasons: [warnings](#warnings).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 2 <code>SHOW WARNINGS;</code> | rows | <code>&#91;&#91;"Warning","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;&#91;"Warning","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;]</code> |
-| 5 <code>ALTER TABLE variantes MODIFY &#96;referencia&#96; varchar(10) NOT NULL;</code> | affected | <code>1</code> | <code>1</code> | <code>0</code> |
 
 ### facturascripts: the totals of an invoice
 
@@ -587,35 +585,11 @@ Reasons: [cut-then-read](#cut-then-read).
 | --- | --- | --- | --- | --- |
 | 15 <code>SELECT title, body FROM notes WHERE id = 4</code> | rows | <code>&#91;&#91;"longt","longt"]]</code> | <code>&#91;&#91;"longt","longt"]]</code> | <code>&#91;&#91;"longt","longtoolo"]]</code> |
 
-### limits: a column is not made smaller than what it holds
-
-Limits: what xmldb, DbUpdater and a Doctrine migration write to change the size of a column, with rows that do not fit it.
-
-Reasons: [alter-affected-rows](#alter-affected-rows).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 2 <code>ALTER TABLE people MODIFY name VARCHAR(12) NOT NULL</code> | affected | <code>3</code> | <code>3</code> | <code>0</code> |
-| 8 <code>ALTER TABLE people MODIFY age SMALLINT</code> | affected | <code>3</code> | <code>3</code> | <code>0</code> |
-| 11 <code>ALTER TABLE people MODIFY balance DECIMAL(6,3)</code> | affected | <code>3</code> | <code>3</code> | <code>0</code> |
-| 30 <code>ALTER TABLE empty&#95;one CHANGE name label CHAR(1), MODIFY n TINYINT UNSIGNED</code> | affected | <code>1</code> | <code>1</code> | <code>0</code> |
-
-### limits: a column that is made smaller cuts what it holds when the mode is not strict
-
-Limits: the same changes on a server without STRICT_TRANS_TABLES.
-
-Reasons: [alter-affected-rows](#alter-affected-rows).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 2 <code>ALTER TABLE people MODIFY age TINYINT, MODIFY points SMALLINT UNSIGNED, MODIFY balance DECIMAL(4,2), MODIFY ha…</code> | affected | <code>3</code> | <code>3</code> | <code>0</code> |
-| 8 <code>ALTER TABLE people CHANGE name short VARCHAR(3) NOT NULL</code> | affected | <code>3</code> | <code>3</code> | <code>0</code> |
-
 ### limits: what is not measured
 
 Limits: the range of a number, the bytes of a TEXT and what a text has after a NUL character, which the engine does not look at, so that the baseline tells it.
 
-Reasons: [column-limits](#column-limits), [alter-affected-rows](#alter-affected-rows).
+Reasons: [column-limits](#column-limits).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
@@ -626,33 +600,20 @@ Reasons: [column-limits](#column-limits), [alter-affected-rows](#alter-affected-
 | 6 <code>INSERT INTO counts (id, short) VALUES (5, REPEAT('a', 256))</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 0 |
 | 7 <code>INSERT INTO counts (id, raw) VALUES (6, REPEAT('b', 256))</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 0 |
 | 8 <code>SELECT id, small, positive, CHAR&#95;LENGTH(short) AS short, LENGTH(raw) AS raw FROM counts ORDER BY id</code> | rows | <code>&#91;&#91;"1","127","0","255","255"]]</code> | <code>&#91;&#91;"1","127","0","255","255"]]</code> | <code>&#91;&#91;"1","128","0","255","255"],&#91;"2","128",null,null,null],&#91;"3",null,"-1",null,null],&#91;"4",null,null,null,null],&#91;"5",null,null,"256",null],&#91;"6",null,null,…</code> |
-| 9 <code>ALTER TABLE counts MODIFY price DECIMAL(6,1)</code> | affected | <code>1</code> | <code>1</code> | <code>0</code> |
+| 9 <code>ALTER TABLE counts MODIFY price DECIMAL(6,1)</code> | affected | <code>1</code> | <code>1</code> | <code>6</code> |
 | 12 <code>INSERT INTO codes VALUES (1, CONCAT('a', CHAR(0), 'bcdef'))</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 0 |
 | 13 <code>SELECT id, HEX(code) AS code FROM codes</code> | rows | <code>&#91;]</code> | <code>&#91;]</code> | <code>&#91;&#91;"1","61006263646566"]]</code> |
-
-### limits: an ALTER TABLE looks at the rows only of a column that it makes smaller
-
-Limits: the upgrades of the three applications rename columns and give them longer types with CHANGE and MODIFY.
-
-Reasons: [alter-affected-rows](#alter-affected-rows).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 4 <code>ALTER TABLE people CHANGE AGE years BIGINT</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
-| 5 <code>ALTER TABLE people MODIFY code VARCHAR(4), MODIFY hash VARBINARY(8)</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
-| 15 <code>ALTER TABLE people CHANGE bio summary VARCHAR(5), MODIFY years VARCHAR(2), CHANGE code label CHAR(4) NOT NULL</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
 
 ### limits: an ALTER TABLE on a table with CHECK constraints of its own
 
 Limits: the constraints that an application declares have to hold for the rows that an ALTER TABLE cuts.
 
-Reasons: [check-constraint-error](#check-constraint-error), [alter-affected-rows](#alter-affected-rows).
+Reasons: [check-constraint-error](#check-constraint-error).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 2 <code>ALTER TABLE stock MODIFY n TINYINT</code> | error | <code>3819</code> | <code>4025</code> | <code>3819</code> (as MySQL 8.4) |
 | 2 <code>ALTER TABLE stock MODIFY n TINYINT</code> | state | <code>"HY000"</code> | <code>"23000"</code> | <code>"HY000"</code> (as MySQL 8.4) |
-| 4 <code>ALTER TABLE stock MODIFY name VARCHAR(3), ADD CONSTRAINT positive CHECK (n &gt;= 0)</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
 | 6 <code>INSERT INTO stock VALUES (3, -1, 'x')</code> | error | <code>3819</code> | <code>4025</code> | <code>3819</code> (as MySQL 8.4) |
 | 6 <code>INSERT INTO stock VALUES (3, -1, 'x')</code> | state | <code>"HY000"</code> | <code>"23000"</code> | <code>"HY000"</code> (as MySQL 8.4) |
 | 12 <code>ALTER TABLE stock MODIFY name VARCHAR(2), ADD CONSTRAINT small CHECK (n &lt; 1000)</code> | error | <code>3819</code> | <code>4025</code> | <code>3819</code> (as MySQL 8.4) |
@@ -705,20 +666,6 @@ Reasons: [unicode-equality](#unicode-equality).
 | 12 <code>SELECT &#42; FROM mdl&#95;test&#95;table1 WHERE name = ? ← &#91;"one"]</code> | rows | <code>&#91;&#91;"1","one","one"],&#91;"2","ONE","ONE"],&#91;"4","öne","one"],&#91;"5","öne","ÖNE"]]</code> | <code>&#91;&#91;"1","one","one"],&#91;"2","ONE","ONE"],&#91;"4","öne","one"],&#91;"5","öne","ÖNE"]]</code> | <code>&#91;&#91;"1","one","one"],&#91;"2","ONE","ONE"]]</code> |
 | 13 <code>SELECT &#42; FROM mdl&#95;test&#95;table1 WHERE name &lt;&gt; ? ← &#91;"one"]</code> | rows | <code>&#91;&#91;"3","two","TWO"]]</code> | <code>&#91;&#91;"3","two","TWO"]]</code> | <code>&#91;&#91;"3","two","TWO"],&#91;"4","öne","one"],&#91;"5","öne","ÖNE"]]</code> |
 | 14 <code>SELECT &#42; FROM mdl&#95;test&#95;table1 WHERE name = name2</code> | rows | <code>&#91;&#91;"1","one","one"],&#91;"2","ONE","ONE"],&#91;"3","two","TWO"],&#91;"4","öne","one"],&#91;"5","öne","ÖNE"]]</code> | <code>&#91;&#91;"1","one","one"],&#91;"2","ONE","ONE"],&#91;"3","two","TWO"],&#91;"4","öne","one"],&#91;"5","öne","ÖNE"]]</code> | <code>&#91;&#91;"1","one","one"],&#91;"2","ONE","ONE"],&#91;"3","two","TWO"]]</code> |
-
-### moodle: change_field_precision() refuses to cut what a column holds
-
-Moodle 5.3, lib/ddl/tests/ddl_test.php, test_change_field_precision(), with what mysql_sql_generator writes.
-
-Reasons: [alter-affected-rows](#alter-affected-rows).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 3 <code>ALTER TABLE mdl&#95;test&#95;table1 MODIFY COLUMN intro LONGTEXT COLLATE utf8mb4&#95;unicode&#95;ci NOT NULL</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
-| 4 <code>ALTER TABLE mdl&#95;test&#95;table1 MODIFY COLUMN secondname VARCHAR(20) COLLATE utf8mb4&#95;unicode&#95;ci NOT NULL</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
-| 7 <code>ALTER TABLE mdl&#95;test&#95;table1 MODIFY COLUMN grade DECIMAL(10,2)</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
-| 8 <code>ALTER TABLE mdl&#95;test&#95;table1 MODIFY COLUMN userid TINYINT(2) NOT NULL DEFAULT 0</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
-| 9 <code>ALTER TABLE mdl&#95;test&#95;table1 MODIFY COLUMN userid MEDIUMINT(6)</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
 
 ### omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB
 
@@ -1215,7 +1162,7 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 
 Moodle 5.2, xmldb and its temporary tables; Omeka S 4.2, the migrations of Doctrine; FacturaScripts 2026.85, DbUpdater.
 
-Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spaces), [alter-affected-rows](#alter-affected-rows), [refused-row-id](#refused-row-id).
+Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spaces), [servers-disagree](#servers-disagree), [refused-row-id](#refused-row-id).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
@@ -1228,7 +1175,7 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 14 <code>CREATE TABLE picked AS SELECT title, slug FROM notes</code> | affected | <code>2</code> | <code>2</code> | <code>3</code> |
 | 15 <code>SELECT COUNT(&#42;) AS found FROM picked WHERE title = 'CAFE' OR slug = 'té'</code> | rows | <code>&#91;&#91;"2"]]</code> | <code>&#91;&#91;"2"]]</code> | <code>&#91;&#91;"1"]]</code> |
 | 17 <code>SELECT id FROM pages WHERE title = 'cafe ' ORDER BY id</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | <code>&#91;]</code> |
-| 18 <code>ALTER TABLE pages MODIFY title VARCHAR(40) COLLATE utf8mb4&#95;bin NOT NULL</code> | affected | <code>2</code> | <code>0</code> | <code>0</code> (as MariaDB 11.8) |
+| 18 <code>ALTER TABLE pages MODIFY title VARCHAR(40) COLLATE utf8mb4&#95;bin NOT NULL</code> | affected | <code>2</code> | <code>0</code> | <code>3</code> |
 | 19 <code>INSERT INTO pages (title, slug) VALUES ('cafe', 'again')</code> | answer | 1 affected, id 5 | 1 affected, id 5 | error 1062 (23000) |
 | 20 <code>INSERT INTO pages (title, slug) VALUES ('Café ', 'padded')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 4 |
 | 22 <code>SELECT id, title, slug FROM pages ORDER BY id</code> | rows | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"3","cafe","other"],&#91;"4","Café ","padded"]]</code> |
@@ -1420,16 +1367,6 @@ Reasons: [insert-id](#insert-id).
 | 10 <code>INSERT IGNORE INTO o (id, k) VALUES (NULL, 's'), (5, 't'), (NULL, 'h')</code> | id | <code>11</code> | <code>11</code> | <code>5</code> |
 | 11 <code>SELECT id, k FROM o WHERE id = LAST&#95;INSERT&#95;ID()</code> | rows | <code>&#91;&#91;"11","s"]]</code> | <code>&#91;&#91;"11","s"]]</code> | <code>&#91;&#91;"5","t"]]</code> |
 
-### writes: a DECIMAL column is read with the digits of its scale
-
-FacturaScripts 2026.85, the DECIMAL(10,2) amounts of a document, which came back as 1.5 and 1 and are 1.50 and 1.00; and any application that keeps money in a DECIMAL.
-
-Reasons: [alter-affected-rows](#alter-affected-rows).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 20 <code>ALTER TABLE amounts MODIFY price DECIMAL(12,4)</code> | affected | <code>9</code> | <code>9</code> | <code>0</code> |
-
 ### writes: what a DECIMAL still shows in another way
 
 MySQL manual, "Precision Math" and "Cast Functions": a DECIMAL has up to 65 digits and becomes a text with all of them; SQLite keeps it as a REAL, with 15.
@@ -1464,22 +1401,19 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 
 MySQL manual, ALTER TABLE, "Changing the Column Data Type": the values are converted; an update of a plugin that makes a DATETIME a DATE and writes it back.
 
-Reasons: [affected-rows](#affected-rows), [alter-affected-rows](#alter-affected-rows).
+Reasons: [affected-rows](#affected-rows).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 2 <code>ALTER TABLE a MODIFY x DATE</code> | affected | <code>1</code> | <code>1</code> | <code>0</code> |
 | 3 <code>UPDATE a SET x = x</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-| 8 <code>ALTER TABLE b MODIFY x DATETIME</code> | affected | <code>1</code> | <code>1</code> | <code>0</code> |
 | 9 <code>UPDATE b SET x = COALESCE(x, NULL)</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-| 13 <code>ALTER TABLE y MODIFY x YEAR</code> | affected | <code>1</code> | <code>1</code> | <code>0</code> |
 | 14 <code>UPDATE y SET x = y.x</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
 | 19 <code>UPDATE d SET tm = '10:00', y = 24, ts = ts</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
 
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 453 statements, it then answers 131 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 433 statements, it then answers 131 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1497,7 +1431,7 @@ the collation that it has in MySQL. Of the 453 statements, it then answers 131 l
 | facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 10 | 9 | 4 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [scan] | 6 | 6 | 0 |
 | facturascripts: a reference that is longer than its column | 5 | 0 | 5 |
-| facturascripts: what does not fit is cut when the mode is not strict | 2 | 0 | 2 |
+| facturascripts: what does not fit is cut when the mode is not strict | 1 | 0 | 1 |
 | facturascripts: the totals of an invoice | 1 | 0 | 1 |
 | facturascripts: amounts in DECIMAL columns keep their scale | 6 | 0 | 6 |
 | fulltext: a boolean search and its operators | 1 | 0 | 1 |
@@ -1512,16 +1446,12 @@ the collation that it has in MySQL. Of the 453 statements, it then answers 131 l
 | limits: spaces after the length are cut, and IGNORE cuts the rest | 2 | 0 | 2 |
 | limits: a text that is copied from a column into a shorter one | 5 | 0 | 5 |
 | limits: a text is cut to its column when the mode is not strict | 1 | 0 | 1 |
-| limits: a column is not made smaller than what it holds | 4 | 0 | 4 |
-| limits: a column that is made smaller cuts what it holds when the mode is not strict | 2 | 0 | 2 |
 | limits: what is not measured | 10 | 0 | 10 |
-| limits: an ALTER TABLE looks at the rows only of a column that it makes smaller | 3 | 0 | 3 |
-| limits: an ALTER TABLE on a table with CHECK constraints of its own | 4 | 0 | 4 |
+| limits: an ALTER TABLE on a table with CHECK constraints of its own | 3 | 0 | 3 |
 | limits: a default that is longer than its column is refused | 3 | 0 | 3 |
 | limits: a number that is written into a text column | 3 | 0 | 3 |
 | moodle: sql_equal() with and without the case and the accents [scan] | 3 | 3 | 0 |
 | moodle: sql_equal() with and without the case and the accents [indexed] | 3 | 3 | 0 |
-| moodle: change_field_precision() refuses to cut what a column holds | 5 | 0 | 5 |
 | omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB | 5 | 0 | 5 |
 | omeka: a property that is exactly a text, or is not [scan] | 6 | 6 | 0 |
 | omeka: a property that is exactly a text, or is not [indexed] | 6 | 6 | 0 |
@@ -1564,9 +1494,8 @@ the collation that it has in MySQL. Of the 453 statements, it then answers 131 l
 | writes: the id of an upsert that gives its id a value built from another assignment | 1 | 0 | 1 |
 | writes: the ids that are taken and not used are not the same ones | 3 | 0 | 3 |
 | writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers | 4 | 0 | 4 |
-| writes: a DECIMAL column is read with the digits of its scale | 1 | 0 | 1 |
 | writes: what a DECIMAL still shows in another way | 14 | 0 | 14 |
-| writes: an UPDATE writes a date in the form of its type, also one that ALTER TABLE left in another | 7 | 0 | 7 |
+| writes: an UPDATE writes a date in the form of its type, also one that ALTER TABLE left in another | 4 | 0 | 4 |
 
 The statements that the option answers in another way, and still not like the servers:
 
@@ -1585,6 +1514,7 @@ The statements that the option answers in another way, and still not like the se
 | shared: the database is the same after it is opened again | 10 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"5"]]</code> | <code>&#91;&#91;"5"]]</code> | <code>&#91;&#91;"4"]]</code> | <code>&#91;&#91;"3"]]</code> |
 | shared: the database is the same after it is opened again | 11 <code>SELECT id FROM kept WHERE name = 'pena' OR code = 'a' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"5"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"5"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"4"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> |
 | shared: the database is the same after it is opened again | 14 <code>SELECT id, name, SUM(amount) AS total FROM kept GROUP BY id, name ORDE…</code> | rows | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"3","jose","0.00"],&#91;"4","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"3","Zoë","0.00"]]</code> |
+| unicode: a table that changes keeps the collation of its columns | 18 <code>ALTER TABLE pages MODIFY title VARCHAR(40) COLLATE utf8mb4&#95;bin NOT NUL…</code> | affected | <code>2</code> | <code>0</code> | <code>3</code> | <code>2</code> (as MySQL 8.4) |
 | unicode: a table that changes keeps the collation of its columns | 19 <code>INSERT INTO pages (title, slug) VALUES ('cafe', 'again')</code> | id | <code>5</code> | <code>5</code> | As the servers | <code>3</code> |
 | unicode: a table that changes keeps the collation of its columns | 19 <code>INSERT INTO pages (title, slug) VALUES ('cafe', 'again')</code> | answer | 1 affected, id 5 | 1 affected, id 5 | error 1062 (23000) | As the servers |
 | unicode: a table that changes keeps the collation of its columns | 22 <code>SELECT id, title, slug FROM pages ORDER BY id</code> | rows | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"3","cafe","other"],&#91;"4","Café ","padded"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"3","cafe","again"]]</code> |
