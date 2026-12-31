@@ -242,8 +242,11 @@
   initial bridge value when it has one.
 - A system variable that the library does not keep, such as `@@max_allowed_packet`, is `NULL` until
   a `SET` gives it a value. One that does not exist is `NULL` too, and can be set, where MySQL
-  answers error 1193. `@@sql_mode`, `@@version`, `@@innodb_ft_min_token_size`,
-  `@@innodb_ft_max_token_size` and `@@innodb_ft_enable_stopword` have their value, the last three when a statement asks for one alone.
+  answers error 1193. `@@sql_mode` and `@@version` have their values. A `SELECT` can read
+  `@@innodb_ft_min_token_size`, `@@innodb_ft_max_token_size`, `@@innodb_ft_enable_stopword` and
+  the variables in the connection's `variables` option in any order, with or without aliases.
+  The two token sizes are global. Asking for either with `@@SESSION` or `@@LOCAL` gives error 1238.
+  Mixing these settings with other expressions or reading them from a table can still give `NULL`.
 - With `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode`, and so with `ANSI`, a statement goes to the translator
   as it is written, and much of this list does not describe it: `LIKE` and `ORDER BY` tell the accents apart, a
   date is not equal to a number, nor an `ENUM` to its position, a division of two integer columns has no decimals, an

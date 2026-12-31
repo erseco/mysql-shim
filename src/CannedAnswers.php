@@ -46,6 +46,9 @@ final class CannedAnswers
     /** What FullText does, for an application that leaves out of a search what the index does not have, as Moodle. */
     private const SEARCH = ['innodb_ft_min_token_size' => 3, 'innodb_ft_max_token_size' => 84, 'innodb_ft_enable_stopword' => 1];
 
+    /** One system variable and its optional alias, up to the comma or the end of the statement. */
+    private const VARIABLE = '(@@(?:(SESSION|LOCAL|GLOBAL)\.)?([A-Za-z0-9_]+))(?:\s+(?:AS\s+)?(`?)([A-Za-z0-9_]+)\4)?\s*(,|(?:;\s*)?$)';
+
     /** @var array<string, string> */
     private array $variables = [];
 
@@ -61,19 +64,36 @@ final class CannedAnswers
     {
         $skeleton = $scan->skeleton;
 
-        // There is one connection, so there is nothing to isolate from.
-        if (preg_match('~^\s*SET\s+(?:(?:SESSION|GLOBAL)\s+)?TRANSACTION\s~i', $skeleton) === 1) {
-            return Result::done();
+        if (preg_match('~^\s*SELECT\s+' . self::VARIABLE . '~i', $skeleton, $match) === 1) {
+            $columns = $values = [];
+            $offset = 0;
+            do {
+                $name = strtolower($match[3]);
+                $value = $this->variables[$name] ?? self::SEARCH[$name] ?? null;
+                if ($value === null) {
+                    return null;
+                }
+                if ($match[2] !== '' && strcasecmp($match[2], 'GLOBAL') !== 0
+                    && in_array($name, ['innodb_ft_min_token_size', 'innodb_ft_max_token_size'], true)) {
+                    throw new QueryException("Variable '$name' is a GLOBAL variable", 'HY000', 1238);
+                }
+                $columns[] = $match[5] !== '' ? $match[5] : $match[1];
+                $values[] = $value;
+                if ($match[6] !== ',') {
+                    return Result::rows($columns, [$values]);
+                }
+                $offset += strlen($match[0]);
+            } while (preg_match('~\G\s*' . self::VARIABLE . '~i', $skeleton, $match, 0, $offset) === 1);
+
+            return null;
         }
 
-        if (preg_match('~^\s*SHOW\s~i', $skeleton) !== 1) {
-            $variable = '~^\s*SELECT\s+(@@(?:(?:SESSION|GLOBAL)\.)?([A-Za-z0-9_]+))(?:\s+(?:AS\s+)?`?([A-Za-z0-9_]+)`?)?\s*;?\s*$~i';
-            if (preg_match($variable, $skeleton, $match) !== 1) {
-                return null;
-            }
-            $value = $this->variables[strtolower($match[2])] ?? self::SEARCH[strtolower($match[2])] ?? null;
-
-            return $value === null ? null : Result::rows([$match[3] ?? $match[1]], [[$value]]);
+        if (preg_match('~^\s*(?:SHOW\s|(?<transaction>SET)\s+(?:(?:SESSION|GLOBAL)\s+)?TRANSACTION\s)~i', $skeleton, $statement) !== 1) {
+            return null;
+        }
+        // There is one connection, so there is nothing to isolate from.
+        if (isset($statement['transaction'])) {
+            return Result::done();
         }
 
         if (

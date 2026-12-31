@@ -532,6 +532,23 @@ final class EngineTest extends TestCase
         self::assertSame(1, $engine->stats()['canned']);
     }
 
+    public function testFullTextSettingsTogether(): void
+    {
+        $engine = self::engine();
+        $sql = 'SELECT @@innodb_ft_min_token_size, @@innodb_ft_enable_stopword';
+        self::assertSame([[3, 1]], $engine->query($sql)->rows);
+        self::assertSame([[84, 1]], $engine->query('SELECT @@GLOBAL.innodb_ft_max_token_size, @@LOCAL.innodb_ft_enable_stopword')->rows);
+        self::assertSame(2, $engine->stats()['canned']);
+        foreach (['SESSION.innodb_ft_min_token_size', 'local.INNODB_FT_MAX_TOKEN_SIZE'] as $name) {
+            try {
+                $engine->query("SELECT @@$name");
+                self::fail($name);
+            } catch (QueryException $e) {
+                self::assertSame([1238, 'HY000'], [$e->errno, $e->sqlState]);
+            }
+        }
+    }
+
     public function testACommentIsAStatementAndABlankIsNot(): void
     {
         foreach (['-- x', "/* x */\n", '# x', '/* x */;'] as $sql) {

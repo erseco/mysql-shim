@@ -54,7 +54,13 @@ final class CannedAnswersTest extends TestCase
         yield 'unknown system variable' => ['SELECT @@nope'];
         yield 'show variables without filter' => ['SHOW VARIABLES'];
         yield 'show variables where' => ["SHOW VARIABLES WHERE Variable_name = 'version'"];
-        yield 'two variables' => ['SELECT @@version, @@nope'];
+        yield 'unknown variable in a list' => ['SELECT @@version, @@nope'];
+        yield 'expression after a variable' => ['SELECT @@version, @@version + 1'];
+        yield 'expression between variables' => ['SELECT @@version, 1, @@version'];
+        yield 'unfinished alias' => ['SELECT @@version, @@version AS `name'];
+        yield 'unfinished list' => ['SELECT @@version,'];
+        yield 'two statements' => ['SELECT @@version; SELECT @@version'];
+        yield 'filter after the list' => ['SELECT @@version, @@version WHERE 0'];
         yield 'variable in a table query' => ['SELECT @@version FROM t'];
         yield 'not at the start' => ["EXPLAIN SELECT GET_LOCK('a', 1)"];
         yield 'a list that is not empty' => ["SHOW TABLES LIKE 'events'"];
@@ -135,6 +141,17 @@ final class CannedAnswersTest extends TestCase
         }
         self::assertNull(self::answer('SELECT @@innodb_ft_server_stopword_table'));
         self::assertNull(self::answer("SHOW VARIABLES LIKE 'innodb_ft_server_stopword_table'"));
+    }
+
+    public function testSystemVariableListsKeepTheirOrderAndNames(): void
+    {
+        $result = self::answer(
+            " SELECT @@innodb_ft_min_token_size, /* limit */ @@GLOBAL.INNODB_FT_MAX_TOKEN_SIZE AS `longest`,\n"
+            . '@@session.innodb_ft_enable_stopword enabled, @@innodb_ft_min_token_size, @@version ; ',
+            ['InnoDB_FT_MAX_TOKEN_SIZE' => 80, 'version' => '8.4.0'],
+        );
+        self::assertSame(['@@innodb_ft_min_token_size', 'longest', 'enabled', '@@innodb_ft_min_token_size', '@@version'], $result?->columns);
+        self::assertSame([[3, '80', 1, 3, '8.4.0']], $result?->rows);
     }
 
     /** @return iterable<string, array{string, string}> */
