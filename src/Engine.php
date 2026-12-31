@@ -285,7 +285,12 @@ final class Engine
 
         // The rewriter validates date literals before the translator sees the statement.
         $previous = ColumnLimits::$forgiven;
-        ColumnLimits::$forgiven = stripos($scan->skeleton, 'IGNORE') !== false && $this->ignores($scan->skeleton) ? ColumnLimits::EVERYTHING : null;
+        ColumnLimits::$forgiven = match (true) {
+            stripos($scan->skeleton, 'IGNORE') !== false && $this->ignores($scan->skeleton) => ColumnLimits::EVERYTHING,
+            // A retry cannot undo changes to named locks. Handle trailing spaces on the first attempt.
+            stripos($scan->skeleton, '_LOCK') !== false && preg_match('~\b(?:GET_LOCK|RELEASE_LOCK|RELEASE_ALL_LOCKS)\s*\(~i', $scan->skeleton) === 1 => ColumnLimits::SPACES,
+            default => null,
+        };
         try {
             return $this->run($sql, $scan);
         } finally {
@@ -358,7 +363,7 @@ final class Engine
 
                 return $this->run($original, $originalScan);
             }
-            if ($e->errno === 1406 && preg_match('~^\s*(?:INSERT|REPLACE|UPDATE|WITH)\b~i', $scan->skeleton) === 1) {
+            if ($e->errno === 1406 && ColumnLimits::$forgiven === null && preg_match('~^\s*(?:INSERT|REPLACE|UPDATE|WITH)\b~i', $scan->skeleton) === 1) {
                 // A column refused a text that is too long. MySQL takes it when only the spaces at its end are too
                 // many: the translator cuts them this time. The first time does not count.
                 --$this->stats['translated'];

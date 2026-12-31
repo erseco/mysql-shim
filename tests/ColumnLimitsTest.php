@@ -221,6 +221,35 @@ final class ColumnLimitsTest extends TestCase
     }
 
     #[DataProvider('bothPaths')]
+    public function testTruncationEvaluatesEachAssignmentOncePerRow(bool $passthrough): void
+    {
+        $db = self::engine($passthrough);
+        $db->query('CREATE TABLE names (id INT PRIMARY KEY, value VARCHAR(36), flag CHAR(1))');
+        $db->query('INSERT INTO names (id) VALUES (1), (2), (3)');
+        foreach ([
+            "UPDATE IGNORE names AS n SET n.value = UUID(), n.flag = CONCAT(GET_LOCK('hit', 0), 'long')",
+            "INSERT IGNORE INTO names (id) VALUES (1), (2), (3) ON DUPLICATE KEY UPDATE value = UUID(), flag = CONCAT(GET_LOCK('hit', 0), 'long')",
+            "UPDATE names SET value = UUID(), flag = CONCAT(GET_LOCK('hit', 0), '  ')",
+        ] as $sql) {
+            $db->query($sql);
+            self::assertSame([[3, 1, 3]], self::rows($db, 'SELECT COUNT(DISTINCT value), COUNT(DISTINCT flag), RELEASE_ALL_LOCKS() FROM names'), $sql);
+            self::assertNull(ColumnLimits::$forgiven);
+        }
+        foreach (["release_lock('held')", 'release_all_locks()'] as $release) {
+            $db->query("SELECT GET_LOCK('held', 0)");
+            $db->query("UPDATE names SET flag = CONCAT($release, ' ') WHERE id = 1");
+            self::assertSame([['1']], self::rows($db, 'SELECT flag FROM names WHERE id = 1'), $release);
+        }
+        // A genuine overflow must not run the first assignment a second time either.
+        $overflow = "UPDATE names SET flag = CONCAT(GET_LOCK('once', 0), 'long')";
+        self::assertRefused($db, $overflow, self::TOO_LONG, "Data too long for column 'flag'");
+        self::assertSame([[1]], self::rows($db, 'SELECT RELEASE_ALL_LOCKS()'));
+        $db->query("SET sql_mode = ''");
+        $db->query($overflow);
+        self::assertSame([[3]], self::rows($db, 'SELECT RELEASE_ALL_LOCKS()'));
+    }
+
+    #[DataProvider('bothPaths')]
     public function testAStatementThatIsRunAgainCountsItsRowsOnce(bool $passthrough): void
     {
         $engine = self::engine($passthrough);
