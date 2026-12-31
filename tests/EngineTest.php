@@ -3422,6 +3422,7 @@ final class EngineTest extends TestCase
     public function testDecimalTextConversionsAndRemainingDifferences(array $options): void
     {
         $engine = self::engine($options);
+        self::assertSame([['2.5000']], $engine->query('SELECT CONCAT(5 / 2)')->rows);
         $engine->query('CREATE TABLE amounts (id INT AUTO_INCREMENT PRIMARY KEY, price DECIMAL(10,2), rate DECIMAL(15,6), units INT, whole DECIMAL(10,0), big DECIMAL(30,10))');
         $engine->query('INSERT INTO amounts (price, rate, units, whole, big) VALUES (53.97, 1, 3, 7, 1.5), (-15, 7.5, 5, -9, 12345678901234567890.1234567891), (0.10, 0.1, 6, 0, 123456.5)');
         self::assertAnswers($engine, [
