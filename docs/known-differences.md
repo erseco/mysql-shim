@@ -366,7 +366,9 @@
   have the latitude first, only 4326 does here. `ST_SRID()` with a second argument, which MariaDB
   does not have, changes the number as MySQL does, and no coordinate. For 4326 it refuses a
   longitude or a latitude out of range with the errors 3731 and 3732 of MySQL, which stop the whole
-  `UPDATE`. It takes any other number: there is no list of reference systems here, and MySQL refuses
+  `UPDATE`. Both the WKT constructors and `ST_SRID()` round numeric SRIDs, read the initial
+  integer from text and reject values outside 0 through 4294967295. Within that range
+  there is no list of reference systems here, and MySQL refuses
   the ones that it does not know, and looks at the range for every geographic one, such as 4269.
   The text constructors also check coordinates in 4326, with errors 3616 for longitude and
   3617 for latitude. For example, `ST_GeomFromText('POINT(200 100)', 4326)` fails with 3617.

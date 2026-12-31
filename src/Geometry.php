@@ -63,7 +63,7 @@ final class Geometry
             'st_geomcollfromtext' => 'GEOMETRYCOLLECTION', 'st_geomcollfromtxt' => 'GEOMETRYCOLLECTION',
             'st_geometrycollectionfromtext' => 'GEOMETRYCOLLECTION',
         ] as $name => $kind) {
-            Functions::define($pdo, $name, static fn (?string $text, mixed $srid = 0, ?string $options = ''): ?string
+            Functions::define($pdo, $name, static fn (?string $text, string $srid = '0', ?string $options = ''): ?string
                 => self::fromText($name, $kind, $text, $srid, $options), -1);
         }
         Functions::define($pdo, 'POINT', static fn (?float $x, ?float $y): ?string => $x === null || $y === null
@@ -199,19 +199,24 @@ final class Geometry
         return $area;
     }
 
-    /** The same geometry in another reference system: MySQL changes the number, and no coordinate. */
-    private static function moved(?string $value, mixed $srid): ?string
+    private static function srid(string $quoted, string $function): ?int
     {
+        $srid = $quoted === '0' ? '0' : Functions::signed($quoted);
         if ($srid === null) {
             return null;
         }
-        // MySQL rounds a number, and of a text it reads the whole number at its start. It looks at the number before the geometry.
-        $srid = is_string($srid) ? (float) preg_replace('~\s*([+-]?\d*).*~s', '$1', $srid) : round($srid);
         if ($srid < 0 || $srid > 0xFFFFFFFF) {
-            throw new \PDOException("SRID value is out of range in 'st_srid'");
+            throw new \PDOException("SRID value is out of range in '$function'");
         }
-        $srid = (int) $srid;
-        if ($value === null) {
+
+        return (int) $srid;
+    }
+
+    /** The same geometry in another reference system: MySQL changes the number, and no coordinate. */
+    private static function moved(?string $value, string $quoted): ?string
+    {
+        $srid = self::srid($quoted, 'st_srid');
+        if ($srid === null || $value === null) {
             return null;
         }
         $geometry = self::checked($value);
@@ -998,9 +1003,9 @@ final class Geometry
     }
 
     /** What is stored for a geometry in WKT. */
-    private static function fromText(string $name, ?string $kind, ?string $text, mixed $srid, ?string $options): ?string
+    private static function fromText(string $name, ?string $kind, ?string $text, string $quoted, ?string $options): ?string
     {
-        if ($text === null || $srid === null || $options === null) {
+        if ($text === null || ($srid = self::srid($quoted, $name)) === null || $options === null) {
             return null;
         }
         $at = 0;
@@ -1013,14 +1018,14 @@ final class Geometry
         if ($kind !== null && $geometry[0] !== $kind && !($kind === 'GEOMETRYCOLLECTION' && str_starts_with($geometry[0], 'MULTI'))) {
             throw self::unexpected($name, 'WKT', $geometry[0]);
         }
-        if ((int) $srid === self::LATITUDE_FIRST) {
+        if ($srid === self::LATITUDE_FIRST) {
             if (stripos($options, 'long-lat') === false) {
                 $geometry = self::swapped($geometry);
             }
             self::geographic($geometry, $name);
         }
 
-        return pack('V', (int) $srid) . self::binary($geometry);
+        return pack('V', $srid) . self::binary($geometry);
     }
 
     /** @return array{string, array} The kind, and its points, or the geometries that it has. */

@@ -51,16 +51,18 @@ final class CallsTest extends TestCase
         yield 'octet length' => ['OCTET_LENGTH', ['a'], 'OCTET_LENGTH(a)'];
         yield 'length in bits' => ['BIT_LENGTH', ['a'], '(OCTET_LENGTH(a) * 8)'];
         yield 'length in characters' => ['CHARACTER_LENGTH', ['a'], 'LENGTH(a)'];
-        yield 'a geometry is bytes' => ['ST_GEOMFROMTEXT', ['a', 'b'], 'CAST(ST_GEOMFROMTEXT(a, b) AS BLOB)'];
+        yield 'a geometry is bytes' => ['ST_GEOMFROMTEXT', ['a', 'b'], 'CAST(ST_GEOMFROMTEXT(a, quote(b)) AS BLOB)'];
         yield 'the short spelling of a collection' => ['ST_GEOMCOLLFROMTXT', ['a'], 'CAST(ST_GEOMCOLLFROMTXT(a) AS BLOB)'];
+        yield 'WKB' => ['ST_ASWKB', ['a'], 'CAST(ST_ASWKB(a) AS BLOB)'];
+        yield 'binary geometry' => ['ST_ASBINARY', ['a'], 'CAST(ST_ASBINARY(a) AS BLOB)'];
         yield 'convex hull' => ['ST_CONVEXHULL', ['a'], 'CAST(ST_CONVEXHULL(a) AS BLOB)'];
         yield 'centroid' => ['ST_CENTROID', ['a'], 'CAST(ST_CENTROID(a) AS BLOB)'];
         yield 'collect' => ['ST_COLLECT', ['a'], 'CAST(ST_COLLECT(a) AS BLOB)'];
         yield 'distinct geometries' => ['MYSQL_COLLECT_DISTINCT', ['a'], 'CAST(ST_COLLECT(DISTINCT a) AS BLOB)'];
         yield 'options of GeoJSON' => ['ST_ASGEOJSON', ['a', 'b', 'c'], 'ST_ASGEOJSON(a, quote(b), quote(c))'];
         yield 'the ring of a polygon is bytes' => ['ST_EXTERIORRING', ['a'], 'CAST(ST_EXTERIORRING(a) AS BLOB)'];
-        yield 'a buffer, whose radius is not an integer for PHP' => ['ST_BUFFER', ['a', 'b + 1'], "CAST(ST_BUFFER(a, CASE TYPEOF(b + 1) WHEN 'integer' THEN (b + 1) * 1.0 ELSE b + 1 END) AS BLOB)"];
-        yield 'another reference system, whose number is not an integer for PHP' => ['ST_SRID', ['a', 'b'], "CAST(ST_SRID(a, CASE TYPEOF(b) WHEN 'integer' THEN (b) * 1.0 ELSE b END) AS BLOB)"];
+        yield 'a buffer, whose radius is not an integer for PHP' => ['ST_BUFFER', ['a', 'b + 1'], 'CAST(ST_BUFFER(a, CAST(b + 1 AS REAL)) AS BLOB)'];
+        yield 'another reference system, whose number is not an integer for PHP' => ['ST_SRID', ['a', 'b'], 'CAST(ST_SRID(a, quote(b)) AS BLOB)'];
         yield 'the reference system is a number' => ['ST_SRID', ['a'], 'CAST(ST_SRID(a) AS INTEGER)'];
     }
 
@@ -93,6 +95,8 @@ final class CallsTest extends TestCase
     {
         yield 'a function the translator knows' => ['CONCAT_WS', ['a', 'b']];
         yield 'an argument that could not be translated' => ['MD5', [null]];
+        yield 'a function outside the spatial namespace' => ['FROMTEXT', ['a', 'b']];
+        yield 'a longer name than a constructor' => ['ST_GEOMFROMTEXTS', ['a', 'b']];
         yield 'no ODBC alias for microseconds' => ['TIMESTAMPDIFF', ['SQL_TSI_MICROSECOND', 'a', 'b']];
         yield 'a unit that does not exist' => ['TIMESTAMPDIFF', ['MILLISECOND', 'a', 'b']];
         foreach (['MD5' => 0, 'SHA2' => 1, 'LPAD' => 2, 'WEEK' => 3, 'EXTRACT_PART' => 1, 'LOCATE' => 1, 'GREATEST' => 1, 'LEAST' => 1, 'FIELD' => 1, 'ELT' => 1, 'STRCMP' => 1,
