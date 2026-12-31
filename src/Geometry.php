@@ -55,7 +55,13 @@ final class Geometry
     {
         foreach ([
             'st_geomfromtext' => null, 'st_geometryfromtext' => null, 'st_pointfromtext' => 'POINT',
-            'st_linestringfromtext' => 'LINESTRING', 'st_polygonfromtext' => 'POLYGON',
+            'st_linefromtext' => 'LINESTRING', 'st_linestringfromtext' => 'LINESTRING',
+            'st_polyfromtext' => 'POLYGON', 'st_polygonfromtext' => 'POLYGON',
+            'st_mpointfromtext' => 'MULTIPOINT', 'st_multipointfromtext' => 'MULTIPOINT',
+            'st_mlinefromtext' => 'MULTILINESTRING', 'st_multilinestringfromtext' => 'MULTILINESTRING',
+            'st_mpolyfromtext' => 'MULTIPOLYGON', 'st_multipolygonfromtext' => 'MULTIPOLYGON',
+            'st_geomcollfromtext' => 'GEOMETRYCOLLECTION', 'st_geomcollfromtxt' => 'GEOMETRYCOLLECTION',
+            'st_geometrycollectionfromtext' => 'GEOMETRYCOLLECTION',
         ] as $name => $kind) {
             Functions::define($pdo, $name, static fn (?string $text, mixed $srid = 0, ?string $options = ''): ?string
                 => self::fromText($name, $kind, $text, $srid, $options), -1);
@@ -235,7 +241,7 @@ final class Geometry
         array_walk_recursive($geometry, static function (mixed $number, int $axis) use ($function): void {
             // The names of the kinds are in the geometry too.
             if (is_float($number) && ($axis === 0 ? $number * self::DEGREE <= -M_PI || $number * self::DEGREE > M_PI : abs($number * self::DEGREE) > M_PI_2)) {
-                if (str_ends_with($function, 'fromtext')) {
+                if (str_contains($function, 'from')) {
                     throw self::outOfRange($function, $axis === 0, $number);
                 }
                 throw new \PDOException(sprintf('A parameter of function %s contains a geometry with %s %F, which is out of range. It must be within %s.', $function, ...($axis === 0 ? ['longitude', $number, '(-180.000000, 180.000000]'] : ['latitude', $number, '[-90.000000, 90.000000]'])));
@@ -1003,7 +1009,8 @@ final class Geometry
             throw self::invalid();
         }
 
-        if ($kind !== null && $geometry[0] !== $kind) {
+        // The collection constructors also accept all three multi-geometries without wrapping them.
+        if ($kind !== null && $geometry[0] !== $kind && !($kind === 'GEOMETRYCOLLECTION' && str_starts_with($geometry[0], 'MULTI'))) {
             throw self::unexpected($name, 'WKT', $geometry[0]);
         }
         if ((int) $srid === self::LATITUDE_FIRST) {

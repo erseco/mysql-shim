@@ -374,6 +374,29 @@ final class GeometryTest extends TestCase
         $this->assertRefused("SELECT ST_Y(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY'))", 3516, '22S01');
     }
 
+    #[DataProvider('bothPaths')]
+    public function testTypedTextConstructors(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        $collections = ['ST_GeomCollFromText', 'ST_GeomCollFromTxt', 'ST_GeometryCollectionFromText'];
+        foreach ([
+            'LINESTRING(0 0,1 2)' => ['ST_LineFromText', 'ST_LineStringFromText'],
+            'POLYGON((0 0,1 0,1 1,0 0))' => ['ST_PolyFromText', 'ST_PolygonFromText'],
+            'MULTIPOINT(1 2,3 4)' => ['ST_MPointFromText', 'ST_MultiPointFromText', ...$collections],
+            'MULTILINESTRING((1 2,3 4))' => ['ST_MLineFromText', 'ST_MultiLineStringFromText', ...$collections],
+            'MULTIPOLYGON(((0 0,1 0,1 1,0 0)))' => ['ST_MPolyFromText', 'ST_MultiPolygonFromText', ...$collections],
+            'GEOMETRYCOLLECTION EMPTY' => $collections,
+        ] as $wkt => $names) {
+            foreach ($names as $name) {
+                $call = "$name('$wkt',4326)";
+                self::assertSame([[1, 'blob']], $db->query("SELECT $call = ST_GeomFromText('$wkt',4326), TYPEOF($call)")->rows, $name);
+            }
+        }
+        $this->assertRefused("SELECT ST_GeomCollFromTxt('POINT(0 0)')", 3516, '22S01', $passthrough);
+        $this->assertRefused("SELECT ST_MPointFromText('MULTILINESTRING((1 2,3 4))')", 3516, '22S01', $passthrough);
+        $this->assertRefused("SELECT ST_GeomCollFromTxt('MULTIPOINT(92 0)',4326)", 3617, '22S03', $passthrough);
+    }
+
     public function testTheNameThatMysqlGivesToACollection(): void
     {
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);

@@ -94,7 +94,7 @@ final class Calls
             ($name === 'ST_BUFFER' || $name === 'ST_SRID') && $count === 2 => 'CAST(' . $name . '(' . $arguments[0] . ', CASE TYPEOF(' . $arguments[1] . ") WHEN 'integer' THEN (" . $arguments[1] . ') * 1.0 ELSE ' . $arguments[1] . ' END) AS BLOB)',
             $name === 'MYSQL_COLLECT_DISTINCT' && $count === 1 => 'CAST(ST_COLLECT(DISTINCT ' . $arguments[0] . ') AS BLOB)',
             $name === 'ST_EXTERIORRING', $name === 'ST_ENVELOPE', $name === 'ST_CONVEXHULL', $name === 'ST_CENTROID', $name === 'ST_COLLECT',
-            str_starts_with($name, 'ST_') && preg_match('~(?:FROMTEXT|ASBINARY|ASWKB)$~D', $name) === 1 => 'CAST(' . $name . '(' . implode(', ', $arguments) . ') AS BLOB)',
+            str_starts_with($name, 'ST_') && preg_match('~(?:FROMTE?XT|ASBINARY|ASWKB)$~D', $name) === 1 => 'CAST(' . $name . '(' . implode(', ', $arguments) . ') AS BLOB)',
             // A number, which PDO would not give back whole before PHP 8.4.
             $name === 'ST_DISTANCE_SPHERE' && $count === 3 => 'ST_DISTANCE_SPHERE(' . $arguments[0] . ', ' . $arguments[1] . ', CAST(' . $arguments[2] . ' AS REAL))',
             $name === 'ST_SRID' && $count === 1 => 'CAST(ST_SRID(' . $arguments[0] . ') AS INTEGER)',

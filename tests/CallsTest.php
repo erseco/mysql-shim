@@ -52,6 +52,7 @@ final class CallsTest extends TestCase
         yield 'length in bits' => ['BIT_LENGTH', ['a'], '(OCTET_LENGTH(a) * 8)'];
         yield 'length in characters' => ['CHARACTER_LENGTH', ['a'], 'LENGTH(a)'];
         yield 'a geometry is bytes' => ['ST_GEOMFROMTEXT', ['a', 'b'], 'CAST(ST_GEOMFROMTEXT(a, b) AS BLOB)'];
+        yield 'the short spelling of a collection' => ['ST_GEOMCOLLFROMTXT', ['a'], 'CAST(ST_GEOMCOLLFROMTXT(a) AS BLOB)'];
         yield 'convex hull' => ['ST_CONVEXHULL', ['a'], 'CAST(ST_CONVEXHULL(a) AS BLOB)'];
         yield 'centroid' => ['ST_CENTROID', ['a'], 'CAST(ST_CENTROID(a) AS BLOB)'];
         yield 'collect' => ['ST_COLLECT', ['a'], 'CAST(ST_COLLECT(a) AS BLOB)'];
