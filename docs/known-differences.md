@@ -362,8 +362,7 @@
   `ST_GeometryType()`, `ST_SRID()`, `ST_X()`, `ST_Y()`, `ST_NumPoints()` and `ST_ExteriorRing()`,
   and the spatial operations described below. The following functions give error 1305:
   `ST_Centroid()`, used by DataTypeGeometry and Cartography,
-  and `ST_Collect()` and `ST_ConvexHull()`, which the groups of maps of
-  Mapping ask for. The column keeps the
+  and `ST_Collect()`, which the groups of maps of Mapping ask for. The column keeps the
   bytes that MySQL keeps, but it does not refuse a text. Of the reference systems that
   have the latitude first, only 4326 does here. `ST_SRID()` with a second argument, which MariaDB
   does not have, changes the number as MySQL does, and no coordinate. For 4326 it refuses a
@@ -376,6 +375,10 @@
 - `ST_AsGeoJSON()` writes longitude first for SRID 4326. It accepts a decimal limit and the
   bounding box and CRS flags. Spacing and the decimal point in whole coordinates follow
   MySQL 8.4. MariaDB writes a more compact representation.
+- `ST_ConvexHull()` supports Cartesian SRIDs 0 and 3857. A single distinct point gives a point,
+  collinear vertices give a line, and an empty collection gives `NULL`. Almost collinear points
+  can give a different hull at the limits of floating-point precision. MariaDB can list the same
+  vertices in reverse order.
 - `ST_Distance()` takes points and multipoints in Cartesian reference systems 0 and 3857.
   `ST_Distance_Sphere()` takes points and multipoints in 0 (longitude and latitude in degrees) and
   4326 (latitude first in text by default). It gives the shortest great-circle distance in metres,

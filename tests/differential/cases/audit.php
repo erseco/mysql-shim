@@ -231,7 +231,7 @@ return [
     'what measures a geometry or builds one, asked one by one' => [
         'origin' => 'Omeka S 4.3.0 with Mapping 2.4.2 and DataTypeGeometry 3.4.10: the functions that the survey of the modules asked for one by one, and that no other scenario asks on their own.'
             . ' For the length and the area of a point the two servers do not agree',
-        'gaps' => ['spatial-functions', 'servers-disagree'],
+        'gaps' => ['servers-disagree'],
         'steps' => [
             'CREATE TABLE shapes (id INT PRIMARY KEY, shape GEOMETRY NOT NULL)',
             "INSERT INTO shapes VALUES (1, ST_GeomFromText('POINT(1 2)')), (2, ST_GeomFromText('LINESTRING(0 0,3 4)')), (3, ST_GeomFromText('POLYGON((0 0,4 0,4 4,0 4,0 0))'))",

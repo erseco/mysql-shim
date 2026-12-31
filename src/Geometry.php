@@ -67,6 +67,7 @@ final class Geometry
             ? null : pack('V', 0) . self::binary(['POINT', [[$x, $y]]]), 2);
         $read = [
             'ST_Length' => self::length(...), 'ST_Area' => self::polygonArea(...), 'ST_Envelope' => self::envelope(...),
+            'ST_ConvexHull' => self::convexHull(...),
             'ST_AsBinary' => self::toBinary(...), 'ST_AsWKB' => self::toBinary(...),
             'ST_AsText' => self::text(...), 'ST_AsWKT' => self::text(...),
             'ST_GeometryType' => self::kind(...),
@@ -243,16 +244,62 @@ final class Geometry
         return [min(array_column($boxes, 0)), min(array_column($boxes, 1)), max(array_column($boxes, 2)), max(array_column($boxes, 3))];
     }
 
-    private static function envelope(string $value): string
+    /** @return list<array{int, list<list<array{float, float}>>, array{float, float, float, float}}> */
+    private static function planarShapes(string $value, string $function): array
     {
         $shapes = self::shapes($value, 'one');
         $srid = self::number($value, 0);
         if ($srid === self::LATITUDE_FIRST) {
-            throw new QueryException('st_envelope(' . self::kind($value) . ') has not been implemented for geographic spatial reference systems.', '22S00', 3618);
+            throw new QueryException(strtolower($function) . '(' . self::kind($value) . ') has not been implemented for geographic spatial reference systems.', '22S00', 3618);
         }
         if (!in_array($srid, self::CARTESIAN, true)) {
-            throw self::unsupported("ST_Envelope() in the reference system $srid");
+            throw self::unsupported("$function() in the reference system $srid");
         }
+
+        return $shapes;
+    }
+
+    private static function convexHull(string $value): ?string
+    {
+        $shapes = self::planarShapes($value, 'ST_ConvexHull');
+        if ($shapes === []) {
+            return null;
+        }
+        // A hole cannot extend the hull. The first line holds every other shape's vertices too.
+        $points = array_merge(...array_column(array_column($shapes, 1), 0));
+        sort($points);
+        $hull = $points[0] === end($points) ? [$points[0]]
+            : array_merge(self::halfHull($points), self::halfHull(array_reverse($points)));
+        if (count($hull) < 3 && in_array(2, array_column($shapes, 0), true)) {
+            throw self::invalid();
+        }
+        $geometry = match (count($hull)) {
+            1 => ['POINT', $hull],
+            2 => ['LINESTRING', $hull],
+            default => ['POLYGON', [[...$hull, $hull[0]]]],
+        };
+
+        return substr($value, 0, 4) . self::binary($geometry);
+    }
+
+    /** Andrew's monotone chain. The last point starts the other half. */
+    private static function halfHull(array $points): array
+    {
+        $edge = [];
+        foreach ($points as $point) {
+            for ($n = count($edge); $n > 1 && self::side($edge[$n - 2], $edge[$n - 1], $point) <= 0; --$n) {
+                array_pop($edge);
+            }
+            $edge[] = $point;
+        }
+        array_pop($edge);
+
+        return $edge;
+    }
+
+    private static function envelope(string $value): string
+    {
+        $shapes = self::planarShapes($value, 'ST_Envelope');
         if ($shapes === []) {
             return substr($value, 0, 4) . self::binary(['GEOMETRYCOLLECTION', []]);
         }
