@@ -181,8 +181,8 @@ try {
   assert.match(await text('#statement'), /^CREATE TABLE `author`/);
   assert.match(await text('#time'), /only be done once/);
 
-  // The notices send the reader to the first two files.
-  for (const name of ['translator/LICENSE', 'translator/README.txt', 'fonts/LICENSE', 'THIRD-PARTY-NOTICES.txt']) {
+  // The notices send the reader to the first two files, and a shared link to the last one.
+  for (const name of ['translator/LICENSE', 'translator/README.txt', 'fonts/LICENSE', 'THIRD-PARTY-NOTICES.txt', 'social-card.png']) {
     assert.equal((await page.request.get('http://127.0.0.1:8765/' + name)).status(), 200, name);
   }
   await page.setViewportSize({width:375, height:800});
