@@ -20,6 +20,41 @@ use PHPUnit\Framework\TestCase;
  */
 final class GeometryTest extends TestCase
 {
+    #[DataProvider('bothPaths')]
+    public function testPointsAndPlanarMeasures(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        self::assertSame([['000000000101000000000000000000F03F0000000000000040']], $db->query('SELECT HEX(Point(1,2))')->rows);
+        self::assertSame([['POINT(4000000000 -2.5)', 'POINT(0 1.2)', null, null]], $db->query(
+            "SELECT ST_AsText(POINT(4000000000, -2.5)), ST_AsText(Point('x','1.2')), POINT(NULL,1), POINT(1,NULL)",
+        )->rows);
+        foreach ([
+            "ST_Length(ST_GeomFromText('LINESTRING(0 0,3 4,3 10)'))" => 11.0,
+            "ST_Length(ST_GeomFromText('MULTILINESTRING((0 0,3 4),(0 0,0 2))',3857))" => 7.0,
+            "ST_Length(ST_GeomFromText('LINESTRING(0 0,0 0)'))" => 0.0,
+            "ST_Length(ST_GeomFromText('LINESTRING(0 0,1 0)')) = '1'" => 1,
+            'ST_Length(Point(1,2))' => null,
+            'ST_Length(NULL)' => null,
+            'ST_Area(NULL)' => null,
+            "ST_Area(ST_GeomFromText('POLYGON((0 0,0 4,4 4,4 0,0 0),(1 1,1 2,2 2,2 1,1 1))'))" => 15.0,
+            "ST_Area(ST_GeomFromText('MULTIPOLYGON(((0 0,1 0,1 1,0 0)),((2 2,3 2,3 3,2 2)))',3857))" => 1.0,
+            "ST_Area(x'000000000103000000010000000400000000000000000000000000000000000000000000000000104000000000000000000000000000001040000000000000104000000000000000000000000000001040')" => 16.0,
+        ] as $call => $expected) {
+            self::assertSame([[$expected]], $db->query("SELECT $call")->rows, $call);
+        }
+        foreach (['POINT(1 2)', 'LINESTRING(0 0,1 2)', 'GEOMETRYCOLLECTION EMPTY'] as $wkt) {
+            try {
+                $db->query("SELECT ST_Area(ST_GeomFromText('$wkt'))");
+                self::fail($wkt);
+            } catch (QueryException $e) {
+                self::assertSame([3516, '22S01'], [$e->errno, $e->sqlState]);
+                self::assertStringContainsString($wkt === 'GEOMETRYCOLLECTION EMPTY' ? 'GEOMCOLLECTION' : strstr($wkt, '(', true), $e->getMessage());
+            }
+        }
+        $this->assertRefused("SELECT ST_Length(x'00000000010200000001000000000000000000F03F000000000000F03F')", 3037, '22023', $passthrough);
+        $this->assertRefused("SELECT ST_Area(x'000000000103000000010000000300000000000000000000000000000000000000000000000000F03F000000000000F03F00000000000000000000000000000000')", 3037, '22023', $passthrough);
+    }
+
     public function testOnlyOverlappingSectionsNeedSegmentComparisons(): void
     {
         $candidates = new \ReflectionMethod(Geometry::class, 'candidates');
@@ -954,7 +989,7 @@ final class GeometryTest extends TestCase
             $engine->query("SELECT ST_AsText(ST_GeomFromText('POINT(1.7976931348623157e308 -1.7976931348623157e308)'))")->rows,
         );
         $refused = [
-            "ST_X($far)", "ST_Y($none)", "ST_SRID($far, 4326)",
+            "ST_X($far)", "ST_Y($none)", "ST_SRID($far, 4326)", "ST_Area($polygon)", "ST_Length($line)",
             "ST_Buffer($far, 1)", "ST_Buffer($none, 1)", "ST_Buffer($line, 1)", "ST_Buffer($far, -1)",
             "ST_Intersects($far, ST_GeomFromText('POINT(0 0)'))", "ST_Intersects(ST_GeomFromText('POINT(5 5)'), $line)",
             "ST_Intersects(ST_GeomFromText('POINT(5 5)'), $polygon)", "ST_Intersects(ST_GeomFromText('POINT(5 5)'), $collection)",
@@ -1228,8 +1263,8 @@ final class GeometryTest extends TestCase
             // No application of the three asked for these.
             "ST_Disjoint($point, $point)" => 'no such function: ST_Disjoint',
             "ST_Touches($point, $polygon)" => 'no such function: ST_Touches',
-            "ST_Area($polygon)" => 'no such function: ST_Area',
-            "ST_Length(ST_GeomFromText('LINESTRING(0 0,1 1)'))" => 'no such function: ST_Length',
+            "ST_Area(ST_GeomFromText('POLYGON((0 0,1 0,1 1,0 0))',4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Area() in the reference system 4326'",
+            "ST_Length(ST_GeomFromText('LINESTRING(0 0,1 1)',4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Length() in the reference system 4326'",
             "ST_Buffer_Strategy('point_circle', 8)" => 'no such function: ST_Buffer_Strategy',
             // The functions that are there, with what they do not do.
             "ST_Buffer(ST_GeomFromText('LINESTRING(0 0,1 1)'), 1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a LINESTRING in the reference system 0'",

@@ -11,8 +11,7 @@ namespace MysqlSqliteBridge;
  *
  * Both work in the plane, for geometries without a reference system, and with the comparisons of Boost.Geometry
  * 1.84, which MySQL 8.4 computes with: two numbers are the same one when they are as near as their last bit.
- * What else compares or measures (ST_Distance(), ST_Contains() and the rest) does not exist, and fails like any
- * function that is not known. A wrong answer would be worse.
+ * Lengths and areas also work in Web Mercator (3857), where the coordinates are Cartesian.
  */
 final class Geometry
 {
@@ -66,7 +65,10 @@ final class Geometry
                 return $value === null || self::kind($value) === strtoupper($kind) ? $value : throw self::invalid();
             }, -1);
         }
+        Functions::define($pdo, 'POINT', static fn (?float $x, ?float $y): ?string => $x === null || $y === null
+            ? null : pack('V', 0) . self::binary(['POINT', [[$x, $y]]]), 2);
         $read = [
+            'ST_Length' => self::length(...), 'ST_Area' => self::polygonArea(...),
             'ST_AsBinary' => self::toBinary(...), 'ST_AsWKB' => self::toBinary(...),
             'ST_AsText' => self::text(...), 'ST_AsWKT' => self::text(...),
             'ST_GeometryType' => self::kind(...),
@@ -82,6 +84,63 @@ final class Geometry
         Functions::define($pdo, 'ST_SRID', self::moved(...), 2);
         Functions::define($pdo, 'ST_Buffer', self::buffer(...), 2);
         Functions::define($pdo, 'ST_Intersects', self::intersects(...), 2);
+    }
+
+    /** @return array{string, array} */
+    private static function planar(string $value, string $function): array
+    {
+        $geometry = self::raw($value);
+        if (!self::finite($geometry)) {
+            throw self::invalid();
+        }
+        $srid = self::number($value, 0);
+        if ($srid !== 0 && $srid !== 3857) {
+            throw self::unsupported("$function() in the reference system $srid");
+        }
+
+        return $geometry;
+    }
+
+    private static function length(string $value): ?float
+    {
+        [$kind, $parts] = self::planar($value, 'ST_Length');
+        if ($kind !== 'LINESTRING' && $kind !== 'MULTILINESTRING') {
+            return null;
+        }
+        $length = 0.0;
+        foreach ($kind === 'LINESTRING' ? [$parts] : $parts as $line) {
+            if (count($line) < 2) {
+                throw self::invalid();
+            }
+            for ($i = count($line) - 1; $i > 0; --$i) {
+                $length += hypot($line[$i][0] - $line[$i - 1][0], $line[$i][1] - $line[$i - 1][1]);
+            }
+        }
+
+        return $length;
+    }
+
+    private static function polygonArea(string $value): float
+    {
+        [$kind, $parts] = self::planar($value, 'ST_Area');
+        if ($kind !== 'POLYGON' && $kind !== 'MULTIPOLYGON') {
+            $type = $kind === 'GEOMETRYCOLLECTION' ? 'GEOMCOLLECTION' : $kind;
+            throw new QueryException("POLYGON/MULTIPOLYGON value is a geometry of unexpected type $type in st_area.", '22S01', 3516);
+        }
+        $area = 0.0;
+        foreach ($kind === 'POLYGON' ? [$parts] : $parts as $rings) {
+            foreach ($rings as $hole => $ring) {
+                if (count($ring) < 4) {
+                    throw self::invalid();
+                }
+                if ($ring[0] !== end($ring)) {
+                    $ring[] = $ring[0];
+                }
+                $area += ($hole === 0 ? 1 : -1) * abs(self::area($ring));
+            }
+        }
+
+        return $area;
     }
 
     /** The same geometry in another reference system: MySQL changes the number, and no coordinate. */
