@@ -167,13 +167,6 @@ There is one writer at a time, and nothing waits for a lock of a row. `=` and un
 the accents, numbers have 64 bits with a sign and their range is not enforced, and there are no views,
 triggers or routines. [The complete list](docs/known-differences.md) also has the SQL that is refused.
 
-## Coming from mysql-shim
-
-It is the same library: this was its name until version 0.2. Change `erseco/mysql-shim` to
-`erseco/mysql-sqlite-bridge`, and the namespace `MysqlShim\` to `MysqlSqliteBridge\`. With the
-`autoload.php` of the package, instead of Composer's, the old names of the classes still work.
-Databases do not change.
-
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the tests, and how to record what a real server answers.
