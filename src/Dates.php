@@ -118,6 +118,13 @@ final class Dates
         };
     }
 
+    /** A valid DATETIME already in storage format. */
+    public static function wholeSecond(string $value): bool
+    {
+        return preg_match('~^([1-9]\d{3})-(\d\d)-(\d\d) (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$~D', $value, $fields)
+            && checkdate((int) $fields[2], (int) $fields[3], (int) $fields[1]);
+    }
+
     /** A TIMESTAMP is a positive signed 32-bit count of UTC seconds. */
     public static function inTimestampRange(string $seconds): bool
     {

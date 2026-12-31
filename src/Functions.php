@@ -1055,8 +1055,7 @@ final class Functions
         }
         $precision = max(0, min(6, $precision));
         // Most INSERT ... SELECT statements copy a whole second already in the right format.
-        if (preg_match('~^([1-9]\d{3})-(\d\d)-(\d\d) (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$~D', $value, $fields)
-            && checkdate((int) $fields[2], (int) $fields[3], (int) $fields[1]) && (!$timestamp || Dates::inTimestampRange($value))) {
+        if (Dates::wholeSecond($value) && (!$timestamp || Dates::inTimestampRange($value))) {
             return $precision ? $value . '.' . str_repeat('0', $precision) : $value;
         }
         $text = trim($value);

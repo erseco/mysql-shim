@@ -418,6 +418,11 @@ final class RewriterTest extends TestCase
     public static function shapeProvider(): iterable
     {
         yield 'other texts' => ["SELECT a FROM t WHERE b = 'x'", 'SELECT a FROM t WHERE b = "it\'s"', true];
+        yield 'whole seconds in string values' => [
+            "insert into `t` (a, b) values ('2024-02-29 23:59:59', 'x');",
+            "insert into `t` (a, b) values ('1000-01-01 00:00:00', '2020-12-01 14:36:59');",
+            true,
+        ];
         yield 'other numbers' => ['SELECT a FROM t WHERE b = 5 AND c > 12 AND d IN (7) LIMIT 10 OFFSET 20', 'SELECT a FROM t WHERE b = 99999 AND c > 1 AND d IN (31) LIMIT 3 OFFSET 5', true];
         yield 'other names' => ['SELECT a FROM t WHERE b = 5', 'SELECT a FROM t WHERE c = 5', false];
         yield 'a number that may be a date' => ['UPDATE t SET a = 5 WHERE b > c', 'UPDATE t SET a = 240105 WHERE b > c', false];
@@ -452,6 +457,12 @@ final class RewriterTest extends TestCase
             yield ["SELECT a FROM t WHERE b = 'x' AND c = $value"];
         }
         yield ["SELECT a FROM t WHERE b like 'x'"];
+        foreach (['2023-02-29 12:00:00', '2020-01-01 24:00:00', '2020-01-01 12:30:60', '2020-01-01 12:30:00.1', "2020-01-01 12:30:00\n", '2001-02-03'] as $date) {
+            yield ["INSERT INTO t (a, b) VALUES ('2024-02-29 12:34:56', '$date')"];
+        }
+        yield ["INSERT INTO t (a, b) VALUES ('2024-02-29 12:34:56', 101)"];
+        yield ["INSERT INTO t (a) VALUES ('2024-02-29 12:34:56') ON DUPLICATE KEY UPDATE b = 101"];
+        yield ["SELECT a FROM t WHERE b = '2024-02-29 12:34:56'"];
         yield ['SELECT ' . str_repeat('a', 1994)];
     }
 
