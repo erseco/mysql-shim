@@ -263,8 +263,8 @@ final class ColumnLimits
     {
         $forgiven = $strict ? self::$forgiven : self::EVERYTHING;
         $limit = $forgiven === null ? null : self::text($column['DATA_TYPE'], (int) $column['CHARACTER_MAXIMUM_LENGTH']);
-        // The spaces of a BINARY are bytes like the others.
-        if ($limit === null || ($forgiven === self::SPACES && self::counts($column['DATA_TYPE']) !== 'characters')) {
+        // Spaces in binary strings are bytes like the others.
+        if ($limit === null || ($forgiven === self::SPACES && self::counts($column['DATA_TYPE']) === 'bytes')) {
             return $value;
         }
         [$test, $cut] = $limit;
@@ -302,13 +302,15 @@ final class ColumnLimits
     {
         return match ($type) {
             'char', 'varchar' => 'characters',
-            'binary', 'varbinary' => 'bytes',
+            // SQLite cannot store a value as large as the limit of LONGTEXT or LONGBLOB.
+            'tinytext', 'text', 'mediumtext' => 'text bytes',
+            'binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob' => 'bytes',
             default => 'a number',
         };
     }
 
     /**
-     * A CHAR or a VARCHAR counts characters, and a BINARY or a VARBINARY bytes.
+     * A TEXT counts bytes but can only be cut between characters.
      *
      * @return array{0: string, 1: string, 2: string, 3: float, 4: float}|null
      */
@@ -316,6 +318,7 @@ final class ColumnLimits
     {
         return match (self::counts($type)) {
             'characters' => ["length(%s) <= $length", "substr(%s, 1, $length)", $type, 0.0, (float) $length],
+            'text bytes' => ["length(CAST(%s AS BLOB)) <= $length", "mysql_cut_text(%s, $length)", $type, 0.0, (float) $length],
             'bytes' => ["length(CAST(%s AS BLOB)) <= $length", "substr(CAST(%s AS BLOB), 1, $length)", $type, 0.0, (float) $length],
             default => null,
         };

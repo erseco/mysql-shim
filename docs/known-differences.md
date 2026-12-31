@@ -119,13 +119,19 @@
 - A text that is longer than its `CHAR`, `VARCHAR`, `BINARY` or `VARBINARY` column is refused, or cut when the
   mode is not strict or the statement has `IGNORE`, as in MySQL. The message of the error names the column and
   not the row: it is `Data too long for column 'name'`, and MySQL adds ` at row 2`, which SQLite does not tell.
-  `SHOW WARNINGS` has no row for what was cut. A text is measured up to its first NUL character: one that fits
+  `SHOW WARNINGS` has no row for what was cut. A `CHAR` or `VARCHAR` is measured up to its first NUL character: one that fits
   up to there is written whole, whatever comes after it. A number with decimals or an exponent is measured as
   the text that SQLite writes for it, which is not always the one of MySQL: `1e3` is `1000.0` here and `1000`
   there, and `100 / 4` is `25.0` and `25.0000`. A `VARCHAR(5)` refuses the first and takes the second, and in
   MySQL it is the other way.
+- `TINYTEXT`, `TEXT` and `MEDIUMTEXT` and their `BLOB` counterparts have limits of 255, 65,535 and
+  16,777,215 bytes, including embedded NULs. Strict writes refuse oversized values with error 1406
+  unless only trailing spaces overflow a text column. With `IGNORE` or in permissive mode, binary
+  strings keep the first bytes and text keeps complete UTF-8 characters. The same applies when
+  shortening a column in permissive mode, even where MySQL's `ALTER TABLE` cuts inside a character.
+  SQLite's own size limit comes first for `LONGTEXT` and `LONGBLOB`.
 - The range of a number is not enforced when it is written: a `TINYINT` keeps 300. A `DOUBLE(20,8)` or a
-  `FLOAT(7,3)` keeps every digit. Nor are the bytes that a `TEXT` or a `BLOB` type may have.
+  `FLOAT(7,3)` keeps every digit.
 - A `DEFAULT` that is longer than its `CHAR`, `VARCHAR`, `BINARY` or `VARBINARY` column is error 1067, as in
   MySQL. The spaces at the end of the default of a text that are too many are cut, which MariaDB refuses for a
   `VARCHAR`, and `SHOW CREATE TABLE` still shows them. A default that is a number out of the range of its
@@ -133,7 +139,7 @@
   default answers that error to whatever makes it again, until `ALTER TABLE … ALTER COLUMN … SET DEFAULT` gives
   the column another one.
 - An `ALTER TABLE` that makes a column smaller than what its rows hold is refused, or cuts them when the mode is
-  not strict, as in MySQL: for the lengths of those four types and for the range of an integer or a `DECIMAL`.
+  not strict, as in MySQL: for the lengths above and for the range of an integer or a `DECIMAL`.
   The row that the error tells is counted in the order in which SQLite keeps the rows, which is not always the
   one of the key. A smaller `DECIMAL` scale rounds the stored values. One that only
   gives a column another name, or a type that holds all that its type did, does not look at its rows, so a
@@ -155,7 +161,7 @@
   Its rows keep what they have, also a text that is longer than its column. Once the table is made again, such
   a row cannot be written with that text: an `UPDATE` that names the column is error 1406, also when it gives
   the column the text that it has, as an application that saves whole records does. Find those rows with
-  `SELECT … WHERE CHAR_LENGTH(col) > n`, or `LENGTH(col)` for a `BINARY` or a `VARBINARY`, and shorten them.
+  `SELECT … WHERE CHAR_LENGTH(col) > n`, or `LENGTH(col)` for a byte limit, and shorten them.
   `PRAGMA integrity_check` on the file tells of them too, as `CHECK constraint failed in` the table.
   An `ALTER TABLE` can preserve these older values while still enforcing application `CHECK` constraints.
 - `rowid`, `oid` and `_rowid_` can be read in any table, because they are SQLite's names for

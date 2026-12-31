@@ -24,7 +24,7 @@ return [
         'documented' => 'Trailing spaces count',
     ],
     'column-limits' => [
-        'title' => 'The range of a number is not enforced on a write, nor the bytes of a `TEXT` or a `BLOB`, nor a text after a NUL character',
+        'title' => 'A write can exceed the range of a number or the length of a `VARCHAR` after a NUL character',
         'documented' => 'The range of a number is not enforced when it is written',
     ],
     'copied-text' => [

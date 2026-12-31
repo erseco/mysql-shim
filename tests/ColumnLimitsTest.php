@@ -164,6 +164,47 @@ final class ColumnLimitsTest extends TestCase
     }
 
     #[DataProvider('bothPaths')]
+    public function testTextAndBlobLimitsCountBytesButOnlyTextPreservesCharacters(bool $passthrough): void
+    {
+        $db = self::engine($passthrough);
+        $db->query('CREATE TABLE bytes (id INT PRIMARY KEY, a TINYTEXT, b TINYBLOB, c TEXT, d BLOB)');
+        $db->query("INSERT INTO bytes VALUES (1, REPEAT('a',255), REPEAT('b',255), REPEAT('c',65535), REPEAT('d',65535))");
+        foreach (['a' => "REPEAT('🚀',64)", 'b' => "CONCAT(REPEAT('b',255),' ')", 'c' => "REPEAT('ñ',32768)", 'd' => "REPEAT('d',65536)"] as $name => $value) {
+            self::assertRefused($db, "UPDATE bytes SET $name = $value", self::TOO_LONG, "Data too long for column '$name'");
+        }
+        self::assertSame([[255, 255, 65535, 65535]], self::rows($db, 'SELECT LENGTH(a), LENGTH(b), LENGTH(c), LENGTH(d) FROM bytes'));
+        $db->query("INSERT INTO bytes (id,a) VALUES (2, CONCAT(REPEAT('a',255),' '))");
+        $db->query("INSERT IGNORE INTO bytes (id,a,b) VALUES (3, REPEAT('🚀',64), REPEAT('🚀',64)), (4, CONCAT('a',CHAR(0),REPEAT('ñ',127)),NULL), (5,NULL,NULL)");
+        $db->query("UPDATE IGNORE bytes SET c = REPEAT('ñ',32768), d = REPEAT('d',65536) WHERE id = 1");
+        self::assertSame([[65534, 65535]], self::rows($db, 'SELECT LENGTH(c), LENGTH(d) FROM bytes WHERE id = 1'));
+        self::assertSame([
+            [2, str_repeat('a', 255), null],
+            [3, str_repeat('🚀', 63), substr(str_repeat('🚀', 64), 0, 255)],
+            [4, "a\0" . str_repeat('ñ', 126), null],
+            [5, null, null],
+        ], self::rows($db, 'SELECT id, a, b FROM bytes WHERE id > 1 ORDER BY id'));
+        $db->query("UPDATE IGNORE bytes SET a = CONCAT(UUID(), REPEAT('🚀',64))");
+        self::assertSame([[5, 252]], self::rows($db, 'SELECT COUNT(DISTINCT a), MIN(LENGTH(a)) FROM bytes'));
+    }
+
+    #[DataProvider('bothPaths')]
+    public function testShorterTextAndBlobColumnsKeepTheOldRowsOnFailure(bool $passthrough): void
+    {
+        $db = self::engine($passthrough);
+        $db->query('CREATE TEMPORARY TABLE sizes (id INT PRIMARY KEY, a TEXT, b BLOB, c MEDIUMTEXT, d MEDIUMBLOB)');
+        $db->query("INSERT INTO sizes (id,a,b) VALUES (1,REPEAT('🚀',64),REPEAT('a',256))");
+        $alter = 'ALTER TABLE sizes MODIFY a TINYTEXT, MODIFY b TINYBLOB';
+        self::assertRefused($db, $alter, self::TOO_LONG, "Data too long for column 'a' at row 1");
+        self::assertSame([[256, 256]], self::rows($db, 'SELECT LENGTH(a), LENGTH(b) FROM sizes'));
+        $db->query("SET sql_mode = ''");
+        $db->query($alter);
+        $db->query("INSERT INTO sizes (id,a,b) SELECT 2, REPEAT('é',128), REPEAT('a',300)");
+        self::assertSame([[252, 255], [254, 255]], self::rows($db, 'SELECT LENGTH(a), LENGTH(b) FROM sizes ORDER BY id'));
+        $limits = ColumnLimits::of($db->pdo(), true, 'sizes');
+        self::assertSame(['mysql_cut_text(%s, 16777215)', 'substr(CAST(%s AS BLOB), 1, 16777215)'], [$limits['c'][1], $limits['d'][1]]);
+    }
+
+    #[DataProvider('bothPaths')]
     public function testAStatementThatIsRefusedWritesNoRowAndKeepsTheTransaction(bool $passthrough): void
     {
         $engine = self::withTexts($passthrough);
@@ -376,7 +417,7 @@ final class ColumnLimitsTest extends TestCase
         self::assertSame($bytes, ColumnLimits::cut('x', $varbinary, false));
         self::assertSame('(SELECT CASE WHEN length(CAST(value AS BLOB)) <= 2 THEN value ELSE substr(CAST(value AS BLOB), 1, 2) END FROM (SELECT x AS value))', ColumnLimits::cut('x', $binary, false));
         self::assertSame('x', ColumnLimits::cut('x', $int, false));
-        self::assertSame('x', ColumnLimits::cut('x', ['DATA_TYPE' => 'text', 'CHARACTER_MAXIMUM_LENGTH' => 65535], false));
+        self::assertSame('x', ColumnLimits::cut('x', ['DATA_TYPE' => 'longtext', 'CHARACTER_MAXIMUM_LENGTH' => '4294967295'], false));
 
         try {
             ColumnLimits::$forgiven = ColumnLimits::SPACES;
@@ -407,6 +448,9 @@ final class ColumnLimitsTest extends TestCase
             'c' => ['length(%s) <= 4', 'substr(%s, 1, 4)', 'char', 0.0, 4.0],
             'vb' => ['length(CAST(%s AS BLOB)) <= 6', 'substr(CAST(%s AS BLOB), 1, 6)', 'varbinary', 0.0, 6.0],
             'b' => ['length(CAST(%s AS BLOB)) <= 2', 'substr(CAST(%s AS BLOB), 1, 2)', 'binary', 0.0, 2.0],
+            'body' => ['length(CAST(%s AS BLOB)) <= 65535', 'mysql_cut_text(%s, 65535)', 'text', 0.0, 65535.0],
+            'tiny' => ['length(CAST(%s AS BLOB)) <= 255', 'mysql_cut_text(%s, 255)', 'tinytext', 0.0, 255.0],
+            'raw' => ['length(CAST(%s AS BLOB)) <= 65535', 'substr(CAST(%s AS BLOB), 1, 65535)', 'blob', 0.0, 65535.0],
             't1' => ['%s BETWEEN -128 AND 127', 'MAX(-128, MIN(127, %s))', 'tinyint', -128.0, 127.0],
             't2' => ['%s BETWEEN 0 AND 255', 'MAX(0, MIN(255, %s))', 'tinyint', 0.0, 255.0],
             's1' => ['%s BETWEEN -32768 AND 32767', 'MAX(-32768, MIN(32767, %s))', 'smallint', -32768.0, 32767.0],
@@ -427,7 +471,7 @@ final class ColumnLimitsTest extends TestCase
         self::assertSame([], ColumnLimits::of($engine->pdo(), true, 't'));
         $engine->query('CREATE TEMPORARY TABLE t (id INT, label VARCHAR(2))');
         self::assertSame(['id', 'label'], array_keys(ColumnLimits::of($engine->pdo(), true, 't')));
-        self::assertCount(18, ColumnLimits::of($engine->pdo(), false, 't'));
+        self::assertCount(21, ColumnLimits::of($engine->pdo(), false, 't'));
     }
 
     #[DataProvider('bothPaths')]
@@ -830,12 +874,13 @@ final class ColumnLimitsTest extends TestCase
         $made = static fn (): string => (string) $engine->pdo()->query("SELECT group_concat(sql, '') FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE '\_%' ESCAPE '\'")->fetchColumn();
         preg_match_all('~ CHECK .+?\)(?=,?\n)~', $made(), $checks);
         self::assertSame(
-            [' CHECK (length(`name`) <= 5)', ' CHECK (length(`c`) <= 3)', ' CHECK (length(CAST(`vb` AS BLOB)) <= 4)', ' CHECK (length(CAST(`b` AS BLOB)) <= 2)'],
+            [' CHECK (length(`name`) <= 5)', ' CHECK (length(`c`) <= 3)', ' CHECK (length(CAST(`vb` AS BLOB)) <= 4)', ' CHECK (length(CAST(`b` AS BLOB)) <= 2)',
+                ' CHECK (length(CAST(`body` AS BLOB)) <= 65535)'],
             $checks[0],
         );
         self::assertStringNotContainsString('TRIGGER', $made());
         // A table without such columns has none.
-        $engine->query('ALTER TABLE t DROP COLUMN name, DROP COLUMN c, DROP COLUMN vb, DROP COLUMN b');
+        $engine->query('ALTER TABLE t DROP COLUMN name, DROP COLUMN c, DROP COLUMN vb, DROP COLUMN b, DROP COLUMN body');
         self::assertStringNotContainsString('CHECK', $made());
         $engine->query('INSERT INTO t (id, n) VALUES (1, 2)');
         self::assertSame(1, $engine->query('UPDATE t SET n = 3')->affectedRows);
