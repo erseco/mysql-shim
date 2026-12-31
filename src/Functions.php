@@ -16,6 +16,7 @@ final class Functions
         'substring_index' => 'substringIndex', 'lpad' => 'lpad', 'rpad' => 'rpad', 'right' => 'right',
         'insert' => 'insert', 'repeat' => 'repeat', 'reverse' => 'reverse', 'locate' => 'locate', 'find_in_set' => 'findInSet',
         'truncate' => 'truncate', 'week' => 'week', 'timestampdiff' => 'timestampDiff', 'extract_part' => 'extractPart',
+        'to_days' => 'toDays', 'to_seconds' => 'toSeconds', 'from_days' => 'fromDays',
         'date_format' => 'dateFormat', 'str_to_date' => 'strToDate', 'trim' => 'trim', 'soundex' => 'soundex',
         'format' => 'format', 'json_unquote' => 'jsonUnquote', 'round' => 'round', 'signed' => 'signed',
         'substring' => 'substring', 'timediff' => 'timeDiff', 'timestamp' => 'timestamp',
@@ -546,7 +547,11 @@ final class Functions
     /** @return array{int, int, int, int, int, int, string}|null Calendar fields after rounding to microseconds. */
     private static function dateParts(string $text): ?array
     {
-        $parts = Dates::parts(trim($text));
+        $text = trim($text);
+        $parts = Dates::parts($text);
+        if ($parts === null && preg_match('~^(\d{2})(?:\d{4}(?:\d{6})?|-\d{1,2}-\d{1,2})$~D', $text, $short) === 1) {
+            $parts = Dates::parts(($short[1] < 70 ? '20' : '19') . $text);
+        }
         if (!is_array($parts)) {
             return null;
         }
@@ -595,6 +600,41 @@ final class Functions
         return (string) ($sign * intdiv($months, ['MONTH' => 1, 'QUARTER' => 3, 'YEAR' => 12][$unit]));
     }
 
+    /** MySQL day 1 is 0000-01-01, a Sunday, and year zero has 365 days. */
+    private static function dayNumber(int $year, int $month, int $day): int
+    {
+        // Count leap days through the most recent February.
+        $through = $month < 3 ? $year - 1 : $year;
+
+        return 365 * $year + intdiv($through, 4) - intdiv($through, 100) + intdiv($through, 400)
+            + [1 => 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334][$month] + $day;
+    }
+
+    private static function toDays(string $value): ?string
+    {
+        $date = self::dateParts($value);
+
+        return $date === null ? null : (string) self::dayNumber($date[0], $date[1], $date[2]);
+    }
+
+    private static function toSeconds(string $value): ?string
+    {
+        $date = self::dateParts($value);
+
+        return $date === null ? null : (string) (self::dayNumber($date[0], $date[1], $date[2]) * 86400 + $date[3] * 3600 + $date[4] * 60 + $date[5]);
+    }
+
+    private static function fromDays(string $value): ?string
+    {
+        $day = (int) $value;
+        // The server returns the zero date outside its calendar and NULL for an overflow into year 10000.
+        if ($day < 366 || $day >= 3652500) {
+            return '0000-00-00';
+        }
+
+        return $day > 3652424 ? null : gmdate('Y-m-d', ($day - 719528) * 86400);
+    }
+
     private static function week(string $date, string $mode = '0'): ?string
     {
         $parts = self::dateParts($date);
@@ -612,25 +652,26 @@ final class Functions
         $mondayFirst = ($mode & 1) === 1;
         $weekYear = ($mode & 2) === 2;
         // Whether week 1 is the one with the first Sunday or Monday, or the one with four days in the year.
-        $firstWeekday = (($mode & 4) === 4) === $mondayFirst;
+        $cutoff = (($mode & 4) === 4) === $mondayFirst ? 1 : 4;
 
-        $dayOfYear = (int) gmdate('z', gmmktime(0, 0, 0, $month, $day, $year));
-        $weekday = (int) gmdate($mondayFirst ? 'N' : 'w', gmmktime(0, 0, 0, 1, 1, $year)) - ($mondayFirst ? 1 : 0);
-        $startsLate = static fn (int $weekday): bool => $firstWeekday ? $weekday !== 0 : $weekday >= 4;
+        $first = self::dayNumber($year, 1, 1);
+        $dayOfYear = self::dayNumber($year, $month, $day) - $first;
+        $weekday = ($first + ($mondayFirst ? 5 : 6)) % 7;
 
-        if ($month === 1 && $day <= 7 - $weekday && $startsLate($weekday)) {
+        if ($month === 1 && $day <= 7 - $weekday && $weekday >= $cutoff) {
             if (!$weekYear) {
                 return [$year, 0];
             }
             // The days before week 1 belong to the last week of the year before.
-            $length = (int) gmdate('z', gmmktime(0, 0, 0, 12, 31, --$year)) + 1;
+            $length = $first - self::dayNumber(--$year, 1, 1);
+            $first -= $length;
             $dayOfYear += $length;
             $weekday = ($weekday + 53 * 7 - $length) % 7;
         }
-        $days = $dayOfYear + $weekday - ($startsLate($weekday) ? 7 : 0);
+        $days = $dayOfYear + $weekday - ($weekday >= $cutoff ? 7 : 0);
         if ($weekYear && $days >= 52 * 7) {
-            $length = (int) gmdate('z', gmmktime(0, 0, 0, 12, 31, $year)) + 1;
-            if (!$startsLate(($weekday + $length) % 7)) {
+            $length = self::dayNumber($year + 1, 1, 1) - $first;
+            if (($weekday + $length) % 7 < $cutoff) {
                 return [$year + 1, 1];
             }
         }
@@ -646,8 +687,8 @@ final class Functions
         }
         [$year, $month, $day, $hour, $minute, $second, $fraction] = $parts;
         $micro = str_pad(substr($fraction, 1), 6, '0');
-        $time = gmmktime(0, 0, 0, $month, $day, $year);
-        $weekday = (int) gmdate('w', $time);
+        $number = self::dayNumber($year, $month, $day);
+        $weekday = ($number + 6) % 7;
         $hour12 = ($hour + 11) % 12 + 1;
         $half = $hour < 12 ? 'AM' : 'PM';
 
@@ -655,14 +696,14 @@ final class Functions
             'a' => substr(self::DAYS[$weekday], 0, 3),
             'b' => substr(self::MONTHS[$month - 1], 0, 3),
             'c' => (string) $month,
-            'D' => gmdate('jS', $time),
+            'D' => gmdate('jS', ($day - 1) * 86400),
             'd' => sprintf('%02d', $day),
             'e' => (string) $day,
             'f' => $micro,
             'H' => sprintf('%02d', $hour),
             'h', 'I' => sprintf('%02d', $hour12),
             'i' => sprintf('%02d', $minute),
-            'j' => sprintf('%03d', (int) gmdate('z', $time) + 1),
+            'j' => sprintf('%03d', $number - self::dayNumber($year, 1, 1) + 1),
             'k' => (string) $hour,
             'l' => (string) $hour12,
             'M' => self::MONTHS[$month - 1],
@@ -678,7 +719,7 @@ final class Functions
             'W' => self::DAYS[$weekday],
             'w' => (string) $weekday,
             'X' => sprintf('%04d', self::weekOf($year, $month, $day, 2)[0]),
-            'x' => sprintf('%04d', self::weekOf($year, $month, $day, 3)[0]),
+            'x' => sprintf('%04d', self::weekOf($year, $month, $day, 3)[0] & 0xffffffff),
             'Y' => sprintf('%04d', $year),
             'y' => sprintf('%02d', $year % 100),
             default => $m[1],

@@ -84,7 +84,7 @@ final class Expressions
         'CRC32' => true, 'ISNULL' => true, 'INET_ATON' => true, 'YEAR' => true, 'QUARTER' => true, 'MONTH' => true, 'WEEK' => true,
         'WEEKOFYEAR' => true, 'DAY' => true, 'DAYOFMONTH' => true, 'DAYOFWEEK' => true, 'DAYOFYEAR' => true, 'WEEKDAY' => true,
         'HOUR' => true, 'MINUTE' => true, 'SECOND' => true, 'EXTRACT_PART' => true, 'DATEDIFF' => true, 'TIMESTAMPDIFF' => true, 'UNIX_TIMESTAMP' => true,
-        'TO_DAYS' => true, 'LAST_INSERT_ID' => true, 'FOUND_ROWS' => true, 'ROW_COUNT' => true, 'ROW_NUMBER' => true, 'RANK' => true,
+        'TO_DAYS' => true, 'TO_SECONDS' => true, 'LAST_INSERT_ID' => true, 'FOUND_ROWS' => true, 'ROW_COUNT' => true, 'ROW_NUMBER' => true, 'RANK' => true,
         'ST_DISTANCE' => true, 'ST_DISTANCE_SPHERE' => true,
         'ST_LENGTH' => true, 'ST_AREA' => true, 'ST_INTERSECTS' => true, 'ST_DISJOINT' => true, 'ST_CONTAINS' => true, 'ST_WITHIN' => true,
         'MBRINTERSECTS' => true, 'MBRDISJOINT' => true, 'MBRCONTAINS' => true, 'MBRWITHIN' => true,
@@ -111,7 +111,7 @@ final class Expressions
 
     /** Functions that give a date, and the type of column it would be stored in. */
     private const DATE_FUNCTIONS = [
-        'DATE' => 'date', 'LAST_DAY' => 'date', 'CURDATE' => 'date', 'CURRENT_DATE' => 'date', 'NOW' => 'datetime',
+        'DATE' => 'date', 'LAST_DAY' => 'date', 'FROM_DAYS' => 'date', 'CURDATE' => 'date', 'CURRENT_DATE' => 'date', 'NOW' => 'datetime',
         'CURRENT_TIMESTAMP' => 'datetime', 'LOCALTIME' => 'datetime', 'LOCALTIMESTAMP' => 'datetime', 'TIME' => 'time',
         'UTC_DATE' => 'date', 'CURRENT_TIME' => 'time', 'CURTIME' => 'time', 'UTC_TIME' => 'time', 'UTC_TIMESTAMP' => 'datetime', 'SYSDATE' => 'datetime',
     ];
@@ -1485,11 +1485,11 @@ final class Expressions
             // Before PHP 8.4, a function gets a number in 32 bits.
             $inner = 'CAST(' . $inner . ' AS CHAR)';
         }
-        // A decimal length rounds away from zero at a tie, a DOUBLE to even. Strings are truncated.
-        if (in_array($word, ['LEFT', 'RIGHT', 'LPAD', 'RPAD', 'REPEAT', 'SPACE', 'INSERT'], true) && !in_array(null, $arguments['items'], true)) {
+        // A decimal argument rounds away from zero at a tie, a DOUBLE to even. Strings are truncated.
+        if (in_array($word, ['LEFT', 'RIGHT', 'LPAD', 'RPAD', 'REPEAT', 'SPACE', 'INSERT', 'FROM_DAYS'], true) && !in_array(null, $arguments['items'], true)) {
             $values = array_column($arguments['items'], 'text');
             foreach (match ($word) {
-                'SPACE' => [0],
+                'SPACE', 'FROM_DAYS' => [0],
                 'INSERT' => [1, 2],
                 default => [1],
             } as $index) {

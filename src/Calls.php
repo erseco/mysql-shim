@@ -31,12 +31,12 @@ final class Calls
         'MD5' => [1, 1], 'SHA' => [1, 1], 'SHA1' => [1, 1], 'SHA2' => [2, 2], 'SUBSTRING_INDEX' => [3, 3],
         'LPAD' => [3, 3], 'RPAD' => [3, 3], 'RIGHT' => [2, 2], 'REPEAT' => [2, 2], 'REVERSE' => [1, 1],
         'STR_TO_DATE' => [2, 2], 'SOUNDEX' => [1, 1], 'FORMAT' => [2, 2], 'JSON_UNQUOTE' => [1, 1], 'TIMEDIFF' => [2, 2],
-        'TIMESTAMP' => [2, 2], 'INSERT' => [4, 4],
+        'TIMESTAMP' => [2, 2], 'FROM_DAYS' => [1, 1], 'INSERT' => [4, 4],
     ];
 
     /** The same, for the ones that return a number. */
     private const NUMBER = [
-        'CRC32' => [1, 1], 'FIND_IN_SET' => [2, 2], 'LOCATE' => [2, 3], 'WEEK' => [1, 2], 'EXTRACT_PART' => [2, 2],
+        'CRC32' => [1, 1], 'FIND_IN_SET' => [2, 2], 'LOCATE' => [2, 3], 'WEEK' => [1, 2], 'TO_DAYS' => [1, 1], 'TO_SECONDS' => [1, 1], 'EXTRACT_PART' => [2, 2],
     ];
 
     /** The functions that tell the time, and the word of SQLite for each: it takes no parentheses, and is in UTC as NOW() is here. */
