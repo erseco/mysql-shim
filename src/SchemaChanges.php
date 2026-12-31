@@ -315,6 +315,58 @@ final class SchemaChanges
     }
 
     /**
+     * SQLite can append a nullable column without copying the rows or rebuilding the indexes.
+     * Text columns need the collation and layout of the translator's CREATE TABLE.
+     *
+     * @param array<string, array<string, mixed>> $columns New definitions by lower-case name.
+     * @param array<string, string> $types SQLite type by MySQL type.
+     */
+    public static function append(\PDO $pdo, bool $temporary, string $table, \WP_Parser_Node $node, array $columns, array $types): bool
+    {
+        $actions = $node->get_descendant_nodes('alterListItem');
+        if (count($actions) !== 1 || !$actions[0]->has_child_token(\WP_MySQL_Lexer::ADD_SYMBOL)
+            || !$actions[0]->has_child_node('fieldDefinition') || $actions[0]->has_child_node('place')
+            || $actions[0]->has_child_node('checkOrReferences') || $actions[0]->get_first_descendant_node('checkConstraint') !== null
+            || $node->get_first_descendant_node('alterAlgorithmOption') !== null) {
+            return false;
+        }
+        $key = strtolower($actions[0]->get_first_child_node('identifier')->get_first_descendant_token()->get_value());
+        $column = $columns[$key];
+        $type = $types[$column['DATA_TYPE']];
+        if ($type === 'TEXT' || $column['IS_NULLABLE'] !== 'YES' || $column['COLUMN_DEFAULT'] !== null
+            || $column['EXTRA'] !== '' || $column['COLUMN_KEY'] !== '') {
+            return false;
+        }
+
+        // A rebuild brings old databases up to date with the column limits. Do not skip it there.
+        $schema = $temporary ? 'temp' : 'main';
+        $definition = (string) $pdo->query("SELECT sql FROM $schema.sqlite_master WHERE type = 'table' AND name = " . $pdo->quote($table) . ' COLLATE NOCASE')->fetchColumn();
+        $limits = '';
+        unset($columns[$key]);
+        foreach ($columns as $old) {
+            $limits .= ColumnLimits::check($old);
+            if ($old['COLUMN_DEFAULT'] !== null && !str_contains($old['EXTRA'], 'DEFAULT_GENERATED')) {
+                ColumnLimits::defined($old);
+            }
+        }
+        if (array_diff(self::constraints($table, $limits), self::constraints($table, $definition)) !== []) {
+            return false;
+        }
+        try {
+            $pdo->exec("ALTER TABLE $schema." . self::quote($table) . ' ADD COLUMN ' . self::quote($column['COLUMN_NAME']) . " $type" . ColumnLimits::check($column));
+        } catch (\PDOException $e) {
+            // SQLite can recheck an older overlong row. The copy can identify which CHECK failed.
+            if (!str_contains($e->getMessage(), 'CHECK constraint failed')) {
+                throw $e;
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
      * Set the order before the translator builds the new table. It has already renamed the columns
      * and appended the new ones. AFTER can name a column added earlier in the same statement.
      *
@@ -570,7 +622,13 @@ final class SchemaChanges
         $name = $this->pdo->quote($table) . ' COLLATE NOCASE';
         $objects = $this->pdo->query("SELECT type || ' ' || name FROM sqlite_master WHERE type IN ('index', 'trigger') AND sql IS NOT NULL AND tbl_name = " . $name . ' ORDER BY 1')->fetchAll(\PDO::FETCH_COLUMN);
         $definition = (string) $this->pdo->query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = " . $name)->fetchColumn();
-        // A new column limit must not hide a lost CHECK. Keep quoted values distinct, without their parentheses.
+
+        return array_count_values(array_merge($objects, self::constraints($table, $definition)));
+    }
+
+    /** @return list<string> Keep quoted values distinct, without their parentheses, when comparing CHECKs. */
+    private static function constraints(string $table, string $definition): array
+    {
         $plain = preg_replace_callback(
             '~(--[^\n]*|/\*.*?\*/)|"((?:[^"]++|"")*+)"|\'(?:[^\']++|\'\')*+\'|`(?:[^`]++|``)*+`|\[[^\]]*\]~s',
             static function (array $token): string {
@@ -588,11 +646,7 @@ final class SchemaChanges
         if ($plain === null || preg_match_all('~\bREFERENCES\b|\bCHECK\s*(\((?:[^()]++|(?1))*+\))~i', $plain, $constraints, PREG_SET_ORDER) === false) {
             throw new QueryException("Cannot read the constraints of table '$table'.");
         }
-        foreach ($constraints as $constraint) {
-            $objects[] = isset($constraint[1]) ? 'CHECK' . $constraint[1] : 'REFERENCES';
-        }
-
-        return array_count_values($objects);
+        return array_map(static fn (array $constraint): string => isset($constraint[1]) ? 'CHECK' . $constraint[1] : 'REFERENCES', $constraints);
     }
 
     /**
