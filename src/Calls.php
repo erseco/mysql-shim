@@ -303,9 +303,9 @@ final class Calls
                 $row = $item;
             } elseif ($item->id === \WP_MySQL_Lexer::CLOSE_PAR_SYMBOL) {
                 // An empty pair of parentheses has no "values" node.
-                $defaults = $row === null ? 0 : count($row->get_child_tokens(\WP_MySQL_Lexer::DEFAULT_SYMBOL));
-                $counts[] = $row === null ? 0 : count($row->get_child_nodes()) + $defaults;
-                $hasDefault = $hasDefault || $defaults > 0;
+                $defaults = $row?->get_child_tokens(\WP_MySQL_Lexer::DEFAULT_SYMBOL) ?? [];
+                $counts[] = count($row?->get_child_nodes() ?? []) + count($defaults);
+                $hasDefault = $hasDefault || $defaults !== [];
                 $rows[] = $row;
                 $row = null;
             }

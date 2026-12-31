@@ -617,12 +617,12 @@ final class EngineTest extends TestCase
             $db->query("CREATE TABLE d (id INT AUTO_INCREMENT PRIMARY KEY, label VARCHAR(20) NOT NULL DEFAULT 'a''b', n INT DEFAULT (40 + 2),"
                 . " data VARBINARY(5) DEFAULT x'00FF', made DATETIME DEFAULT CURRENT_TIMESTAMP, extra INT, size ENUM('tiny','big') NOT NULL)");
             foreach ([
-                'INSERT INTO d ( ) VALUES ( )' => [1, 1],
+                'insert into d ( ) values ( )' => [1, 1],
                 'INSERT INTO d VALUES (), ()' => [2, 2],
                 'REPLACE INTO d () VALUES ()' => [1, 4],
                 "INSERT INTO d (label, n) VALUES (DEFAULT,3), (CONCAT('x', 'y'),DEFAULT), ('DEFAULT',7)" => [3, 5],
                 'INSERT INTO d SET label=DEFAULT, n=8' => [1, 8],
-                "INSERT INTO d (id, label) VALUES (10,'hi'), (DEFAULT, DEFAULT)" => [2, 11],
+                "INSERT INTO d (id, label) VALUES (10,'hi'), (default, DEFAULT)" => [2, 11],
                 "INSERT INTO d (n, label, id) VALUES (DEFAULT, 'new', DEFAULT), (1, DEFAULT, 99)" => [2, 12],
             ] as $sql => [$count, $first]) {
                 $result = $db->query($sql);
@@ -634,9 +634,9 @@ final class EngineTest extends TestCase
                 [1, "a'b", 42], [2, "a'b", 42], [3, "a'b", 42], [4, "a'b", 42], [5, "a'b", 3], [6, 'xy', 42], [7, 'DEFAULT', 7],
                 [8, "a'b", 8], [10, 'hi', 42], [11, "a'b", 42], [12, 'new', 42], [99, "a'b", 1],
             ], $db->query('SELECT id,label,n FROM d ORDER BY id')->rows);
-            $db->query("CREATE TABLE e (id INT AUTO_INCREMENT PRIMARY KEY, s ENUM('a''b  ','blue') NOT NULL)");
+            $db->query("CREATE TABLE e (id INT AUTO_INCREMENT PRIMARY KEY, s ENUM('A''b  ','blue') NOT NULL)");
             $db->query('INSERT INTO e VALUES (), ()');
-            self::assertSame([["a'b"], ["a'b"]], $db->query('SELECT s FROM e')->rows);
+            self::assertSame([["A'b"], ["A'b"]], $db->query('SELECT s FROM e')->rows);
             $db->query('UPDATE d SET n=DEFAULT, label=DEFAULT WHERE id=7');
             self::assertSame([["a'b", 42]], $db->query('SELECT label,n FROM d WHERE id=7')->rows);
         }

@@ -91,6 +91,18 @@ final class CallsTest extends TestCase
         self::assertNull(Calls::sql($name, $arguments));
     }
 
+    public function testOrdinaryInsertListsStayWithTheTranslator(): void
+    {
+        $db = new \WP_MySQL_On_SQLite('mysql-on-sqlite:path=:memory:;dbname=moodle', null, null, ['sqlite_pdo' => mysql_shim_test_pdo()]);
+        $parser = $db->create_parser('INSERT INTO t VALUES (1, 2), (3, 4)');
+        $parser->next_query();
+        $list = $parser->get_query_ast()->get_first_descendant_node('valueList');
+        $unused = static function (): never {
+            self::fail('A plain VALUES list should not be expanded.');
+        };
+        self::assertNull(Calls::insertValues($list, 2, false, $unused, $unused));
+    }
+
     /** Every function a call is translated to must exist. */
     public function testEveryPhpFunctionIsRegistered(): void
     {
