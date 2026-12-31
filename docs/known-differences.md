@@ -266,13 +266,14 @@
   it, or `PDO::MYSQL_ATTR_FOUND_ROWS`, in `driverOptions`; the global `mysqli` class has no place for it.
   Without the option an `UPDATE` still counts the rows that match, and an upsert 2 for a row that it leaves
   (with the option too, where MySQL counts 1), when a new value may not be the same if it is worked out twice:
-  one with a subquery, a variable, `CASE`, an operator other than `+`, `-`, `*`, `/` and `%` or a function
-  other than `ABS()`, `COALESCE()`, `CONCAT()`, `GREATEST()`, `IFNULL()`, `LEAST()`, `LOWER()`, `NULLIF()`,
-  `ROUND()`, `TRIM()`, `UPPER()` and `VALUES()`, or one that reads a column that the same statement assigns
-  before. `UPPER()` and `LOWER()` of a number, and `ROUND()` of a `DOUBLE`, are not known either, and neither
-  is what is given to a column whose name is in `"`, in the `ANSI_QUOTES` mode. So does an `UPDATE` with
-  `ORDER BY`, `LIMIT`, `IGNORE`, `LOW_PRIORITY`, an alias, a table with its database or in `"`, or several
-  tables, and one that gives a `CHAR` its text with spaces at the end or a value to the same column twice.
+  a variable, a subquery other than a simple `(SELECT literal)`, or a function outside a short list.
+  The list includes `ABS()`, integer `CAST()`, `COALESCE()`, `CONCAT()`, `GREATEST()`, `IF()`, `IFNULL()`,
+  `LEAST()`, `LOWER()`, `NULLIF()`, `ROUND()`, `TRIM()`, `UPPER()` and `VALUES()`. Simple comparisons,
+  arithmetic and `CASE` also work. The last assignment to a column determines its final value.
+  An `UPDATE` with `ORDER BY` or `LIMIT` selects the matching rows before excluding unchanged ones.
+  Some expressions remain outside this check, including `UPPER()` and `LOWER()` of a number, `ROUND()`
+  of a `DOUBLE` and assignments to names in double quotes under `ANSI_QUOTES`. An `UPDATE` of several
+  tables or a database-qualified table still counts matches, as can a `CHAR` given trailing spaces.
   For assignments that can be compared, the translator compares the bytes, dates, times and years as
   they will be stored, after conversion and truncation. An `ALTER TABLE` can leave a date in its old
   form, so an `UPDATE` such as `day = day` can still change it where MySQL has already converted it.
@@ -295,11 +296,10 @@
   The count uses the rows present here, which can differ after a write the server would have refused.
   This is an estimate of which operations would use a copy. The engine does not implement InnoDB's
   choice of algorithm for every table option, index or storage format.
-- `ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0 when it gives the `AUTO_INCREMENT`
-  column a value that reads a column that the same statement assigns before, as in `n = n + 1, id = id + n`, or
-  that has a function other than the ones above. MySQL gives the id that the row is left with, as is done here
-  for `id = id`, `id = id + 100` and `id = LAST_INSERT_ID(id)`, and in a temporary table. `VALUES (…) AS new` is
-  an error.
+- An upsert that changes the `AUTO_INCREMENT` column reports the resulting id for expressions such
+  as `id = id + 100` and `n = n + 1, id = id + n`. It also supports `id = LAST_INSERT_ID(id)`.
+  For a new id that cannot safely be evaluated twice, `insert_id` can still be 0. `VALUES (…) AS new`
+  is an error.
 - An `ENUM` or a `SET` is its position when it is compared with a number, in a calculation and in
   `CAST(kind AS UNSIGNED)`. Not when a value of the list may be the position of another one, as in
   `ENUM('0','1')`: `flag = 1` finds the `'1'` there, and MySQL the first value. A number that is written is
