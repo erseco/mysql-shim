@@ -325,8 +325,9 @@
 - The date `0000-00-00` is refused where MySQL refuses it, in a strict mode with `NO_ZERO_DATE`, which is the
   default. As the `DEFAULT` of a column it is accepted there too, and MySQL gives error 1067. `INSERT IGNORE` refuses it
   as well, where MySQL stores it with a warning, and in a `TIMESTAMP` the error is 1105 and not 1292.
-- `INSERT IGNORE` skips a row that has a `NULL` for a `NOT NULL` column. MySQL stores it with the default of
-  the type.
+- With `INSERT IGNORE` and `UPDATE IGNORE`, a `NOT NULL` column given `NULL` gets the default of its type,
+  even when a different default is declared. An omitted column keeps its declared default. The bridge
+  does not record the warning. Spatial columns have no implicit default.
 - Not checked: `ONLY_FULL_GROUP_BY`, although `@@sql_mode` has it (`SELECT k, id FROM t GROUP BY k` gives a
   row), a `READ ONLY` transaction, which writes, and the content of a `JSON` column. A system variable that
   does not exist is `NULL` and not error 1193.

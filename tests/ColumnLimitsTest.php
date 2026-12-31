@@ -31,6 +31,54 @@ final class ColumnLimitsTest extends TestCase
         return Engine::open($path, ['translator' => MYSQL_SHIM_TRANSLATOR, 'passthrough' => $passthrough] + $options);
     }
 
+    #[DataProvider('bothPaths')]
+    public function testIgnoreWritesTheTypeDefaultForExplicitNull(bool $passthrough): void
+    {
+        $db = self::engine($passthrough);
+        $db->query("CREATE TABLE ni (id INT AUTO_INCREMENT PRIMARY KEY, label VARCHAR(8) NOT NULL DEFAULT 'typed', n INT NOT NULL DEFAULT 9,"
+            . " state ENUM('a','b') NOT NULL DEFAULT 'b', b VARBINARY(2) NOT NULL, dt DATE NOT NULL, tm TIME NOT NULL, opt INT DEFAULT 3)");
+        $result = $db->query("INSERT IGNORE INTO ni VALUES (NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL),(NULL,'ok',4,'a',X'12','2024-01-01','01:02:03',8)");
+        self::assertSame([2, 1], [$result->affectedRows, $result->insertId]);
+        self::assertSame(1, $db->query('UPDATE IGNORE ni SET label=NULL, n=NULL, state=NULL, b=NULL, dt=NULL, tm=NULL, opt=NULL WHERE id=2')->affectedRows);
+        $db->query('INSERT IGNORE INTO ni SET id=NULL, label=NULL, n=NULL, state=NULL, b=NULL, dt=NULL, tm=NULL, opt=NULL');
+        $db->query('INSERT IGNORE INTO ni SELECT NULL AS i, NULL AS l, NULL AS n, NULL AS s, NULL AS b, NULL AS d, NULL AS t, NULL AS opt');
+        $db->query('INSERT IGNORE INTO ni (label) VALUES (NULL)');
+        $db->query('INSERT IGNORE INTO ni (label,n) VALUES (DEFAULT,DEFAULT)');
+        self::assertSame([
+            [1, '', 0, '', '', '0000-00-00', '00:00:00', null],
+            [2, '', 0, '', '', '0000-00-00', '00:00:00', null],
+            [3, '', 0, '', '', '0000-00-00', '00:00:00', null],
+            [4, '', 0, '', '', '0000-00-00', '00:00:00', null],
+            [5, '', 9, 'b', '', '0000-00-00', '00:00:00', 3],
+            [6, 'typed', 9, 'b', '', '0000-00-00', '00:00:00', 3],
+        ], $db->query('SELECT id,label,n,state,HEX(b),dt,tm,opt FROM ni ORDER BY id')->rows);
+        $db->query("INSERT IGNORE INTO ni (id,label,n) VALUES (6,'new',2) ON DUPLICATE KEY UPDATE label=NULL,n=NULL");
+        self::assertSame([['', 0]], $db->query('SELECT label,n FROM ni WHERE id=6')->rows);
+        foreach (['INSERT INTO ni (label) VALUES (NULL)', 'UPDATE ni SET n=NULL WHERE id=2'] as $sql) {
+            try {
+                $db->query($sql);
+                self::fail($sql);
+            } catch (QueryException $e) {
+                self::assertSame(1048, $e->errno);
+            }
+        }
+        self::assertNull(ColumnLimits::$forgiven);
+    }
+
+    #[DataProvider('bothPaths')]
+    public function testIgnoredBinaryDefaultsStayBytesAndDuplicateKeysStillSkipRows(bool $passthrough): void
+    {
+        $db = self::engine($passthrough);
+        $db->query('CREATE TABLE bytes (id INT PRIMARY KEY, b BINARY(3) NOT NULL, v BLOB NOT NULL)');
+        self::assertSame(2, $db->query('INSERT IGNORE INTO bytes VALUES (NULL,NULL,NULL),(0,NULL,NULL),(2,DEFAULT,DEFAULT)')->affectedRows);
+        $db->query('INSERT IGNORE INTO bytes (id) VALUES (3)');
+        self::assertSame([[0, '000000', ''], [2, '000000', ''], [3, '000000', '']], $db->query('SELECT id,HEX(b),HEX(v) FROM bytes ORDER BY id')->rows);
+        self::assertSame([['blob', 'blob']], $db->pdo()->query('SELECT DISTINCT typeof(b), typeof(v) FROM bytes')->fetchAll(\PDO::FETCH_NUM));
+        $db->query('CREATE TABLE more_bytes (a TINYBLOB NOT NULL, b MEDIUMBLOB NOT NULL, c LONGBLOB NOT NULL)');
+        self::assertSame(1, $db->query('INSERT IGNORE INTO more_bytes VALUES (NULL,NULL,NULL)')->affectedRows);
+        self::assertSame([['blob', 'blob', 'blob']], $db->pdo()->query('SELECT typeof(a),typeof(b),typeof(c) FROM more_bytes')->fetchAll(\PDO::FETCH_NUM));
+    }
+
     /**
      * A table with a column of each kind that has a length.
      *
