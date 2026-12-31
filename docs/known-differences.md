@@ -290,7 +290,6 @@
   `SET flags = flags | 0x08` changes nothing, and an integer column refuses `0x10` with error 1366.
 - Trailing spaces count: `'a ' = 'a'` is false. It is true in MySQL with the older
   collations, such as `utf8mb4_unicode_ci`.
-- `TIMEDIFF()` drops the fraction of a second.
 - `CONCAT(5 / 2)` gives `2.5`, and MySQL gives `2.5000`. A `DOUBLE` without decimals has them
   in a text: `CONCAT(d, 'x')` gives `3.0x`, and not `3x`. `CONCAT(ROUND(d), 'x')` gives `3x`.
 - `GROUP_CONCAT(DISTINCT … ORDER BY …)` sorts text that looks like a number as a
