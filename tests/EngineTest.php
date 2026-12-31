@@ -1827,6 +1827,27 @@ final class EngineTest extends TestCase
         self::assertSame(['INSERT', [], [], ['id' => 'auto_increment']], $schema->plain['2INSERT INTO mdl_user (id, name) VALUES (?, ?)']);
     }
 
+    public function testAnInsertOfWholeSecondsStillChecksEveryTimestamp(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE t (label VARCHAR(20), stamp TIMESTAMP NULL)');
+        $schema = (fn () => $this->schema)->call($engine);
+        $insert = "INSERT INTO t (label, stamp) VALUES ('event', ";
+        $engine->query($insert . "'2038-01-19 03:14:07')");
+        self::assertSame(['INSERT', [], [], ['stamp' => 'timestamp']], $schema->plain['2INSERT INTO t (label, stamp) VALUES (?, ?)']);
+        foreach (['2038-01-19 03:14:08', '1970-01-01 00:00:00', '2023-02-29 00:00:00'] as $invalid) {
+            try {
+                $engine->query($insert . "'$invalid')");
+                self::fail($invalid);
+            } catch (QueryException $e) {
+                self::assertSame(1292, $e->errno);
+            }
+        }
+        $engine->query($insert . "'2024-02-29 00:00:00')");
+        self::assertSame(2, $engine->stats()['direct']);
+        self::assertSame([['2024-02-29 00:00:00'], ['2038-01-19 03:14:07']], $engine->query('SELECT stamp FROM t ORDER BY stamp')->rows);
+    }
+
     public function testAnAlterForgetsTheColumnsCheckedForWrites(): void
     {
         $engine = self::engine();

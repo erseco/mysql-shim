@@ -160,17 +160,36 @@ final class Rewriter
     /**
      * What is alike in the statements that only differ in their values, for the ones where a value does not count.
      *
-     * Null when it may: a date, a number with decimals, a pattern of LIKE, or something that SQLite cannot read.
+     * Null when it may: a date that needs rewriting, a decimal, a LIKE pattern or something SQLite cannot read.
      */
     public static function shape(ScannedSql $scan): ?string
     {
         if ($scan->sqlite === null || strlen($scan->skeleton) > self::LONGEST || stripos($scan->skeleton, 'LIKE') !== false
-            || preg_grep(self::DATE, $scan->literals) !== [] || preg_grep(self::DECIMAL, $scan->literals) !== []) {
+            || self::needsDates($scan) || preg_grep(self::DECIMAL, $scan->literals) !== []) {
             return null;
         }
 
         // A "?" that is not a literal is one more.
         return count($scan->literals) . preg_replace(self::VALUE, '1', $scan->skeleton);
+    }
+
+    /** A valid whole second among string literals needs no rewriting. Numbers can be short dates such as 101. */
+    private static function needsDates(ScannedSql $scan): bool
+    {
+        $dates = preg_grep(self::DATE, $scan->literals);
+        if ($dates === []) {
+            return false;
+        }
+        if (preg_match('~^\s*INSERT\s+INTO\s+[`\w$]+\s*\([^()]+\)\s*VALUES\s*\(\s*\?(?:\s*,\s*\?)*+\s*\)\s*;?\s*$~i', $scan->skeleton) !== 1) {
+            return true;
+        }
+        foreach ($dates as $literal) {
+            if (!Dates::wholeSecond($literal)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -215,7 +234,7 @@ final class Rewriter
         if ($writes && (preg_match(self::ROUNDED, $skeleton) === 1 || preg_match(self::ASSIGNED, $skeleton) === 1)) {
             return true;
         }
-        if (preg_grep(self::DATE, $scan->literals) !== [] || ($writes && preg_grep(self::DECIMAL, $scan->literals) !== [])) {
+        if (self::needsDates($scan) || ($writes && preg_grep(self::DECIMAL, $scan->literals) !== [])) {
             return true;
         }
         // The rest depends on the columns, and a pass takes longer than most statements.

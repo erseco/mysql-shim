@@ -36,8 +36,11 @@ go in or none.
    and assignment order. A complete literal before a comma or closing parenthesis
    can skip operator parsing while retaining the same value conversion.
 3. `PassthroughPolicy` recognizes a conservative subset of direct statements.
-   The engine can reuse eligibility decisions for matching shapes until a schema
-   change. Other statements use the patched WordPress translator. Both paths operate
+   The engine reuses decisions for matching shapes until the schema or SQL mode
+   changes. This includes a single row of string literals containing valid
+   `YYYY-MM-DD HH:MM:SS` values. Each write still checks the values of columns
+   such as `TIMESTAMP` and `AUTO_INCREMENT` against their storage rules.
+   Other statements use the patched WordPress translator. Both paths operate
    on the same connection. `Functions` and `Collations` register the required SQLite
    callbacks, and `Geometry` those of the `ST_` functions, at the first statement
    that names one. `Calls` handles selected functions during translation.
