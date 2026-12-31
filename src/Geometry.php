@@ -81,6 +81,9 @@ final class Geometry
         }
         Functions::define($pdo, 'ST_SRID', self::moved(...), 2);
         Functions::define($pdo, 'ST_Buffer', self::buffer(...), 2);
+        Functions::define($pdo, 'ST_Distance', self::distance(...), 2);
+        Functions::define($pdo, 'ST_Distance_Sphere', static fn (?string $a, ?string $b): ?float => self::distance($a, $b, true), 2);
+        Functions::define($pdo, 'ST_Distance_Sphere', static fn (?string $a, ?string $b, ?float $radius): ?float => $radius === null ? null : self::distance($a, $b, true, $radius), 3);
         foreach (['ST_Intersects', 'MBRIntersects', 'MBRContains', 'MBRWithin'] as $name) {
             Functions::define($pdo, $name, static fn (?string $a, ?string $b): ?int => self::relation($name, $a, $b), 2);
         }
@@ -165,16 +168,21 @@ final class Geometry
         // Nor does MySQL take what it does not compare: a line of one point, a ring of three.
         self::simple($geometry);
         if ($srid === self::LATITUDE_FIRST) {
-            // The one geographic system that is known here. MySQL compares in radians: the last bits after 180 and 90 pass, and so does -180.
-            array_walk_recursive($geometry, static function (mixed $number, int $axis): void {
-                // The names of the kinds are in the geometry too.
-                if (is_float($number) && ($axis === 0 ? $number * self::DEGREE <= -M_PI || $number * self::DEGREE > M_PI : abs($number * self::DEGREE) > M_PI_2)) {
-                    throw new \PDOException(sprintf('A parameter of function st_srid contains a geometry with %s %F, which is out of range. It must be within %s.', ...($axis === 0 ? ['longitude', $number, '(-180.000000, 180.000000]'] : ['latitude', $number, '[-90.000000, 90.000000]'])));
-                }
-            });
+            self::geographic($geometry, 'st_srid');
         }
 
         return pack('V', $srid) . substr($value, 4);
+    }
+
+    private static function geographic(array $geometry, string $function): void
+    {
+        // MySQL compares in radians: the last bits after 180 and 90 pass, and so does -180.
+        array_walk_recursive($geometry, static function (mixed $number, int $axis) use ($function): void {
+            // The names of the kinds are in the geometry too.
+            if (is_float($number) && ($axis === 0 ? $number * self::DEGREE <= -M_PI || $number * self::DEGREE > M_PI : abs($number * self::DEGREE) > M_PI_2)) {
+                throw new \PDOException(sprintf('A parameter of function %s contains a geometry with %s %F, which is out of range. It must be within %s.', $function, ...($axis === 0 ? ['longitude', $number, '(-180.000000, 180.000000]'] : ['latitude', $number, '[-90.000000, 90.000000]'])));
+            }
+        });
     }
 
     /**
@@ -263,6 +271,84 @@ final class Geometry
         }
 
         return $srid;
+    }
+
+    private static function distance(?string $one, ?string $other, bool $sphere = false, ?float $radius = null): ?float
+    {
+        if ($one === null || $other === null) {
+            return null;
+        }
+        [$a, $left] = self::raw($one);
+        [$b, $right] = self::raw($other);
+        if (!self::finite($left) || !self::finite($right)) {
+            throw self::invalid();
+        }
+        $srid = self::sharedSrid($sphere ? 'ST_Distance_Sphere' : 'ST_Distance', $one, $other);
+        $points = ['POINT', 'MULTIPOINT'];
+        $onlyPoints = in_array($a, $points, true) && in_array($b, $points, true);
+        $minimum = INF;
+        if (!$sphere) {
+            if ($left === [] || $right === []) {
+                return null;
+            }
+            if (!$onlyPoints || !in_array($srid, self::CARTESIAN, true)) {
+                throw self::unsupported("ST_Distance() of $a and $b in the reference system $srid");
+            }
+            foreach ($left as [$x, $y]) {
+                foreach ($right as [$u, $v]) {
+                    $minimum = min($minimum, ($x - $u) ** 2 + ($y - $v) ** 2);
+                }
+            }
+
+            return is_finite($minimum) ? sqrt($minimum) : throw self::invalid();
+        }
+
+        // WGS 84 uses the mean radius (2a + b) / 3. In SRID 0 MySQL assumes a different sphere.
+        $radius ??= $srid === self::LATITUDE_FIRST ? 6371008.7714150598 : 6370986.0;
+        if ($radius <= 0) {
+            throw new QueryException('Invalid radius provided to function st_distance_sphere: Radius must be greater than zero.', '22003', 3706);
+        }
+        if (!$onlyPoints || ($srid !== 0 && $srid !== self::LATITUDE_FIRST)) {
+            [$system, $code] = match ($srid) {
+                0 => ['Cartesian', 3704],
+                self::LATITUDE_FIRST => ['geographic', 3618],
+                3857 => ['projected', 3705],
+                default => throw self::unsupported("ST_Distance_Sphere() in the reference system $srid"),
+            };
+            throw new QueryException(sprintf('st_distance_sphere(%s, %s) has not been implemented for %s spatial reference systems.', self::kind($one), self::kind($other), $system), '22S00', $code);
+        }
+        $left = self::radians($left, $srid);
+        $right = self::radians($right, $srid);
+        foreach ($left as [$x, $y, $cosY]) {
+            foreach ($right as [$u, $v, $cosV]) {
+                $minimum = min($minimum, sin(($y - $v) / 2) ** 2 + $cosY * $cosV * sin(($x - $u) / 2) ** 2);
+            }
+        }
+        // Rounding at opposite ends of the sphere can put the haversine just above one.
+        $distance = $radius * (2 * asin(min(1.0, sqrt($minimum))));
+
+        return is_finite($distance) ? $distance : throw new QueryException('Overflow error: INFINITY in function st_distance_sphere.', 'HY000', 3049);
+    }
+
+    /** @return list<array{float, float, float}> Longitude, latitude and cosine of the latitude. */
+    private static function radians(array $points, int $srid): array
+    {
+        if ($srid === self::LATITUDE_FIRST) {
+            self::geographic($points, 'st_distance_sphere');
+        }
+        $degree = $srid === 0 ? M_PI / 180 : self::DEGREE;
+        $result = [];
+        foreach ($points as [$x, $y]) {
+            if ($srid === 0 && ($x <= -180 || $x > 180)) {
+                throw new QueryException(sprintf('Longitude %F is out of range in function st_distance_sphere. It must be within (-180.000000, 180.000000].', $x), '22S02', 3616);
+            }
+            if ($srid === 0 && abs($y) > 90) {
+                throw new QueryException(sprintf('Latitude %F is out of range in function st_distance_sphere. It must be within [-90.000000, 90.000000].', $y), '22S03', 3617);
+            }
+            $result[] = [$x * $degree, $y * $degree, cos($y * $degree)];
+        }
+
+        return $result;
     }
 
     private static function relation(string $function, ?string $one, ?string $other): ?int

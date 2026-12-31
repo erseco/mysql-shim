@@ -47,11 +47,9 @@
         "7": {"rows":{"both":{"is":[["b"],["e"],["é"],["f"],["m"],["n"],["ñ"],["p"],["z"],["æ"],["ø"],["đ"],["ł"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "audit: a distance and a box on the globe, with the latitude first and the longitude first": {
-        "2": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "3": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "4": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "5": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "6": {"error":{"both":{"is":1305,"unlike":["mysql-8.4","mariadb-11.8"]}},"state":{"both":{"is":"42000","unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "6": {"error":{"both":{"is":3618,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22S00","unlike":["mariadb-11.8"]}}}
     },
     "audit: a write that nobody commits with autocommit off": {
         "2": {"tx":{"both":{"is":true,"unlike":["mysql-8.4","mariadb-11.8"]}}}
@@ -355,7 +353,7 @@
         "3": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
         "5": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
         "7": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
-        "9": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "9": {"rows":{"both":{"is":[],"unlike":["mariadb-11.8"]}}},
         "10": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "11": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "13": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
@@ -366,7 +364,6 @@
         "5": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
         "6": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
         "7": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
-        "8": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "9": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "11": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "12": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}

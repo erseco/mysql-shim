@@ -327,10 +327,9 @@
   `ST_GeomFromText()`, `ST_GeometryFromText()`, `ST_PointFromText()`, `ST_LineStringFromText()`,
   `ST_PolygonFromText()`, `Point()`, `ST_AsBinary()`, `ST_AsWKB()`, `ST_AsText()`, `ST_AsWKT()`,
   `ST_GeometryType()`, `ST_SRID()`, `ST_X()`, `ST_Y()`, `ST_NumPoints()` and `ST_ExteriorRing()`,
-  and the planar functions described below. The following functions give error 1305:
-  `ST_Distance()`, `ST_Distance_Sphere()`, `ST_Contains()`, `ST_Within()` and
-  `ST_Centroid()`, which the searches of the Omeka S modules DataTypeGeometry and Cartography ask
-  for, and `ST_Collect()`, `ST_ConvexHull()` and `ST_AsGeoJSON()`, which the groups of maps of
+  and the spatial operations described below. The following functions give error 1305:
+  `ST_Contains()`, `ST_Within()` and `ST_Centroid()`, used by DataTypeGeometry and Cartography,
+  and `ST_Collect()`, `ST_ConvexHull()` and `ST_AsGeoJSON()`, which the groups of maps of
   Mapping ask for. The column keeps the
   bytes that MySQL keeps, but it does not refuse a text. Of the reference systems that
   have the latitude first, only 4326 does here. `ST_SRID()` with a second argument, which MariaDB
@@ -341,6 +340,11 @@
   `ST_GeomFromText('POINT(200 100)', 4326)` is not refused, which it is in MySQL.
   Bytes with a coordinate that is not a finite number have no text, and what computes with them
   is error 3037, as in MySQL, which writes a 0 for one in the ring of a polygon.
+- `ST_Distance()` takes points and multipoints in Cartesian reference systems 0 and 3857.
+  `ST_Distance_Sphere()` takes points and multipoints in 0 (longitude and latitude in degrees) and
+  4326 (latitude first in text by default). It gives the shortest great-circle distance in metres,
+  using the MySQL radius for each system or the positive radius in the third argument.
+  Ellipsoidal distances and the optional unit of `ST_Distance()` are unsupported.
 - `ST_Length()`, `ST_Area()`, `ST_Envelope()`, `MBRIntersects()`, `MBRContains()` and `MBRWithin()` support
   Cartesian coordinates in reference systems 0 and 3857. The optional unit argument of a measurement
   is unsupported. The rectangle of a geometry in a geographic reference system can cross the date
