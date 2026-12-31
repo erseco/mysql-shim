@@ -60,6 +60,7 @@ final class Functions
         // As a number: a text would not have all its digits.
         self::define($pdo, 'mysql_round_double', self::roundDouble(...), 2);
         self::define($pdo, 'mysql_exact', self::exact(...), 1);
+        self::define($pdo, 'mysql_store_time', self::storeTime(...), 4);
         self::aggregate($pdo, 'mysql_sum_double', self::addDouble(...), static fn (?array $total): ?float => $total[0] ?? null);
         self::aggregate($pdo, 'mysql_avg_double', self::addDouble(...), static fn (?array $total): ?float => $total === null ? null : $total[0] / $total[1]);
         self::locks($pdo);
@@ -927,12 +928,51 @@ final class Functions
         if ($from === null || $to === null || $from[1] !== $to[1]) {
             return null;
         }
-        $difference = $to[0] - $from[0];
-        $time = min(self::MAX_TIME, abs($difference));
+
+        return self::formatTime($to[0] - $from[0], max($from[2], $to[2]));
+    }
+
+    private static function formatTime(int $micros, int $precision): string
+    {
+        $time = min(self::MAX_TIME, abs($micros));
         $seconds = intdiv($time, 1000000);
 
-        return ($difference < 0 ? '-' : '') . sprintf('%02d:%02d:%02d', intdiv($seconds, 3600), intdiv($seconds, 60) % 60, $seconds % 60)
-            . self::fraction($time % 1000000, max($from[2], $to[2]));
+        return ($micros < 0 ? '-' : '') . sprintf('%02d:%02d:%02d', intdiv($seconds, 3600), intdiv($seconds, 60) % 60, $seconds % 60)
+            . self::fraction($time % 1000000, $precision);
+    }
+
+    /** A TIME column stores a duration. Digits alone count from the seconds on the right. */
+    private static function storeTime(string|int|float|null $value, int $precision, int $strict, int $truncate): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        $text = trim((string) $value);
+        if ($precision === 0 && preg_match('~^\d\d:[0-5]\d:[0-5]\d$~D', $text) === 1) {
+            return $text;
+        }
+        if (preg_match('~^\d{14}(?:\.\d+)?$~D', $text) === 1 && is_array($date = Dates::read(substr($text, 0, 14)))) {
+            $text = $date['time'] . substr($text, 14);
+        } elseif (strlen($text) >= 12 && is_array($date = Dates::read($text))) {
+            $text = $date['time'];
+        } elseif (!$strict && !is_string($value) && abs($value) > 8385959) {
+            // MySQL clips numeric overflow before checking the minute and second fields.
+            return self::formatTime($value < 0 ? -self::MAX_TIME : self::MAX_TIME, $precision);
+        } elseif (preg_match('~^-?\d+ +\d\d$~D', $text) === 1) {
+            $text .= ':00';
+        } elseif (!str_contains($text, ':') && preg_match('~^(-?)(\d+|(?=\.\d))(\.\d*)?~', $text, $number) === 1 && (!$strict || $number[0] === $text)) {
+            $digits = str_pad($number[2], 6, '0', STR_PAD_LEFT);
+            $text = $number[1] . substr($digits, 0, -4) . ':' . substr($digits, -4, 2) . ':' . substr($digits, -2) . ($number[3] ?? '');
+        }
+        $micros = $text === '' ? 0 : self::duration($text, (bool) $truncate, is_string($value) && !isset($date['time']));
+        if ($strict && ($micros === null || abs($micros) > self::MAX_TIME)) {
+            throw new QueryException("Incorrect time value: '$value'", '22007', 1292);
+        }
+        $precision = max(0, min(6, $precision));
+        $unit = 10 ** (6 - $precision);
+        $rounded = intdiv(abs($micros ?? 0) + ($truncate ? 0 : intdiv($unit, 2)), $unit) * $unit;
+
+        return self::formatTime($micros < 0 ? -$rounded : $rounded, $precision);
     }
 
     /** The date and time that a day has after some time, which can be longer than a day, or negative. */
@@ -962,15 +1002,31 @@ final class Functions
     {
         $digits = substr((string) strrchr($text, '.'), 1);
         $precision = min(6, strlen($digits));
-        if (preg_match('~^(-)?(\d+):([0-5]?\d)(?::([0-5]?\d))?(?:\.\d+)?$~D', $text, $time) === 1) {
-            $fraction = self::roundedMicros($digits);
-            $seconds = min(839, (int) $time[2]) * 3600 + (int) $time[3] * 60 + (int) ($time[4] ?? 0);
-
-            return [($time[1] === '-' ? -1 : 1) * min(self::MAX_TIME, $seconds * 1000000 + $fraction), false, $precision];
+        $duration = self::duration($text, false, true);
+        if ($duration !== null) {
+            return [max(-self::MAX_TIME, min(self::MAX_TIME, $duration)), false, $precision];
         }
         $date = Dates::parts($text);
 
         return is_array($date) ? [self::dateMicroseconds($date), true, $precision] : null;
+    }
+
+    private static function duration(string $text, bool $truncate, bool $timeLiteral): ?int
+    {
+        if (preg_match('~^(-)?(?:(\d+) +)?(\d+):([0-5]?\d)(?::([0-5]?\d))?(?:\.(\d+))?$~D', $text, $time) !== 1) {
+            return null;
+        }
+        $hours = min(35, (int) $time[2]) * 24 + min(839, (int) $time[3]);
+        $seconds = $hours * 3600 + (int) $time[4] * 60 + (int) ($time[5] ?? 0);
+        $digits = $time[6] ?? '';
+        if ($truncate) {
+            $digits = substr($digits, 0, 6);
+        } elseif ($timeLiteral && isset($digits[7])) {
+            // MySQL 8.4 uses the final extra digit for TIME text and the seventh for datetimes and numbers.
+            $digits = substr($digits, 0, 6) . $digits[-1];
+        }
+
+        return ($time[1] === '-' ? -1 : 1) * ($seconds * 1000000 + self::roundedMicros($digits));
     }
 
     private static function roundedMicros(string $digits): int

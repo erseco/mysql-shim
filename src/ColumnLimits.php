@@ -238,13 +238,14 @@ final class ColumnLimits
     }
 
     /**
-     * The implicit default of a binary column must be bytes, even when it is empty.
+     * A TIME keeps its precision and a binary column needs bytes, even for an empty default.
      *
      * @param array<string, mixed> $column
      */
     public static function implicit(array $column, string $quoted): string
     {
         return match ($column['DATA_TYPE']) {
+            'time' => sprintf("mysql_store_time('00:00:00', %d, 0, 0)", $column['DATETIME_PRECISION']),
             'binary' => sprintf('zeroblob(%d)', $column['CHARACTER_MAXIMUM_LENGTH']),
             'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob' => "X''",
             default => $quoted,

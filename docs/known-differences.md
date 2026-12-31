@@ -88,14 +88,16 @@
   type: `day IN (SELECT n FROM t)` does not find the number 20240105.
 - A `TIME` is compared with a `DATE` or a `DATETIME` as text. For MySQL it is a time
   of today.
-- A `TIME` column only takes `HH:MM:SS` up to `23:59:59`. A number, as `140709`, or a text of digits is stored
-  as `12:00:00` without an error, and `'24:00:00'` as `00:00:00`. `'1:2:3'`, `'25:00:00'` and a negative time are
-  error 1292. It is compared with a text as text: `t > '9:00'` finds nothing.
+- A `TIME` column accepts signed durations up to `838:59:59`, including `'1:2:3'`, `'1 02:03:04'` and
+  `140709` for `14:07:09`. Writes round to the declared precision, or truncate with
+  `TIME_TRUNCATE_FRACTIONAL`. It is still sorted and compared as text, so negative and three-digit
+  hours can sort out of order. `t > '9:00'` can miss matching rows. The bridge does not recognize all
+  the malformed values that MySQL reads up to the first invalid character with `IGNORE`.
 - A `TIME` is one of today where it is stored as a date, in `CAST()`, in `DATE()` and with an `INTERVAL` of days. Any
   other function that reads a date, as `YEAR()` or `LAST_DAY()`, takes a day of 2000. So does a text that looks like a time
   with an `INTERVAL`, `'10:20:30' + INTERVAL 1 HOUR`, which is `NULL` for MySQL. In a column of dates such a text is a date
   with the year first, as in MySQL, and `'10:11:12.5'`, where MySQL takes the 5 for the hour, is error 1292.
-- `DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second,
+- `DATETIME` and `TIMESTAMP` columns do not keep the fraction of a second,
   not even as `DATETIME(3)`. It is dropped and not rounded. `NOW(3)`, `CURTIME(3)` and
   the other functions that tell the time now give none. With string inputs, `TIMEDIFF()`,
   two-argument `TIMESTAMP()` and `TIMESTAMPDIFF()` can use all six digits.
@@ -277,8 +279,8 @@
   row also counts as changed when it is given the value that it has, written in another way than it is kept:
   the bytes of a `BINARY`, a `VARBINARY` or a `BIT`, a `YEAR` as `24`, a `TIME` as `'10:00'`, an `ENUM` or a
   `SET` in other letters or in another order, a `JSON` with other spaces (which MariaDB counts too), 0.3 to
-  a `DOUBLE` that holds `0.1 + 0.2`, or a text that is cut to the length of its column. An `ENUM` or a `SET` that is given a number, and a `TIME` that is given
-  `100000`, do change: they keep the text `'2'`, and `12:00:00` for `10:00:00`. The other way round, a
+  a `DOUBLE` that holds `0.1 + 0.2`, or a text that is cut to the length of its column. An `ENUM` or a `SET` that is
+  given the number 2 does change because it keeps the text `'2'`. The other way round, a
   `DOUBLE` that holds `-0.0` and is given 0 stays as it is and does not count, as in MariaDB; MySQL writes the
   0. A row that an `UPDATE` leaves as it was is not written, so a trigger that was made in SQLite through
   `pdo()` does not run for it, and in MySQL a trigger runs for every row that matches; with `found_rows` every

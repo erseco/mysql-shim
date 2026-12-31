@@ -2956,6 +2956,65 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testTimeColumnsKeepDurationsAndTheirDeclaredPrecision(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE durations (id INT AUTO_INCREMENT PRIMARY KEY, tm TIME, t3 TIME(3) NOT NULL, t6 TIME(6) NOT NULL)');
+            $db->query("INSERT INTO durations (tm,t3,t6) VALUES (140709,'25:22:05','1:2:3'),('-1 2:3:4','-1:02:03.5555','-1:02:03.0000005'),"
+                . " ('23:59:59.5','00:59:59.9995',-15.15), ('-838:59:59','34 22:59:59','838:59:58.9999'),"
+                . " (NULL,'2024-01-03 14:52:34.5555','20240103145234.1234')");
+            self::assertSame([[null, '14:52:34.556', '14:52:34.123400']], $db->query('SELECT tm, t3, t6 FROM durations WHERE id=5')->rows);
+            foreach (["'00:00:00.12345647'" => '00:00:00.123457', "'2024-01-03 14:52:34.12345647'" => '14:52:34.123456', '0.12345647' => '00:00:00.123456'] as $value => $stored) {
+                $db->query("UPDATE durations SET t6=$value WHERE id=5");
+                self::assertSame([[$stored]], $db->query('SELECT t6 FROM durations WHERE id=5')->rows);
+            }
+            $db->query("INSERT INTO durations (tm,t3,t6) SELECT '09:15','12:34:56.7894999','12:34:56.7891255'");
+            $db->query("SET SESSION sql_mode='STRICT_TRANS_TABLES,TIME_TRUNCATE_FRACTIONAL'");
+            $db->query("INSERT INTO durations (tm,t3,t6) VALUES ('12:34:56.500','12:34:56.7895','12:34:56.7891255')");
+            $db->query("UPDATE durations SET tm='-00:00:00.5', t3='1 12', t6='-.5' WHERE id=5");
+            $db->query('INSERT IGNORE INTO durations () VALUES ()');
+            $db->query('INSERT IGNORE INTO durations (tm,t3,t6) VALUES (NULL,NULL,NULL)');
+            self::assertSame([
+                ['14:07:09', '25:22:05.000', '01:02:03.000000'],
+                ['-26:03:04', '-01:02:03.556', '-01:02:03.000001'],
+                ['24:00:00', '01:00:00.000', '-00:00:15.150000'],
+                ['-838:59:59', '838:59:59.000', '838:59:58.999900'],
+                ['00:00:00', '36:00:00.000', '-00:00:00.500000'],
+                ['09:15:00', '12:34:56.790', '12:34:56.789126'],
+                ['12:34:56', '12:34:56.789', '12:34:56.789125'],
+                [null, '00:00:00.000', '00:00:00.000000'],
+                [null, '00:00:00.000', '00:00:00.000000'],
+            ], $db->query('SELECT tm, t3, t6 FROM durations ORDER BY id')->rows);
+            $db->query('ALTER TABLE durations ADD COLUMN t4 TIME(4) NOT NULL');
+            self::assertSame([['00:00:00.0000']], $db->query('SELECT DISTINCT t4 FROM durations')->rows);
+        }
+    }
+
+    public function testInvalidTimesFailAtomicallyOrUseThePermissiveValue(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE durations (id INT PRIMARY KEY, t TIME)');
+            foreach (["'10:60:00'", "'00:00:60'", "'838:59:59.1'", "'-839:00:00'", "'35 00:00:00'", "'bad'", "'123x'", '126060', '8385960'] as $bad) {
+                try {
+                    $db->query("INSERT INTO durations VALUES (1,'10:00:00'),(2,$bad)");
+                    self::fail($bad);
+                } catch (QueryException $e) {
+                    self::assertSame([1292, '22007', "Incorrect time value: '" . trim($bad, "'") . "'"], [$e->errno, $e->sqlState, $e->getMessage()]);
+                }
+            }
+            self::assertSame([], $db->query('SELECT * FROM durations')->rows);
+            $db->query("INSERT IGNORE INTO durations VALUES (1,'839:00:00'),(2,'-900:00:00'),(3,''),(4,'10:60:00'),(5,8385960),(6,'8385960'),(7,'123x')");
+            $db->query("SET sql_mode=''");
+            $db->query("INSERT INTO durations VALUES (8,-8385960),(9,'bad'),(10,'1234'),(11,'-00:00:00.499999'),(12,' 3:2:1  ')");
+            self::assertSame([
+                ['838:59:59'], ['-838:59:59'], ['00:00:00'], ['00:00:00'], ['838:59:59'], ['00:00:00'], ['00:01:23'],
+                ['-838:59:59'], ['00:00:00'], ['00:12:34'], ['00:00:00'], ['03:02:01'],
+            ], $db->query('SELECT t FROM durations ORDER BY id')->rows);
+        }
+    }
+
     public function testADateThatDoesNotExist(): void
     {
         foreach ([true, false] as $passthrough) {

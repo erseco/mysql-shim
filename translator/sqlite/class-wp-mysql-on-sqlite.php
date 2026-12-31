@@ -6228,13 +6228,13 @@ class WP_MySQL_On_SQLite extends PDO {
 		$shim_known   = array_change_key_case( array_flip( $column_map ) );
 		$shim_columns = $this->execute_sqlite_query(
 			sprintf(
-				'SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE FROM %s WHERE table_schema = ? AND table_name = ?'
+				'SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, DATETIME_PRECISION FROM %s WHERE table_schema = ? AND table_name = ?'
 				. " AND IS_NULLABLE = 'NO' AND COLUMN_DEFAULT IS NULL AND EXTRA <> 'auto_increment'",
 				$this->quote_sqlite_identifier( $columns_table )
 			),
 			array( $this->get_saved_db_name( $this->main_db_name ), $table_name )
 		)->fetchAll( PDO::FETCH_NUM );
-		foreach ( $shim_columns as list( $shim_name, $shim_type, $shim_full_type ) ) {
+		foreach ( $shim_columns as list( $shim_name, $shim_type, $shim_full_type, $shim_precision ) ) {
 			$shim_default = 'enum' === $shim_type
 				? \MysqlSqliteBridge\Functions::enumDefault( $shim_full_type )
 				: self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ $shim_type ] ?? null;
@@ -6244,7 +6244,7 @@ class WP_MySQL_On_SQLite extends PDO {
 			$shim_default  = $this->quote_sqlite_value( $shim_default );
 			$column_map[]  = $shim_name;
 			// The SQL mode decides whether a date may be zero. MySQL does not ask it for a TIMESTAMP.
-			$select_list[] = 'timestamp' === $shim_type ? $shim_default : $this->cast_value_for_saving( $shim_type, $shim_default );
+			$select_list[] = 'timestamp' === $shim_type ? $shim_default : $this->cast_value_for_saving( $shim_type, $shim_default, null, (int) $shim_precision );
 		}
 
 		/*
@@ -6509,7 +6509,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		$columns_table = $this->information_schema_builder->get_table_name( $is_temporary, 'columns' );
 		$columns       = $this->execute_sqlite_query(
 			'
-				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, column_default, data_type, extra, character_maximum_length, column_type
+				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, column_default, data_type, extra, character_maximum_length, column_type, datetime_precision
 				FROM ' . $this->quote_sqlite_identifier( $columns_table ) . '
 				WHERE table_schema = ?
 				AND table_name = ?
@@ -6701,7 +6701,7 @@ class WP_MySQL_On_SQLite extends PDO {
 				$position          = array_search( $column['COLUMN_NAME'], $insert_list, true );
 				$identifier        = $this->quote_sqlite_identifier( $select_list[ $position ] );
 				// mysql-sqlite-bridge: insert-column-limit.
-				$value             = \MysqlSqliteBridge\ColumnLimits::cut( $this->cast_value_for_saving( $column['DATA_TYPE'], $identifier ), $column, $is_strict_mode );
+				$value             = \MysqlSqliteBridge\ColumnLimits::cut( $this->cast_value_for_saving( $column['DATA_TYPE'], $identifier, null, (int) $column['DATETIME_PRECISION'] ), $column, $is_strict_mode );
 				$is_auto_increment = str_contains( $column['EXTRA'], 'auto_increment' );
 
 				/*
@@ -6864,7 +6864,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		$columns_table = $this->information_schema_builder->get_table_name( $is_temporary, 'columns' );
 		$columns       = $this->execute_sqlite_query(
 			'
-				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, data_type, column_default, extra, character_maximum_length
+				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, data_type, column_default, extra, character_maximum_length, datetime_precision
 				FROM ' . $this->quote_sqlite_identifier( $columns_table ) . '
 				WHERE table_schema = ?
 				AND table_name = ?
@@ -6917,7 +6917,7 @@ class WP_MySQL_On_SQLite extends PDO {
 			// Apply type casting.
 			$target_column = $this->quote_sqlite_identifier( $table_alias ?? $table_name ) . '.' . $this->translate( end( $column_ref_parts ) );
 			// mysql-sqlite-bridge: update-column-limit.
-			$value         = \MysqlSqliteBridge\ColumnLimits::cut( $this->cast_value_for_saving( $data_type, $value, $target_column ), $column_info, $is_strict_mode );
+			$value         = \MysqlSqliteBridge\ColumnLimits::cut( $this->cast_value_for_saving( $data_type, $value, $target_column, (int) $column_info['DATETIME_PRECISION'] ), $column_info, $is_strict_mode );
 
 			/*
 			 * In MySQL non-STRICT mode, when a column is declared as NOT NULL,
@@ -7512,8 +7512,10 @@ class WP_MySQL_On_SQLite extends PDO {
 	private function cast_value_for_saving(
 		string $mysql_data_type,
 		string $translated_value,
-		?string $target_column = null
+		?string $target_column = null,
+		int $precision = 0
 	): string {
+		// mysql-sqlite-bridge: time-precision.
 		// TODO: This is also a good place to implement checks for maximum column
 		//       lengths with truncating or bailing out depending on the SQL mode.
 
@@ -7556,7 +7558,8 @@ class WP_MySQL_On_SQLite extends PDO {
 				if ( 'date' === $mysql_data_type ) {
 					$function_call = sprintf( 'DATE(%s)', $translated_value );
 				} elseif ( 'time' === $mysql_data_type ) {
-					$function_call = sprintf( 'TIME(%s)', $translated_value );
+					// mysql-sqlite-bridge: store-time. SQLite wraps or rejects durations outside one day.
+					return sprintf( 'mysql_store_time(%s, %d, %d, %d)', $translated_value, $precision, $is_strict_mode, $this->is_sql_mode_active( 'TIME_TRUNCATE_FRACTIONAL' ) );
 				} elseif ( 'datetime' === $mysql_data_type || 'timestamp' === $mysql_data_type ) {
 					$function_call = sprintf( 'DATETIME(%s)', $translated_value );
 				} elseif ( 'year' === $mysql_data_type ) {
