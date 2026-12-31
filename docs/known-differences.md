@@ -294,8 +294,9 @@
   tables or a database-qualified table still counts matches, as can a `CHAR` given trailing spaces.
   For assignments that can be compared, the translator compares the bytes, dates, times and years as
   they will be stored, after conversion and truncation. `ALTER TABLE … MODIFY` and `CHANGE` convert
-  dates, times and years as the rows are copied, before checking unique keys. A newly added column
-  can still have a literal default in another format until its first `UPDATE`.
+  dates, times and years as the rows are copied, before checking unique keys. A literal temporal
+  default is converted when the column is defined, including an `ALTER COLUMN … SET DEFAULT`.
+  An `UPDATE` can skip unchanged literal defaults. A generated default such as `UUID()` is evaluated once per row.
   Other values can count as changed too, including an `ENUM` or a `SET` in other letters or in another
   order, a `JSON` with other spaces (which MariaDB counts too), and 0.3 given to a `DOUBLE` that holds
   `0.1 + 0.2`. An `ENUM` or a `SET` that is
@@ -344,8 +345,9 @@
   when it is a `DOUBLE`, which MySQL rounds to 2. `INTERVAL 2.5 DAY` is cut to 2, and MySQL rounds it to 3.
 - In strict mode with `NO_ZERO_DATE`, the default, writing `0000-00-00` to a `DATE`, `DATETIME` or
   `TIMESTAMP` gives error 1292. With `INSERT IGNORE` or `UPDATE IGNORE`, zero dates and invalid date
-  literals such as `'2024-02-30'` are stored as zero dates. No warning is recorded. A zero date is still
-  accepted as a column `DEFAULT` where MySQL gives error 1067.
+  literals such as `'2024-02-30'` are stored as zero dates. No warning is recorded. An invalid literal
+  `DEFAULT`, including a zero date under these modes, gives error 1067. A default written as an
+  expression can still give a value in a different format.
 - With `INSERT IGNORE` and `UPDATE IGNORE`, a `NOT NULL` column given `NULL` gets the default of its type,
   even when a different default is declared. An omitted column keeps its declared default. The bridge
   does not record the warning. Spatial columns have no implicit default.

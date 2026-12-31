@@ -140,6 +140,60 @@ final class ColumnLimitsTest extends TestCase
     }
 
     #[DataProvider('bothPaths')]
+    public function testTemporalDefaultsAreStoredInTheColumnAndItsMetadata(bool $passthrough): void
+    {
+        $db = self::engine($passthrough);
+        $db->query("CREATE TABLE moments (id INT, tm TIME DEFAULT '10:00', y YEAR DEFAULT 24, ts TIMESTAMP NULL DEFAULT '2026-01-05',"
+            . " dt DATETIME(2) DEFAULT '2024-01-05 10:20:30.755', k TIME(2) DEFAULT '101112.999', z DATE DEFAULT '2024-02-29 23:59:59.5')");
+        $db->query('INSERT INTO moments (id) VALUES (1)');
+        $expected = ['10:00:00', '2024', '2026-01-05 00:00:00', '2024-01-05 10:20:30.76', '10:11:13.00', '2024-03-01'];
+        self::assertSame([$expected], $db->query('SELECT tm,y,ts,dt,k,z FROM moments')->rows);
+        self::assertSame($expected, array_column($db->query("SELECT COLUMN_DEFAULT FROM information_schema.columns WHERE TABLE_NAME='moments' AND COLUMN_NAME<>'id' ORDER BY ORDINAL_POSITION")->rows, 0));
+        self::assertStringContainsString("DEFAULT '2024-01-05 10:20:30.76'", $db->query('SHOW CREATE TABLE moments')->rows[0][1]);
+        $db->query("SET sql_mode='STRICT_ALL_TABLES,TIME_TRUNCATE_FRACTIONAL'");
+        $db->query("ALTER TABLE moments ALTER COLUMN tm SET DEFAULT ('12:00'), ALTER COLUMN k SET DEFAULT '101112.999', ALTER COLUMN dt SET DEFAULT '2024-01-05 10:20:30.755'");
+        $db->query('INSERT INTO moments (id) VALUES (2)');
+        self::assertSame([
+            ['10:00:00', '10:11:13.00', '2024-01-05 10:20:30.76'],
+            ['12:00:00', '10:11:12.99', '2024-01-05 10:20:30.75'],
+        ], $db->query('SELECT tm,k,dt FROM moments ORDER BY id')->rows);
+        self::assertSame(0, $db->query('UPDATE moments SET dt=DEFAULT WHERE id=2')->affectedRows);
+    }
+
+    public function testTemporalDefaultsForYearsAndNumbers(): void
+    {
+        $db = self::engine(true);
+        $db->query("CREATE TEMPORARY TABLE yr(a YEAR DEFAULT 1,b YEAR DEFAULT ' 69 ',c YEAR DEFAULT 70,d YEAR DEFAULT 99,e YEAR DEFAULT 1901,f YEAR DEFAULT 2155,"
+            . " g YEAR DEFAULT '0000',h YEAR DEFAULT '0',i YEAR DEFAULT 0,j TIME(1) DEFAULT '0', k TIME(1) DEFAULT -12345, dt DATETIME DEFAULT 240105, z DATE DEFAULT 20240229, p DATETIME(2) DEFAULT 20250105010203.456)");
+        $db->query('INSERT INTO yr () VALUES ()');
+        self::assertSame([['2001', '2069', '1970', '1999', '1901', '2155', '0000', '2000', '0000', '00:00:00.0', '-01:23:45.0', '2024-01-05 00:00:00', '2024-02-29', '2025-01-05 01:02:03.46']], $db->query('SELECT * FROM yr')->rows);
+    }
+
+    public function testTemporalDefaultsRespectTheCurrentMode(): void
+    {
+        $db = self::engine(true);
+        $db->query('CREATE TABLE t(id INT)');
+        foreach (['DATE DEFAULT 0', "DATETIME DEFAULT '2024-00-01'", "TIMESTAMP DEFAULT '0000-00-00'", "TIME DEFAULT ''", "TIME DEFAULT 'bad'",
+            'YEAR DEFAULT 100', 'YEAR DEFAULT 1900', 'YEAR DEFAULT 2156', "YEAR DEFAULT 'bad'", "DATE DEFAULT '2024-02-30'"] as $column) {
+            self::assertRefused($db, "ALTER TABLE t ADD x $column", [1067, '42000'], "Invalid default value for 'x'");
+        }
+        $db->query("SET sql_mode='STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE'");
+        self::assertRefused($db, 'CREATE TABLE bad (x DATETIME DEFAULT 0)', [1067, '42000'], "Invalid default value for 'x'");
+        $db->query("SET sql_mode='STRICT_TRANS_TABLES'");
+        self::assertRefused($db, "CREATE TABLE bad (x DATE DEFAULT '0')", [1067, '42000'], "Invalid default value for 'x'");
+        $db->query("ALTER TABLE t ADD d DATE DEFAULT '2024-00-01', ADD dt DATETIME(3) DEFAULT 0, ADD ts TIMESTAMP(1) NULL DEFAULT 0");
+        $db->query("SET sql_mode='NO_ZERO_DATE,NO_ZERO_IN_DATE'");
+        self::assertRefused($db, 'CREATE TABLE bad (x DATE DEFAULT 20250002)', [1067, '42000'], "Invalid default value for 'x'");
+        $db->query("ALTER TABLE t ADD a DATE DEFAULT '2024-00-01', ADD b DATETIME(1) DEFAULT '2024-01-00', ADD c DATE DEFAULT '2024-02-29'");
+        $db->query('INSERT INTO t (id) VALUES (1)');
+        self::assertSame([['2024-00-01', '0000-00-00 00:00:00.000', '0000-00-00 00:00:00.0', '0000-00-00', '0000-00-00 00:00:00.0', '2024-02-29']], $db->query('SELECT d,dt,ts,a,b,c FROM t')->rows);
+        $db->query("SET sql_mode=''");
+        $db->query("ALTER TABLE t ADD x TIMESTAMP DEFAULT '2024-00-01'");
+        self::assertSame([['0000-00-00 00:00:00']], $db->query('SELECT x FROM t')->rows);
+        self::assertRefused($db, "ALTER TABLE t ALTER COLUMN ts SET DEFAULT '2040-01-01'", [1067, '42000'], "Invalid default value for 'ts'");
+    }
+
+    #[DataProvider('bothPaths')]
     public function testAlterConvertsDatesDuringTheCopy(bool $passthrough): void
     {
         $db = self::engine($passthrough);

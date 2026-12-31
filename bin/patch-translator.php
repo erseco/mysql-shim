@@ -211,6 +211,42 @@ const TRANSLATOR_PATCHES = [
             . "\t\t}\n"
             . "\t\tif ( null === \$collate_node ) {\n",
     ],
+    'temporal-default-modes' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$this->mysql_version\n"
+            . "\t\t);\n",
+        'to' => "\t\t\t\$this->mysql_version,\n"
+            . "\t\t\t// mysql-sqlite-bridge: temporal-default-modes. Read the current modes without keeping the connection alive.\n"
+            . "\t\t\tWeakReference::create( \$this )\n"
+            . "\t\t);\n",
+    ],
+    'temporal-default-driver' => [
+        'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
+        'from' => "\t\tint \$mysql_version\n"
+            . "\t) {\n",
+        'to' => "\t\tint \$mysql_version,\n"
+            . "\t\t// mysql-sqlite-bridge: temporal-default-driver.\n"
+            . "\t\tprivate ?WeakReference \$shim_driver = null\n"
+            . "\t) {\n",
+    ],
+    'temporal-signed-default' => [
+        'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
+        'from' => "\t\t\t\treturn \$this->get_temporal_zero_value( \$data_type, \$default, \$datetime_precision ) ?? \$default;\n",
+        'to' => "\t\t\t\t// mysql-sqlite-bridge: temporal-signed-default.\n"
+            . "\t\t\t\tif ( isset( self::TEMPORAL_ZERO_VALUE_MAP[ \$data_type ] ) && \$this->shim_driver ) {\n"
+            . "\t\t\t\t\treturn \\MysqlSqliteBridge\\Functions::temporalDefault( \$this->shim_driver->get(), \$data_type, \$column_name, \$default, (int) \$datetime_precision, false );\n"
+            . "\t\t\t\t}\n"
+            . "\t\t\t\treturn \$this->get_temporal_zero_value( \$data_type, \$default, \$datetime_precision ) ?? \$default;\n",
+    ],
+    'temporal-literal-default' => [
+        'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
+        'from' => "\t\tif ( 'year' === \$data_type && \$literal->has_child_node( 'textLiteral' ) ) {\n",
+        'to' => "\t\t// mysql-sqlite-bridge: temporal-literal-default. Save the same value in the metadata and the SQLite schema.\n"
+            . "\t\tif ( isset( self::TEMPORAL_ZERO_VALUE_MAP[ \$data_type ] ) && \$this->shim_driver ) {\n"
+            . "\t\t\treturn \\MysqlSqliteBridge\\Functions::temporalDefault( \$this->shim_driver->get(), \$data_type, \$column_name, \$default, (int) \$datetime_precision, \$literal->has_child_node( 'textLiteral' ) );\n"
+            . "\t\t}\n"
+            . "\t\tif ( 'year' === \$data_type && \$literal->has_child_node( 'textLiteral' ) ) {\n",
+    ],
     'decimal-zero-precision' => [
         'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
         'from' => "\t\tlist ( \$precision, \$scale )       = \$this->get_column_numeric_attributes( \$node, \$data_type );\n",

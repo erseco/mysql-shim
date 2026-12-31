@@ -376,7 +376,9 @@ class WP_SQLite_Information_Schema_Builder {
 	public function __construct(
 		string $reserved_prefix,
 		WP_SQLite_Connection $connection,
-		int $mysql_version
+		int $mysql_version,
+		// mysql-sqlite-bridge: temporal-default-driver.
+		private ?WeakReference $shim_driver = null
 	) {
 		$this->connection             = $connection;
 		$this->table_prefix           = $reserved_prefix . 'mysql_information_schema_';
@@ -2348,6 +2350,10 @@ class WP_SQLite_Information_Schema_Builder {
 				// Like MySQL, drop the unary plus, e.g., "+5" becomes "5".
 				$number  = ltrim( $this->get_value( $signed_literal ), '+' );
 				$default = $this->normalize_literal_default( $number, $data_type, $column_name, $numeric_precision );
+				// mysql-sqlite-bridge: temporal-signed-default.
+				if ( isset( self::TEMPORAL_ZERO_VALUE_MAP[ $data_type ] ) && $this->shim_driver ) {
+					return \MysqlSqliteBridge\Functions::temporalDefault( $this->shim_driver->get(), $data_type, $column_name, $default, (int) $datetime_precision, false );
+				}
 				return $this->get_temporal_zero_value( $data_type, $default, $datetime_precision ) ?? $default;
 			}
 			return $this->get_literal_default( $literal, $data_type, $column_name, $datetime_precision, $numeric_precision );
@@ -2396,6 +2402,10 @@ class WP_SQLite_Information_Schema_Builder {
 		 * Also normalize string zeros, even where strict MySQL rejects them.
 		 * Preserve YEAR strings '0' and '00', which MySQL interprets as 2000.
 		 */
+		// mysql-sqlite-bridge: temporal-literal-default. Save the same value in the metadata and the SQLite schema.
+		if ( isset( self::TEMPORAL_ZERO_VALUE_MAP[ $data_type ] ) && $this->shim_driver ) {
+			return \MysqlSqliteBridge\Functions::temporalDefault( $this->shim_driver->get(), $data_type, $column_name, $default, (int) $datetime_precision, $literal->has_child_node( 'textLiteral' ) );
+		}
 		if ( 'year' === $data_type && $literal->has_child_node( 'textLiteral' ) ) {
 			return $default;
 		}
