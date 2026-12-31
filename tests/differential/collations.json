@@ -29,7 +29,7 @@
         "2": {"rows":{"both":{"is":[["1",null],["2","5"],["3",null]],"unlike":["mariadb-11.8"]}}},
         "4": {"answer":{"both":{"is":{"error":3516,"state":"22S01","tx":false},"unlike":["mariadb-11.8"]}}},
         "7": {"rows":{"both":{"is":[["{\"type\": \"Point\", \"coordinates\": [1.0, 2.0]}"]],"unlike":["mariadb-11.8"]}}},
-        "8": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "8": {"rows":{"both":{"is":[["POLYGON((0 0,4 0,4 4,0 4,0 0))"]],"unlike":["mariadb-11.8"]}}}
     },
     "audit: a number of more than 15 digits in a DECIMAL column": {
         "2": {"types":{"both":{"is":["int","float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["1","9007199254740992"],["2","1234567890123456"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},

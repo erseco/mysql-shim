@@ -17,7 +17,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="cut-then-read"></a>When the mode is not strict and an `UPDATE` cuts a text to its column, the assignments after it read the whole text | 1 | Under "When the mode is not strict and an `UPDATE` cuts a text" |
 | <a id="number-as-text"></a>A number with decimals or an exponent that is written into a text column is measured, and kept, as SQLite writes it | 1 | Under "A text that is longer than its" |
 | <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
-| <a id="spatial-functions"></a>Some spatial functions, such as `ST_Centroid()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions | 6 | Under "These fail with an error" |
+| <a id="spatial-functions"></a>Some spatial functions, such as `ST_Centroid()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions | 5 | Under "These fail with an error" |
 | <a id="fulltext-prefix"></a>A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-deleted-rows"></a>The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-first-rows"></a>A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
@@ -289,14 +289,14 @@ Reasons: [show-create-table](#show-create-table), [servers-disagree](#servers-di
 
 Omeka S 4.3.0 with Mapping 2.4.2 and DataTypeGeometry 3.4.10: the functions that the survey of the modules asked for one by one, and that no other scenario asks on their own. For the length and the area of a point the two servers do not agree.
 
-Reasons: [spatial-functions](#spatial-functions), [servers-disagree](#servers-disagree).
+Reasons: [servers-disagree](#servers-disagree).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 2 <code>SELECT id, ST&#95;Length(shape) AS length FROM shapes ORDER BY id</code> | rows | <code>&#91;&#91;"1",null],&#91;"2","5"],&#91;"3",null]]</code> | <code>&#91;&#91;"1","0"],&#91;"2","5"],&#91;"3",null]]</code> | <code>&#91;&#91;"1",null],&#91;"2","5"],&#91;"3",null]]</code> (as MySQL 8.4) |
 | 4 <code>SELECT ST&#95;Area(shape) AS area FROM shapes WHERE id = 1</code> | answer | error 3516 (22S01) | <code>&#91;&#91;"0"]]</code> | error 3516 (22S01) (as MySQL 8.4) |
 | 7 <code>SELECT ST&#95;AsGeoJSON(shape) AS json FROM shapes WHERE id = 1</code> | rows | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1.0, 2.0]}"]]</code> | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1, 2]}"]]</code> | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1.0, 2.0]}"]]</code> (as MySQL 8.4) |
-| 8 <code>SELECT ST&#95;AsText(ST&#95;ConvexHull(shape)) AS hull FROM shapes WHERE id = 3</code> | answer | <code>&#91;&#91;"POLYGON((0 0,4 0,4 4,0 4,0 0))"]]</code> | <code>&#91;&#91;"POLYGON((0 0,0 4,4 4,4 0,0 0))"]]</code> | error 1305 (42000) |
+| 8 <code>SELECT ST&#95;AsText(ST&#95;ConvexHull(shape)) AS hull FROM shapes WHERE id = 3</code> | rows | <code>&#91;&#91;"POLYGON((0 0,4 0,4 4,0 4,0 0))"]]</code> | <code>&#91;&#91;"POLYGON((0 0,0 4,4 4,4 0,0 0))"]]</code> | <code>&#91;&#91;"POLYGON((0 0,4 0,4 4,0 4,0 0))"]]</code> (as MySQL 8.4) |
 
 ### audit: a number of more than 15 digits in a DECIMAL column
 

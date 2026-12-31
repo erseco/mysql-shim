@@ -20,6 +20,36 @@ use PHPUnit\Framework\TestCase;
  */
 final class GeometryTest extends TestCase
 {
+    #[DataProvider('bothPaths')]
+    public function testConvexHulls(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        foreach ([
+            'POINT(1 2)' => 'POINT(1 2)',
+            'MULTIPOINT(1 1,1 1)' => 'POINT(1 1)',
+            'MULTIPOINT(2 2,1 1,3 3)' => 'LINESTRING(1 1,3 3)',
+            'LINESTRING(3 5,3 2,3 0)' => 'LINESTRING(3 0,3 5)',
+            'LINESTRING(1 3,5 -1,0 4)' => 'LINESTRING(0 4,5 -1)',
+            'MULTIPOINT(1 2,0 1,2 0,3 5,0 3,1 2,0 2)' => 'POLYGON((0 1,2 0,3 5,0 3,0 1))',
+            'POLYGON((4 4,4 0,0 0,0 4,4 4),(1 1,2 1,2 2,1 1))' => 'POLYGON((0 0,4 0,4 4,0 4,0 0))',
+            'POLYGON((0 0,1 0,0 1,0 0))' => 'POLYGON((0 0,1 0,0 1,0 0))',
+            'MULTILINESTRING((1 1,2 2),(3 3,3 6))' => 'POLYGON((1 1,3 3,3 6,1 1))',
+            'GEOMETRYCOLLECTION(MULTIPOINT(-1 0,-1 -2),LINESTRING(1 2,1 3),POINT(1 4),GEOMETRYCOLLECTION EMPTY)' => 'POLYGON((-1 -2,1 2,1 4,-1 0,-1 -2))',
+        ] as $input => $output) {
+            $hull = "ST_ConvexHull(ST_GeomFromText('$input',3857))";
+            self::assertSame([[$output, 3857, 'blob']], $db->query("SELECT ST_AsText($hull), ST_SRID($hull), TYPEOF($hull)")->rows, $input);
+        }
+        self::assertSame([[null, null]], $db->query("SELECT ST_ConvexHull(NULL), ST_ConvexHull(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY'))")->rows);
+        $this->assertRefused("SELECT ST_ConvexHull(ST_GeomFromText('POLYGON((0 0,1 1,2 2,0 0))'))", 3037, '22023', $passthrough);
+        try {
+            $db->query("SELECT ST_ConvexHull(ST_GeomFromText('POINT(1 2)',4326))");
+            self::fail('A geographic convex hull is unavailable in MySQL.');
+        } catch (QueryException $e) {
+            self::assertSame([3618, '22S00'], [$e->errno, $e->sqlState]);
+            self::assertSame('st_convexhull(POINT) has not been implemented for geographic spatial reference systems.', $e->getMessage());
+        }
+    }
+
     public function testCoordinatePrecisionIsIndependentOfPhpSettings(): void
     {
         $db = self::with('no features', true);
@@ -1446,7 +1476,7 @@ final class GeometryTest extends TestCase
             "ST_Centroid($polygon)" => 'no such function: ST_Centroid',
             // The block of groups of maps of Mapping builds its groups with these.
             "ST_Collect($point)" => 'no such function: ST_Collect',
-            "ST_ConvexHull($polygon)" => 'no such function: ST_ConvexHull',
+            "ST_ConvexHull(ST_GeomFromText('POINT(1 2)',4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_ConvexHull() in the reference system 4269'",
             // No application of the three asked for these.
             "ST_Touches($point, $polygon)" => 'no such function: ST_Touches',
             "ST_Area(ST_GeomFromText('POLYGON((0 0,1 0,1 1,0 0))',4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Area() in the reference system 4326'",
