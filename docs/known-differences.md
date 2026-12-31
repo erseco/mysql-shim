@@ -367,7 +367,8 @@
   longitude or a latitude out of range with the errors 3731 and 3732 of MySQL, which stop the whole
   `UPDATE`. It takes any other number: there is no list of reference systems here, and MySQL refuses
   the ones that it does not know, and looks at the range for every geographic one, such as 4269.
-  `ST_GeomFromText('POINT(200 100)', 4326)` is not refused, which it is in MySQL.
+  The text constructors also check coordinates in 4326, with errors 3616 for longitude and
+  3617 for latitude. For example, `ST_GeomFromText('POINT(200 100)', 4326)` fails with 3617.
   Bytes with a coordinate that is not a finite number have no text, and what computes with them
   is error 3037, as in MySQL, which writes a 0 for one in the ring of a polygon.
 - `ST_Collect()` groups geometries for the maps in Omeka Mapping as in MySQL. MariaDB 11.8

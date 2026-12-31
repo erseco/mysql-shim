@@ -236,8 +236,11 @@ final class GeometryTest extends TestCase
             "$origin,POINT(0,-91)" => [3617, '22S03'],
             "$origin,POINT(0,91)" => [3617, '22S03'],
             "$origin,POINT(180,0),1e308" => [3049, 'HY000'],
-            "ST_GeomFromText('POINT(0 181)',4326),$place" => [3731, '22S02'],
-            "$place,ST_GeomFromText('POINT(91 0)',4326)" => [3732, '22S03'],
+            "ST_GeomFromText('POINT(0 181)',4326),$place" => [3616, '22S02'],
+            "$place,ST_GeomFromText('POINT(91 0)',4326)" => [3617, '22S03'],
+            // Invalid coordinates already in the stored bytes still fail in ST_Distance_Sphere itself.
+            "x'e610000001010000000000000000a066400000000000000000',$place" => [3731, '22S02'],
+            "$place,x'e6100000010100000000000000000000000000000000c05640'" => [3732, '22S03'],
             "$origin,x'00'" => [3037, '22023'],
         ] as $args => [$errno, $state]) {
             $this->assertRefused("SELECT ST_Distance_Sphere($args)", $errno, $state, $passthrough);
@@ -366,8 +369,9 @@ final class GeometryTest extends TestCase
 
     public function testAGeometryOfAnotherKind(): void
     {
-        $this->assertRefused("SELECT ST_PointFromText('LINESTRING(0 0,1 1)')", 3037, '22023');
-        $this->assertRefused("SELECT ST_X(ST_GeomFromText('LINESTRING(0 0,1 1)'))", 3037, '22023');
+        $this->assertRefused("SELECT ST_PointFromText('LINESTRING(0 0,1 1)')", 3516, '22S01');
+        $this->assertRefused("SELECT ST_X(ST_GeomFromText('LINESTRING(0 0,1 1)'))", 3516, '22S01');
+        $this->assertRefused("SELECT ST_Y(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY'))", 3516, '22S01');
     }
 
     public function testTheNameThatMysqlGivesToACollection(): void
@@ -424,6 +428,29 @@ final class GeometryTest extends TestCase
         self::assertSame([['POINT(28 -16)', 1]], $engine->query("SELECT ST_AsText($long), ST_PointFromText('POINT(28 -16)', 4326) = $long")->rows);
     }
 
+    #[DataProvider('bothPaths')]
+    public function testGeographicText(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        foreach ([
+            "ST_GeomFromText('POINT(200 100)',4326)" => [3617, '22S03'],
+            "ST_GeometryFromText('POINT(100 200)','4326')" => [3616, '22S02'],
+            "ST_GeomFromText('GEOMETRYCOLLECTION(POINT(1 1),POINT(-91 0))',4326)" => [3617, '22S03'],
+            "ST_PointFromText('POINT(-181 40)',4326,'axis-order=long-lat')" => [3616, '22S02'],
+            "ST_LineStringFromText('LINESTRING(0 0,1 -181)',4326)" => [3616, '22S02'],
+            "ST_PolygonFromText('POLYGON((20 0,1 0,1 181,20 0))',4326)" => [3616, '22S02'],
+            "ST_LineStringFromText('POINT(92 45)',4326)" => [3516, '22S01'],
+            "ST_PolygonFromText('POINT(1 2)')" => [3516, '22S01'],
+        ] as $call => [$error, $state]) {
+            $this->assertRefused("SELECT $call", $error, $state, $passthrough);
+        }
+        self::assertSame([['POINT(90.00000000000001 180.00000000000003)', 'POINT(-90 -180)', 'POINT(200 100)']], $db->query(
+            "SELECT ST_AsText(ST_PointFromText('POINT(90.00000000000001 180.00000000000003)',4326)),
+                ST_AsText(ST_GeomFromText('POINT(-180 -90)',4326,'axis-order=long-lat')),
+                ST_AsText(ST_PointFromText('POINT(200 100)',3857))",
+        )->rows);
+    }
+
     /** What a dump of MySQL has, and what is not a geometry. */
     public function testTheBytesOfAnotherServer(): void
     {
@@ -450,7 +477,7 @@ final class GeometryTest extends TestCase
             $engine->query('SELECT ST_X(g) FROM m');
             self::fail('The second row has no X.');
         } catch (QueryException $e) {
-            self::assertSame(3037, $e->errno);
+            self::assertSame(3516, $e->errno);
         }
     }
 
@@ -1573,6 +1600,10 @@ final class GeometryTest extends TestCase
             "SELECT ST_SRID(ST_GeomFromText('POINT(1 2)'), -1)" => "SRID value is out of range in 'st_srid'",
             "SELECT ST_SRID(ST_GeomFromText('POINT(200.5 10)'), 4326)" => 'A parameter of function st_srid contains a geometry with longitude 200.500000, which is out of range. It must be within (-180.000000, 180.000000].',
             "SELECT ST_SRID(ST_GeomFromText('LINESTRING(1 2,10 -90.25)'), 4326)" => 'A parameter of function st_srid contains a geometry with latitude -90.250000, which is out of range. It must be within [-90.000000, 90.000000].',
+            "SELECT ST_GeomFromText('POINT(200 100)',4326)" => 'Latitude 200.000000 is out of range in function st_geomfromtext. It must be within [-90.000000, 90.000000].',
+            "SELECT ST_PointFromText('POINT(0 -181)',4326)" => 'Longitude -181.000000 is out of range in function st_pointfromtext. It must be within (-180.000000, 180.000000].',
+            "SELECT ST_PointFromText('GEOMETRYCOLLECTION EMPTY')" => 'WKT value is a geometry of unexpected type GEOMCOLLECTION in st_pointfromtext.',
+            "SELECT ST_Y(ST_GeomFromText('LINESTRING(0 0,1 1)'))" => 'POINT value is a geometry of unexpected type LINESTRING in st_y.',
             'SELECT ST_Collect(g) FROM (SELECT Point(1,1) AS g UNION ALL SELECT ST_SRID(Point(1,1),4326)) AS points' => 'Arguments to function st_collect contains geometries with different SRIDs: 0 and 4326. All geometries must have the same SRID.',
         ] as $sql => $message) {
             try {
