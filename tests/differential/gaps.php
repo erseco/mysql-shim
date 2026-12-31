@@ -88,10 +88,6 @@ return [
         'title' => '`REPLACE` counts 1 for each row that it writes, and not the rows that it deletes too',
         'documented' => 'Affected rows are the rows that changed',
     ],
-    'alter-affected-rows' => [
-        'title' => 'An `ALTER TABLE` that rewrites a table counts no rows',
-        'documented' => null,
-    ],
     'insert-id' => [
         'title' => '`LAST_INSERT_ID()` keeps its value after an `INSERT` of several rows that fails, or whose first row brings an id that is not a plain number, and it may be'
             . ' the id of another row after an `INSERT IGNORE` of which some rows bring their own',

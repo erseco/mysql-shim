@@ -113,7 +113,6 @@ return [
     ],
     'a column is not made smaller than what it holds' => [
         'origin' => 'Limits: what xmldb, DbUpdater and a Doctrine migration write to change the size of a column, with rows that do not fit it',
-        'gaps' => ['alter-affected-rows'],
         'steps' => [
             'CREATE TABLE people (id INT PRIMARY KEY, name VARCHAR(20) NOT NULL, code CHAR(6), hash VARBINARY(8), age INT, points INT, balance DECIMAL(10,4), UNIQUE KEY name_ux (name), KEY code_ix (code))'
                 . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
@@ -160,7 +159,6 @@ return [
     ],
     'a column that is made smaller cuts what it holds when the mode is not strict' => [
         'origin' => 'Limits: the same changes on a server without STRICT_TRANS_TABLES',
-        'gaps' => ['alter-affected-rows'],
         'mode' => 'NO_ENGINE_SUBSTITUTION',
         'steps' => [
             'CREATE TABLE people (id INT PRIMARY KEY, name VARCHAR(20) NOT NULL, code CHAR(6), hash VARBINARY(8), age INT, points INT, balance DECIMAL(10,3), UNIQUE KEY name_ux (name))'
@@ -227,7 +225,7 @@ return [
     ],
     'what is not measured' => [
         'origin' => 'Limits: the range of a number, the bytes of a TEXT and what a text has after a NUL character, which the engine does not look at, so that the baseline tells it',
-        'gaps' => ['column-limits', 'alter-affected-rows'],
+        'gaps' => ['column-limits'],
         'steps' => [
             'CREATE TABLE counts (id INT PRIMARY KEY, small TINYINT, positive INT UNSIGNED, price DECIMAL(5,2), short TINYTEXT, raw TINYBLOB)',
             "INSERT INTO counts VALUES (1, 127, 0, 999.99, REPEAT('a', 255), REPEAT('b', 255))",
@@ -282,7 +280,6 @@ return [
     ],
     'an ALTER TABLE looks at the rows only of a column that it makes smaller' => [
         'origin' => 'Limits: the upgrades of the three applications rename columns and give them longer types with CHANGE and MODIFY',
-        'gaps' => ['alter-affected-rows'],
         'steps' => [
             'CREATE TABLE people (id INT PRIMARY KEY, name VARCHAR(5) NOT NULL, code CHAR(4), bio TEXT, age INT, hash VARBINARY(4))',
             "INSERT INTO people VALUES (1, 'abc', 'ab', 'short', 7, 'ab'), (2, 'abcde', 'abcd', 'a longer text', 12345, 'abcd')",
@@ -307,7 +304,7 @@ return [
     ],
     'an ALTER TABLE on a table with CHECK constraints of its own' => [
         'origin' => 'Limits: the constraints that an application declares have to hold for the rows that an ALTER TABLE cuts',
-        'gaps' => ['check-constraint-error', 'alter-affected-rows'],
+        'gaps' => ['check-constraint-error'],
         'mode' => 'NO_ENGINE_SUBSTITUTION',
         'steps' => [
             'CREATE TABLE stock (id INT PRIMARY KEY, n INT, name VARCHAR(10), CONSTRAINT big CHECK (n > 200 OR n < 0))',

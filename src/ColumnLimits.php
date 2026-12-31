@@ -84,12 +84,15 @@ final class ColumnLimits
      * value fits and what makes it fit, both with %s for the value, its type, and the smallest and the largest
      * that it takes: of a text, its length. A DECIMAL also has its scale.
      *
+     * @param-out list<array<string, mixed>> $columns The same metadata also tells whether MySQL would copy the rows.
+     *
      * @return array<array-key, array{0: string, 1: string, 2: string, 3: float, 4: float, 5?: int}>
      */
-    public static function of(\PDO $pdo, bool $temporary, string $table): array
+    public static function of(\PDO $pdo, bool $temporary, string $table, ?array &$columns = null): array
     {
         $limits = [];
-        foreach (self::columns($pdo, $temporary, $table) as $column) {
+        $columns = self::columns($pdo, $temporary, $table);
+        foreach ($columns as $column) {
             $limit = self::text($column['DATA_TYPE'], (int) $column['CHARACTER_MAXIMUM_LENGTH']);
             $limit ??= self::number($column['DATA_TYPE'], $column['COLUMN_TYPE'], (int) $column['NUMERIC_PRECISION'], (int) $column['NUMERIC_SCALE']);
             if ($limit !== null) {
@@ -98,6 +101,51 @@ final class ColumnLimits
         }
 
         return $limits;
+    }
+
+    /**
+     * InnoDB can widen a VARCHAR in place while its length still fits in the same one or two bytes.
+     * Changing the display width of an integer also leaves its storage alone.
+     *
+     * @param list<array<string, mixed>> $before
+     * @param list<array<string, mixed>> $after
+     * @param array<string, string> $renamed
+     */
+    public static function copiesRows(array $before, array $after, array $renamed): bool
+    {
+        $old = array_change_key_case(array_column($before, null, 'COLUMN_NAME'));
+        foreach ($after as $column) {
+            $name = strtolower($column['COLUMN_NAME']);
+            $previous = $old[$renamed[$name] ?? $name] ?? null;
+            if ($previous === null) {
+                continue;
+            }
+            $type = $column['DATA_TYPE'];
+            if ($type !== $previous['DATA_TYPE'] || $column['CHARACTER_SET_NAME'] !== $previous['CHARACTER_SET_NAME']
+                || ($previous['IS_INDEXED'] && $column['COLLATION_NAME'] !== $previous['COLLATION_NAME'])) {
+                return true;
+            }
+            if ($column['COLUMN_TYPE'] === $previous['COLUMN_TYPE']) {
+                continue;
+            }
+            if ($type === 'varchar' || $type === 'varbinary') {
+                $from = $previous['CHARACTER_OCTET_LENGTH'];
+                $to = $column['CHARACTER_OCTET_LENGTH'];
+                if ($to >= $from && ($from <= 255) === ($to <= 255)) {
+                    continue;
+                }
+            } elseif (($type === 'enum' || $type === 'set')
+                && str_starts_with($column['COLUMN_TYPE'], substr($previous['COLUMN_TYPE'], 0, -1) . ',')
+                && Functions::listBytes($previous['COLUMN_TYPE']) === Functions::listBytes($column['COLUMN_TYPE'])) {
+                continue;
+            } elseif (isset(self::RANGES[$type]) && str_contains($column['COLUMN_TYPE'], 'unsigned') === str_contains($previous['COLUMN_TYPE'], 'unsigned')) {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     /**
@@ -207,9 +255,14 @@ final class ColumnLimits
      */
     private static function columns(\PDO $pdo, bool $temporary, string $table): array
     {
-        $records = $temporary ? 'temp._wp_sqlite_mysql_information_schema_tmp_columns' : 'main._wp_sqlite_mysql_information_schema_columns';
+        $records = $temporary ? 'temp._wp_sqlite_mysql_information_schema_tmp_' : 'main._wp_sqlite_mysql_information_schema_';
+        $name = $pdo->quote($table);
         try {
-            return $pdo->query("SELECT * FROM $records WHERE table_name = " . $pdo->quote($table) . ' ORDER BY ordinal_position')->fetchAll(\PDO::FETCH_ASSOC);
+            // COLUMN_KEY leaves out the later columns of a composite index.
+            return $pdo->query('SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, CHARACTER_MAXIMUM_LENGTH, CHARACTER_OCTET_LENGTH,'
+                . ' NUMERIC_PRECISION, NUMERIC_SCALE, CHARACTER_SET_NAME, COLLATION_NAME,'
+                . " COLUMN_NAME IN (SELECT COLUMN_NAME FROM {$records}statistics WHERE table_name = $name) AS IS_INDEXED"
+                . " FROM {$records}columns WHERE table_name = $name ORDER BY ordinal_position")->fetchAll(\PDO::FETCH_ASSOC);
         } catch (\PDOException) {
             // A temporary table that the translator did not make: it writes about them once it has made one.
             return [];

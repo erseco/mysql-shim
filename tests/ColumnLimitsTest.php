@@ -323,6 +323,82 @@ final class ColumnLimitsTest extends TestCase
         self::assertCount(18, ColumnLimits::of($engine->pdo(), false, 't'));
     }
 
+    #[DataProvider('bothPaths')]
+    public function testAlterCountsOnlyCopies(bool $passthrough): void
+    {
+        $db = self::engine($passthrough);
+        $db->query('CREATE TABLE docs (id INT AUTO_INCREMENT PRIMARY KEY, n INT, txt VARCHAR(10), raw VARBINARY(254),'
+            . ' tag VARCHAR(10), code CHAR(4), balance DECIMAL(6,2), KEY tag_ix (id, tag)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci');
+        $db->query("INSERT INTO docs (n,txt,raw,tag) VALUES (1,'one','a','A'), (2,'two','b','B')");
+        foreach ([
+            'MODIFY n INT' => 0,
+            'MODIFY n INT(7) NOT NULL' => 0,
+            'MODIFY n INT UNSIGNED NOT NULL' => 2,
+            'MODIFY n INT NULL' => 2,
+            'CHANGE N amount INT AFTER txt' => 0,
+            'CHANGE amount total BIGINT' => 2,
+            'MODIFY total BIGINT, ADD COLUMN extra INT' => 0,
+            'MODIFY txt VARCHAR(63)' => 0,
+            'MODIFY txt VARCHAR(64)' => 2,
+            'MODIFY txt VARCHAR(90)' => 0,
+            'MODIFY txt VARCHAR(89)' => 2,
+            'MODIFY txt VARCHAR(89) COLLATE utf8mb4_bin' => 0,
+            'MODIFY tag VARCHAR(10) COLLATE utf8mb4_bin' => 2,
+            'MODIFY raw VARBINARY(255)' => 0,
+            'MODIFY raw VARBINARY(256)' => 2,
+            'MODIFY raw VARBINARY(300)' => 0,
+            'MODIFY raw VARBINARY(13)' => 2,
+            'MODIFY code CHAR(4) CHARACTER SET latin1' => 2,
+            'MODIFY code CHAR(4) CHARACTER SET utf8mb4' => 2,
+            'MODIFY code CHAR(5)' => 2,
+            'MODIFY balance DECIMAL(7,2), MODIFY code CHAR(3)' => 2,
+            'ADD CONSTRAINT ok CHECK (total > 0) NOT ENFORCED' => 0,
+            'ALTER CHECK ok ENFORCED' => 2,
+            'ALTER CHECK ok NOT ENFORCED' => 0,
+            'DROP CHECK ok' => 0,
+            'ADD CHECK (total >= 0)' => 2,
+            'MODIFY total BIGINT, ALGORITHM=INPLACE' => 0,
+            'MODIFY total BIGINT, ALGORITHM=copy' => 2,
+        ] as $clause => $expected) {
+            $result = $db->query("ALTER TABLE docs $clause");
+            self::assertSame([$expected, 0], [$result->affectedRows, $result->insertId], $clause);
+            self::assertSame([[$expected]], self::rows($db, 'SELECT ROW_COUNT()'), $clause);
+        }
+        $db->query('CREATE TEMPORARY TABLE docs (n INT)');
+        self::assertSame(0, $db->query('ALTER TABLE docs MODIFY n BIGINT')->affectedRows);
+        $db->query('INSERT INTO docs VALUES (4), (5), (6)');
+        self::assertSame(3, $db->query('ALTER TABLE docs CHANGE n label BIGINT')->affectedRows);
+        $db->query('DROP TEMPORARY TABLE docs');
+        self::assertSame([[1, 1], [2, 2]], self::rows($db, 'SELECT id, total FROM docs ORDER BY id'));
+        self::assertSame(3, $db->query('INSERT INTO docs (total) VALUES (3)')->insertId);
+    }
+
+    public function testACopyAfterSeveralMetadataOnlyChangesStillCounts(): void
+    {
+        $db = self::engine(true);
+        $db->query("CREATE TABLE sample (n INT, msg VARCHAR(4), state ENUM('a','b'), MixedCase INT)");
+        $db->query("INSERT INTO sample VALUES (1,'yes','b',9)");
+        self::assertSame(1, $db->query('ALTER TABLE sample ADD COLUMN extra INT FIRST, MODIFY n INT(7), MODIFY msg VARCHAR(5),'
+            . " MODIFY state ENUM('a','b','c'), MODIFY MixedCase BIGINT")->affectedRows);
+        self::assertSame(1, $db->query("ALTER TABLE sample MODIFY state ENUM('b','a','c')")->affectedRows);
+        self::assertSame([[null, 1, 'yes', 'b', 9]], self::rows($db, 'SELECT * FROM sample'));
+    }
+
+    public function testExtendingAListOnlyCountsRowsWhenItNeedsMoreBytes(): void
+    {
+        $db = self::engine(true);
+        foreach (['enum' => [3 => 0, 255 => 0, 256 => 1, 257 => 0], 'set' => [3 => 0, 8 => 0, 9 => 1, 16 => 0, 17 => 1, 32 => 1, 33 => 1, 41 => 0, 64 => 0]] as $type => $sizes) {
+            $db->query("CREATE TABLE choices (id INT PRIMARY KEY, v $type('v1','v2'))");
+            $db->query("INSERT INTO choices VALUES (1,'v1')");
+            foreach ($sizes as $length => $expected) {
+                $values = implode(',', array_map(static fn (int $n): string => "'v$n'", range(1, $length)));
+                self::assertSame($expected, $db->query("ALTER TABLE choices MODIFY v $type($values)")->affectedRows, "$type $length");
+            }
+            self::assertSame(1, $db->query("ALTER TABLE choices MODIFY v $type('v2','v1')")->affectedRows);
+            $db->query('DROP TABLE choices');
+        }
+    }
+
     /**
      * Moodle's ddl_test::test_change_field_precision(), with what its generator writes for MySQL.
      */

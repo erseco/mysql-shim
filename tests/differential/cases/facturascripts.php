@@ -60,7 +60,7 @@ return [
     ],
     'what does not fit is cut when the mode is not strict' => [
         'origin' => 'FacturaScripts 2026.85, the same table on a server without STRICT_TRANS_TABLES, which hosting providers still have',
-        'gaps' => ['warnings', 'alter-affected-rows'],
+        'gaps' => ['warnings'],
         'mode' => 'NO_ENGINE_SUBSTITUTION',
         'steps' => [
             strtr($variants, ['{key}' => '']),

@@ -157,6 +157,17 @@ final class Functions
         return (string) array_key_first(self::numbers($type)[0]);
     }
 
+    /** Bytes needed for the ordinal of an ENUM or the bits of a SET. */
+    public static function listBytes(string $list): int
+    {
+        $count = count(self::numbers($list)[0]);
+        if ($list[0] === 'e') {
+            return $count <= 255 ? 1 : 2;
+        }
+
+        return $count > 32 ? 8 : intdiv($count + 7, 8);
+    }
+
     /** Whether a number in such a column may be a value of the list or the place of another one, as the 1 of ENUM('0','1'). */
     public static function isAmbiguous(string $list): bool
     {
