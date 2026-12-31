@@ -21,6 +21,8 @@ final class Functions
         'substring' => 'substring', 'timediff' => 'timeDiff', 'timestamp' => 'timestamp',
     ];
 
+    private const MAX_TIME = 3020399000000; // 838:59:59 in microseconds.
+
     private const MONTHS = [
         'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December',
     ];
@@ -773,32 +775,57 @@ final class Functions
     /** Null when one is a time and the other has a date too. */
     public static function timeDiff(string $a, string $b): ?string
     {
-        [$from, $to] = [self::seconds($b), self::seconds($a)];
+        [$from, $to] = [self::microseconds($b), self::microseconds($a)];
         if ($from === null || $to === null || $from[1] !== $to[1]) {
             return null;
         }
-        // The longest TIME there is.
-        $seconds = max(-3020399, min(3020399, $to[0] - $from[0]));
+        $difference = $to[0] - $from[0];
+        $time = min(self::MAX_TIME, abs($difference));
+        $seconds = intdiv($time, 1000000);
 
-        return ($seconds < 0 ? '-' : '') . sprintf('%02d:%02d:%02d', intdiv(abs($seconds), 3600), intdiv(abs($seconds), 60) % 60, abs($seconds) % 60);
+        return ($difference < 0 ? '-' : '') . sprintf('%02d:%02d:%02d', intdiv($seconds, 3600), intdiv($seconds, 60) % 60, $seconds % 60)
+            . self::fraction($time % 1000000, max($from[2], $to[2]));
     }
 
     /** The date and time that a day has after some time, which can be longer than a day, or negative. */
     public static function timestamp(string $day, string $time): ?string
     {
-        [$from, $gone] = [self::seconds($day), self::seconds($time)];
+        [$from, $gone] = [self::microseconds($day), self::microseconds($time)];
+        if ($from === null || $gone === null || !$from[1] || $gone[1]) {
+            return null;
+        }
+        $total = $from[0] + $gone[0];
+        $fraction = $total % 1000000;
+        if ($fraction < 0) {
+            // Before 1970, count from the start of the second, too.
+            $fraction += 1000000;
+        }
 
-        return $from === null || $gone === null || !$from[1] || $gone[1] ? null : gmdate('Y-m-d H:i:s', $from[0] + $gone[0]);
+        return gmdate('Y-m-d H:i:s', intdiv($total - $fraction, 1000000)) . self::fraction($fraction, max($from[2], $gone[2]));
     }
 
-    /** @return array{int, bool}|null The seconds in a time or a date, and whether it has a date. */
-    private static function seconds(string $text): ?array
+    private static function fraction(int $fraction, int $digits): string
     {
-        if (preg_match('~^(-)?(\d+):(\d\d?)(?::(\d\d?))?(?:\.\d+)?$~D', $text, $time) === 1) {
-            return [($time[1] === '-' ? -1 : 1) * ((int) $time[2] * 3600 + (int) $time[3] * 60 + (int) ($time[4] ?? 0)), false];
+        return $digits === 0 ? '' : '.' . substr(sprintf('%06d', $fraction), 0, $digits);
+    }
+
+    /** @return array{int, bool, int}|null Microseconds, whether there is a date, and the precision written. */
+    private static function microseconds(string $text): ?array
+    {
+        $digits = substr((string) strrchr($text, '.'), 1);
+        $precision = min(6, strlen($digits));
+        $fraction = intdiv((int) substr($digits . '0000000', 0, 7) + 5, 10);
+        if (preg_match('~^(-)?(\d+):([0-5]?\d)(?::([0-5]?\d))?(?:\.\d+)?$~D', $text, $time) === 1) {
+            $seconds = min(839, (int) $time[2]) * 3600 + (int) $time[3] * 60 + (int) ($time[4] ?? 0);
+
+            return [($time[1] === '-' ? -1 : 1) * min(self::MAX_TIME, $seconds * 1000000 + $fraction), false, $precision];
         }
         $date = Dates::read($text);
+        if (!is_array($date)) {
+            return null;
+        }
+        $seconds = strtotime("{$date['date']} {$date['time']} UTC");
 
-        return is_array($date) ? [(int) strtotime($date['date'] . ' ' . substr($date['time'], 0, 8) . ' UTC'), true] : null;
+        return [$seconds * 1000000 + $fraction, true, $precision];
     }
 }

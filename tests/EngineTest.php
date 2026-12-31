@@ -22,6 +22,16 @@ final class EngineTest extends TestCase
         return Engine::open(':memory:', $options + ['translator' => MYSQL_SHIM_TRANSLATOR]);
     }
 
+    public function testFractionalTimeArithmetic(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            self::assertSame([['-00:00:00.110', '1969-12-31 23:59:59.999']], $db->query(
+                "SELECT TIMEDIFF('2024-01-01 01:00:00.110','2024-01-01 01:00:00.22'), TIMESTAMP('1970-01-01','-00:00:00.001')",
+            )->rows);
+        }
+    }
+
     public function testStringPositionsAndLengths(): void
     {
         foreach ([true, false] as $passthrough) {
