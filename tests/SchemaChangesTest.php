@@ -213,7 +213,7 @@ final class SchemaChangesTest extends TestCase
         } catch (QueryException $e) {
             self::assertSame(["Check constraint 'labels' is not found in the table.", 3821, 'HY000'], [$e->getMessage(), $e->errno, $e->sqlState]);
         }
-        $db->query('ALTER TABLE taxes DROP COLUMN label, DROP KEY labels');
+        $db->query('ALTER TABLE taxes DROP COLUMN LaBel, DROP KEY LABELS');
         $db->query('ALTER TABLE taxes DROP CHECK positive, DROP PRIMARY KEY');
         self::assertSame([[1]], self::rows($db, 'SELECT * FROM taxes'));
         self::assertFamilyIsWhole($db);
@@ -222,9 +222,9 @@ final class SchemaChangesTest extends TestCase
     public function testDropUsesTheRightTableAndKindOfKey(): void
     {
         $db = self::family();
-        $db->query('CREATE TABLE items (id INT PRIMARY KEY, pid INT, CONSTRAINT pid FOREIGN KEY (pid) REFERENCES p(id))');
+        $db->query('CREATE TABLE items (id INT PRIMARY KEY, pid INT, INDEX pid(pid), CONSTRAINT pid FOREIGN KEY (pid) REFERENCES p(id))');
         $db->query('INSERT INTO items VALUES (2,1)');
-        $db->query('ALTER TABLE items DROP FOREIGN KEY pid');
+        $db->query('ALTER TABLE items DROP FOREIGN KEY pid, DROP INDEX pid');
         self::assertSame([[2, 1]], self::rows($db, 'SELECT * FROM items'));
         $db->query('CREATE TEMPORARY TABLE items (id INT, n INT, INDEX by_n (n))');
         foreach (['DROP pid', 'DROP PRIMARY KEY'] as $clause) {

@@ -238,7 +238,7 @@ final class SchemaChanges
      * Check each DROP against the original table. Dropping a column and its index together is valid.
      *
      * @param array<string, string> $columns The columns the translator will copy, by their old name in lower case.
-     * @param array<string, true> $dropped Keys and checks already named by the statement.
+     * @param array<string, array<string, true>> $dropped Keys and checks already named by the statement.
      */
     public static function drop(\PDO $pdo, bool $temporary, string $table, \WP_Parser_Node $action, array &$columns, array &$dropped): void
     {
@@ -255,9 +255,10 @@ final class SchemaChanges
             $action->has_child_token(\WP_MySQL_Lexer::CHECK_SYMBOL) => 'CHECK',
             default => 'COLUMN',
         };
+        $key = strtolower($name);
         if ($kind === 'COLUMN') {
-            if (isset($columns[strtolower($name)])) {
-                unset($columns[strtolower($name)]);
+            if (isset($columns[$key])) {
+                unset($columns[$key]);
 
                 return;
             }
@@ -267,9 +268,8 @@ final class SchemaChanges
             $test = $kind === 'INDEX' ? 'index_name = ?' : "constraint_name = ? AND constraint_type = '$kind'";
             $query = $pdo->prepare("SELECT 1 FROM $records$source WHERE table_name = ? AND $test");
             $query->execute([$table, $name]);
-            $key = $kind . strtolower($name);
-            if (!isset($dropped[$key]) && $query->fetchColumn() !== false) {
-                $dropped[$key] = true;
+            if (!isset($dropped[$kind][$key]) && $query->fetchColumn() !== false) {
+                $dropped[$kind][$key] = true;
 
                 return;
             }
