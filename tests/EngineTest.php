@@ -151,6 +151,8 @@ final class EngineTest extends TestCase
         foreach ([true, false] as $passthrough) {
             $db = self::engine(['passthrough' => $passthrough]);
             foreach ([
+                "CHAR_LENGTH('海x'), CHARACTER_LENGTH('海x'), LENGTH('海x'), BIT_LENGTH('海x'), OCTET_LENGTH('海x')" => [2, 2, 4, 32, 4],
+                "BIT_LENGTH(NULL), BIT_LENGTH(''), BIT_LENGTH(X'0001FF'), CHARACTER_LENGTH(X'0001FF'), BIT_LENGTH(123456789012), BIT_LENGTH(-5.00)" => [null, 0, 24, 3, 96, 40],
                 "INSERT('abc', 0, 1, 'X'), INSERT('abc', 4, 1, 'X'), INSERT('abc', 1, 0, 'X'), INSERT('abc', 3, 1, 'X')" => ['abc', 'abc', 'Xabc', 'abX'],
                 "INSERT('aéあ', 2, 1, '😀'), INSERT('ñ', 2, 1, 'X'), INSERT('abc', 2, -1, 'X'), INSERT('abc', 2, 99, 'X')" => ['a😀あ', 'ñX', 'aX', 'aX'],
                 "INSERT('abcd', 1.5, 1.5, 'X'), INSERT('abcd', '1.8', '1.8', 'X'), INSERT('abc', 2, NULL, 'X')" => ['aXd', 'Xbcd', null],
@@ -162,6 +164,7 @@ final class EngineTest extends TestCase
             }
             $db->query('CREATE TABLE lengths (d DOUBLE, n DECIMAL(5,2))');
             $db->query('INSERT INTO lengths VALUES (2.5, 2.5)');
+            self::assertSame([[32, 4, 4, 4]], $db->query('SELECT BIT_LENGTH(n), CHARACTER_LENGTH(n), OCTET_LENGTH(n), LENGTH(n) FROM lengths')->rows);
             self::assertSame([['ab', 'abc', 'abc']], $db->query("SELECT LEFT('abcd', d), LEFT('abcd', n), LEFT('abcd', 5 / 2) FROM lengths")->rows);
             $db->query('UPDATE lengths SET d = 1.8');
             foreach ([

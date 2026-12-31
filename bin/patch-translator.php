@@ -142,7 +142,7 @@ const TRANSLATOR_PATCHES = [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\tswitch ( \$name ) {\n\t\t\tcase 'RAND':\n",
         'to' => "\t\t// mysql-sqlite-bridge: function-calls.\n"
-            . "\t\t\$shim_sql = \\MysqlSqliteBridge\\Calls::sql( \$name, \$args );\n"
+            . "\t\t\$shim_sql = \\MysqlSqliteBridge\\Calls::sql( \$name, \$args, \$this->get_sqlite_version() );\n"
             . "\t\tif ( null !== \$shim_sql ) {\n\t\t\treturn \$shim_sql;\n\t\t}\n"
             . "\t\tswitch ( \$name ) {\n\t\t\tcase 'RAND':\n",
     ],

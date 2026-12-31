@@ -47,12 +47,26 @@ final class CallsTest extends TestCase
         yield 'last insert id' => ['LAST_INSERT_ID', [], 'CAST(mysql_last_insert_id() AS INTEGER)'];
         yield 'a last insert id that is given' => ['LAST_INSERT_ID', ['a'], 'CAST(mysql_give_insert_id(a) AS INTEGER)'];
         yield 'any value' => ['ANY_VALUE', ['a + 1'], '(a + 1)'];
-        yield 'length in bytes' => ['LENGTH', ['a'], 'LENGTH(CAST(a AS BLOB))'];
+        yield 'length in bytes' => ['LENGTH', ['a'], 'OCTET_LENGTH(a)'];
+        yield 'octet length' => ['OCTET_LENGTH', ['a'], 'OCTET_LENGTH(a)'];
+        yield 'length in bits' => ['BIT_LENGTH', ['a'], '(OCTET_LENGTH(a) * 8)'];
+        yield 'length in characters' => ['CHARACTER_LENGTH', ['a'], 'LENGTH(a)'];
         yield 'a geometry is bytes' => ['ST_GEOMFROMTEXT', ['a', 'b'], 'CAST(ST_GEOMFROMTEXT(a, b) AS BLOB)'];
         yield 'the ring of a polygon is bytes' => ['ST_EXTERIORRING', ['a'], 'CAST(ST_EXTERIORRING(a) AS BLOB)'];
         yield 'a buffer, whose radius is not an integer for PHP' => ['ST_BUFFER', ['a', 'b + 1'], "CAST(ST_BUFFER(a, CASE TYPEOF(b + 1) WHEN 'integer' THEN (b + 1) * 1.0 ELSE b + 1 END) AS BLOB)"];
         yield 'another reference system, whose number is not an integer for PHP' => ['ST_SRID', ['a', 'b'], "CAST(ST_SRID(a, CASE TYPEOF(b) WHEN 'integer' THEN (b) * 1.0 ELSE b END) AS BLOB)"];
         yield 'the reference system is a number' => ['ST_SRID', ['a'], 'CAST(ST_SRID(a) AS INTEGER)'];
+    }
+
+    public function testLengthsBeforeSqlite343(): void
+    {
+        self::assertSame('OCTET_LENGTH(a)', Calls::sql('LENGTH', ['a'], '3.43.0'));
+        self::assertSame('LENGTH(CAST(a AS BLOB))', Calls::sql('LENGTH', ['a'], '3.42.0'));
+        self::assertSame('LENGTH(CAST(a AS BLOB))', Calls::sql('OCTET_LENGTH', ['a'], '3.37.2'));
+        self::assertSame('(LENGTH(CAST(a AS BLOB)) * 8)', Calls::sql('BIT_LENGTH', ['a'], '3.42.0'));
+        self::assertNull(Calls::sql('BIT_LENGTH', []));
+        self::assertNull(Calls::sql('LENGTH', ['a', 'b']));
+        self::assertNull(Calls::sql('CHARACTER_LENGTH', ['a', 'b']));
     }
 
     /** @param list<string|null> $arguments */

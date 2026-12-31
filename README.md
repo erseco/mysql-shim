@@ -47,7 +47,7 @@ composer require erseco/mysql-sqlite-bridge
 
 It needs 64-bit PHP 8.1 or later with `pdo_sqlite`, `mbstring` and `ctype`, and SQLite 3.44 or later.
 It opens with an older one, from 3.37, but `GROUP_CONCAT(… ORDER BY …)` and `CONCAT_WS()` are errors before
-3.44, `OCTET_LENGTH()` before 3.43, `RIGHT JOIN` and a `HAVING` without `GROUP BY` before 3.39, and
+3.44, `RIGHT JOIN` and a `HAVING` without `GROUP BY` before 3.39, and
 `JSON_EXTRACT()` and `->` with 3.37.
 From 3.46, `DATE_ADD()` also gives the last day of a month as MySQL does.
 

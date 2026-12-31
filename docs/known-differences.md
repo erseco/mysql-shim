@@ -119,7 +119,9 @@
 - A text that is longer than its `CHAR`, `VARCHAR`, `BINARY` or `VARBINARY` column is refused, or cut when the
   mode is not strict or the statement has `IGNORE`, as in MySQL. The message of the error names the column and
   not the row: it is `Data too long for column 'name'`, and MySQL adds ` at row 2`, which SQLite does not tell.
-  `SHOW WARNINGS` has no row for what was cut. A `CHAR` or `VARCHAR` is measured up to its first NUL character: one that fits
+  `SHOW WARNINGS` has no row for what was cut. `LENGTH()`, `OCTET_LENGTH()` and `BIT_LENGTH()`
+  count the full value, including embedded NULs. `CHAR_LENGTH()` and `CHARACTER_LENGTH()` stop at
+  the first NUL in text. A `CHAR` or `VARCHAR` is also measured up to its first NUL character: one that fits
   up to there is written whole, whatever comes after it. A number with decimals or an exponent is measured as
   the text that SQLite writes for it, which is not always the one of MySQL: `1e3` is `1000.0` here and `1000`
   there, and `100 / 4` is `25.0` and `25.0000`. A `VARCHAR(5)` refuses the first and takes the second, and in
