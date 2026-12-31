@@ -3204,18 +3204,25 @@ final class EngineTest extends TestCase
         ]);
     }
 
-    /** What docs/known-differences.md tells about a DECIMAL: each answer here is not the one of MySQL. */
+    /** Text conversions and the remaining differences in docs/known-differences.md. */
     #[DataProvider('pathProvider')]
-    public function testWhereADecimalIsNotShownAsMysqlShowsIt(array $options): void
+    public function testDecimalTextConversionsAndRemainingDifferences(array $options): void
     {
         $engine = self::engine($options);
         $engine->query('CREATE TABLE amounts (id INT AUTO_INCREMENT PRIMARY KEY, price DECIMAL(10,2), rate DECIMAL(15,6), units INT, whole DECIMAL(10,0), big DECIMAL(30,10))');
         $engine->query('INSERT INTO amounts (price, rate, units, whole, big) VALUES (53.97, 1, 3, 7, 1.5), (-15, 7.5, 5, -9, 12345678901234567890.1234567891), (0.10, 0.1, 6, 0, 123456.5)');
         self::assertAnswers($engine, [
-            // MySQL: "-15.00 EUR", "-15.00", 6, "-30.00x", "-15.0x".
-            "SELECT CONCAT(price, ' EUR'), CAST(price AS CHAR), LENGTH(price), CONCAT(price * 2, 'x'), CONCAT(ROUND(price, 1), 'x') FROM amounts WHERE id = 2" => [['-15.0 EUR', '-15.0', 5, '-30.0x', '-15x']],
-            // MySQL: "53.97,-15.00,0.10".
-            'SELECT GROUP_CONCAT(price) FROM amounts' => [['53.97,-15.0,0.1']],
+            "SELECT CONCAT(price, ' EUR'), CAST(price AS CHAR), LENGTH(price), CONCAT(price * 2, 'x'), CONCAT(ROUND(price, 1), 'x') FROM amounts WHERE id = 2" => [['-15.00 EUR', '-15.00', 6, '-30.00x', '-15.0x']],
+            "SELECT CONCAT_WS(',', price, rate, units, whole), CAST(price AS CHAR(3)), CONVERT(price, CHAR), CHAR_LENGTH(price), OCTET_LENGTH(price) FROM amounts WHERE id = 2" => [['-15.00,7.500000,5,-9', '-15', '-15.00', 6, 6]],
+            "SELECT CONCAT(0.100, 'x'), CONCAT(-0.00, 'x'), CONCAT(1.2e0, 'x'), CAST(10/4 AS CHAR), CONCAT(4000000000.00, 'x')" => [['0.100x', '0.00x', '1.2x', '2.5000', '4000000000.00x']],
+            "SELECT id FROM amounts WHERE CONCAT(price, ' EUR') LIKE '%00 EUR'" => [[2]],
+            'SELECT id FROM amounts WHERE LENGTH(price) IN (4)' => [[3]],
+            'SELECT GROUP_CONCAT(price) FROM amounts' => [['53.97,-15.00,0.10']],
+            'SELECT GROUP_CONCAT(DISTINCT price) FROM amounts WHERE id = 3' => [['0.10']],
+            "SELECT GROUP_CONCAT(price ORDER BY price + 20 SEPARATOR ';') FROM amounts" => [['-15.00;0.10;53.97']],
+            'SELECT CONCAT(SUM(price)), CAST(AVG(price) AS CHAR), LENGTH(MAX(price)) FROM amounts WHERE id = 0' => [[null, null, null]],
+        ]);
+        self::assertAnswers($engine, [
             // MySQL gives a text for each one.
             'SELECT whole, ROUND(price), ROUND(price, -1), SUM(units), SUM(whole), TRUNCATE(price, 0) FROM amounts WHERE id = 1 GROUP BY id' => [[7.0, 54, 50, 3, 7.0, 53]],
             // MySQL: "12345678901234567890.1234567891" in the second row, which is more than the 15 digits of a REAL.

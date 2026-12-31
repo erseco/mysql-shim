@@ -64,8 +64,7 @@ return [
         'documented' => '`MATCH … AGAINST` searches and ranks as InnoDB does',
     ],
     'decimal-display' => [
-        'title' => 'A `DECIMAL` has no zeros of its scale when it becomes a text inside the statement, as in `CONCAT()`, `CAST(… AS CHAR)` and `GROUP_CONCAT()`;'
-            . ' with more than 15 digits it is the number that SQLite keeps; `IF()` and `CASE` show every row with their longest scale, as MariaDB does;'
+        'title' => 'A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does;'
             . ' next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number;'
             . ' and with `ANSI_QUOTES` or an executable comment it is a number without its scale',
         'documented' => 'A `DECIMAL` is read with the digits of its scale',
