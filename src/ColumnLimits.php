@@ -82,9 +82,9 @@ final class ColumnLimits
     /**
      * The columns of a table that do not take everything, in their order. For each one, what tells that a
      * value fits and what makes it fit, both with %s for the value, its type, and the smallest and the largest
-     * that it takes: of a text, its length.
+     * that it takes: of a text, its length. A DECIMAL also has its scale.
      *
-     * @return array<string, array{0: string, 1: string, 2: string, 3: float, 4: float}>
+     * @return array<string, array{0: string, 1: string, 2: string, 3: float, 4: float, 5?: int}>
      */
     public static function of(\PDO $pdo, bool $temporary, string $table): array
     {
@@ -107,11 +107,11 @@ final class ColumnLimits
      * a row that does not: a text is truncated when the type is the same with less length, and too long for a
      * type that is another one.
      *
-     * @param array<string, array{0: string, 1: string, 2: string, 3: float, 4: float}> $before  What of() gave before, by the names in lower case.
-     * @param array<string, array{0: string, 1: string, 2: string, 3: float, 4: float}> $after   What of() gives now.
+     * @param array<string, array{0: string, 1: string, 2: string, 3: float, 4: float, 5?: int}> $before  What of() gave before, by the names in lower case.
+     * @param array<string, array{0: string, 1: string, 2: string, 3: float, 4: float, 5?: int}> $after   What of() gives now.
      * @param array<string, string>                                                   $renamed The name that a column had, by the one that it has now, both in lower case.
      *
-     * @return array<string, array{0: string, 1: string, 2: array{0: string, 1: string, 2: int}}>
+     * @return array<string, array{0: string, 1: string, 2: array{0: string, 1: string, 2: int}, 3: int|null}>
      */
     public static function smaller(array $before, array $after, array $renamed): array
     {
@@ -119,14 +119,17 @@ final class ColumnLimits
         foreach ($after as $column => [$test, $cut, $type, $low, $high]) {
             $name = strtolower($column);
             $old = $before[$renamed[$name] ?? $name] ?? null;
-            if ($old !== null && self::counts($old[2]) === self::counts($type) && $low <= $old[3] && $high >= $old[4]) {
+            $scale = $after[$column][5] ?? null;
+            // A wider integer part can hide the loss of fractional digits.
+            $round = $scale !== null && ($old[5] ?? 0) > $scale;
+            if (!$round && $old !== null && self::counts($old[2]) === self::counts($type) && $low <= $old[3] && $high >= $old[4]) {
                 continue;
             }
             $smaller[$column] = [$test, $cut, match (true) {
                 self::counts($type) === 'a number' => ['Out of range value', '22003', 1264],
                 $type === ($old[2] ?? null) => ['Data truncated', '01000', 1265],
                 default => ['Data too long', '22001', 1406],
-            }];
+            }, $round ? $scale : null];
         }
 
         return $smaller;
@@ -138,14 +141,18 @@ final class ColumnLimits
      * which the caller answers by undoing the change.
      *
      * @param string                                                                              $from   The table, with its schema.
-     * @param array<string, array{0: string, 1: string, 2: array{0: string, 1: string, 2: int}}> $limits The columns: see smaller().
+     * @param array<string, array{0: string, 1: string, 2: array{0: string, 1: string, 2: int}, 3: int|null}> $limits The columns: see smaller().
      */
     public static function fit(\PDO $pdo, string $from, array $limits, bool $strict): void
     {
         $tests = [];
-        foreach ($limits as $column => [$test, $cut]) {
+        $assignments = [];
+        foreach ($limits as $column => [$test, $cut, , $scale]) {
             $name = self::quote($column);
             $tests[$column] = 'NOT (' . sprintf($test, $name) . ')';
+            if ($scale !== null) {
+                $assignments[] = "$name = " . Calls::sql('ROUND', [$name, (string) $scale]);
+            }
             if (!$strict) {
                 $pdo->exec(sprintf('UPDATE %s SET %s = %s WHERE %s', $from, $name, sprintf($cut, $name), $tests[$column]));
             }
@@ -160,12 +167,15 @@ final class ColumnLimits
             implode(', ', $tests),
             implode(' OR ', $tests),
         ))->fetch(\PDO::FETCH_NUM);
-        if ($row === false) {
-            return;
+        if ($row !== false) {
+            $column = array_keys($tests)[array_search(1, array_slice($row, 1))];
+            [$message, $state, $number] = $limits[$column][2];
+            throw new QueryException("$message for column '$column' at row $row[0]", $state, $number);
         }
-        $column = array_keys($tests)[array_search(1, array_slice($row, 1))];
-        [$message, $state, $number] = $limits[$column][2];
-        throw new QueryException("$message for column '$column' at row $row[0]", $state, $number);
+
+        if ($assignments !== []) {
+            $pdo->exec("UPDATE $from SET " . implode(', ', $assignments));
+        }
     }
 
     /**
@@ -235,7 +245,7 @@ final class ColumnLimits
      *
      * @param string $written The type as MySQL shows it, which is where it says UNSIGNED.
      *
-     * @return array{0: string, 1: string, 2: string, 3: float, 4: float}|null
+     * @return array{0: string, 1: string, 2: string, 3: float, 4: float, 5?: int}|null
      */
     private static function number(string $type, string $written, int $precision, int $scale): ?array
     {
@@ -243,7 +253,7 @@ final class ColumnLimits
         $value = '%s';
         if ($type === 'decimal') {
             $high = str_repeat('9', $precision - $scale) . '.' . str_repeat('9', $scale);
-            [$low, $value] = ['-' . $high, "ROUND(%s, $scale)"];
+            [$low, $value] = ['-' . $high, Calls::sql('ROUND', ['%s', (string) $scale])];
         } else {
             [$low, $high, $doubled] = self::RANGES[$type] ?? [null, null, null];
             $high = $unsigned ? $doubled : $high;
@@ -253,7 +263,12 @@ final class ColumnLimits
         }
         $low = $unsigned ? '0' : $low;
 
-        return ["$value BETWEEN $low AND $high", "MAX($low, MIN($high, %s))", $type, (float) $low, (float) $high];
+        $limit = ["$value BETWEEN $low AND $high", "MAX($low, MIN($high, %s))", $type, (float) $low, (float) $high];
+        if ($type === 'decimal') {
+            $limit[] = $scale;
+        }
+
+        return $limit;
     }
 
     private static function quote(string $name): string

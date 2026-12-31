@@ -310,10 +310,10 @@ final class ColumnLimitsTest extends TestCase
             'i2' => ['%s BETWEEN 0 AND 4294967295', 'MAX(0, MIN(4294967295, %s))', 'int', 0.0, 4294967295.0],
             'flag' => ['%s BETWEEN -128 AND 127', 'MAX(-128, MIN(127, %s))', 'tinyint', -128.0, 127.0],
             'big' => ['%s BETWEEN 0 AND 9223372036854775807', 'MAX(0, MIN(9223372036854775807, %s))', 'bigint', 0.0, 9223372036854775807.0],
-            'd1' => ['ROUND(%s, 2) BETWEEN -999.99 AND 999.99', 'MAX(-999.99, MIN(999.99, %s))', 'decimal', -999.99, 999.99],
-            'd2' => ['ROUND(%s, 2) BETWEEN 0 AND 999.99', 'MAX(0, MIN(999.99, %s))', 'decimal', 0.0, 999.99],
-            'd3' => ['ROUND(%s, 0) BETWEEN -999. AND 999.', 'MAX(-999., MIN(999., %s))', 'decimal', -999.0, 999.0],
-            'd4' => ['ROUND(%s, 2) BETWEEN -.99 AND .99', 'MAX(-.99, MIN(.99, %s))', 'decimal', -0.99, 0.99],
+            'd1' => ['CAST(mysql_round(CAST(%s AS TEXT), CAST(2 AS TEXT)) AS NUMERIC) BETWEEN -999.99 AND 999.99', 'MAX(-999.99, MIN(999.99, %s))', 'decimal', -999.99, 999.99, 2],
+            'd2' => ['CAST(mysql_round(CAST(%s AS TEXT), CAST(2 AS TEXT)) AS NUMERIC) BETWEEN 0 AND 999.99', 'MAX(0, MIN(999.99, %s))', 'decimal', 0.0, 999.99, 2],
+            'd3' => ['CAST(mysql_round(CAST(%s AS TEXT), CAST(0 AS TEXT)) AS NUMERIC) BETWEEN -999. AND 999.', 'MAX(-999., MIN(999., %s))', 'decimal', -999.0, 999.0, 0],
+            'd4' => ['CAST(mysql_round(CAST(%s AS TEXT), CAST(2 AS TEXT)) AS NUMERIC) BETWEEN -.99 AND .99', 'MAX(-.99, MIN(.99, %s))', 'decimal', -0.99, 0.99, 2],
         ], ColumnLimits::of($engine->pdo(), false, 'T'));
         self::assertSame([], ColumnLimits::of($engine->pdo(), false, 'nothing'));
         // The translator writes about the temporary tables once there is one.
@@ -368,7 +368,7 @@ final class ColumnLimitsTest extends TestCase
         self::assertSame([[5, str_repeat('y', 50), 1], [9, 'second record', 123456], [10, str_repeat('x', 20), 0]], self::rows($engine, 'SELECT id, secondname, userid FROM mdl_test ORDER BY id'));
     }
 
-    /** @return iterable<string, array{string, string, string, bool}> */
+    /** @return iterable<string, array{string, string, string, bool, 4?: float}> */
     public static function numbers(): iterable
     {
         yield 'the largest TINYINT' => ['INT', '127', 'TINYINT', true];
@@ -389,22 +389,22 @@ final class ColumnLimitsTest extends TestCase
         yield 'a negative number is not a BIGINT UNSIGNED' => ['BIGINT', '-1', 'BIGINT UNSIGNED', false];
         yield 'the largest BIGINT UNSIGNED of SQLite' => ['BIGINT', '9223372036854775807', 'BIGINT UNSIGNED', true];
         yield 'the largest DECIMAL(4,2)' => ['DECIMAL(10,4)', '99.99', 'DECIMAL(4,2)', true];
-        yield 'what is rounded to the largest DECIMAL(4,2)' => ['DECIMAL(10,4)', '99.994', 'DECIMAL(4,2)', true];
+        yield 'what is rounded to the largest DECIMAL(4,2)' => ['DECIMAL(10,4)', '99.994', 'DECIMAL(4,2)', true, 99.99];
         yield 'what is rounded to more than a DECIMAL(4,2)' => ['DECIMAL(10,4)', '99.996', 'DECIMAL(4,2)', false];
         yield 'more than a DECIMAL(4,2)' => ['DECIMAL(10,4)', '100', 'DECIMAL(4,2)', false];
         yield 'the smallest DECIMAL(4,2)' => ['DECIMAL(10,4)', '-99.99', 'DECIMAL(4,2)', true];
         yield 'less than a DECIMAL(4,2)' => ['DECIMAL(10,4)', '-100', 'DECIMAL(4,2)', false];
         yield 'what is rounded to more than a DECIMAL(3,1)' => ['DECIMAL(10,4)', '99.99', 'DECIMAL(3,1)', false];
-        yield 'the largest DECIMAL without decimals' => ['DECIMAL(10,4)', '999.4', 'DECIMAL(3,0)', true];
+        yield 'the largest DECIMAL without decimals' => ['DECIMAL(10,4)', '999.4', 'DECIMAL(3,0)', true, 999.0];
         yield 'more than a DECIMAL without decimals' => ['DECIMAL(10,4)', '999.6', 'DECIMAL(3,0)', false];
-        yield 'the largest DECIMAL with nothing but decimals' => ['DECIMAL(10,4)', '0.994', 'DECIMAL(2,2)', true];
+        yield 'the largest DECIMAL with nothing but decimals' => ['DECIMAL(10,4)', '0.994', 'DECIMAL(2,2)', true, 0.99];
         yield 'more than a DECIMAL with nothing but decimals' => ['DECIMAL(10,4)', '-0.996', 'DECIMAL(2,2)', false];
         yield 'a negative number is not a DECIMAL UNSIGNED' => ['DECIMAL(10,4)', '-0.01', 'DECIMAL(4,2) UNSIGNED', false];
-        yield 'what is rounded to zero is not negative' => ['DECIMAL(10,4)', '-0.001', 'DECIMAL(4,2) UNSIGNED', true];
+        yield 'what is rounded to zero is not negative' => ['DECIMAL(10,4)', '-0.001', 'DECIMAL(4,2) UNSIGNED', true, 0.0];
     }
 
     #[DataProvider('numbers')]
-    public function testANumberTypeIsNotMadeSmallerThanWhatItHolds(string $from, string $value, string $to, bool $fits): void
+    public function testANumberTypeIsNotMadeSmallerThanWhatItHolds(string $from, string $value, string $to, bool $fits, ?float $rounded = null): void
     {
         foreach ([true, false] as $passthrough) {
             $engine = self::engine($passthrough);
@@ -417,11 +417,30 @@ final class ColumnLimitsTest extends TestCase
 
             if ($fits) {
                 $engine->query("ALTER TABLE t MODIFY n $to");
+                if ($rounded !== null) {
+                    $before[0][2][1] = $rounded;
+                }
                 self::assertSame($before[0], self::rows($engine, $kept));
             } else {
                 self::assertRefused($engine, "ALTER TABLE t MODIFY n $to", [1264, '22003'], "Out of range value for column 'n' at row 3");
                 self::assertSame($before, [self::rows($engine, $kept), self::rows($engine, $type)]);
             }
+        }
+    }
+
+    #[DataProvider('bothPaths')]
+    public function testFewerDecimalPlacesRoundStoredValuesEvenWithAWiderRange(bool $passthrough): void
+    {
+        foreach (['STRICT_TRANS_TABLES', 'NO_ENGINE_SUBSTITUTION'] as $mode) {
+            $db = self::engine($passthrough, ['sql_mode' => $mode]);
+            $db->query('CREATE TABLE prices (id INT PRIMARY KEY, p DECIMAL(6,3), q DECIMAL(6,3))');
+            $db->query('INSERT INTO prices VALUES (1, 1.005, -1.5), (2, -2.675, 1.5), (3, NULL, NULL), (4, 999.995, 0.1)');
+            $db->query('ALTER TABLE prices CHANGE p amount DECIMAL(7,2), MODIFY q DECIMAL(7,0)');
+            self::assertSame([[1.01, -2.0], [-2.68, 2.0], [null, null], [1000.0, 0.0]], self::rows($db, 'SELECT amount + 0e0, q + 0e0 FROM prices ORDER BY id'));
+            $db->query('CREATE TEMPORARY TABLE amounts (price DECIMAL(6,3) UNIQUE)');
+            $db->query('INSERT INTO amounts VALUES (1.001), (1.002)');
+            self::assertRefused($db, 'ALTER TABLE amounts MODIFY price DECIMAL(7,2)', [1062, '23000'], 'UNIQUE constraint failed: amounts.price');
+            self::assertSame([['1.001'], ['1.002']], self::rows($db, 'SELECT price FROM amounts ORDER BY price'));
         }
     }
 

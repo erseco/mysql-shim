@@ -238,7 +238,7 @@ return [
             "INSERT INTO counts (id, short) VALUES (5, REPEAT('a', 256))",
             "INSERT INTO counts (id, raw) VALUES (6, REPEAT('b', 256))",
             'SELECT id, small, positive, CHAR_LENGTH(short) AS short, LENGTH(raw) AS raw FROM counts ORDER BY id',
-            // MySQL rounds what the rows have to the decimals of the new type, and the engine leaves them as they are.
+            // A wider range with fewer decimals still requires rounding the stored value.
             'ALTER TABLE counts MODIFY price DECIMAL(6,1)',
             'SELECT price = 1000 AS rounded, price = 999.99 AS kept FROM counts WHERE id = 1',
             // SQLite counts the characters before the first NUL. A default that is too long is refused, as on the servers.

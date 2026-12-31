@@ -24,7 +24,7 @@ return [
         'documented' => 'Trailing spaces count',
     ],
     'column-limits' => [
-        'title' => 'The range of a number is not enforced on a write, nor the bytes of a `TEXT` or a `BLOB`, nor a text after a NUL character, and an `ALTER TABLE` to fewer decimals does not round the rows',
+        'title' => 'The range of a number is not enforced on a write, nor the bytes of a `TEXT` or a `BLOB`, nor a text after a NUL character',
         'documented' => 'The range of a number is not enforced when it is written',
     ],
     'copied-text' => [

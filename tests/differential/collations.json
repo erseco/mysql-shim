@@ -161,7 +161,6 @@
         "7": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "8": {"rows":{"both":{"is":[["1","128","0","255","255"],["2","128",null,null,null],["3",null,"-1",null,null],["4",null,null,null,null],["5",null,null,"256",null],["6",null,null,null,"256"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "9": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "10": {"rows":{"both":{"is":[["0","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "12": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "13": {"rows":{"both":{"is":[["1","61006263646566"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
