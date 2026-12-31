@@ -85,7 +85,7 @@ final class Expressions
         'WEEKOFYEAR' => true, 'DAY' => true, 'DAYOFMONTH' => true, 'DAYOFWEEK' => true, 'DAYOFYEAR' => true, 'WEEKDAY' => true,
         'HOUR' => true, 'MINUTE' => true, 'SECOND' => true, 'EXTRACT_PART' => true, 'DATEDIFF' => true, 'TIMESTAMPDIFF' => true, 'UNIX_TIMESTAMP' => true,
         'TO_DAYS' => true, 'LAST_INSERT_ID' => true, 'FOUND_ROWS' => true, 'ROW_COUNT' => true, 'ROW_NUMBER' => true, 'RANK' => true,
-        'ST_LENGTH' => true, 'ST_AREA' => true,
+        'ST_LENGTH' => true, 'ST_AREA' => true, 'MBRINTERSECTS' => true, 'MBRCONTAINS' => true, 'MBRWITHIN' => true,
         'DENSE_RANK' => true, 'NTILE' => true, 'FULLTEXT_MATCH' => true, 'MYSQL_COMPARE' => true, 'MYSQL_EXACT' => true, 'REGEXP_LIKE' => true, 'REGEXP_INSTR' => true,
     ];
 
@@ -1554,7 +1554,7 @@ final class Expressions
             return $value + ['date' => $date, 'collated' => true];
         }
 
-        if ($word === 'POINT' || preg_match('~^ST_\w*(?:FROMTEXT|ASBINARY|ASWKB|BUFFER|EXTERIORRING)$~D', $word) === 1 || ($word === 'ST_SRID' && count($arguments['items']) === 2)) {
+        if ($word === 'POINT' || preg_match('~^ST_\w*(?:FROMTEXT|ASBINARY|ASWKB|BUFFER|EXTERIORRING|ENVELOPE)$~D', $word) === 1 || ($word === 'ST_SRID' && count($arguments['items']) === 2)) {
             // Bytes: see Calls.
             return $value + ['collated' => true, 'binary' => true, 'bytes' => true];
         }

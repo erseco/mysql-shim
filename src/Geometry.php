@@ -5,13 +5,9 @@ declare(strict_types=1);
 namespace MysqlSqliteBridge;
 
 /**
- * Geometries that are stored and read back, and the two functions that the Mapping module of Omeka S looks for
- * places with: ST_Buffer() of a point and ST_Intersects(). A column keeps the bytes that MySQL keeps, so that a
- * dump can go from one to the other: the number of the reference system in four bytes, and the geometry in WKB.
- *
- * Both work in the plane, for geometries without a reference system, and with the comparisons of Boost.Geometry
- * 1.84, which MySQL 8.4 computes with: two numbers are the same one when they are as near as their last bit.
- * Lengths and areas also work in Web Mercator (3857), where the coordinates are Cartesian.
+ * MySQL stores the number of the reference system in four bytes followed by the geometry in WKB.
+ * The planar operations support SRIDs 0 and 3857. ST_Intersects() follows the comparisons of
+ * Boost.Geometry 1.84 in MySQL 8.4, including the tolerance at the last bit of a coordinate.
  */
 final class Geometry
 {
@@ -27,6 +23,8 @@ final class Geometry
      * ponytail: it does the same with some 480 more, which nobody has asked for. Add their numbers here.
      */
     private const LATITUDE_FIRST = 4326;
+
+    private const CARTESIAN = [0, 3857];
 
     /** A degree of 4326 in radians, with the digits that MySQL has for it. */
     private const DEGREE = 0.017453292519943278;
@@ -68,7 +66,7 @@ final class Geometry
         Functions::define($pdo, 'POINT', static fn (?float $x, ?float $y): ?string => $x === null || $y === null
             ? null : pack('V', 0) . self::binary(['POINT', [[$x, $y]]]), 2);
         $read = [
-            'ST_Length' => self::length(...), 'ST_Area' => self::polygonArea(...),
+            'ST_Length' => self::length(...), 'ST_Area' => self::polygonArea(...), 'ST_Envelope' => self::envelope(...),
             'ST_AsBinary' => self::toBinary(...), 'ST_AsWKB' => self::toBinary(...),
             'ST_AsText' => self::text(...), 'ST_AsWKT' => self::text(...),
             'ST_GeometryType' => self::kind(...),
@@ -83,7 +81,9 @@ final class Geometry
         }
         Functions::define($pdo, 'ST_SRID', self::moved(...), 2);
         Functions::define($pdo, 'ST_Buffer', self::buffer(...), 2);
-        Functions::define($pdo, 'ST_Intersects', self::intersects(...), 2);
+        foreach (['ST_Intersects', 'MBRIntersects', 'MBRContains', 'MBRWithin'] as $name) {
+            Functions::define($pdo, $name, static fn (?string $a, ?string $b): ?int => self::relation($name, $a, $b), 2);
+        }
     }
 
     /** @return array{string, array} */
@@ -94,7 +94,7 @@ final class Geometry
             throw self::invalid();
         }
         $srid = self::number($value, 0);
-        if ($srid !== 0 && $srid !== 3857) {
+        if (!in_array($srid, self::CARTESIAN, true)) {
             throw self::unsupported("$function() in the reference system $srid");
         }
 
@@ -197,7 +197,7 @@ final class Geometry
         if (!self::finite($parts)) {
             throw self::invalid();
         }
-        if ($kind !== 'POINT' || self::number($value, 0) !== 0) {
+        if ($kind !== 'POINT' || !in_array(self::number($value, 0), self::CARTESIAN, true)) {
             throw self::unsupported('ST_Buffer() of a ' . $kind . ' in the reference system ' . self::number($value, 0));
         }
         if ($radius < 0) {
@@ -217,29 +217,93 @@ final class Geometry
         return substr($value, 0, 4) . self::binary(['POLYGON', [$ring]]);
     }
 
-    /** Whether two geometries of the plane have a point in common. */
-    private static function intersects(?string $one, ?string $other): ?int
+    /**
+     * @param list<array> $shapes
+     *
+     * @return array{float, float, float, float} Left, bottom, right and top.
+     */
+    private static function bounds(array $shapes): array
+    {
+        if (count($shapes) === 1) {
+            return $shapes[0][2];
+        }
+        $boxes = array_column($shapes, 2);
+
+        return [min(array_column($boxes, 0)), min(array_column($boxes, 1)), max(array_column($boxes, 2)), max(array_column($boxes, 3))];
+    }
+
+    private static function envelope(string $value): string
+    {
+        $shapes = self::shapes($value, 'one');
+        $srid = self::number($value, 0);
+        if ($srid === self::LATITUDE_FIRST) {
+            throw new QueryException('st_envelope(' . self::kind($value) . ') has not been implemented for geographic spatial reference systems.', '22S00', 3618);
+        }
+        if (!in_array($srid, self::CARTESIAN, true)) {
+            throw self::unsupported("ST_Envelope() in the reference system $srid");
+        }
+        if ($shapes === []) {
+            return substr($value, 0, 4) . self::binary(['GEOMETRYCOLLECTION', []]);
+        }
+        [$x, $y, $right, $top] = self::bounds($shapes);
+        $box = match (true) {
+            $x === $right && $y === $top => ['POINT', [[$x, $y]]],
+            $x === $right || $y === $top => ['LINESTRING', [[$x, $y], [$right, $top]]],
+            default => ['POLYGON', [[[$x, $y], [$right, $y], [$right, $top], [$x, $top], [$x, $y]]]],
+        };
+
+        return substr($value, 0, 4) . self::binary($box);
+    }
+
+    private static function sharedSrid(string $function, string $one, string $other): int
+    {
+        [$srid, $otherSrid] = [self::number($one, 0), self::number($other, 0)];
+        if ($srid !== $otherSrid) {
+            throw new \PDOException(sprintf('Binary geometry function %s given two geometries of different srids: %d and %d, which should have been identical.', strtolower($function), $srid, $otherSrid));
+        }
+
+        return $srid;
+    }
+
+    private static function relation(string $function, ?string $one, ?string $other): ?int
     {
         if ($one === null || $other === null) {
             return null;
         }
         [$shapes, $otherShapes] = [self::shapes($one, 'one'), self::shapes($other, 'other')];
-        [$srid, $otherSrid] = [self::number($one, 0), self::number($other, 0)];
-        if ($srid !== $otherSrid) {
-            throw new \PDOException(sprintf('Binary geometry function st_intersects given two geometries of different srids: %d and %d, which should have been identical.', $srid, $otherSrid));
-        }
-        if ($srid !== 0) {
-            // MySQL measures on the ellipsoid when the reference system is geographic, and which ones are is not known here.
-            throw self::unsupported('ST_Intersects() in the reference system ' . $srid);
+        $srid = self::sharedSrid($function, $one, $other);
+        if (!in_array($srid, self::CARTESIAN, true)) {
+            throw self::unsupported("$function() in the reference system $srid");
         }
         if ($shapes === [] || $otherShapes === []) {
-            // A collection with nothing in it.
             return null;
+        }
+        if ($function !== 'ST_Intersects') {
+            $a = self::bounds($shapes);
+            $b = self::bounds($otherShapes);
+            if ($function === 'MBRIntersects') {
+                return (int) ($a[0] <= $b[2] && $a[1] <= $b[3] && $b[0] <= $a[2] && $b[1] <= $a[3]);
+            }
+            if ($function === 'MBRWithin') {
+                [$a, $b] = [$b, $a];
+            }
+            // The interiors must meet. A point on the edge is outside, and a point contains itself.
+            foreach ([0, 1] as $i) {
+                if ($a[$i] === $a[$i + 2] && $b[$i] === $b[$i + 2] && self::same($a[$i], $b[$i])) {
+                    continue;
+                }
+                if ($a[$i] > $b[$i] || $a[$i + 2] < $b[$i + 2] || $b[$i] === $a[$i + 2] || $b[$i + 2] === $a[$i]) {
+                    return 0;
+                }
+            }
+
+            return 1;
         }
         foreach ($shapes as $shape) {
             foreach ($otherShapes as $otherShape) {
-                // Most features of a search are to the left or to the right of the place, and no comparison of Boost finds those.
-                if (self::apart($shape[3], $otherShape[2]) || self::apart($otherShape[3], $shape[2])) {
+                // Unlike MBRIntersects, Boost compares the coordinates with a tolerance.
+                [$a, $b] = [$shape[2], $otherShape[2]];
+                if (self::apart($a[2], $b[0]) || self::apart($b[2], $a[0])) {
                     continue;
                 }
                 if (self::meet($shape, $otherShape)) {
@@ -252,12 +316,11 @@ final class Geometry
     }
 
     /**
-     * The points, lines and polygons of a stored value, each as its dimension, its lines of points, and the x of its
-     * leftmost and of its rightmost point.
+     * The points, lines and polygons of a stored value, each as its dimension, its lines of points and its bounds.
      *
      * The last value of each argument is kept: one of the two is the same in every row of a search.
      *
-     * @return list<array{int, list<list<array{float, float}>>, float, float}>
+     * @return list<array{int, list<list<array{float, float}>>, array{float, float, float, float}}>
      */
     private static function shapes(string $value, string $argument): array
     {
@@ -294,7 +357,7 @@ final class Geometry
     /**
      * @param list<list<array{float, float}>> $lines
      *
-     * @return array{int, list<list<array{float, float}>>, float, float}
+     * @return array{int, list<list<array{float, float}>>, array{float, float, float, float}}
      */
     private static function shape(int $dimension, array $lines): array
     {
@@ -304,9 +367,11 @@ final class Geometry
                 throw self::invalid();
             }
         }
-        $xs = array_column(array_merge(...$lines), 0);
+        $points = array_merge(...$lines);
+        $xs = array_column($points, 0);
+        $ys = array_column($points, 1);
 
-        return [$dimension, $dimension === 2 ? self::walked($lines) : $lines, min($xs), max($xs)];
+        return [$dimension, $dimension === 2 ? self::walked($lines) : $lines, [min($xs), min($ys), max($xs), max($ys)]];
     }
 
     /** Whether a number is under another one, and not the same one for Boost. */
@@ -398,8 +463,8 @@ final class Geometry
     /**
      * Whether a point, a line or a polygon has a point in common with another one.
      *
-     * @param array{int, list<list<array{float, float}>>, float, float} $one
-     * @param array{int, list<list<array{float, float}>>, float, float} $other
+     * @param array{int, list<list<array{float, float}>>, array{float, float, float, float}} $one
+     * @param array{int, list<list<array{float, float}>>, array{float, float, float, float}} $other
      */
     private static function meet(array $one, array $other): bool
     {
@@ -410,7 +475,9 @@ final class Geometry
         if ($dimension === 0 && $otherDimension === 1) {
             return self::around($lines[0][0], $otherLines[0]) === 0;
         }
-        foreach ($lines as $line) {
+        // A gap in y rules out segment crossings. The winding test below uses x and its own tolerance.
+        $crossings = self::apart($one[2][3], $other[2][1]) || self::apart($other[2][3], $one[2][1]) ? [] : $lines;
+        foreach ($crossings as $line) {
             foreach ($otherLines as $otherLine) {
                 foreach (self::candidates($line, $otherLine) as [$first, $end, $otherFirst, $otherEnd]) {
                     for ($i = $first; $i < $end; ++$i) {

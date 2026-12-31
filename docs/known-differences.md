@@ -326,8 +326,7 @@
   `ST_PolygonFromText()`, `Point()`, `ST_AsBinary()`, `ST_AsWKB()`, `ST_AsText()`, `ST_AsWKT()`,
   `ST_GeometryType()`, `ST_SRID()`, `ST_X()`, `ST_Y()`, `ST_NumPoints()` and `ST_ExteriorRing()`,
   and the planar functions described below. The following functions give error 1305:
-  `ST_Distance()`, `MBRIntersects()`,
-  `ST_Distance_Sphere()`, `ST_Contains()`, `ST_Within()`, `MBRContains()`, `ST_Envelope()` and
+  `ST_Distance()`, `ST_Distance_Sphere()`, `ST_Contains()`, `ST_Within()` and
   `ST_Centroid()`, which the searches of the Omeka S modules DataTypeGeometry and Cartography ask
   for, and `ST_Collect()`, `ST_ConvexHull()` and `ST_AsGeoJSON()`, which the groups of maps of
   Mapping ask for. The column keeps the
@@ -340,12 +339,12 @@
   `ST_GeomFromText('POINT(200 100)', 4326)` is not refused, which it is in MySQL.
   Bytes with a coordinate that is not a finite number have no text, and what computes with them
   is error 3037, as in MySQL, which writes a 0 for one in the ring of a polygon.
-- `ST_Length()` of lines and `ST_Area()` of polygons support Cartesian coordinates in reference systems 0
-  and 3857. Other reference systems and the optional unit argument are unsupported.
-- `ST_Buffer()` and `ST_Intersects()` answer in the plane, for geometries without a reference
-  system, which is how the Mapping module of Omeka S looks for the features around a place. With
-  another reference system they are error 1235, because MySQL measures on the ellipsoid in the
-  geographic ones, with the radius in metres, and which ones are is not known here. `ST_Buffer()`
+- `ST_Length()`, `ST_Area()`, `ST_Envelope()`, `MBRIntersects()`, `MBRContains()` and `MBRWithin()` support
+  Cartesian coordinates in reference systems 0 and 3857. The optional unit argument of a measurement
+  is unsupported. The rectangle of a geometry in a geographic reference system can cross the date
+  line or extend beyond the latitudes of its vertices. The bridge refuses those calculations.
+- `ST_Buffer()` and `ST_Intersects()` work in the same two reference systems. With any other system
+  they give error 1235. `ST_Buffer()`
   takes a point, and not a line or a polygon. A third argument is error 1582, as in MariaDB: MySQL
   builds the polygon of an `ST_Buffer_Strategy()` and says 1210 for anything else, as in
   `ST_Buffer(g, 1, 2)`. It gives the polygon of MySQL 8.4, with its 32 corners and
