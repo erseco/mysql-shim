@@ -71,8 +71,6 @@ final class Geometry
         $read = [
             'ST_Length' => self::length(...), 'ST_Area' => self::polygonArea(...), 'ST_Envelope' => self::envelope(...),
             'ST_ConvexHull' => self::convexHull(...), 'ST_Centroid' => self::centroid(...),
-            'ST_AsBinary' => self::toBinary(...), 'ST_AsWKB' => self::toBinary(...),
-            'ST_AsText' => self::text(...), 'ST_AsWKT' => self::text(...),
             'ST_GeometryType' => self::kind(...),
             'ST_SRID' => static fn (string $value): string => (string) self::number($value, 0),
             'ST_X' => static fn (string $value): float => self::coordinates($value, 'st_x')[0],
@@ -82,6 +80,11 @@ final class Geometry
         ];
         foreach ($read as $name => $function) {
             Functions::define($pdo, $name, static fn (?string $value): string|float|int|null => $value === null ? null : $function($value), 1);
+        }
+        foreach (['ST_AsBinary' => 'st_aswkb', 'ST_AsWKB' => 'st_aswkb', 'ST_AsText' => 'st_astext', 'ST_AsWKT' => 'st_astext'] as $name => $format) {
+            $export = static fn (?string $value, ?string $options = ''): ?string => self::export($value, $options, $format);
+            Functions::define($pdo, $name, $export, 1);
+            Functions::define($pdo, $name, $export, 2);
         }
         Functions::aggregate($pdo, 'ST_Collect', self::collect(...), self::collection(...));
         Functions::define($pdo, 'ST_SRID', self::moved(...), 2);
@@ -1002,12 +1005,58 @@ final class Geometry
         return abs($one - $other) <= PHP_FLOAT_EPSILON * max(1.0, abs($one), abs($other));
     }
 
+    /** MySQL checks the syntax and duplicate keys before it interprets the options. */
+    private static function longitudeFirst(string $options, string $name): bool
+    {
+        $options = strtolower(trim($options));
+        if ($options === '') {
+            return false;
+        }
+        if (str_contains(',=', $options[0])) {
+            throw new QueryException("The options argument in function $name starts with the invalid character '{$options[0]}'.", '22023', 3561);
+        }
+        if (str_contains(',=', $options[-1])) {
+            throw new QueryException("The options argument in function $name ends with the invalid character '{$options[-1]}'.", '22023', 3562);
+        }
+        if (preg_match('~([,=])\s*\1~', $options, $match) === 1) {
+            throw new QueryException("The options argument in function $name contains the invalid character sequence '{$match[1]}{$match[1]}'.", '22023', 3563);
+        }
+        $values = [];
+        foreach (explode(',', $options) as $pair) {
+            $pair = trim($pair);
+            if (str_starts_with($pair, '=')) {
+                throw new QueryException("The options argument in function $name starts with the invalid character '='.", '22023', 3561);
+            }
+            if (substr_count($pair, '=') !== 1 || str_ends_with($pair, '=')) {
+                throw new QueryException("The string '$pair' is not a valid key = value pair in function $name.", '22023', 3560);
+            }
+            [$key, $value] = array_map('trim', explode('=', $pair));
+            if (isset($values[$key])) {
+                // MySQL 8.4 spells it "funtion" in error 3564.
+                throw new QueryException("Duplicate option key '$key' in funtion '$name'.", '22023', 3564);
+            }
+            $values[$key] = $value;
+        }
+        ksort($values);
+        foreach ($values as $key => $value) {
+            if ($key !== 'axis-order') {
+                throw new QueryException("Invalid option key '$key' in function $name.", '22023', 3558);
+            }
+            if (!in_array($value, ['lat-long', 'long-lat', 'srid-defined'], true)) {
+                throw new QueryException("Invalid value '$value' for option 'axis-order' in function '$name'.", '22023', 3559);
+            }
+        }
+
+        return $values['axis-order'] === 'long-lat';
+    }
+
     /** What is stored for a geometry in WKT. */
     private static function fromText(string $name, ?string $kind, ?string $text, string $quoted, ?string $options): ?string
     {
         if ($text === null || ($srid = self::srid($quoted, $name)) === null || $options === null) {
             return null;
         }
+        $longitudeFirst = $options !== '' && self::longitudeFirst($options, $name);
         $at = 0;
         $geometry = self::read($text, $at);
         if (trim(substr($text, $at)) !== '') {
@@ -1019,7 +1068,7 @@ final class Geometry
             throw self::unexpected($name, 'WKT', $geometry[0]);
         }
         if ($srid === self::LATITUDE_FIRST) {
-            if (stripos($options, 'long-lat') === false) {
+            if (!$longitudeFirst) {
                 $geometry = self::swapped($geometry);
             }
             self::geographic($geometry, $name);
@@ -1160,9 +1209,22 @@ final class Geometry
         };
     }
 
-    private static function toBinary(string $value): string
+    private static function export(?string $value, ?string $options, string $format): ?string
     {
-        return self::binary(self::stored($value));
+        if ($value === null) {
+            return null;
+        }
+        $geometry = self::raw($value);
+        if ($options === null) {
+            return null;
+        }
+        $swap = ($options === '' || !self::longitudeFirst($options, $format)) && self::number($value, 0) === self::LATITUDE_FIRST;
+        if ($format === 'st_aswkb') {
+            // The validated bytes already contain WKB in longitude-first order after the SRID.
+            return $swap ? self::binary(self::swapped($geometry)) : substr($value, 4);
+        }
+
+        return self::finite($geometry) ? self::write($swap ? self::swapped($geometry) : $geometry) : null;
     }
 
     private static function kind(string $value): string
@@ -1261,13 +1323,6 @@ final class Geometry
     }
 
     /** The text of a stored value. */
-    private static function text(string $value): ?string
-    {
-        $geometry = self::stored($value);
-
-        return self::finite($geometry) ? self::write($geometry) : null;
-    }
-
     /** Whether every coordinate is a finite number: MySQL has no text for another one, and does not compute with it. */
     private static function finite(array $geometry): bool
     {

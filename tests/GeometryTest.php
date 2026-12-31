@@ -452,6 +452,33 @@ final class GeometryTest extends TestCase
     }
 
     #[DataProvider('bothPaths')]
+    public function testAxisOrder(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        $point = "ST_GeomFromText('POINT(30 12)',4326)";
+        $xy = "' AXIS-ORDER = LONG-LAT '";
+        self::assertSame([['POINT(12 30)', 'POINT(30 12)', 'POINT(30 12)', 'POINT(30 12)', 'POINT(12 30)']], $db->query(
+            "SELECT ST_AsText($point,$xy), ST_AsWKT($point,'axis-order=lat-long'), ST_AsText($point,'axis-order=srid-defined'),
+                ST_AsText(ST_GeomFromText('POINT(30 12)',0),$xy), ST_AsText(ST_GeomFromText('POINT(30 12)',4326,$xy))",
+        )->rows);
+        self::assertSame([[1, 1, 'blob', null, null, null]], $db->query(
+            "SELECT ST_AsWKB($point,$xy) = ST_AsBinary(Point(12,30)), ST_AsBinary($point,'  ') = ST_AsWKB(Point(30,12)),
+                TYPEOF(ST_AsBinary($point,$xy)), ST_AsWKT(NULL,'bad'), ST_AsText($point,NULL), ST_GeomFromText('bad',0,NULL)",
+        )->rows);
+        foreach ([
+            'foo=long-lat' => 3558, 'axis-order=bad' => 3559, 'foo=1,axis-order=bad' => 3559,
+            'long-lat' => 3560, 'a=b=c' => 3560, 'a=,b=c' => 3560, 'axis-order=lat-long,foo' => 3560,
+            ',x=y' => 3561, '=lat-long' => 3561, 'x=y, =bad' => 3561, 'axis-order=' => 3562, 'x=y,' => 3562,
+            'x= =y' => 3563, 'x=y,,z=w' => 3563, 'axis-order=bad,AXIS-ORDER=lat-long' => 3564,
+        ] as $option => $error) {
+            $this->assertRefused("SELECT ST_GeomFromText('bad',0,'$option')", $error, '22023', $passthrough);
+            $this->assertRefused("SELECT ST_AsWKB($point,'$option')", $error, '22023', $passthrough);
+        }
+        $this->assertRefused("SELECT ST_AsText(Point(0,0),'axis-order=bad')", 3559, '22023', $passthrough);
+        $this->assertRefused("SELECT ST_AsText(x'01',NULL)", 3037, '22023', $passthrough);
+    }
+
+    #[DataProvider('bothPaths')]
     public function testGeometryArguments(bool $passthrough): void
     {
         $db = self::with('no features', $passthrough);
@@ -1643,6 +1670,9 @@ final class GeometryTest extends TestCase
             "SELECT ST_PointFromText('POINT(0 -181)',4326)" => 'Longitude -181.000000 is out of range in function st_pointfromtext. It must be within (-180.000000, 180.000000].',
             "SELECT ST_PointFromText('GEOMETRYCOLLECTION EMPTY')" => 'WKT value is a geometry of unexpected type GEOMCOLLECTION in st_pointfromtext.',
             "SELECT ST_Y(ST_GeomFromText('LINESTRING(0 0,1 1)'))" => 'POINT value is a geometry of unexpected type LINESTRING in st_y.',
+            "SELECT ST_AsText(POINT(1,1),',x=y')" => "The options argument in function st_astext starts with the invalid character ','.",
+            "SELECT ST_AsBinary(POINT(1,1),'axis-order=')" => "The options argument in function st_aswkb ends with the invalid character '='.",
+            "SELECT ST_AsWKT(POINT(1,1),'x= =y')" => "The options argument in function st_astext contains the invalid character sequence '=='.",
             'SELECT ST_Collect(g) FROM (SELECT Point(1,1) AS g UNION ALL SELECT ST_SRID(Point(1,1),4326)) AS points' => 'Arguments to function st_collect contains geometries with different SRIDs: 0 and 4326. All geometries must have the same SRID.',
         ] as $sql => $message) {
             try {
