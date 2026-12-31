@@ -86,7 +86,8 @@ final class Expressions
         'HOUR' => true, 'MINUTE' => true, 'SECOND' => true, 'EXTRACT_PART' => true, 'DATEDIFF' => true, 'TIMESTAMPDIFF' => true, 'UNIX_TIMESTAMP' => true,
         'TO_DAYS' => true, 'LAST_INSERT_ID' => true, 'FOUND_ROWS' => true, 'ROW_COUNT' => true, 'ROW_NUMBER' => true, 'RANK' => true,
         'ST_DISTANCE' => true, 'ST_DISTANCE_SPHERE' => true,
-        'ST_LENGTH' => true, 'ST_AREA' => true, 'MBRINTERSECTS' => true, 'MBRCONTAINS' => true, 'MBRWITHIN' => true,
+        'ST_LENGTH' => true, 'ST_AREA' => true, 'ST_INTERSECTS' => true, 'ST_DISJOINT' => true, 'ST_CONTAINS' => true, 'ST_WITHIN' => true,
+        'MBRINTERSECTS' => true, 'MBRDISJOINT' => true, 'MBRCONTAINS' => true, 'MBRWITHIN' => true,
         'DENSE_RANK' => true, 'NTILE' => true, 'FULLTEXT_MATCH' => true, 'MYSQL_COMPARE' => true, 'MYSQL_EXACT' => true, 'REGEXP_LIKE' => true, 'REGEXP_INSTR' => true,
     ];
 

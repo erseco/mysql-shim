@@ -84,7 +84,7 @@ final class Geometry
         Functions::define($pdo, 'ST_Distance', self::distance(...), 2);
         Functions::define($pdo, 'ST_Distance_Sphere', static fn (?string $a, ?string $b): ?float => self::distance($a, $b, true), 2);
         Functions::define($pdo, 'ST_Distance_Sphere', static fn (?string $a, ?string $b, ?float $radius): ?float => $radius === null ? null : self::distance($a, $b, true, $radius), 3);
-        foreach (['ST_Intersects', 'MBRIntersects', 'MBRContains', 'MBRWithin'] as $name) {
+        foreach (['ST_Intersects', 'ST_Disjoint', 'ST_Contains', 'ST_Within', 'MBRIntersects', 'MBRDisjoint', 'MBRContains', 'MBRWithin'] as $name) {
             Functions::define($pdo, $name, static fn (?string $a, ?string $b): ?int => self::relation($name, $a, $b), 2);
         }
     }
@@ -364,11 +364,16 @@ final class Geometry
         if ($shapes === [] || $otherShapes === []) {
             return null;
         }
-        if ($function !== 'ST_Intersects') {
+        if ($function === 'ST_Contains' || $function === 'ST_Within') {
+            return (int) ($function === 'ST_Contains' ? self::contains($shapes, $otherShapes) : self::contains($otherShapes, $shapes));
+        }
+        if (str_starts_with($function, 'MBR')) {
             $a = self::bounds($shapes);
             $b = self::bounds($otherShapes);
-            if ($function === 'MBRIntersects') {
-                return (int) ($a[0] <= $b[2] && $a[1] <= $b[3] && $b[0] <= $a[2] && $b[1] <= $a[3]);
+            if ($function === 'MBRIntersects' || $function === 'MBRDisjoint') {
+                $meet = $a[0] <= $b[2] && $a[1] <= $b[3] && $b[0] <= $a[2] && $b[1] <= $a[3];
+
+                return (int) ($function === 'MBRIntersects' ? $meet : !$meet);
             }
             if ($function === 'MBRWithin') {
                 [$a, $b] = [$b, $a];
@@ -393,12 +398,65 @@ final class Geometry
                     continue;
                 }
                 if (self::meet($shape, $otherShape)) {
-                    return 1;
+                    return (int) ($function === 'ST_Intersects');
                 }
             }
         }
 
-        return 0;
+        return (int) ($function === 'ST_Disjoint');
+    }
+
+    /** All of the inner geometry must be covered, and some of its interior must be inside. */
+    private static function contains(array $outer, array $inner): bool
+    {
+        if (count($outer) !== 1) {
+            throw self::unsupported('Containment by more than one geometry');
+        }
+        [$dimension, $parts] = $outer[0];
+        $line = $parts[0];
+        $highest = max(array_column($inner, 0));
+        if ($highest > $dimension) {
+            return false;
+        }
+        if ($highest > 0) {
+            // In a convex polygon the whole segment between any two covered vertices is covered.
+            if ($dimension !== 2 || count($parts) !== 1) {
+                throw self::unsupported('Containment of lines and polygons outside a convex polygon');
+            }
+            // walked() makes the outer ring clockwise. Check the first corner too.
+            for ($i = 1; $i < count($line); ++$i) {
+                if ($line[$i - 1] === $line[$i] || self::side($line[$i - 1], $line[$i], $line[$i + 1] ?? $line[1]) > 0) {
+                    throw self::unsupported('Containment of lines and polygons in a concave polygon or a ring with repeated vertices');
+                }
+            }
+        }
+        $inside = false;
+        foreach ($inner as [$kind, $lines]) {
+            foreach ($lines[0] as $i => $point) {
+                if ($dimension === 0) {
+                    $where = self::samePoint($line[0], $point) ? 1 : -1;
+                } elseif ($dimension === 1) {
+                    if (self::around($point, $line) !== 0) {
+                        return false;
+                    }
+                    $last = $line[count($line) - 1];
+                    $where = !self::samePoint($line[0], $last) && (self::samePoint($point, $line[0]) || self::samePoint($point, $last)) ? 0 : 1;
+                } else {
+                    $where = self::inside($point, $parts);
+                }
+                if ($where < 0) {
+                    return false;
+                }
+                $inside = $inside || $where === 1 || $kind === 2;
+                if (!$inside && $kind === 1 && $i > 0) {
+                    // A chord can join two boundary points without lying on the boundary.
+                    [$x, $y] = $lines[0][$i - 1];
+                    $inside = self::inside([($x + $point[0]) / 2, ($y + $point[1]) / 2], $parts) === 1;
+                }
+            }
+        }
+
+        return $inside;
     }
 
     /**
