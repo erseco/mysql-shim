@@ -1,8 +1,9 @@
 # Known differences from MySQL
 
-- One connection: named locks are always granted; nothing ever blocks. Only a lock function that is alone in
-  its `SELECT` is answered: `SELECT GET_LOCK('a', 0), 2` gives the text `1=1`, and `IS_FREE_LOCK('a') + 0` is
-  error 1305. When several processes open one file,
+- Named locks are local to a connection. `GET_LOCK()` counts repeated acquisitions and never waits.
+  `IS_FREE_LOCK()`, `IS_USED_LOCK()`, `RELEASE_LOCK()` and `RELEASE_ALL_LOCKS()` see only that connection's locks,
+  even when two connections open the same file. `CONNECTION_ID()` identifies a live connection in the PHP process.
+  When several processes open one file,
   there is one writer at a time: another write waits for it, for the 60 seconds of PDO's timeout unless
   `busy_timeout` is among the `pragmas`, and then fails with error 1205. MySQL only makes a write wait for the
   rows that another one holds.

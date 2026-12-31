@@ -117,6 +117,7 @@ final class Calls
             // Bytes in MySQL, characters in SQLite.
             $name === 'LENGTH' && $count === 1 => 'LENGTH(CAST(' . $arguments[0] . ' AS BLOB))',
             $name === 'SPACE' && $count === 1 => self::php('REPEAT', ["' '", $arguments[0]]),
+            $name === 'GET_LOCK', $name === 'RELEASE_LOCK', $name === 'IS_FREE_LOCK', $name === 'IS_USED_LOCK' => self::php($name, $arguments),
             $name === 'UUID' && $count === 0 => 'mysql_uuid()',
             $name === 'LAST_INSERT_ID' && $count === 0 => 'CAST(mysql_last_insert_id() AS INTEGER)',
             $name === 'LAST_INSERT_ID' && $count === 1 => 'CAST(mysql_give_insert_id(' . $arguments[0] . ') AS INTEGER)',

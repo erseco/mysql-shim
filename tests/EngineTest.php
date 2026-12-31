@@ -301,6 +301,35 @@ final class EngineTest extends TestCase
         return $engine;
     }
 
+    public function testNamedLocksInExpressionsBelongToOneSession(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $other = self::engine(['passthrough' => $passthrough]);
+            self::assertNotSame($db->query('SELECT CONNECTION_ID()')->rows, $other->query('SELECT CONNECTION_ID()')->rows);
+            self::assertSame([[1, null, null]], $db->query("SELECT IS_FREE_LOCK ('a'), IS_USED_LOCK('a'), RELEASE_LOCK('a')")->rows);
+            $db->query('START TRANSACTION');
+            $result = $db->query("SELECT GET_LOCK('A', 0), 2, IS_FREE_LOCK('a') + 0 AS busy, IS_USED_LOCK('a') = CONNECTION_ID() AS mine");
+            self::assertSame([["GET_LOCK('A', 0)", '2', 'busy', 'mine'], [[1, 2, 0, 1]]], [$result->columns, $result->rows]);
+            self::assertSame([[1]], $db->query("SELECT GET_LOCK(CONCAT('a', ''), NULL) AS locked")->rows);
+            $db->query('ROLLBACK');
+            self::assertSame([[1]], $other->query("SELECT IS_FREE_LOCK('a')")->rows);
+            self::assertSame([[1, 0, 1, 1, null]], $db->query("SELECT RELEASE_LOCK('a'), IS_FREE_LOCK('A'), RELEASE_LOCK('A'), IS_FREE_LOCK('a'), RELEASE_LOCK('a')")->rows);
+            self::assertSame([[1], [1]], $db->query("SELECT GET_LOCK('ñ', 1) FROM (SELECT 1 UNION ALL SELECT 2) t")->rows);
+            self::assertSame([[0, 1, 1, 1]], $db->query("SELECT IS_FREE_LOCK('Ñ'), IS_FREE_LOCK('n'), GET_LOCK(REPEAT('x', 64), 1), GET_LOCK('x)', 0)")->rows);
+            self::assertSame([[4, 0, 1]], $db->query("SELECT RELEASE_ALL_LOCKS(), RELEASE_ALL_LOCKS(), IS_FREE_LOCK('ñ')")->rows);
+            foreach (["GET_LOCK('', 0)" => 3057, 'IS_FREE_LOCK(NULL)' => 3057, "RELEASE_LOCK('😀')" => 3057, "GET_LOCK(x'FF', 0)" => 3057,
+                "GET_LOCK(REPEAT('x', 65), 0)" => 4163, "GET_LOCK('x')" => 1582] as $call => $errno) {
+                try {
+                    $db->query("SELECT $call");
+                    self::fail($call);
+                } catch (QueryException $e) {
+                    self::assertSame([$errno, '42000'], [$e->errno, $e->sqlState], $call);
+                }
+            }
+        }
+    }
+
     public function testConfiguredVariablesAreAnswered(): void
     {
         $engine = self::engine(['variables' => ['max_allowed_packet' => 123]]);
