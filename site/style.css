@@ -1,0 +1,133 @@
+/* Orange is MySQL and blue is SQLite, in the whole page. IBM Plex comes from @fontsource, see build.mjs. */
+@font-face { font-family:Plex; src:url(fonts/ibm-plex-sans-latin-400-normal.woff2); font-weight:400; font-display:swap }
+@font-face { font-family:Plex; src:url(fonts/ibm-plex-sans-latin-600-normal.woff2); font-weight:600; font-display:swap }
+@font-face { font-family:"Plex Mono"; src:url(fonts/ibm-plex-mono-latin-400-normal.woff2); font-weight:400; font-display:swap }
+:root {
+  color-scheme:light dark;
+  --bg:light-dark(#fff,#0f1114); --ink:light-dark(#1b1f24,#e6e8eb); --muted:light-dark(#57606a,#a0a8b2);
+  --line:light-dark(#1b1f24,#58616b); --rule:light-dark(#d8dee4,#2f353d); --soft:light-dark(#f3f4f6,#1b1f25);
+  --link:light-dark(#174a94,#8db8f5);
+  --my:light-dark(#c2570c,#d9742b); --my-bg:light-dark(#ffe3cc,#4a2a10);
+  --lite:light-dark(#1d5fbf,#4c8fe8); --lite-bg:light-dark(#dce8fa,#17335c);
+  --bad:light-dark(#8a1022,#ffa39b); --bad-bg:light-dark(#ffebe9,#3a1518);
+  --mono:"Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 Plex,system-ui,sans-serif }
+a { color:var(--link); text-underline-offset:3px }
+code,pre,textarea,table input,#result table,#without table { font-family:var(--mono); font-size:15px }
+h1 { margin:3rem 0 .75rem; max-width:21em; font-size:clamp(30px,4.4vw,42px); line-height:1.12; letter-spacing:-.015em; text-wrap:balance }
+h2 { margin:4.5rem 0 .5rem; font-size:28px; line-height:1.25 }
+h2 code { font-size:.95em }
+p { margin:0 0 1rem; max-width:46em }
+.lead { margin-bottom:1.75rem; font-size:19px; color:var(--muted) }
+.note { font-size:15px; color:var(--muted) }
+.wrap { max-width:1240px; margin:auto; padding-inline:24px }
+main { padding-bottom:4rem }
+:focus-visible { outline:3px solid var(--lite); outline-offset:2px }
+header { border-bottom:1px solid var(--line) }
+header .wrap,footer .wrap { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem 1.25rem; padding-block:.9rem }
+header strong { font:600 18px var(--mono) }
+header span,footer span { flex:1 1 260px; font-size:15px; color:var(--muted) }
+nav { display:flex; flex-wrap:wrap; gap:.25rem 1.25rem }
+footer { border-top:1px solid var(--line); font-size:15px }
+.my { fill:var(--my) } .lite { fill:var(--lite) } .deck { fill:var(--ink) }
+
+button { min-height:44px; padding:0 1rem; border:1px solid var(--line); background:var(--bg); color:inherit; font:inherit; font-size:15px; cursor:pointer }
+button:hover { background:var(--soft) }
+button[aria-pressed=true] { background:var(--my-bg); font-weight:600 }
+button.main { padding-inline:1.5rem; background:var(--ink); color:var(--bg); font-weight:600 }
+button.main:hover { opacity:.85 }
+button:disabled { opacity:.55; cursor:default }
+.bar { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .75rem }
+
+/* The lines between the panels are the background of the bench. */
+.bench { display:flex; flex-wrap:wrap; gap:1px; border:1px solid var(--line); background:var(--line) }
+.bench > section { flex:5 1 400px; min-width:0; padding:20px 24px 24px; background:var(--bg) }
+.bench > .wide { flex-grow:6; flex-basis:480px }
+.bench > .all { flex-basis:100% }
+.both { display:flex; flex-wrap:wrap; gap:1.5rem 3rem }
+.both > div { flex:6 1 400px; min-width:0 }
+.both > #chart { flex:5 1 280px }
+#chart:empty { display:none }
+.bench h2 { margin:0 0 .75rem; font-size:20px }
+.bench h2:has(+ .note) { margin-bottom:.25rem }
+.bench h2 i { display:inline-block; width:14px; height:14px; margin-right:10px; background:var(--lite) }
+.bench h2 i.my { background:var(--my) }
+.bench .bar { margin-bottom:.75rem }
+.bench .bar h2 { margin:0 auto 0 0 }
+.bench p:last-child,.bench .bar:last-child { margin-bottom:0 }
+.query { display:flex; flex-direction:column }
+.query h2 { display:flex; align-items:center; min-height:44px; margin:0 0 .75rem }
+#meaning { margin-bottom:.75rem }
+textarea { flex:1; width:100%; min-height:238px; margin-bottom:.75rem; padding:14px; border:1px solid var(--line); border-radius:0; background:var(--bg); color:inherit; line-height:1.6; resize:vertical }
+#status { flex:1 1 200px; font-size:15px; color:var(--muted) }
+.path { flex:1 1 100%; display:flex; flex-wrap:wrap; gap:1px }
+.path > div { flex:1 1 280px; padding:14px 24px 16px; background:var(--bg); color:var(--muted); font-size:15px }
+.path strong { display:block; font-size:17px }
+.path .on { background:var(--ink); color:var(--bg) }
+.stale > :nth-child(n+3) { color:var(--muted) }
+pre { margin:0; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere }
+mark { background:var(--lite-bg); color:inherit; box-decoration-break:clone; -webkit-box-decoration-break:clone }
+mark.my { background:var(--my-bg) }
+summary { margin-top:1rem; font-size:15px; cursor:pointer }
+details pre { max-height:20rem; margin:.5rem 0; padding:12px; overflow:auto; background:var(--soft); font-size:13px }
+#changes > div { margin-bottom:1rem }
+#changes div p { margin:.35rem 0 0; font-size:15px }
+#changes mark { padding:2px 6px; font:14px/1.9 var(--mono) }
+.error { margin:.75rem 0 0; padding:10px 12px; background:var(--bad-bg); color:var(--bad); font-size:15px; overflow-wrap:anywhere }
+#rejected .note { margin-top:.75rem }
+#without .error { margin:0 0 .5rem }
+
+.scroll { overflow-x:auto }
+.frame { border:1px solid var(--line) }
+table { width:100%; border-collapse:separate; border-spacing:0; text-align:left; font-variant-numeric:tabular-nums }
+th,td { height:44px; padding:0 10px; border-bottom:1px solid var(--rule); font-weight:400 }
+thead th,thead td { height:36px; border-bottom-color:var(--line); font-size:15px; color:var(--muted) }
+tbody tr:last-child > * { border-bottom:0 }
+.n { text-align:right }
+#result td,#without td { height:auto; padding-block:9px }
+#result td { white-space:pre-wrap }
+#grid { min-width:560px; table-layout:fixed }
+#grid th:first-child { width:8% } #grid th:nth-child(2) { width:28% } #grid th:nth-child(3) { width:24% }
+#grid th:nth-child(4) { width:11% } #grid th:nth-child(5) { width:21% }
+#grid tbody td { padding:0; border-left:1px solid var(--rule) }
+#grid tbody th { font-family:var(--mono); font-size:15px; color:var(--muted) }
+#grid input { width:100%; height:44px; padding:0 10px; border:0; border-radius:0; background:none; color:inherit }
+#grid input:hover { background:var(--soft) }
+#grid input[aria-invalid] { background:var(--bad-bg); color:var(--bad) }
+#grid button { width:100%; border:0; padding:0; color:var(--muted); font-size:20px }
+#grid :focus-visible { outline-offset:-3px }
+
+.bars { display:grid; grid-template-columns:fit-content(45%) minmax(0,1fr); gap:6px 12px; align-items:center; font-size:15px }
+.bars > span { overflow-wrap:anywhere }
+.bars div { display:flex; align-items:center; gap:8px; white-space:nowrap }
+.bars i { height:18px; min-width:2px; width:calc(var(--part) * (100% - 6.5rem)); border-radius:0 4px 4px 0; background:var(--ink) }
+.bars i.lite { background:var(--lite) }
+.bench h3 { margin:0 0 .6rem; font-size:16px }
+.bench details + h3 { margin-top:1.5rem }
+#time .note { margin:.75rem 0 0 }
+#plan ol { margin:0; padding-left:22px }
+#plan li { margin-bottom:.6rem; font-size:15px }
+#plan code { display:block; font-size:13px; color:var(--muted) }
+
+.legend { display:flex; gap:1.5rem; font-size:15px }
+.legend span { display:flex; align-items:center; gap:8px }
+.legend i,.dots i,.dots b { width:12px; height:12px; border-radius:50%; background:var(--ink) }
+.legend i.other,.dots i { border:2.5px solid var(--muted); background:var(--bg) }
+.times { min-width:760px } .times th:first-child { width:25% } .times .scale { width:51% } .times .n { width:12% }
+.apps { min-width:760px }
+.scroll + .note { margin-top:.75rem }
+.times code { font-size:14px }
+.times .scale { padding-inline:18px }
+.ticks { display:flex; justify-content:space-between; font-size:14px }
+.ticks span { width:0; display:flex; justify-content:center; white-space:nowrap }
+.dots { position:relative; height:44px; background:repeating-linear-gradient(90deg,var(--rule) 0 1px,transparent 1px calc(25% - .25px)) }
+.dots::before { content:""; position:absolute; top:21px; left:var(--from); width:calc(var(--to) - var(--from)); height:2px; background:var(--muted) }
+.dots i,.dots b { position:absolute; top:16px; margin-left:-6px }
+.dots i { left:var(--alone) } .dots b { left:var(--bridge) }
+.end { display:flex; flex-wrap:wrap; gap:0 3rem }
+.end section { flex:5 1 400px; min-width:0 } .end section:first-child { flex-grow:6 }
+.end pre { margin-bottom:.75rem; padding:16px; background:var(--soft) }
+.end ul { padding-left:20px } .end li { margin-bottom:.6rem }
+@media (max-width:560px) { .wrap { padding-inline:16px } .bench > section { padding-inline:16px } .path > div { padding-inline:16px } }

@@ -2,8 +2,9 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MySQL SQLite Bridge · Run MySQL queries in PHP-WASM</title>
-<meta name="description" content="Try MySQL queries on SQLite with pure PHP in your browser. Inspect prepared SQL, results and runtime. Explore Moodle, Omeka S and FacturaScripts demos.">
+<meta name="color-scheme" content="light dark">
+<title>MySQL SQLite Bridge · Run MySQL queries on SQLite in your browser</title>
+<meta name="description" content="Use a MySQL application without a MySQL server. Change the data, ask a question in MySQL and see how this PHP library translates it for SQLite, in your browser.">
 <link rel="canonical" href="https://erseco.github.io/mysql-sqlite-bridge/">
 <meta property="og:title" content="MySQL SQLite Bridge">
 <meta property="og:description" content="Run MySQL-based PHP apps on SQLite. Try a query in your browser.">
@@ -11,74 +12,102 @@
 <meta property="og:url" content="https://erseco.github.io/mysql-sqlite-bridge/">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
-<style>
-* { box-sizing:border-box }
-body { margin:auto; padding:0 4% 4rem; max-width:1150px; background:#faf9f5; color:#222a2a; font:16px/1.5 system-ui,sans-serif }
-a { color:#165754; text-underline-offset:3px }
-nav,.bar { display:flex; align-items:center; gap:1rem; flex-wrap:wrap }
-nav { border-bottom:2px solid; padding:1rem 0 }
-nav strong { margin-right:auto; font: bold 18px Georgia,serif }
-h1,h2 { font:normal 30px Georgia,serif; margin:1.6em 0 .4em }
-h1 { font-size:clamp(34px,5vw,56px); letter-spacing:-.04em; margin-top:.6em }
-p { max-width:76ch; margin:.6em 0 1.3em }
-section { margin-top:1.8rem; border-block:1px solid; padding:1rem 0 }
-button,select { font:inherit; border:1px solid #83847b; padding:.45rem .8rem; background:white; color:inherit; cursor:pointer; border-radius:3px }
-button { background:#963717; color:white; border-color:#963717; font-weight:600 }
-button:hover { background:#752708 }
-button:disabled { opacity:.65 }
-#hint,small,summary { font-size:14px; color:#485450 }
-#hint { margin:.6rem 0 1rem }
-.pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; margin-bottom:.8rem }
-.pair label,.pair strong { display:block; font:bold 15px/2 ui-monospace,monospace }
-#outcome { color:#165754 }
-textarea,pre { margin:0; width:100%; padding:14px; font:15px/1.55 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere; color:inherit; background:#eeeee7 }
-textarea { display:block; resize:vertical; border:1px solid #83847b; background:white }
-.pair pre,textarea { height:9rem; overflow:auto }
-#status { font-variant-numeric:tabular-nums; font-size:14px }
-#result { overflow:auto; max-height:22rem }
-table { margin-top:1rem; border-collapse:collapse; text-align:left; width:100%; font:14px/1.5 ui-monospace,monospace }
-td,th { padding:6px 12px; border-bottom:1px solid #d6d7ce }
-th { background:#e4e9e3 }
-summary { cursor:pointer; margin:1rem 0 .4rem }
-img { width:100% }
-@media(max-width:720px) {
-  .pair { grid-template-columns:1fr; gap:.5rem }
-  nav strong { width:100% }
-  .bar { gap:.5rem }
-  textarea, .pair pre { height:7.5rem }
-}
-</style>
-<nav><strong>MySQL SQLite Bridge</strong><a href="#install">Install</a>
-<a href="https://github.com/erseco/mysql-sqlite-bridge#known-differences-from-mysql">Compatibility</a>
-<a href="https://github.com/erseco/mysql-sqlite-bridge">GitHub</a></nav>
-<main>
-<h1>MySQL on SQLite</h1>
-<p>This PHP library lets applications written for MySQL use SQLite. Edit a query below to see what reaches SQLite and which rows come back.</p>
-<section aria-label="SQL playground">
-<div class="bar"><label for="sample">Example</label><select id="sample"></select>
-<small>Each run starts with three rows in <code>book(id, title)</code>.</small></div>
-<p id="hint"></p>
-<div class="pair">
-<div><label for="sql">MySQL</label><textarea id="sql" spellcheck="false" aria-describedby="hint"></textarea></div>
-<div><strong id="outcome">SQLite</strong><pre id="trace"></pre></div>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Cpath fill='%23c2570c' d='M0 5h12v24H0z'/%3E%3Cpath fill='%231d5fbf' d='M22 5h12v24H22z'/%3E%3Cpath fill='%23808890' d='M8 14h18v6H8z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<header>
+<div class="wrap">
+<svg aria-hidden="true" width="34" height="26" viewBox="0 0 34 26"><path class="my" d="M0 3h11v20H0z"/><path class="lite" d="M23 3h11v20H23z"/><path class="deck" d="M8 11h18v4H8z"/></svg>
+<strong>mysql-sqlite-bridge</strong>
+<span>Lets an application made for MySQL keep its data in one file</span>
+<nav aria-label="Page"><a href="#times">Times</a><a href="#install">Install</a><a href="https://github.com/erseco/mysql-sqlite-bridge">GitHub</a></nav>
 </div>
-<div class="bar"><button id="run">Run query</button><small>Ctrl / ⌘ + Enter</small><span role="status" id="status"></span></div>
-<div id="result"></div>
-<details id="details" hidden><summary id="summary"></summary><small id="route"></small><pre id="all"></pre>
-<small>The trace has the statements that PDO prepares. What the library runs with <code>exec()</code>, such as a <code>RENAME COLUMN</code>, is not in it.</small></details>
+</header>
+<main class="wrap">
+<h1>Use your MySQL application without a MySQL server</h1>
+<p class="lead">MySQL needs a server. SQLite is only a file, but it speaks a slightly different language. This library sits between the two and translates. Change the data, try a question and see what it does.</p>
+
+<div class="bench" id="bench">
+<section class="wide">
+<div class="bar"><h2>Books on loan</h2><button type="button" id="add">Add a row</button><button type="button" id="reset">Start again</button></div>
+<div class="scroll frame" role="region" aria-label="Books on loan" tabindex="0">
+<table id="grid"><thead><tr><th scope="col">id</th><th scope="col">title</th><th scope="col">city</th><th scope="col">days</th><th scope="col">borrowed</th><td></td></tr></thead><tbody></tbody></table>
+</div>
+<div id="rejected" role="status"></div>
 </section>
-<small>The first run downloads PHP 8.4 via WebAssembly. Queries stay in your browser.</small>
-<h2>Try a full application</h2>
-<p><a href="https://ateeducacion.github.io/moodle-playground/?db=mysql">Moodle</a> · <a href="https://ateeducacion.github.io/omeka-s-playground/">Omeka S</a> · <a href="https://erseco.github.io/facturascripts-playground/">FacturaScripts</a></p>
-<h2 id="install">Install</h2>
-<a href="https://packagist.org/packages/erseco/mysql-sqlite-bridge">Composer</a> · PHP 8.1+
+<section class="query">
+<h2><i class="my"></i><label for="sql">The question, in MySQL</label></h2>
+<div class="bar" id="samples" role="group" aria-label="Examples"></div>
+<p id="meaning"></p>
+<textarea id="sql" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+<div class="bar"><button type="button" id="run" class="main">Run</button><span id="status" role="status"></span></div>
+</section>
+<div class="path" id="path" role="list" aria-label="What the bridge does with it">
+<div role="listitem" data-route="canned"><strong>Answers on its own</strong>The bridge already knows, so it does not ask SQLite.</div>
+<div role="listitem" data-route="direct"><strong>Lets it through</strong>SQLite understands it as it is, or with a few words changed.</div>
+<div role="listitem" data-route="translated"><strong>Translates it</strong>SQLite would not understand it, so all of it is written again.</div>
+</div>
+<section class="wide">
+<h2><i class="lite"></i>What SQLite receives</h2>
+<pre id="statement"></pre>
+<details id="more" hidden><summary></summary><pre id="trace"></pre>
+<p class="note">Most of them look at how the table is made. The few that the library sends in another way, such as the one that renames a column, are not here.</p></details>
+<h3>How SQLite looks for the answer</h3>
+<div id="plan"></div>
+</section>
+<section><h2>Why it is different</h2><div id="changes"></div></section>
+<section class="all"><h2 id="answer">With the bridge</h2><div class="both"><div id="result"></div><div id="chart"></div></div></section>
+<section class="wide"><h2 id="alone">Without the bridge</h2><div id="without"></div></section>
+<section><h2>How long it takes</h2>
+<p class="note">The first time, the bridge has to start and look at the table. After that it remembers. A millisecond (ms) is a thousandth of a second.</p>
+<div id="time"></div></section>
+</div>
+<noscript>This page needs JavaScript and WebAssembly to run PHP.</noscript>
+
+<h2 id="times">Is it fast?</h2>
+<p>The bridge builds on the translator that WordPress made, and uses it only when there is something to translate. The further to the left, the faster. It is slower at sorting many texts, because it takes care to put Álava before Burgos.</p>
+<p class="legend"><span><i class="bridge"></i>Bridge</span><span><i class="other"></i>WordPress translator</span></p>
+<div class="scroll" role="region" aria-label="Time of each task" tabindex="0">
+<table class="times"><thead><tr><th scope="col">Task</th><th scope="col" class="scale"><div class="ticks" aria-label="Time"><span>10 µs</span><span>100 µs</span><span>1 ms</span><span>10 ms</span><span>100 ms</span></div></th><th scope="col" class="n">Bridge</th><th scope="col" class="n">Translator</th></tr></thead>
+<tbody>
+<tr><th scope="row">Ask what columns a table has</th><td class="scale"><div class="dots" style="--bridge:9.0%;--alone:52.8%;--from:9.0%;--to:52.8%" title="Bridge 23 µs, WordPress translator 1.3 ms"><i></i><b></b></div></td><td class="n"><strong>23 µs</strong></td><td class="n">1.3 ms</td></tr>
+<tr><th scope="row">Read from two tables at once</th><td class="scale"><div class="dots" style="--bridge:16.3%;--alone:51.0%;--from:16.3%;--to:51.0%" title="Bridge 45 µs, WordPress translator 1.1 ms"><i></i><b></b></div></td><td class="n"><strong>45 µs</strong></td><td class="n">1.1 ms</td></tr>
+<tr><th scope="row">Find one row by its id</th><td class="scale"><div class="dots" style="--bridge:14.2%;--alone:48.3%;--from:14.2%;--to:48.3%" title="Bridge 37 µs, WordPress translator 856 µs"><i></i><b></b></div></td><td class="n"><strong>37 µs</strong></td><td class="n">856 µs</td></tr>
+<tr><th scope="row">Change one row</th><td class="scale"><div class="dots" style="--bridge:14.2%;--alone:45.7%;--from:14.2%;--to:45.7%" title="Bridge 37 µs, WordPress translator 670 µs"><i></i><b></b></div></td><td class="n"><strong>37 µs</strong></td><td class="n">670 µs</td></tr>
+<tr><th scope="row">Add one row</th><td class="scale"><div class="dots" style="--bridge:18.5%;--alone:44.7%;--from:18.5%;--to:44.7%" title="Bridge 55 µs, WordPress translator 614 µs"><i></i><b></b></div></td><td class="n"><strong>55 µs</strong></td><td class="n">614 µs</td></tr>
+<tr><th scope="row">Add 500 rows</th><td class="scale"><div class="dots" style="--bridge:65.8%;--alone:99.1%;--from:65.8%;--to:99.1%" title="Bridge 4.3 ms, WordPress translator 91.9 ms"><i></i><b></b></div></td><td class="n"><strong>4.3 ms</strong></td><td class="n">91.9 ms</td></tr>
+<tr><th scope="row">Count 5,000 rows by group</th><td class="scale"><div class="dots" style="--bridge:56.4%;--alone:61.9%;--from:56.4%;--to:61.9%" title="Bridge 1.8 ms, WordPress translator 3.0 ms"><i></i><b></b></div></td><td class="n"><strong>1.8 ms</strong></td><td class="n">3.0 ms</td></tr>
+<tr><th scope="row">Change how a table is made</th><td class="scale"><div class="dots" style="--bridge:57.5%;--alone:57.0%;--from:57.0%;--to:57.5%" title="Bridge 2.0 ms, WordPress translator 1.9 ms"><i></i><b></b></div></td><td class="n"><strong>2.0 ms</strong></td><td class="n">1.9 ms</td></tr>
+<tr><th scope="row">Sort 20,000 texts</th><td class="scale"><div class="dots" style="--bridge:74.9%;--alone:64.5%;--from:64.5%;--to:74.9%" title="Bridge 9.9 ms, WordPress translator 3.8 ms"><i></i><b></b></div></td><td class="n"><strong>9.9 ms</strong></td><td class="n">3.8 ms</td></tr>
+</tbody></table>
+</div>
+<p class="note">Each vertical line is ten times slower than the one before. A µs is a millionth of a second. Measured on 27 December 2026 with PHP in WebAssembly, on an Apple M4. <a href="https://github.com/erseco/mysql-sqlite-bridge/blob/main/docs/performance.md">All the numbers, and how they were measured</a></p>
+
+<h2>With real applications</h2>
+<p>Each application was installed and used once, and everything that it asked its database was recorded and asked again to both. Click on a name to open the application in your browser. It works on this library.</p>
+<div class="scroll" role="region" aria-label="Time with real applications" tabindex="0">
+<table class="apps"><thead><tr><th scope="col">Application</th><th scope="col" class="n">Questions asked</th><th scope="col" class="n">Bridge</th><th scope="col" class="n">WordPress translator</th><th scope="col" class="n">Only the bridge could answer</th></tr></thead>
+<tbody>
+<tr><th scope="row"><a href="https://ateeducacion.github.io/moodle-playground/?db=mysql">Moodle 5.3</a></th><td class="n">116,386</td><td class="n"><strong>24.7 s</strong></td><td class="n">151.4 s</td><td class="n">271</td></tr>
+<tr><th scope="row"><a href="https://erseco.github.io/facturascripts-playground/">FacturaScripts 2026.85</a></th><td class="n">94,837</td><td class="n"><strong>11.5 s</strong></td><td class="n">49.8 s</td><td class="n">10,163</td></tr>
+<tr><th scope="row"><a href="https://ateeducacion.github.io/omeka-s-playground/">Omeka S 4.3</a></th><td class="n">34,157</td><td class="n"><strong>16.5 s</strong></td><td class="n">52.0 s</td><td class="n">1,853</td></tr>
+</tbody></table>
+</div>
+
+<div class="end">
+<section><h2 id="install">Put it in your project</h2>
 <pre>composer require erseco/mysql-sqlite-bridge</pre>
-<a href="https://www.npmjs.com/package/@erseco/mysql-sqlite-bridge">npm</a> · Same PHP files for PHP-WASM builds
-<pre>npm install @erseco/mysql-sqlite-bridge</pre>
-<h2>SQL replay in PHP-WASM</h2>
-<p>The chart is an earlier measurement of the bridge and of the WordPress SQLite translator alone on the same recorded queries, some of which the translator alone refused. These timings exclude page rendering and application logic.</p>
-<img src="performance.svg" alt="Seconds with bridge vs translator alone. Moodle 24.7 vs 151.4, FacturaScripts 11.5 vs 49.8, Omeka S 16.5 vs 52.0.">
-<p><a href="https://github.com/erseco/mysql-sqlite-bridge/blob/main/docs/performance.md">How it was measured</a> · <a href="https://github.com/erseco/mysql-sqlite-bridge/blob/main/LICENSE">License</a> · <a href="THIRD-PARTY-NOTICES.txt">Credits</a> · PHP runs with <a href="https://github.com/WordPress/wordpress-playground">PHP-WASM</a> of WordPress Playground</p>
+<pre>$db = MysqlSqliteBridge\Engine::open('app.sqlite');
+$db->query("SELECT title FROM loan WHERE city LIKE 'malaga'")->rows;</pre>
+<p>PHP 8.1 or later. For a PHP-WASM build, the same files are in npm as <a href="https://www.npmjs.com/package/@erseco/mysql-sqlite-bridge">@erseco/mysql-sqlite-bridge</a>.</p></section>
+<section><h2>When it is not for you</h2>
+<ul>
+<li>Many people write at the same time. Here only one can write at a time, and the others wait. It is made for development, tests, demos and applications of one user.</li>
+<li>You need <code>city = 'malaga'</code> to find Málaga. It only does with the option <code>mysql_collations</code>. With <code>LIKE</code> it always does.</li>
+<li>You search for words in very large tables. Each search reads the whole table.</li>
+</ul>
+<p><a href="https://github.com/erseco/mysql-sqlite-bridge/blob/main/docs/known-differences.md">All the differences from MySQL</a></p></section>
+</div>
 </main>
+<footer><div class="wrap"><span>Your table and your queries stay in this browser.</span><a href="https://github.com/erseco/mysql-sqlite-bridge/blob/main/LICENSE">License</a><a href="THIRD-PARTY-NOTICES.txt">Credits</a><a href="https://github.com/WordPress/wordpress-playground">PHP-WASM of WordPress Playground</a></div></footer>
 <script type="module" src="app.js"></script>
 </html>

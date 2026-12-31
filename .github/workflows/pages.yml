@@ -2,7 +2,7 @@ name: Bridge demo
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'src/**', 'translator/**', 'autoload.php', 'docs/performance.svg', '.github/workflows/pages.yml']
+    paths: ['site/**', 'src/**', 'translator/**', 'autoload.php', '.github/workflows/pages.yml']
   pull_request:
     paths: ['site/**', '.github/workflows/pages.yml']
   workflow_dispatch:
@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - run: |
           echo '{"private":true}' > package.json
-          npm install --no-audit --no-fund @php-wasm/web@3.1.72 @php-wasm/universal@3.1.72 esbuild@0.28.2 playwright@1.66.1
+          npm install --no-audit --no-fund @php-wasm/web@3.1.72 @php-wasm/universal@3.1.72 @fontsource/ibm-plex-sans@6.0.2 @fontsource/ibm-plex-mono@6.0.2 esbuild@0.28.2 playwright@1.66.1
           node build.mjs
           npx playwright install chromium --only-shell
           python3 -m http.server 8765 --directory dist &

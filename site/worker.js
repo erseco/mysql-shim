@@ -17,9 +17,9 @@ const runtime = boot();
 onmessage = async ({data}) => {
   try {
     const php = await runtime;
-    php.writeFile('/query.sql',data);
+    php.writeFile('/input.json',JSON.stringify(data));
     const response = await php.run({code});
     if (response.exitCode) throw Error(response.errors || response.text);
     postMessage(response.json);
-  } catch (e) { postMessage({error:e.message}); }
+  } catch (e) { postMessage({failure:e.message}); }
 };

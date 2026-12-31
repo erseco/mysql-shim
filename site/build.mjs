@@ -29,8 +29,12 @@ for (const dir of ['src','translator']) {
 }
 files['autoload.php'] = readFileSync('../autoload.php','base64');
 writeFileSync('dist/bridge.json',JSON.stringify(files));
-for (const name of ['index.html','social.jpg','app.js']) cpSync(name,'dist/'+name);
-cpSync('../docs/performance.svg','dist/performance.svg');
+for (const name of ['index.html','style.css','social.jpg','app.js']) cpSync(name,'dist/'+name);
+for (const name of ['ibm-plex-sans-latin-400','ibm-plex-sans-latin-600','ibm-plex-mono-latin-400']) {
+  const file = name+'-normal.woff2';
+  cpSync('node_modules/@fontsource/'+name.split('-latin')[0]+'/files/'+file,'dist/fonts/'+file);
+}
+cpSync('node_modules/@fontsource/ibm-plex-sans/LICENSE','dist/fonts/LICENSE');
 cpSync('../LICENSE','dist/LICENSE');
 cpSync('../THIRD-PARTY-NOTICES.txt','dist/THIRD-PARTY-NOTICES.txt');
 // The notices refer to these two files of the translator.
