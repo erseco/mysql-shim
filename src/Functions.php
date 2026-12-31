@@ -10,12 +10,17 @@ namespace MysqlSqliteBridge;
  */
 final class Functions
 {
+    public const MICROSECONDS = [
+        'MICROSECOND' => 1, 'SECOND' => 1000000, 'MINUTE' => 60000000,
+        'HOUR' => 3600000000, 'DAY' => 86400000000, 'WEEK' => 604800000000,
+    ];
+
     /** The PHP functions Calls may use: they get text, and never a NULL. */
     private const TEXT_FUNCTIONS = [
         'md5' => 'md5', 'sha' => 'sha1', 'sha1' => 'sha1', 'sha2' => 'sha2', 'crc32' => 'crc32',
         'substring_index' => 'substringIndex', 'lpad' => 'lpad', 'rpad' => 'rpad', 'right' => 'right',
         'insert' => 'insert', 'repeat' => 'repeat', 'reverse' => 'reverse', 'locate' => 'locate', 'find_in_set' => 'findInSet',
-        'truncate' => 'truncate', 'week' => 'week', 'timestampdiff' => 'timestampDiff', 'extract_part' => 'extractPart',
+        'truncate' => 'truncate', 'week' => 'week', 'extract_part' => 'extractPart',
         'to_days' => 'toDays', 'to_seconds' => 'toSeconds', 'from_days' => 'fromDays',
         'date_format' => 'dateFormat', 'str_to_date' => 'strToDate', 'trim' => 'trim', 'soundex' => 'soundex',
         'format' => 'format', 'json_unquote' => 'jsonUnquote', 'round' => 'round', 'signed' => 'signed',
@@ -57,6 +62,9 @@ final class Functions
                 -1,
             );
         }
+        self::define($pdo, 'mysql_timestampdiff', self::timestampDiff(...), 3);
+        self::define($pdo, 'mysql_to_microseconds', static fn (?string $value): ?string
+            => $value !== null && ($date = self::dateParts($value)) !== null ? (string) self::calendarMicroseconds($date) : null, 1);
         // As a number: a text would not have all its digits.
         self::define($pdo, 'mysql_round_double', self::roundDouble(...), 2);
         self::define($pdo, 'mysql_exact', self::exact(...), 1);
@@ -571,25 +579,18 @@ final class Functions
         return $parts;
     }
 
-    private static function timestampDiff(string $unit, string $from, string $to): ?string
+    private static function timestampDiff(?string $unit, ?string $from, ?string $to): ?string
     {
+        if ($unit === null || $from === null || $to === null) {
+            return null;
+        }
         $a = self::dateParts($from);
         $b = self::dateParts($to);
         if ($a === null || $b === null) {
             return null;
         }
-        $units = ['MICROSECOND' => 1, 'SECOND' => 1000000, 'MINUTE' => 60000000, 'HOUR' => 3600000000, 'DAY' => 86400000000, 'WEEK' => 604800000000];
-        if (isset($units[$unit])) {
-            $delta = self::dateMicroseconds($b) - self::dateMicroseconds($a);
-            // MySQL counts year zero as a common year, whereas PHP counts its leap day.
-            if ($a[0] === 0 && $a[1] <= 2) {
-                $delta -= $units['DAY'];
-            }
-            if ($b[0] === 0 && $b[1] <= 2) {
-                $delta += $units['DAY'];
-            }
-
-            return (string) intdiv($delta, $units[$unit]);
+        if (isset(self::MICROSECONDS[$unit])) {
+            return (string) intdiv(self::calendarMicroseconds($b) - self::calendarMicroseconds($a), self::MICROSECONDS[$unit]);
         }
 
         // Whole months: the last one does not count until its day and time are reached.
@@ -624,7 +625,19 @@ final class Functions
     {
         $date = self::dateParts($value);
 
-        return $date === null ? null : (string) (self::dayNumber($date[0], $date[1], $date[2]) * 86400 + $date[3] * 3600 + $date[4] * 60 + $date[5]);
+        return $date === null ? null : (string) self::calendarSeconds($date);
+    }
+
+    private static function calendarSeconds(array $date): int
+    {
+        return self::dayNumber($date[0], $date[1], $date[2]) * 86400 + $date[3] * 3600 + $date[4] * 60 + $date[5];
+    }
+
+    private static function calendarMicroseconds(array $date): int
+    {
+        $fraction = $date[6];
+
+        return self::calendarSeconds($date) * 1000000 + ($fraction === '' ? 0 : self::roundedMicros(substr($fraction, 1)));
     }
 
     private static function fromDays(string $value): ?string
