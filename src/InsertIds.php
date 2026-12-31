@@ -11,7 +11,7 @@ namespace MysqlSqliteBridge;
 final class InsertIds
 {
     private const TARGET = '~^\s*(?:INSERT|REPLACE)\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*(?:INTO\s+)?'
-        . '(?:`?[\w$]+`?\s*\.\s*)?`?([\w$]+)`?\s*(?:\(((?:\s*`?[\w$]+`?\s*(?:,|(?=\))))*)\))?~i';
+        . '(?:`?[\w$]+`?\s*\.\s*)?`?([\w$]+)`?\s*(?:\(\s*((?:\s*`?[\w$]+`?\s*(?:,|(?=\))))*)\))?~i';
 
     /** A statement that may not add all its rows. */
     private const LEAVES_GAPS = '~\b(?:DUPLICATE|IGNORE)\b~i';
@@ -166,7 +166,7 @@ final class InsertIds
             $value = trim(explode(',', (string) preg_replace('~\((?:[^()]++|(?R))*+\)~', '', $row))[$position] ?? '');
             if (preg_match('~^-?[1-9]\d*$~D', $value) === 1) {
                 $own[] = $value;
-            } elseif (preg_match('~^(?:NULL|0)$~Di', $value) !== 1) {
+            } elseif (preg_match('~^(?:NULL|0|DEFAULT)$~Di', $value) !== 1) {
                 return [];
             }
         }
@@ -199,7 +199,7 @@ final class InsertIds
             return preg_match('~(?:\bSET|,)\s*`?' . preg_quote($column, '~') . '`?\s*=\s*+(?!(?:NULL|0|DEFAULT)\s*(?:,|;|$|ON\b))~i', $rest) === 1;
         }
         $position = self::position($column, $columns, $listed);
-        if ($position === false) {
+        if ($position === false || preg_match('~^\s*VALUES?\s*\(\s*\)~i', $rest) === 1) {
             return false;
         }
         if (preg_match('~^\s*(?:VALUES?\s*\(|\(?\s*SELECT\s)(.*)~is', $rest, $values) !== 1) {

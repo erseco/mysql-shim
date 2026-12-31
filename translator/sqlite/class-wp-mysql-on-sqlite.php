@@ -6228,7 +6228,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		)->fetchAll( PDO::FETCH_NUM );
 		foreach ( $shim_columns as list( $shim_name, $shim_type, $shim_full_type ) ) {
 			$shim_default = 'enum' === $shim_type
-				? str_replace( "''", "'", preg_replace( "~^enum\\('((?:[^']|'')*+)'.*~is", '$1', $shim_full_type ) )
+				? \MysqlSqliteBridge\Functions::enumDefault( $shim_full_type )
 				: self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ $shim_type ] ?? null;
 			if ( null === $shim_default || isset( $shim_known[ strtolower( $shim_name ) ] ) ) {
 				continue;
@@ -6501,7 +6501,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		$columns_table = $this->information_schema_builder->get_table_name( $is_temporary, 'columns' );
 		$columns       = $this->execute_sqlite_query(
 			'
-				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, column_default, data_type, extra, character_maximum_length
+				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, column_default, data_type, extra, character_maximum_length, column_type
 				FROM ' . $this->quote_sqlite_identifier( $columns_table ) . '
 				WHERE table_schema = ?
 				AND table_name = ?
@@ -6570,7 +6570,8 @@ class WP_MySQL_On_SQLite extends PDO {
 					if ( ! $is_omitted ) {
 						return true;
 					}
-					if ( $is_strict_mode ) {
+					// mysql-sqlite-bridge: insert-omitted-default.
+					if ( $is_strict_mode && 'enum' !== $column['DATA_TYPE'] && \MysqlSqliteBridge\ColumnLimits::EVERYTHING !== \MysqlSqliteBridge\ColumnLimits::$forgiven ) {
 						return false;
 					}
 					$is_nullable  = 'YES' === $column['IS_NULLABLE'];
@@ -6627,9 +6628,28 @@ class WP_MySQL_On_SQLite extends PDO {
 				$select_list[] = 'column' . ( $position + 1 );
 			}
 			// mysql-sqlite-bridge: insert-value-count.
+			$shim_default = function ( $position ) use ( $columns, $insert_list, $is_strict_mode ) {
+				static $by_name, $defaults;
+				$by_name ??= array_column( $columns, null, 'COLUMN_NAME' );
+				$column = $by_name[ $insert_list[ $position ] ];
+				if ( null !== $column['COLUMN_DEFAULT'] ) {
+					return $defaults[ $position ] ??= $this->format_sqlite_column_default( $column );
+				}
+				if ( 'YES' === $column['IS_NULLABLE'] || str_contains( $column['EXTRA'], 'auto_increment' ) ) {
+					return 'NULL';
+				}
+				$type = $column['DATA_TYPE'];
+				if ( 'enum' === $type ) {
+					return $this->quote_sqlite_value( \MysqlSqliteBridge\Functions::enumDefault( $column['COLUMN_TYPE'] ) );
+				}
+				if ( $is_strict_mode && \MysqlSqliteBridge\ColumnLimits::EVERYTHING !== \MysqlSqliteBridge\ColumnLimits::$forgiven ) {
+					throw new \MysqlSqliteBridge\QueryException( "Field '" . $column['COLUMN_NAME'] . "' doesn't have a default value", 'HY000', 1364 );
+				}
+				return $this->quote_sqlite_value( self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ $type ] ?? null );
+			};
 			if ( 'insertFromConstructor' === $node->rule_name ) {
-				$shim_rows = $node->get_first_child_node( 'insertValues' )->get_first_child_node( 'valueList' )->get_child_nodes( 'values' );
-				\MysqlSqliteBridge\Calls::checkValueCounts( array_map( array( \MysqlSqliteBridge\Calls::class, 'countValues' ), $shim_rows ), count( $insert_list ) );
+				$shim_list = $node->get_first_child_node( 'insertValues' )->get_first_child_node( 'valueList' );
+				$shim_from = \MysqlSqliteBridge\Calls::insertValues( $shim_list, count( $insert_list ), null !== $fields_node, $this->translate(...), $shim_default );
 			}
 		}
 
@@ -6658,7 +6678,10 @@ class WP_MySQL_On_SQLite extends PDO {
 				 * columns that will not get an implicit default are filtered out.
 				 * (That is, nullable, generated, and columns with true defaults.)
 				 */
-				$default   = self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ $column['DATA_TYPE'] ] ?? null;
+				// mysql-sqlite-bridge: insert-enum-default.
+				$default = 'enum' === $column['DATA_TYPE']
+					? \MysqlSqliteBridge\Functions::enumDefault( $column['COLUMN_TYPE'] )
+					: self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ $column['DATA_TYPE'] ] ?? null;
 				$fragment .= null === $default ? 'NULL' : $this->quote_sqlite_value( $default );
 			} else {
 				// When a column value is included, we need to apply type casting.
@@ -6712,7 +6735,8 @@ class WP_MySQL_On_SQLite extends PDO {
 		if ( 'insertFromConstructor' === $node->rule_name ) {
 			// VALUES (...)
 			$insert_values = $node->get_first_child_node( 'insertValues' );
-			$from          = $this->translate( $insert_values );
+			// mysql-sqlite-bridge: insert-list-default.
+			$from          = $shim_from ?? $this->translate( $insert_values );
 
 			/**
 			 * The automatic "columnN" naming for VALUES lists is supported only
@@ -6749,7 +6773,9 @@ class WP_MySQL_On_SQLite extends PDO {
 			// SET c1 = v1, c2 = v2, ...
 			$values = array();
 			foreach ( $node->get_child_nodes( 'updateElement' ) as $update_element ) {
-				$values[] = $this->translate( $update_element->get_first_child_node( 'expr' ) );
+				// mysql-sqlite-bridge: insert-set-default.
+				$expr     = $update_element->get_first_child_node( 'expr' );
+				$values[] = $expr ? $this->translate( $expr ) : $shim_default( count( $values ) );
 			}
 			$from = 'VALUES (' . implode( ', ', $values ) . ')';
 		}
@@ -6870,11 +6896,6 @@ class WP_MySQL_On_SQLite extends PDO {
 			if ( null === $expr ) {
 				// Emulate "column = DEFAULT".
 				$value = null === $default ? 'NULL' : $this->format_sqlite_column_default( $column_info );
-				// mysql-sqlite-bridge: update-list-default.
-				if ( null !== $default && str_contains( $column_info['EXTRA'], 'DEFAULT_GENERATED' ) ) {
-					$ast   = $this->create_parser( 'SELECT ' . $default )->parse();
-					$value = '(' . $this->translate( $ast->get_first_descendant_node( 'selectItem' )->get_first_child_node() ) . ')';
-				}
 			} else {
 				$value = $this->translate( $expr );
 			}
@@ -8374,6 +8395,11 @@ class WP_MySQL_On_SQLite extends PDO {
 	 * @return string         The default value as an SQLite literal.
 	 */
 	private function format_sqlite_column_default( array $column ): string {
+		// mysql-sqlite-bridge: update-list-default.
+		if ( str_contains( $column['EXTRA'], 'DEFAULT_GENERATED' ) ) {
+			$ast = $this->create_parser( 'SELECT ' . $column['COLUMN_DEFAULT'] )->parse();
+			return '(' . $this->translate( $ast->get_first_descendant_node( 'selectItem' )->get_first_child_node() ) . ')';
+		}
 		if ( 'bit' === $column['DATA_TYPE'] ) {
 			// BIT defaults are stored as b'...' literals of up to 64 bits.
 			$bits = substr( $column['COLUMN_DEFAULT'], 2, -1 );

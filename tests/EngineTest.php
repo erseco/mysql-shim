@@ -584,6 +584,70 @@ final class EngineTest extends TestCase
         self::assertSame([['ANA', 5], ['EVA', 6]], $engine->query('SELECT ANY_VALUE(UPPER(name)) AS n, ANY_VALUE(age) FROM mdl_user GROUP BY name ORDER BY n')->rows);
     }
 
+    public function testEmptyAndExplicitInsertDefaults(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query("CREATE TABLE d (id INT AUTO_INCREMENT PRIMARY KEY, label VARCHAR(20) NOT NULL DEFAULT 'a''b', n INT DEFAULT (40 + 2),"
+                . " data VARBINARY(5) DEFAULT x'00FF', made DATETIME DEFAULT CURRENT_TIMESTAMP, extra INT, size ENUM('tiny','big') NOT NULL)");
+            foreach ([
+                'INSERT INTO d ( ) VALUES ( )' => [1, 1],
+                'INSERT INTO d VALUES (), ()' => [2, 2],
+                'REPLACE INTO d () VALUES ()' => [1, 4],
+                "INSERT INTO d (label, n) VALUES (DEFAULT,3), (CONCAT('x', 'y'),DEFAULT), ('DEFAULT',7)" => [3, 5],
+                'INSERT INTO d SET label=DEFAULT, n=8' => [1, 8],
+                "INSERT INTO d (id, label) VALUES (10,'hi'), (DEFAULT, DEFAULT)" => [2, 11],
+                "INSERT INTO d (n, label, id) VALUES (DEFAULT, 'new', DEFAULT), (1, DEFAULT, 99)" => [2, 12],
+            ] as $sql => [$count, $first]) {
+                $result = $db->query($sql);
+                self::assertSame([$count, $first], [$result->affectedRows, $result->insertId], $sql);
+                self::assertSame([[$first]], $db->query('SELECT LAST_INSERT_ID()')->rows, $sql);
+            }
+            self::assertSame([[12]], $db->query("SELECT COUNT(*) FROM d WHERE HEX(data)='00FF' AND LENGTH(made)=19 AND extra IS NULL AND size='tiny'")->rows);
+            self::assertSame([
+                [1, "a'b", 42], [2, "a'b", 42], [3, "a'b", 42], [4, "a'b", 42], [5, "a'b", 3], [6, 'xy', 42], [7, 'DEFAULT', 7],
+                [8, "a'b", 8], [10, 'hi', 42], [11, "a'b", 42], [12, 'new', 42], [99, "a'b", 1],
+            ], $db->query('SELECT id,label,n FROM d ORDER BY id')->rows);
+            $db->query("CREATE TABLE e (id INT AUTO_INCREMENT PRIMARY KEY, s ENUM('a''b  ','blue') NOT NULL)");
+            $db->query('INSERT INTO e VALUES (), ()');
+            self::assertSame([["a'b"], ["a'b"]], $db->query('SELECT s FROM e')->rows);
+            $db->query('UPDATE d SET n=DEFAULT, label=DEFAULT WHERE id=7');
+            self::assertSame([["a'b", 42]], $db->query('SELECT label,n FROM d WHERE id=7')->rows);
+        }
+    }
+
+    public function testDefaultRowsAreCheckedBeforeWriting(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE d (id INT AUTO_INCREMENT PRIMARY KEY, label VARCHAR(10) NOT NULL, x INT NOT NULL)');
+            foreach ([
+                'INSERT INTO d (label) VALUES ()' => [1136, '21S01', 'row 1'],
+                'INSERT INTO d VALUES (), (1,2,3)' => [1136, '21S01', 'row 2'],
+                'INSERT INTO d VALUES (1,2,3), (), (1,2,3)' => [1136, '21S01', 'row 2'],
+                'INSERT INTO d VALUES (1,2,3), (4,DEFAULT)' => [1136, '21S01', 'row 2'],
+                'INSERT INTO d () VALUES ()' => [1364, 'HY000', 'label'],
+                'INSERT INTO d VALUES (1,2,3), (4,5,DEFAULT)' => [1364, 'HY000', "Field 'x'"],
+                'INSERT INTO d VALUES (1,2,3), (1,4,5), (DEFAULT,6,7)' => [1062, '23000', 'UNIQUE'],
+            ] as $sql => [$errno, $state, $message]) {
+                try {
+                    $db->query($sql);
+                    self::fail($sql);
+                } catch (QueryException $e) {
+                    self::assertSame([$errno, $state], [$e->errno, $e->sqlState], $sql);
+                    self::assertStringContainsString($message, $e->getMessage(), $sql);
+                }
+                self::assertSame([[0]], $db->query('SELECT COUNT(*) FROM d')->rows);
+            }
+            $db->query('INSERT IGNORE INTO d () VALUES ()');
+            $db->query('INSERT IGNORE INTO d (label) VALUES (DEFAULT)');
+            $db->query("SET SESSION sql_mode=''");
+            $db->query('INSERT INTO d VALUES ()');
+            $db->query('INSERT INTO d VALUES (DEFAULT, DEFAULT, DEFAULT)');
+            self::assertSame([[1, '', 0], [2, '', 0], [3, '', 0], [4, '', 0]], $db->query('SELECT * FROM d ORDER BY id')->rows);
+        }
+    }
+
     public function testTheInsertIdIsReportedForInsertsAndReplacesOnly(): void
     {
         foreach ([true, false] as $passthrough) {

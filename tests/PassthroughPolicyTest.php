@@ -87,6 +87,9 @@ final class PassthroughPolicyTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function translatedProvider(): iterable
     {
+        yield 'empty insert' => ['INSERT INTO t () VALUES ()'];
+        yield 'empty insert row' => ['INSERT INTO t (a) VALUES (1), ( )'];
+        yield 'explicit default in a list' => ['INSERT INTO t (a, b) VALUES (1, DEFAULT)'];
         yield 'short date with time' => ["SELECT * FROM t WHERE d > '2024-1-5 3:04:05'"];
         yield 'empty' => [''];
         yield 'ddl' => ['CREATE TABLE t (id INT)'];

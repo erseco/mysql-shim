@@ -54,6 +54,7 @@ A patch of the first two classes may call `Calls` too: `update-with-outer-join`,
 | `add-date-function` | `ADDDATE()` and `SUBDATE()` with an `INTERVAL` are syntax errors | Keep | Not reported yet |
 | `add-column-implicit-default` | `ALTER TABLE t ADD x INT NOT NULL` fails when the table has rows. The servers give them 0 | Keep | Not reported yet |
 | `current-date-keyword` | `CURRENT_DATE` and `CURRENT_TIME` without parentheses are unknown columns | Keep | Not reported yet |
+| `insert-list-default`, `insert-set-default`, `insert-omitted-default`, `insert-enum-default` | An empty row and explicit defaults in INSERT and REPLACE are syntax errors. IGNORE skips rows with omitted required fields | Keep | |
 | `update-list-default` | `UPDATE … SET column = DEFAULT` stores the text of a default that is an expression, or fails: `'CURRENT_TIMESTAMP'` is no date | Keep | Not reported yet |
 | `function-calls`, `keyword-function-calls` | Hooks for `Calls`, the functions that upstream lacks or gets wrong | Adapter | Partly in open pull requests, such as [#583](https://github.com/WordPress/sqlite-database-integration/pull/583) |
 | `trim-function` | `TRIM(LEADING 'x' FROM y)` fails | Adapter | [#588](https://github.com/WordPress/sqlite-database-integration/pull/588), conflicts with trunk |
