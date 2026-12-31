@@ -829,6 +829,41 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testShowDistinguishesAMissingTableFromAnEmptyIndexList(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough, 'database' => 'app']);
+            foreach (['SHOW CREATE TABLE `lost`', 'SHOW INDEX FROM app.lost', 'SHOW INDEXES IN lost', "SHOW KEYS FROM lost WHERE Key_name = 'k'"] as $sql) {
+                try {
+                    $db->query($sql);
+                    self::fail($sql);
+                } catch (QueryException $e) {
+                    self::assertSame([1146, '42S02', "Table 'app.lost' doesn't exist"], [$e->errno, $e->sqlState, $e->getMessage()]);
+                }
+            }
+            $db->query('CREATE TABLE lost (id INT)');
+            self::assertSame([], $db->query('SHOW INDEX FROM app.lost')->rows);
+            $db->query('CREATE TEMPORARY TABLE temp_keys (id INT PRIMARY KEY)');
+            self::assertSame([], $db->query("SHOW KEYS FROM temp_keys WHERE Key_name = 'k'")->rows);
+            self::assertSame('PRIMARY', $db->query('SHOW INDEX FROM temp_keys')->rows[0][2]);
+            self::assertSame([], $db->query('SHOW INDEX FROM information_schema.tables')->rows);
+        }
+    }
+
+    public function testOnlyTextPrefixesAreWrittenInShowCreateTable(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE geo (g GEOMETRY NOT NULL, label VARCHAR(100), KEY names (label(5)), SPATIAL KEY places (g))');
+            $ddl = $db->query('SHOW CREATE TABLE geo')->rows[0][1];
+            self::assertStringContainsString("KEY `names` (`label`(5)),\n  SPATIAL KEY `places` (`g`)", $ddl);
+            self::assertSame(32, $db->query("SHOW INDEX FROM geo WHERE Key_name = 'places'")->rows[0][7]);
+            $db->query('DROP TABLE geo');
+            $db->query($ddl);
+            self::assertSame($ddl, $db->query('SHOW CREATE TABLE geo')->rows[0][1]);
+        }
+    }
+
     public function testMissingTableIsAMysqlError(): void
     {
         try {

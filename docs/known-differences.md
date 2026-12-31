@@ -309,8 +309,7 @@
   the type.
 - Not checked: `ONLY_FULL_GROUP_BY`, although `@@sql_mode` has it (`SELECT k, id FROM t GROUP BY k` gives a
   row), a `READ ONLY` transaction, which writes, and the content of a `JSON` column. A system variable that
-  does not exist is `NULL` and not error 1193, and `SHOW INDEX` or `SHOW CREATE TABLE` of a table that does not
-  exist have no rows, where MySQL gives error 1146.
+  does not exist is `NULL` and not error 1193.
 - The index that a foreign key needs in the child table can be dropped. SQLite does not use it.
 - `XOR` is an error. So is an `UPDATE` that reads a column
   after giving it a random value: `SET a = UUID(), b = a`. After `SET a = DEFAULT`, `b = a` gives `b` the value
@@ -372,9 +371,8 @@
   other group, doubling the number of corners in both polygons can still take four times as long.
   Collections one inside another some 20,000 times are error 1105, and bytes with many more can end
   PHP, as they can in `ST_AsText()`.
-- `SHOW CREATE TABLE` writes a `SPATIAL KEY` with a length, as in `` SPATIAL KEY `place` (`place`(32)) ``, which a server
-  refuses: take the length away before the statement goes to one. It also writes that key before the ordinary ones. A
-  text column with the collation of its table is written without it, as MariaDB does and MySQL does not.
+- `SHOW CREATE TABLE` leaves out the collation of a text column when it is the one of the table,
+  as MariaDB does. MySQL may write it explicitly.
 - There are no views, triggers, routines or events. `information_schema` has
   their tables, empty.
 - What is about the server, and not about the data of the one database, is refused with error 1105: `EXPLAIN`

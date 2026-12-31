@@ -149,9 +149,9 @@ return [
         'documented' => 'A system variable that the library does not keep',
     ],
     'show-create-table' => [
-        'title' => '`SHOW CREATE TABLE` writes a `SPATIAL KEY` with a length, and before the keys that were declared before it. Like MariaDB, and unlike MySQL, it leaves out the collation of'
+        'title' => '`SHOW CREATE TABLE` leaves out the collation of'
             . ' a text column that has the one of its table',
-        'documented' => '`SHOW CREATE TABLE` writes a `SPATIAL KEY`',
+        'documented' => '`SHOW CREATE TABLE` leaves out the collation',
     ],
     'decimal-digits' => [
         'title' => 'A `DECIMAL` is a `REAL` of SQLite, which has 15 digits: a longer number is read, compared and added as the nearest one that fits',

@@ -320,7 +320,7 @@ final class SchemaChangesTest extends TestCase
         self::assertSame([[1, 'x', 99]], self::rows($engine, 'SELECT * FROM p2'));
         self::assertSame([], self::rows($engine, 'SELECT n FROM lone'));
 
-        foreach (['CREATE TABLE p2 LIKE lone' => [1050, "Table 'p2' already exists"], 'CREATE TABLE p3 LIKE nobody' => [1146, "Table 'nobody' doesn't exist"]] as $sql => $error) {
+        foreach (['CREATE TABLE p2 LIKE lone' => [1050, "Table 'p2' already exists"], 'CREATE TABLE p3 LIKE nobody' => [1146, "Table 'moodle.nobody' doesn't exist"]] as $sql => $error) {
             try {
                 $engine->query($sql);
                 self::fail($sql);

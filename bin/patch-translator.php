@@ -18,6 +18,27 @@ const TRANSLATOR_VERSION = '3.2.1';
 /** Section 2a of the GPL asks for a notice, with the date, in every file that changes. Move the date when a fix does. */
 const TRANSLATOR_NOTICE = "<?php\n// Changed by the authors of MySQL SQLite Bridge on 2026-12-31. See README.txt.\n";
 
+// The other copy of the index query builds SQLite tables. Match only the one that prints MySQL DDL.
+const SHOW_CREATE_INDEXES = "\t\t\t\t\tORDER BY ordinal_position\n"
+    . "\t\t\t\t',\n"
+    . "\t\t\t\t\$this->quote_sqlite_identifier( \$columns_table )\n"
+    . "\t\t\t),\n"
+    . "\t\t\tarray( \$database, \$table_name )\n"
+    . "\t\t)->fetchAll( PDO::FETCH_ASSOC );\n"
+    . "\n"
+    . "\t\t// 3. Get index info, grouped by index name.\n"
+    . "\t\t\$statistics_table = \$this->information_schema_builder->get_table_name( \$table_is_temporary, 'statistics' );\n"
+    . "\t\t\$constraint_info  = \$this->execute_sqlite_query(\n"
+    . "\t\t\tsprintf(\n"
+    . "\t\t\t\t\"\n"
+    . "\t\t\t\t\tSELECT *\n"
+    . "\t\t\t\t\tFROM %s\n"
+    . "\t\t\t\t\tWHERE table_schema = ?\n"
+    . "\t\t\t\t\tAND table_name = ?\n"
+    . "\t\t\t\t\tORDER BY\n"
+    . "\t\t\t\t\t\tINDEX_NAME = 'PRIMARY' DESC,\n"
+    . "\t\t\t\t\t\tNON_UNIQUE = '0' DESC,\n";
+
 const TRANSLATOR_PATCHES = [
     // Upstream creates every text column case-insensitive ("@TODO: Respect the actual
     // column and index collation"). A column declared with a binary collation must
@@ -337,6 +358,43 @@ const TRANSLATOR_PATCHES = [
         'to' => "\t\t\t// mysql-sqlite-bridge: update-join-condition.\n"
             . "\t\t\t\$shim_where   = \$where_clause ? array( substr( ltrim( \$where_clause ), strlen( 'WHERE ' ) ) ) : array();\n"
             . "\t\t\t\$where_clause = ' WHERE (' . implode( ') AND (', array_merge( \$shim_where, array_values( \$join_exprs ) ) ) . ')';\n",
+    ],
+    'show-create-missing' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\t\t\$sql = \$this->get_mysql_create_table_statement( \$table_is_temporary, \$table_name );\n",
+        'to' => "\t\t\t\t\t\$sql = \$this->get_mysql_create_table_statement( \$table_is_temporary, \$table_name );\n"
+            . "\t\t\t\t\t// mysql-sqlite-bridge: show-create-missing.\n"
+            . "\t\t\t\t\tif ( null === \$sql ) {\n"
+            . "\t\t\t\t\t\tthrow \$this->new_table_not_found_exception( \$database . '.' . \$table_name );\n"
+            . "\t\t\t\t\t}\n",
+    ],
+    'show-index-missing' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t/*\n"
+            . "\t\t * TODO: Index naming.\n",
+        'to' => "\t\t// mysql-sqlite-bridge: show-index-missing.\n"
+            . "\t\t\$tables = \$this->information_schema_builder->get_table_name( \$table_is_temporary, 'tables' );\n"
+            . "\t\t\$exists = \$this->execute_sqlite_query(\n"
+            . "\t\t\t'SELECT 1 FROM ' . \$this->quote_sqlite_identifier( \$tables ) . ' WHERE table_schema = ? AND table_name = ?',\n"
+            . "\t\t\tarray( \$this->get_saved_db_name( \$database ), \$table_name )\n"
+            . "\t\t)->fetchColumn();\n"
+            . "\t\tif ( ! \$exists && 'information_schema' !== strtolower( \$database ) ) {\n"
+            . "\t\t\tthrow \$this->new_table_not_found_exception( \$database . '.' . \$table_name );\n"
+            . "\t\t}\n"
+            . "\n"
+            . "\t\t/*\n"
+            . "\t\t * TODO: Index naming.\n",
+    ],
+    'show-spatial-key' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\tif ( null !== \$column['SUB_PART'] ) {\n",
+        'to' => "\t\t\t// mysql-sqlite-bridge: show-spatial-key.\n"
+            . "\t\t\tif ( null !== \$column['SUB_PART'] && 'SPATIAL' !== \$column['INDEX_TYPE'] ) {\n",
+    ],
+    'show-index-order' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => SHOW_CREATE_INDEXES . "\t\t\t\t\t\tINDEX_TYPE = 'SPATIAL' DESC,\n\t\t\t\t\t\tINDEX_TYPE = 'BTREE' DESC,\n\t\t\t\t\t\tINDEX_TYPE = 'FULLTEXT' DESC,\n",
+        'to' => SHOW_CREATE_INDEXES . "\t\t\t\t\t\tINDEX_TYPE = 'FULLTEXT' ASC,\n",
     ],
     'show-index-condition' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
