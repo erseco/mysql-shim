@@ -1135,6 +1135,22 @@ final class ColumnLimitsTest extends TestCase
         self::assertSame('0', (string) $engine->pdo()->query('PRAGMA ignore_check_constraints')->fetchColumn());
     }
 
+    public function testOneUpdateTouchesOnlyTheRowsNeedingACut(): void
+    {
+        $db = self::engine(true);
+        $db->query('CREATE TABLE short (a VARCHAR(3), b VARCHAR(3))');
+        $pdo = $db->pdo();
+        $limits = ColumnLimits::smaller([], ColumnLimits::of($pdo, false, 'short'), []);
+        $pdo->exec('CREATE TABLE copied (a TEXT, b TEXT)');
+        $pdo->exec("INSERT INTO copied VALUES ('abcdef', 'x'||char(0)||'y'), ('abc','def'), (NULL,NULL)");
+        $before = (int) $pdo->query('SELECT total_changes()')->fetchColumn();
+        ColumnLimits::fit($pdo, 'copied', $limits, false);
+        self::assertSame($before + 1, (int) $pdo->query('SELECT total_changes()')->fetchColumn());
+        self::assertSame([['abc', "x\0y"], ['abc', 'def'], [null, null]], $pdo->query('SELECT * FROM copied ORDER BY rowid')->fetchAll(\PDO::FETCH_NUM));
+        ColumnLimits::fit($pdo, 'copied', $limits, false);
+        self::assertSame(0, (int) $pdo->query('SELECT changes()')->fetchColumn());
+    }
+
     #[DataProvider('bothPaths')]
     public function testChecksSeeTheFinalValuesOfAllResizedColumns(bool $passthrough): void
     {
