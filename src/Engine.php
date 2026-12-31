@@ -758,7 +758,7 @@ final class Engine
             throw new QueryException("This version of MySQL on SQLite doesn't yet support 'WITH ROLLUP'", '42000', 1235);
         }
 
-        if (!$this->hasGeometry && preg_match('~\b(?:ST_\w+|POINT|MBR(?:Intersects|Contains|Within))\s*\(~i', $skeleton) === 1) {
+        if (!$this->hasGeometry && preg_match('~\b(?:ST_\w+|POINT|MBR(?:Intersects|Disjoint|Contains|Within))\s*\(~i', $skeleton) === 1) {
             Geometry::register($this->pdo);
             $this->hasGeometry = true;
         }

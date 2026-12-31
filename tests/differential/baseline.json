@@ -435,8 +435,7 @@
         "7": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
         "9": {"rows":{"both":{"is":[],"unlike":["mariadb-11.8"]}}},
         "10": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "11": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "13": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "14": {"error":{"both":{"is":1305,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"42000","unlike":["mysql-8.4"]}},"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}},
         "15": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
@@ -444,7 +443,6 @@
         "5": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
         "6": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
         "7": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
-        "9": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "11": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "12": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },

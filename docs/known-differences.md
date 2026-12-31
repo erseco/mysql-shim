@@ -326,7 +326,7 @@
   `ST_PolygonFromText()`, `Point()`, `ST_AsBinary()`, `ST_AsWKB()`, `ST_AsText()`, `ST_AsWKT()`,
   `ST_GeometryType()`, `ST_SRID()`, `ST_X()`, `ST_Y()`, `ST_NumPoints()` and `ST_ExteriorRing()`,
   and the spatial operations described below. The following functions give error 1305:
-  `ST_Contains()`, `ST_Within()` and `ST_Centroid()`, used by DataTypeGeometry and Cartography,
+  `ST_Centroid()`, used by DataTypeGeometry and Cartography,
   and `ST_Collect()`, `ST_ConvexHull()` and `ST_AsGeoJSON()`, which the groups of maps of
   Mapping ask for. The column keeps the
   bytes that MySQL keeps, but it does not refuse a text. Of the reference systems that
@@ -343,11 +343,15 @@
   4326 (latitude first in text by default). It gives the shortest great-circle distance in metres,
   using the MySQL radius for each system or the positive radius in the third argument.
   Ellipsoidal distances and the optional unit of `ST_Distance()` are unsupported.
-- `ST_Length()`, `ST_Area()`, `ST_Envelope()`, `MBRIntersects()`, `MBRContains()` and `MBRWithin()` support
-  Cartesian coordinates in reference systems 0 and 3857. The optional unit argument of a measurement
+- `ST_Length()`, `ST_Area()`, `ST_Envelope()`, `MBRIntersects()`, `MBRDisjoint()`, `MBRContains()` and `MBRWithin()`
+  support Cartesian coordinates in reference systems 0 and 3857. The optional unit argument of a measurement
   is unsupported. The rectangle of a geometry in a geographic reference system can cross the date
   line or extend beyond the latitudes of its vertices. The bridge refuses those calculations.
-- `ST_Buffer()` and `ST_Intersects()` work in the same two reference systems. With any other system
+- In 0 and 3857, `ST_Contains()` and `ST_Within()` test points and multipoints against a single
+  point, line or polygon, including holes. A line or polygon can be tested for containment only
+  in one convex polygon without holes or repeated adjacent vertices. Other combinations that
+  would require a full test of the edges give error 1235.
+- `ST_Buffer()`, `ST_Intersects()` and `ST_Disjoint()` work in the same two systems. With any other system
   they give error 1235. `ST_Buffer()`
   takes a point, and not a line or a polygon. A third argument is error 1582, as in MariaDB: MySQL
   builds the polygon of an `ST_Buffer_Strategy()` and says 1210 for anything else, as in

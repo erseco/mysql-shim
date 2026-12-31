@@ -48,7 +48,7 @@ return [
         'documented' => 'An `ALTER TABLE` that makes a column smaller',
     ],
     'spatial-functions' => [
-        'title' => 'Some spatial functions, such as `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions',
+        'title' => 'Some spatial functions, such as `ST_Centroid()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions',
         'documented' => 'These fail with an error',
     ],
     'fulltext-prefix' => [

@@ -114,6 +114,45 @@ final class GeometryTest extends TestCase
     }
 
     #[DataProvider('bothPaths')]
+    public function testPlanarContainment(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        $box = 'POLYGON((0 0,4 0,4 4,0 4,0 0))';
+        $hole = 'POLYGON((0 0,4 0,4 4,0 4,0 0),(1 1,1 3,3 3,3 1,1 1))';
+        $dent = 'POLYGON((2 2,4 4,4 0,0 0,0 4,2 2))';
+        $line = 'LINESTRING(0 0,4 4)';
+        foreach ([
+            [$box, 'POINT(1 1)', 1], [$box, 'POINT(1 0)', 0], [$box, 'POINT(-1 0)', 0],
+            [$box, 'MULTIPOINT(0 0,1 1)', 1], [$box, 'MULTIPOINT(0 0,4 4)', 0], [$box, 'MULTIPOINT(1 1,5 5)', 0],
+            [$box, $line, 1], [$box, 'LINESTRING(0 0,0 4,4 4)', 0], [$box, 'LINESTRING(1 1,3 3,5 5)', 0],
+            [$box, 'MULTILINESTRING((0 0,0 4),(0 0,4 4))', 1], [$box, 'MULTILINESTRING((0 0,0 4),(4 0,4 4))', 0],
+            [$box, $box, 1], [$box, 'POLYGON((0 0,4 0,4 4,0 0))', 1], [$box, 'POLYGON((1 1,2 1,2 5,1 1))', 0],
+            [$box, 'GEOMETRYCOLLECTION EMPTY', null], [$box, 'GEOMETRYCOLLECTION(POINT(1 1),POINT(0 0))', 1],
+            [$hole, 'POINT(2 2)', 0], [$hole, 'POINT(1 2)', 0], [$hole, 'POINT(0.5 2)', 1],
+            [$dent, 'POINT(2 3)', 0], [$dent, 'POINT(2 1)', 1],
+            [$line, 'POINT(1 1)', 1], [$line, 'POINT(0 0)', 0], [$line, 'POINT(4 4)', 0], [$line, 'POINT(2 0)', 0],
+            [$line, 'MULTIPOINT(0 0,1 1)', 1], ['LINESTRING(0 0,4 4,0 0)', 'POINT(0 0)', 1],
+            ['POINT(1 1)', 'POINT(1 1)', 1], ['POINT(1 1)', 'POINT(1 0)', 0], ['POINT(1 1)', $line, 0],
+            [$line, $box, 0], ['POINT(1 1)', 'MULTIPOINT(1 1,1 1)', 1],
+        ] as [$a, $b, $expected]) {
+            $outer = "ST_GeomFromText('$a',3857)";
+            $inner = "ST_GeomFromText('$b',3857)";
+            self::assertSame([[$expected, $expected]], $db->query("SELECT ST_Contains($outer,$inner), ST_Within($inner,$outer)")->rows, "$a contains $b");
+        }
+        foreach ([$hole, $dent, $line, 'POLYGON((0 0,4 0,4 4,4 4,0 4,0 0))'] as $outer) {
+            $this->assertRefused("SELECT ST_Contains(ST_GeomFromText('$outer'),ST_GeomFromText('$line'))", 1235, '42000', $passthrough);
+        }
+        $triangle = "ST_GeomFromText('POLYGON((0 0,4 0,4 4,0 0))')";
+        foreach (['POINT(1 3)' => [1, 0], 'POINT(2 2)' => [0, 0], 'POINT(5 0)' => [1, 1], 'GEOMETRYCOLLECTION EMPTY' => [null, null]] as $text => $expected) {
+            $g = "ST_GeomFromText('$text')";
+            self::assertSame([$expected], $db->query("SELECT ST_Disjoint($triangle,$g), MBRDisjoint($g,$triangle)")->rows);
+        }
+        self::assertSame([[1, 1, 1, 1, null, null]], $db->query(
+            "SELECT ST_Contains($triangle,Point(3,1))='1', ST_Within(Point(3,1),$triangle)='1', ST_Disjoint(Point(5,5),$triangle)='1', MBRDisjoint(Point(5,5),$triangle)='1', ST_Within(NULL,$triangle), ST_Disjoint(NULL,$triangle)",
+        )->rows);
+    }
+
+    #[DataProvider('bothPaths')]
     public function testBoundingRectangles(bool $passthrough): void
     {
         $db = self::with('no features', $passthrough);
@@ -1350,8 +1389,8 @@ final class GeometryTest extends TestCase
             "ST_Distance($point, $polygon)" => "This version of MySQL on SQLite doesn't yet support 'ST_Distance() of POINT and POLYGON in the reference system 0'",
             "ST_Distance(ST_SRID($point,4326),ST_SRID($point,4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Distance() of POINT and POINT in the reference system 4326'",
             "ST_Distance_Sphere(ST_SRID($point,4269),ST_SRID($point,4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_Distance_Sphere() in the reference system 4269'",
-            "ST_Contains($polygon, $point)" => 'no such function: ST_Contains',
-            "ST_Within($point, $polygon)" => 'no such function: ST_Within',
+            "ST_Contains(ST_SRID($polygon,4326),ST_SRID($point,4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Contains() in the reference system 4326'",
+            "ST_Within($point, ST_GeomFromText('MULTIPOINT(1 2,3 4)'))" => "This version of MySQL on SQLite doesn't yet support 'Containment by more than one geometry'",
             "MBRContains(ST_GeomFromText('POINT(1 2)',4326),ST_GeomFromText('POINT(1 2)',4326))" => "This version of MySQL on SQLite doesn't yet support 'MBRContains() in the reference system 4326'",
             "ST_Envelope(ST_GeomFromText('POINT(1 2)',4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_Envelope() in the reference system 4269'",
             "ST_Centroid($polygon)" => 'no such function: ST_Centroid',
@@ -1360,7 +1399,6 @@ final class GeometryTest extends TestCase
             "ST_ConvexHull($polygon)" => 'no such function: ST_ConvexHull',
             "ST_AsGeoJSON($point)" => 'no such function: ST_AsGeoJSON',
             // No application of the three asked for these.
-            "ST_Disjoint($point, $point)" => 'no such function: ST_Disjoint',
             "ST_Touches($point, $polygon)" => 'no such function: ST_Touches',
             "ST_Area(ST_GeomFromText('POLYGON((0 0,1 0,1 1,0 0))',4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Area() in the reference system 4326'",
             "ST_Length(ST_GeomFromText('LINESTRING(0 0,1 1)',4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Length() in the reference system 4326'",

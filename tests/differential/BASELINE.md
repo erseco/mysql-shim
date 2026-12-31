@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 459 in another way than at least one of the two, in 84 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 457 in another way than at least one of the two, in 84 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -18,7 +18,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="number-as-text"></a>A number with decimals or an exponent that is written into a text column is measured, and kept, as SQLite writes it | 1 | Under "A text that is longer than its" |
 | <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
 | <a id="new-check-unseen"></a>An `ALTER TABLE` that cuts a text, when the mode is not strict, and adds a `CHECK` constraint in the same statement does not look at the rows for the new constraint | 1 | Under "An `ALTER TABLE` that makes a column smaller" |
-| <a id="spatial-functions"></a>Some spatial functions, such as `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions | 6 | Under "These fail with an error" |
+| <a id="spatial-functions"></a>Some spatial functions, such as `ST_Centroid()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions | 6 | Under "These fail with an error" |
 | <a id="fulltext-prefix"></a>A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-deleted-rows"></a>The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-first-rows"></a>A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
@@ -1132,8 +1132,7 @@ Reasons: [spatial-functions](#spatial-functions), [servers-disagree](#servers-di
 | 7 <code>UPDATE &#96;data&#95;type&#95;geography&#96; SET &#96;value&#96; = ST&#95;SRID(&#96;value&#96;, 4326) WHERE &#96;resource&#95;id&#96; = ? AND ST&#95;SRID(&#96;value&#96;)…</code> | answer | 1 affected, id 0 | error 1582 (42000) | 1 affected, id 0 (as MySQL 8.4) |
 | 9 <code>SELECT d2&#95;.resource&#95;id AS id&#95;0 FROM data&#95;type&#95;geography d2&#95; WHERE ST&#95;Distance&#95;Sphere(ST&#95;GeomFromText(?, ?), d2…</code> | rows | <code>&#91;]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> | <code>&#91;]</code> (as MySQL 8.4) |
 | 10 <code>SELECT d2&#95;.resource&#95;id AS id&#95;0 FROM data&#95;type&#95;geography d2&#95; WHERE MBRContains(ST&#95;GeomFromText(?, ?), d2&#95;.value…</code> | answer | <code>&#91;]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1235 (42000) |
-| 11 <code>SELECT d2&#95;.resource&#95;id AS id&#95;0 FROM data&#95;type&#95;geography d2&#95; WHERE ST&#95;Contains(ST&#95;GeomFromText(?, ?), d2&#95;.value…</code> | answer | <code>&#91;]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1305 (42000) |
-| 13 <code>SELECT d2&#95;.resource&#95;id AS id&#95;0 FROM data&#95;type&#95;geometry d2&#95; WHERE ST&#95;Contains(ST&#95;GeomFromText(?, ?), d2&#95;.value)…</code> | answer | <code>&#91;&#91;"4"],&#91;"6"],&#91;"10"]]</code> | <code>&#91;&#91;"4"],&#91;"6"],&#91;"10"]]</code> | error 1305 (42000) |
+| 11 <code>SELECT d2&#95;.resource&#95;id AS id&#95;0 FROM data&#95;type&#95;geography d2&#95; WHERE ST&#95;Contains(ST&#95;GeomFromText(?, ?), d2&#95;.value…</code> | answer | <code>&#91;]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1235 (42000) |
 | 14 <code>SELECT DISTINCT &#96;g&#96;.&#96;resource&#95;id&#96; FROM &#96;data&#95;type&#95;geography&#96; AS &#96;g&#96; WHERE ST&#95;X(ST&#95;Centroid(&#96;g&#96;.&#96;value&#96;)) NOT B…</code> | error | <code>3618</code> | <code>—</code> | <code>1305</code> (as MariaDB 11.8) |
 | 14 <code>SELECT DISTINCT &#96;g&#96;.&#96;resource&#95;id&#96; FROM &#96;data&#95;type&#95;geography&#96; AS &#96;g&#96; WHERE ST&#95;X(ST&#95;Centroid(&#96;g&#96;.&#96;value&#96;)) NOT B…</code> | state | <code>"22S00"</code> | <code>—</code> | <code>"42000"</code> (as MariaDB 11.8) |
 | 14 <code>SELECT DISTINCT &#96;g&#96;.&#96;resource&#95;id&#96; FROM &#96;data&#95;type&#95;geography&#96; AS &#96;g&#96; WHERE ST&#95;X(ST&#95;Centroid(&#96;g&#96;.&#96;value&#96;)) NOT B…</code> | answer | error 3618 (22S00) | <code>&#91;]</code> | error 1305 (42000) (as MySQL 8.4) |
@@ -1150,7 +1149,6 @@ Reasons: [spatial-functions](#spatial-functions).
 | 5 <code>SELECT ST&#95;COLLECT(null)</code> | answer | <code>&#91;&#91;null]]</code> | error 1305 (42000) | error 1305 (42000) (as MariaDB 11.8) |
 | 6 <code>SELECT COUNT(DISTINCT item&#95;id) AS count, ST&#95;AsGeoJSON(ST&#95;ConvexHull(ST&#95;Collect(geography))) AS geography FROM …</code> | answer | <code>&#91;&#91;"4","{\"type\": \"Polygon\", \"coordinates\": &#91;&#91;&#91;-21.9426, 64.1466], &#91;-16.4, 28.4], &#91;-16.2, 28.4], &#91;-3.7, 40.42], &#91;-21.9426, 64.1466]]]}"]]</code> | error 1305 (42000) | error 1305 (42000) (as MariaDB 11.8) |
 | 7 <code>SELECT COUNT(DISTINCT item&#95;id) AS count, ST&#95;AsGeoJSON(ST&#95;Centroid(ST&#95;ConvexHull(ST&#95;Collect(geography)))) AS ge…</code> | answer | <code>&#91;&#91;"4","{\"type\": \"Point\", \"coordinates\": &#91;-14.005401400502054, 44.2674303805222]}"]]</code> | error 1305 (42000) | error 1305 (42000) (as MariaDB 11.8) |
-| 9 <code>SELECT ST&#95;Within(ST&#95;GeomFromText('POINT(1 1)'), ST&#95;GeomFromText('POLYGON((0 0,4 0,4 4,0 4,0 0))')) AS within</code> | answer | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | error 1305 (42000) |
 | 11 <code>SELECT ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;Buffer(ST&#95;GeomFromText('LINESTRING(0 0,1 1)'), 1))) AS around&#95;a&#95;line</code> | answer | <code>&#91;&#91;"36"]]</code> | <code>&#91;&#91;"130"]]</code> | error 1235 (42000) |
 | 12 <code>SELECT ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;Buffer(ST&#95;GeomFromText('POLYGON((0 0,4 0,4 4,0 4,0 0))'), 1))) AS aroun…</code> | answer | <code>&#91;&#91;"37"]]</code> | <code>&#91;&#91;"133"]]</code> | error 1235 (42000) |
 
@@ -1485,7 +1483,7 @@ Reasons: [affected-rows](#affected-rows), [alter-affected-rows](#alter-affected-
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 459 statements, it then answers 131 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 457 statements, it then answers 131 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1551,8 +1549,8 @@ the collation that it has in MySQL. Of the 459 statements, it then answers 131 l
 | spatial: bytes with too few points are no geometry for MySQL | 7 | 0 | 7 |
 | spatial: a ring that bytes leave open has its last side | 6 | 0 | 6 |
 | spatial: a multi-geometry with a member of another kind | 25 | 0 | 25 |
-| spatial: the searches of DataTypeGeometry are refused | 9 | 0 | 9 |
-| spatial: the groups of maps of Mapping, and what else measures, are refused | 6 | 0 | 6 |
+| spatial: the searches of DataTypeGeometry are refused | 8 | 0 | 8 |
+| spatial: the groups of maps of Mapping, and what else measures, are refused | 5 | 0 | 5 |
 | unicode: each collation takes its own texts for the same one [scan] | 14 | 14 | 0 |
 | unicode: each collation takes its own texts for the same one [indexed] | 14 | 14 | 0 |
 | unicode: a collation that the statement names | 8 | 8 | 0 |
