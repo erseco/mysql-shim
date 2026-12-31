@@ -39,7 +39,7 @@ final class GeometryTest extends TestCase
         self::assertSame([['GEOMETRYCOLLECTION(POINT(1 1),LINESTRING(0 0,1 0))']], $db->query('SELECT ST_AsText(ST_Collect(area)) FROM places WHERE id IN (1,5)')->rows);
         self::assertSame([['MULTIPOINT((21 40),(43 -7))', 4326]], $db->query('SELECT ST_AsText(ST_Collect(area)), ST_SRID(ST_Collect(area)) FROM places WHERE id >= 9')->rows);
         self::assertSame([[null]], $db->query('SELECT ST_Collect(area) FROM places WHERE id < 0')->rows);
-        $this->assertRefused('SELECT ST_Collect(g) FROM (SELECT Point(1,1) AS g UNION ALL SELECT ST_SRID(Point(1,1),3857)) AS points', 4034, '22S05', $passthrough);
+        $this->assertRefused('SELECT ST_Collect(g) FROM (SELECT Point(1,1) AS g UNION ALL SELECT ST_SRID(Point(1,1),3857) UNION ALL SELECT Point(2,2)) AS points', 4034, '22S05', $passthrough);
         $this->assertRefused("SELECT ST_Collect(x'0000000001020000000100000000000000000000000000000000000000')", 3037, '22023', $passthrough);
     }
 

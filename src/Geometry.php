@@ -97,21 +97,26 @@ final class Geometry
     /**
      * Keep each member in WKB. PDO passes the group by value, so a plain array would copy all members per row.
      *
-     * @param array{int, int, \ArrayObject<int, string>}|null $group
-     * @return array{int, int, \ArrayObject<int, string>}|null
+     * @param array{int, int, \ArrayObject<int, string>}|\RuntimeException|null $group
+     * @return array{int, int, \ArrayObject<int, string>}|\RuntimeException|null
      */
-    private static function collect(?array $group, int $row, ?string $value): ?array
+    private static function collect(array|\RuntimeException|null $group, int $row, ?string $value): array|\RuntimeException|null
     {
-        if ($value === null) {
+        if ($value === null || $group instanceof \RuntimeException) {
             return $group;
         }
-        $geometry = self::checked($value);
+        // PDO SQLite on PHP 8.1 can crash if the step throws. Report the first error at finalization.
+        try {
+            $geometry = self::checked($value);
+        } catch (\PDOException $e) {
+            return $e;
+        }
         $srid = self::number($value, 0);
         // WKB types 1–3 become 4–6. Everything else goes in a GeometryCollection.
         $kind = min(7, self::KINDS[$geometry[0]][0] + 3);
         $group ??= [$srid, $kind, new \ArrayObject()];
         if ($group[0] !== $srid) {
-            throw new QueryException("Arguments to function st_collect contains geometries with different SRIDs: {$group[0]} and $srid. All geometries must have the same SRID.", '22S05', 4034);
+            return new QueryException("Arguments to function st_collect contains geometries with different SRIDs: {$group[0]} and $srid. All geometries must have the same SRID.", '22S05', 4034);
         }
         if ($group[1] !== $kind) {
             $group[1] = 7;
@@ -121,9 +126,12 @@ final class Geometry
         return $group;
     }
 
-    /** @param array{int, int, \ArrayObject<int, string>}|null $group */
-    private static function collection(?array $group): ?string
+    /** @param array{int, int, \ArrayObject<int, string>}|\RuntimeException|null $group */
+    private static function collection(array|\RuntimeException|null $group): ?string
     {
+        if ($group instanceof \RuntimeException) {
+            throw $group;
+        }
         if ($group === null) {
             return null;
         }
