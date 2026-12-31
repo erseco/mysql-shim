@@ -676,7 +676,7 @@ final class Engine
         }
         $rows = $statement->rowCount();
 
-        return Result::done($rows, $kind === PassthroughPolicy::INSERT ? $this->ids->after($scan->skeleton, $rows) : $this->ids->given());
+        return Result::done($rows, $kind === PassthroughPolicy::INSERT ? $this->ids->after($scan, $rows) : $this->ids->given());
     }
 
     /**
@@ -843,7 +843,7 @@ final class Engine
 
         $rows = $statement->rowCount();
 
-        return Result::done($this->ids->counted($rows, $this->foundRows), $verb === 'INSERT' || $verb === 'REPLACE' ? $this->ids->after($skeleton, $rows) : $this->ids->given());
+        return Result::done($this->ids->counted($rows, $this->foundRows), $verb === 'INSERT' || $verb === 'REPLACE' ? $this->ids->after($scan, $rows) : $this->ids->given());
     }
 
     /** Starts or ends a transaction, for which the translator does not need to read the statement. */
@@ -920,6 +920,7 @@ final class Engine
         $this->strict = $translator->is_sql_mode_active('STRICT_TRANS_TABLES')
             || $translator->is_sql_mode_active('STRICT_ALL_TABLES');
         $this->schema->strict = $this->strict;
+        $this->schema->zeroIsId = $translator->is_sql_mode_active('NO_AUTO_VALUE_ON_ZERO');
         $this->schema->zeroInDate = !$translator->is_sql_mode_active('NO_ZERO_IN_DATE');
         // With ANSI_QUOTES a double quote delimits an identifier, which the scanner reads as a string.
         // With PIPES_AS_CONCAT, "||" is not OR.

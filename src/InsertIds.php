@@ -114,9 +114,13 @@ final class InsertIds
     /** @param array<string, array{extra: string}> $columns */
     private static function generated(array $columns): ?string
     {
-        $name = array_key_first(array_filter($columns, static fn (array $column): bool => str_contains($column['extra'], 'auto_increment')));
+        foreach ($columns as $name => $column) {
+            if (str_contains($column['extra'], 'auto_increment')) {
+                return (string) $name;
+            }
+        }
 
-        return $name === null ? null : (string) $name;
+        return null;
     }
 
     /** What LAST_INSERT_ID() gives. */
@@ -131,13 +135,10 @@ final class InsertIds
         return $this->current['given'] ?? 0;
     }
 
-    /**
-     * @param string $skeleton The INSERT or REPLACE that has just run.
-     *
-     * @return int The id for the driver. Zero when there is none.
-     */
-    public function after(string $skeleton, int $rows): int
+    /** The id for the driver after INSERT or REPLACE, or zero when there is none. */
+    public function after(ScannedSql $scan, int $rows): int
     {
+        $skeleton = $scan->skeleton;
         if ($rows < 1 || preg_match(self::TARGET, $skeleton, $match) !== 1) {
             return $this->given();
         }
@@ -155,23 +156,29 @@ final class InsertIds
 
             return $this->current['given'] ?? ($isReported ? $this->current['row'] : 0);
         }
-        // One row has nothing to tell apart, and with rows that were not added it is not known which ones were.
-        $own = $generated === null || $rows < 2 || preg_match(self::LEAVES_GAPS, $skeleton) === 1 ? [] : self::own($generated, array_keys($columns), $match[2] ?? '', $rest);
-        if ($own !== [] && count($own) < $rows) {
-            // Some rows bring their id. The generated ones are higher than any other, and the first is the lowest.
-            $query = "SELECT MIN(id) FROM (SELECT `$generated` AS id FROM `$match[1]` WHERE `$generated` NOT IN (" . implode(', ', $own) . ') ORDER BY 1 DESC LIMIT ' . ($rows - count($own)) . ')';
+        $position = $generated === null ? false : self::position($generated, $columns, $match[2] ?? '');
+        if ($position !== false) {
+            $rest = self::integers($rest, $scan->literals);
+            // One row has nothing to tell apart, and with rows that were not added it is not known which ones were.
+            $own = $rows < 2 || preg_match(self::LEAVES_GAPS, $skeleton) === 1 ? [] : $this->own($position, $rest);
+            if ($own !== [] && count($own) < $rows) {
+                // Some rows bring their id. The generated ones are higher than any other, and the first is the lowest.
+                $key = SchemaChanges::quote($generated);
+                $query = "SELECT MIN(id) FROM (SELECT $key AS id FROM `$match[1]` WHERE $key NOT IN (" . implode(', ', $own) . ') ORDER BY 1 DESC LIMIT ' . ($rows - count($own)) . ')';
 
-            return $this->last['id'] = (int) $this->pdo->query($query)->fetchColumn();
-        }
-        if ($generated !== null && $this->isGiven($generated, array_keys($columns), $match[2] ?? '', $rest)) {
-            // The id was in the statement: MySQL reports it, but it does not count as generated.
-            return $this->current['given'] ?? $id;
+                return $this->last['id'] = (int) $this->pdo->query($query)->fetchColumn();
+            }
+            if ($this->isGiven($generated, $position, $rest)) {
+                // The id was in the statement: MySQL reports it, but it does not count as generated.
+                return $this->current['given'] ?? $id;
+            }
         }
 
         $added = $rows - $this->current['updated'];
         if ($added > 1 && $generated !== null && preg_match(self::LEAVES_GAPS, $skeleton) === 1) {
             // The rows that were not added left gaps. The added ones have the highest ids.
-            $id = (int) $this->pdo->query("SELECT MIN(id) FROM (SELECT `$generated` AS id FROM `$match[1]` WHERE `$generated` <= $id ORDER BY 1 DESC LIMIT $added)")->fetchColumn();
+            $key = SchemaChanges::quote($generated);
+            $id = (int) $this->pdo->query("SELECT MIN(id) FROM (SELECT $key AS id FROM `$match[1]` WHERE $key <= $id ORDER BY 1 DESC LIMIT $added)")->fetchColumn();
             $added = 1;
         }
 
@@ -179,25 +186,43 @@ final class InsertIds
     }
 
     /**
+     * Recover only integer literals. Punctuation inside a string must never become part of the list.
+     *
+     * @param list<string> $literals
+     */
+    private static function integers(string $rest, array $literals): string
+    {
+        if ($literals === [] || substr_count($rest, '?') !== count($literals)) {
+            return $rest;
+        }
+        $i = 0;
+
+        return (string) preg_replace_callback('~\?~', static function () use ($literals, &$i): string {
+            preg_match('~^\s*([+-]?\d+)\s*$~', $literals[$i++], $number);
+
+            return $number[1] ?? '?';
+        }, $rest);
+    }
+
+    /**
      * The ids that the rows of a list of VALUES bring.
      *
-     * @param list<string> $columns All the ones of the table.
-     *
-     * @return list<string> Empty when no row brings one, and when it is not known: a row has something else than a number.
+     * @return list<int> Empty when no row brings one, and when it is not known: a row has something else than a number.
      */
-    private static function own(string $column, array $columns, string $listed, string $rest): array
+    private function own(int $position, string $rest): array
     {
-        $position = self::position($column, $columns, $listed);
-        if ($position === false || preg_match('~^\s*VALUES?\s*((?:(\((?:[^()]++|(?2))*+\))[\s,;]*+)++)$~iD', $rest, $values) !== 1) {
+        if (preg_match('~^\s*VALUES?\s*((?:(\((?:[^()]++|(?2))*+\))[\s,;]*+)++)$~iD', $rest, $values) !== 1) {
             return [];
         }
         preg_match_all('~\(((?:[^()]++|\((?1)\))*+)\)~', $values[1], $rows);
         $own = [];
         foreach ($rows[1] as $row) {
             $value = trim(explode(',', (string) preg_replace('~\((?:[^()]++|(?R))*+\)~', '', $row))[$position] ?? '');
-            if (preg_match('~^-?[1-9]\d*$~D', $value) === 1) {
-                $own[] = $value;
-            } elseif (!in_array(strtoupper($value), ['NULL', '0', 'DEFAULT'], true)) {
+            if (preg_match('~^[+-]?\d+$~', $value) === 1 || strcasecmp($value, 'DEFAULT') === 0) {
+                if ($this->schema->zeroIsId || (int) $value !== 0) {
+                    $own[] = (int) $value;
+                }
+            } elseif (strcasecmp($value, 'NULL') !== 0) {
                 return [];
             }
         }
@@ -208,29 +233,32 @@ final class InsertIds
     /**
      * Where the values of a column are in each row.
      *
-     * @param list<string> $columns All the ones of the table.
+     * @param array<string, mixed> $columns All the ones of the table.
      */
     private static function position(string $column, array $columns, string $listed): int|false
     {
-        if (trim($listed) !== '') {
-            $columns = array_map(static fn (string $name): string => strtolower(trim($name, " \t\r\n`")), explode(',', $listed));
+        if ($listed === '') {
+            return array_search($column, array_map('strval', array_keys($columns)), true);
+        }
+        foreach (explode(',', $listed) as $i => $name) {
+            if (strcasecmp(trim($name, " \t\r\n`"), $column) === 0) {
+                return $i;
+            }
         }
 
-        return array_search($column, $columns, true);
+        return false;
     }
 
-    /**
-     * Whether the statement has a value for the column, other than NULL, 0 or DEFAULT.
-     *
-     * @param list<string> $columns All the ones of the table.
-     */
-    private function isGiven(string $column, array $columns, string $listed, string $rest): bool
+    /** Whether the first row supplies its own id. */
+    private function isGiven(string $column, int $position, string $rest): bool
     {
+        $implicit = $this->schema->zeroIsId ? 'NULL' : 'NULL|DEFAULT|[+-]?0+';
         if (preg_match('~^\s*SET\s~i', $rest) === 1) {
-            return preg_match('~(?:\bSET|,)\s*`?' . preg_quote($column, '~') . '`?\s*=\s*+(?!(?:NULL|0|DEFAULT)\s*(?:,|;|$|ON\b))~i', $rest) === 1;
+            $column = str_replace('`', '``', $column);
+
+            return preg_match('~(?:\bSET|,)\s*`?' . preg_quote($column, '~') . '`?\s*=\s*+(?!(?:' . $implicit . ')\s*(?:,|;|$|ON\b))~i', $rest) === 1;
         }
-        $position = self::position($column, $columns, $listed);
-        if ($position === false || preg_match('~^\s*VALUES?\s*\(\s*\)~i', $rest) === 1) {
+        if (preg_match('~^\s*VALUES?\s*\(\s*\)~i', $rest) === 1) {
             return false;
         }
         if (preg_match('~^\s*(?:VALUES?\s*\(|\(?\s*SELECT\s)(.*)~is', $rest, $values) !== 1) {
@@ -238,6 +266,6 @@ final class InsertIds
         }
         $first = explode(',', (string) preg_replace('~\((?:[^()]++|(?R))*+\)~', '', $values[1]));
 
-        return preg_match('~^\s*(?:NULL|0|DEFAULT)\s*(?:$|\)|FROM\b)~i', $first[$position] ?? '') !== 1;
+        return preg_match('~^\s*(?:' . $implicit . ')\s*(?:$|\)|FROM\b)~i', $first[$position] ?? '') !== 1;
     }
 }

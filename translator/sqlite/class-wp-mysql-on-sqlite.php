@@ -6677,14 +6677,17 @@ class WP_MySQL_On_SQLite extends PDO {
 				$select_list[] = 'column' . ( $position + 1 );
 			}
 			// mysql-sqlite-bridge: insert-value-count.
-			$shim_default = function ( $position ) use ( $columns, $insert_list, $is_strict_mode ) {
+			$shim_default = function ( $position, $empty = false ) use ( $columns, $insert_list, $is_strict_mode ) {
 				static $by_name, $defaults;
 				$by_name ??= array_column( $columns, null, 'COLUMN_NAME' );
 				$column = $by_name[ $insert_list[ $position ] ];
 				if ( null !== $column['COLUMN_DEFAULT'] ) {
 					return $defaults[ $position ] ??= $this->format_sqlite_column_default( $column );
 				}
-				if ( 'YES' === $column['IS_NULLABLE'] || str_contains( $column['EXTRA'], 'auto_increment' ) ) {
+				if ( str_contains( $column['EXTRA'], 'auto_increment' ) ) {
+					return ! $empty && $this->is_sql_mode_active( 'NO_AUTO_VALUE_ON_ZERO' ) ? '0' : 'NULL';
+				}
+				if ( 'YES' === $column['IS_NULLABLE'] ) {
 					return 'NULL';
 				}
 				$type = $column['DATA_TYPE'];

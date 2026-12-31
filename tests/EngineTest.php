@@ -2947,6 +2947,14 @@ final class EngineTest extends TestCase
         yield 'a value of its own and a generated id' => ["INSERT INTO b (k, n) VALUES ('z', LAST_INSERT_ID(77))", 3, 3];
         yield 'a select without the id' => ["INSERT INTO b (id, k, n) SELECT NULL, CONCAT(k, '2'), n FROM b", 3, 3];
         yield 'a select in parentheses' => ["INSERT INTO b (SELECT NULL, CONCAT(k, '2'), n FROM b WHERE n > 0)", 3, 3];
+        yield 'a quoted zero' => ["INSERT INTO b (k, id) VALUES ('zero', '0')", 3, 3];
+        yield 'a signed zero' => ["REPLACE INTO b SET k = 'new', id = ' -00 '", 3, 3];
+        yield 'a zero from a select' => ["INSERT INTO b (id, k) SELECT '0', 'new'", 3, 3];
+        yield 'quoted ids after labels' => ["INSERT INTO b (k, `ID`) VALUES ('?(), 100', NULL), ('22','+007')", 3, 3];
+        yield 'several numeric strings' => ["INSERT INTO b (k, id) VALUES ('0', '100'), ('4', '0'), ('5', '00900')", 101, 101];
+        yield 'only quoted ids' => ["INSERT INTO b VALUES ('5', '0', 1), ('6', '1', 2)", 6, 1];
+        yield 'named id after an expression' => ["insert into b (k, id) values (CONCAT('0', '1'), '60'), ('7', null)", 61, 61];
+        yield 'an explicit id in a set' => ["INSERT INTO b SET k = '0', id = '50'", 50, 1];
     }
 
     #[DataProvider('upsertProvider')]
@@ -2958,6 +2966,43 @@ final class EngineTest extends TestCase
             $engine->query("INSERT INTO b (k, n) VALUES ('x', 1), ('y', 2)");
             self::assertSame($id, $engine->query($sql)->insertId);
             self::assertSame($function, (int) $engine->query('SELECT LAST_INSERT_ID()')->rows[0][0]);
+        }
+    }
+
+    /** @param array<string, mixed> $options */
+    #[DataProvider('pathProvider')]
+    public function testZeroIsAGivenIdWhenTheModeSaysSo(array $options): void
+    {
+        $engine = self::engine($options);
+        $engine->query("SET sql_mode = 'STRICT_ALL_TABLES,NO_AUTO_VALUE_ON_ZERO'");
+        $engine->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, label VARCHAR(8))');
+        $engine->query("INSERT INTO t (label) VALUES ('h')");
+        $last = static fn (): int => (int) $engine->query('SELECT LAST_INSERT_ID()')->rows[0][0];
+        foreach (['0', "'0'", 'DEFAULT'] as $zero) {
+            self::assertSame(0, $engine->query("INSERT INTO t (label, id) VALUES ('z', $zero)")->insertId);
+            self::assertSame(1, $last());
+            self::assertSame(1, $engine->query('DELETE FROM t WHERE id = 0')->affectedRows);
+        }
+        self::assertSame(2, $engine->query('INSERT INTO t VALUES ()')->insertId);
+        self::assertSame(2, $last());
+        self::assertSame(3, $engine->query("INSERT INTO t VALUES (NULL, 'n'), ('0', 'z')")->insertId);
+        self::assertSame(3, $last());
+        self::assertSame([[0, 'z'], [1, 'h'], [2, null], [3, 'n']], $engine->query('SELECT * FROM t ORDER BY id')->rows);
+        $engine->query("SET sql_mode = 'STRICT_ALL_TABLES'");
+        self::assertSame(4, $engine->query("INSERT INTO t (label, id) VALUES ('g', '0')")->insertId);
+        self::assertSame(4, $last());
+    }
+
+    public function testGeneratedIdsWithQuotedColumnNames(): void
+    {
+        $engine = self::engine();
+        foreach (['1', 'a``b', '$id'] as $name) {
+            $engine->query("CREATE TABLE t (`$name` INT AUTO_INCREMENT PRIMARY KEY, label VARCHAR(8) UNIQUE)");
+            self::assertSame(62, $engine->query("INSERT INTO t VALUES ('61', 'x'), (NULL, 'm')")->insertId);
+            self::assertSame(63, $engine->query("INSERT IGNORE INTO t (label) VALUES ('n'), ('m'), ('p')")->insertId);
+            self::assertSame(80, $engine->query("INSERT INTO t SET `$name` = '80', label = 'q'")->insertId);
+            self::assertSame(63, (int) $engine->query('SELECT LAST_INSERT_ID()')->rows[0][0]);
+            $engine->query('DROP TABLE t');
         }
     }
 
@@ -4145,9 +4190,9 @@ final class EngineTest extends TestCase
         $engine->query("INSERT INTO a (id, k) VALUES (100, 'h')");
         $last = static fn (): int => (int) $engine->query('SELECT LAST_INSERT_ID()')->rows[0][0];
         foreach ([
-            // Statement, the id for the driver, LAST_INSERT_ID(). In MySQL the function gives 202 and 302 after the first two.
+            // Statement, the id for the driver, LAST_INSERT_ID(). In MySQL the function gives 202 after the first one.
             ["INSERT INTO a (id, k) VALUES (200 + 1, 'i'), (NULL, 'j')", 202, 0],
-            ["INSERT INTO a (id, k) VALUES ('301', 'l'), (NULL, 'm')", 302, 0],
+            ["INSERT INTO a (id, k) VALUES ('301', 'l'), (NULL, 'm')", 302, 302],
             // Rows that are not added: the first of the ones that are, as in MySQL.
             ["INSERT IGNORE INTO a (id, k) VALUES (NULL, 'p'), (400, 'q'), (NULL, 'h'), (NULL, 'r')", 303, 303],
             ["INSERT IGNORE INTO a (id, k) VALUES (NULL, 's'), (100, 'again'), (NULL, 'u')", 403, 403],

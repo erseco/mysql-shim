@@ -264,12 +264,14 @@
   goes on after an error here. There is no `mysqli_report()`, no `MYSQLI_REPORT_*` and no `mysqli_driver`. A result has
   no `fetch_fields()` or `fetch_field()`.
 - The id of an `INSERT` is the first one that it generated, as in MySQL, also when some of its rows bring
-  their own id as a plain number. The numbers may not be the ones of MySQL, because the ids that are taken and
+  their own id as a plain integer or a quoted integer. With `NO_AUTO_VALUE_ON_ZERO`, an explicit zero or
+  `DEFAULT` for the id stores zero. A missing id or `NULL` still generates one.
+  The numbers may not be the ones of MySQL, because the ids that are taken and
   not used are not the same: MySQL loses some after rows that bring their own id, and does not give again the
   ones of a `ROLLBACK`. Here the id of a row that `INSERT IGNORE` skips or that `ON DUPLICATE KEY UPDATE` updates
   is lost, and the ones of a `ROLLBACK` are given again. `LAST_INSERT_ID()` keeps its value after an `INSERT` of
   several rows that fails, where MySQL leaves an id that no row has, and when the first row brings an id that
-  is not a plain number, such as `200 + 1` or `'301'`. After an `INSERT IGNORE` of several rows of which some
+  is an expression such as `200 + 1`. After an `INSERT IGNORE` of several rows of which some
   bring their own id, the id may be the one of another row of the statement. When only some rows bring their
   id, the first generated one is looked for in the table after the statement: outside a transaction, a row that
   another connection adds at that moment may be taken for it.

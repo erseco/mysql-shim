@@ -318,7 +318,7 @@ final class Calls
      * list, so a failed row also undoes the ones before it. Ordinary lists use the translator.
      *
      * @param callable(\WP_Parser_Node): string $translate
-     * @param callable(int): string $default
+     * @param callable(int, bool=): string $default Column position and whether the whole row was omitted.
      */
     public static function insertValues(\WP_Parser_Node $list, int $width, bool $named, callable $translate, callable $default): ?string
     {
@@ -340,7 +340,7 @@ final class Calls
         $empty = !$named && $counts[0] === 0;
         self::checkValueCounts($counts, $empty ? 0 : $width);
         if ($empty) {
-            $tuple = '(' . implode(', ', array_map($default, range(0, $width - 1))) . ')';
+            $tuple = '(' . implode(', ', array_map(static fn (int $i): string => $default($i, true), range(0, $width - 1))) . ')';
 
             return 'VALUES ' . implode(', ', array_fill(0, count($rows), $tuple));
         }
