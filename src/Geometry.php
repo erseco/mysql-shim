@@ -75,8 +75,16 @@ final class Geometry
             'ST_SRID' => static fn (string $value): string => (string) self::number($value, 0),
             'ST_X' => static fn (string $value): float => self::coordinates($value, 'st_x')[0],
             'ST_Y' => static fn (string $value): float => self::coordinates($value, 'st_y')[1],
-            'ST_NumPoints' => static fn (string $value): ?int => self::raw($value)[0] === 'LINESTRING' ? count(self::raw($value)[1]) : null,
-            'ST_ExteriorRing' => static fn (string $value): ?string => self::raw($value)[0] === 'POLYGON' ? substr($value, 0, 4) . self::binary(['LINESTRING', self::raw($value)[1][0]]) : null,
+            'ST_NumPoints' => static function (string $value): ?int {
+                [$kind, $points] = self::raw($value);
+
+                return $kind === 'LINESTRING' ? count($points) : null;
+            },
+            'ST_ExteriorRing' => static function (string $value): ?string {
+                [$kind, $rings] = self::raw($value);
+
+                return $kind === 'POLYGON' ? substr($value, 0, 4) . self::binary(['LINESTRING', $rings[0]]) : null;
+            },
         ];
         foreach ($read as $name => $function) {
             Functions::define($pdo, $name, static fn (?string $value): string|float|int|null => $value === null ? null : $function($value), 1);
@@ -683,6 +691,11 @@ final class Geometry
      */
     private static function shape(int $dimension, array $lines): array
     {
+        if ($dimension === 0) {
+            [$x, $y] = $lines[0][0];
+
+            return [0, $lines, [$x, $y, $x, $y]];
+        }
         foreach ($lines as $line) {
             // MySQL does not compare a line of one point, nor a ring of three.
             if (count($line) < 2 * $dimension) {
@@ -1322,16 +1335,16 @@ final class Geometry
         return '[' . implode(', ', $values) . ']';
     }
 
-    /** The text of a stored value. */
     /** Whether every coordinate is a finite number: MySQL has no text for another one, and does not compute with it. */
     private static function finite(array $geometry): bool
     {
-        $finite = true;
-        array_walk_recursive($geometry, static function (mixed $part) use (&$finite): void {
-            $finite = $finite && (!is_float($part) || is_finite($part));
-        });
+        foreach ($geometry as $part) {
+            if (is_array($part) ? !self::finite($part) : is_float($part) && !is_finite($part)) {
+                return false;
+            }
+        }
 
-        return $finite;
+        return true;
     }
 
     /** @return array{string, array} The geometry in a stored value, like read() gives it. */
@@ -1360,11 +1373,17 @@ final class Geometry
         }
         $at += 5;
         $point = static function () use ($value, &$at): array {
-            $numbers = unpack('e2', substr(str_pad($value, $at + 16), $at, 16));
+            if ($at + 16 > strlen($value)) {
+                throw self::invalid();
+            }
+            $numbers = unpack('e2', $value, $at);
             $at += 16;
 
             return array_values($numbers);
         };
+        if ($kind === 'POINT') {
+            return [$kind, [$point()]];
+        }
         $list = static function (callable $item, bool $orNone = false) use ($value, &$at): array {
             $list = [];
             for ($left = self::number($value, $at), $at += 4; $left > 0; --$left) {
@@ -1385,7 +1404,6 @@ final class Geometry
         };
 
         return [$kind, match ($kind) {
-            'POINT' => [$point()],
             'LINESTRING' => $list($point),
             'POLYGON' => $list(static fn (): array => $list($point)),
             'MULTIPOINT' => $list(static fn (): array => $inside()[1][0]),

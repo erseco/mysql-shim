@@ -1318,6 +1318,23 @@ final class GeometryTest extends TestCase
         self::assertSame([['1'], ['2'], ['5'], ['6'], ['7'], ['8']], $result->fetch_all());
     }
 
+    #[DataProvider('bothPaths')]
+    public function testTheLastPointOfAStoredGeometryNeedsBothCoordinates(bool $passthrough): void
+    {
+        $engine = self::with('no features', $passthrough);
+        foreach ([
+            'POINT(-3 5)', 'LINESTRING(-3 5,0 1)', 'POLYGON((-3 5,0 1,1 0,-3 5))',
+            'GEOMETRYCOLLECTION(POINT(-3 5),MULTIPOINT((1 2),(3 4)))',
+        ] as $text) {
+            $bytes = $engine->query("SELECT HEX(ST_GeomFromText('$text'))")->rows[0][0];
+            self::assertSame([[$text]], $engine->query("SELECT ST_AsText(x'$bytes')")->rows);
+            foreach ([1, 8, 15, 16] as $missing) {
+                $short = substr($bytes, 0, -2 * $missing);
+                $this->assertRefused("SELECT ST_AsText(x'$short')", 3037, '22023', $passthrough);
+            }
+        }
+    }
+
     /**
      * A coordinate that is not a finite number, which only bytes bring: MySQL 8.4 has no text for it and does not
      * compute with it. The answers are its own, asked once. No server is asked again: MariaDB 11.8.10 ends with
