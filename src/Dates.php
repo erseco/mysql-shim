@@ -112,17 +112,31 @@ final class Dates
         }
 
         return match ($type) {
-            'date' => $date['date'],
+            // Round a fractional second before dropping the time, in case the day changes.
+            'date' => $keepFraction && str_contains($date['time'], '.') ? $date['date'] . ' ' . $date['time'] : $date['date'],
             'datetime', 'timestamp' => $date['date'] . ' ' . ($keepFraction ? $date['time'] : substr($date['time'], 0, 8)),
             default => null,
         };
     }
 
-    /** A valid DATETIME already in storage format. */
-    public static function wholeSecond(string $value): bool
+    /** An unpadded date or time, a zero date and a fractional second all need conversion. */
+    public static function canonicalDate(string $value): bool
     {
-        return preg_match('~^([1-9]\d{3})-(\d\d)-(\d\d) (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$~D', $value, $fields)
-            && checkdate((int) $fields[2], (int) $fields[3], (int) $fields[1]);
+        static $last;
+        if ($value === $last) {
+            return true;
+        }
+        if (!preg_match('~^[1-9]\d{3}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?: (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)?$~D', $value)) {
+            return false;
+        }
+        // Only the last three days can depend on the month or the leap year.
+        $day = (int) substr($value, 8, 2);
+        if ($day > 28 && !checkdate((int) substr($value, 5, 2), $day, (int) $value)) {
+            return false;
+        }
+        $last = $value;
+
+        return true;
     }
 
     /** A TIMESTAMP is a positive signed 32-bit count of UTC seconds. */

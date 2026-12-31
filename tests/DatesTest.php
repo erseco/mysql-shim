@@ -10,6 +10,20 @@ use PHPUnit\Framework\TestCase;
 
 final class DatesTest extends TestCase
 {
+    public function testCanonicalDaysAndWholeSeconds(): void
+    {
+        foreach (['2024-02-29', '2000-02-29', '2024-02-29 23:59:59', '2024-12-31 00:00:00'] as $valid) {
+            self::assertTrue(Dates::canonicalDate($valid), $valid);
+        }
+        foreach ([
+            '2024-2-29', '2023-02-29', '1900-02-29', '2024-06-31', '2024-13-01', '2024-00-01', '2024-01-00',
+            'x2024-02-29 12:00:00', '2024-02-29 24:00:00', '2024-02-29 12:00:00.1', "2024-02-29\n",
+        ] as $bad) {
+            self::assertFalse(Dates::canonicalDate($bad), $bad);
+        }
+        self::assertTrue(Dates::canonicalDate('2024-12-31 00:00:00'));
+    }
+
     /** @return iterable<string, array{string, array{string, string}|false|null}> */
     public static function dateProvider(): iterable
     {

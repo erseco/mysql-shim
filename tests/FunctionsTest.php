@@ -18,6 +18,18 @@ final class FunctionsTest extends TestCase
         return $pdo->query('SELECT ' . $expression)->fetchColumn();
     }
 
+    public function testQuotedDatesPreserveTheTypeAndAllDigitsOnOlderPdo(): void
+    {
+        foreach ([
+            'NULL' => null, '101' => '2000-01-01', "'101'" => '0000-00-00', '10100' => '2001-01-00',
+            '20240229153000' => '2024-02-29', "X'323032342d30322d3239'" => '2024-02-29',
+        ] as $value => $expected) {
+            self::assertSame($expected, self::value("mysql_store_datetime(QUOTE($value), 0, 0, 0, 0, 0, 'date', 1)"));
+        }
+        self::assertSame('2024-02-29 00:00:00.000000', self::value("mysql_store_datetime('2024-02-29', 10, 0, 0, 0, 0, 'datetime', 0)"));
+        self::assertSame('2024-02-29 00:00:00', self::value("mysql_store_datetime('2024-02-29', -1, 0, 0, 0, 0, 'datetime', 0)"));
+    }
+
     public function testLowerAndUpperFoldEveryScript(): void
     {
         self::assertSame('öne ñandú', self::value("LOWER('ÖNE Ñandú')"));

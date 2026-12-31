@@ -60,7 +60,7 @@ A patch of the first two classes may call `Calls` too: `update-with-outer-join`,
 | `current-date-keyword` | `CURRENT_DATE` and `CURRENT_TIME` without parentheses are unknown columns | Keep | Not reported yet |
 | `ignore-invalid-dates` | With `IGNORE`, a zero date can still abort a write in strict mode | Keep | Not reported yet |
 | `time-precision`, `store-time` | SQLite reads a duration as a time of day or a Julian day number. Use the column precision and SQL modes when storing a MySQL `TIME` | Adapter | Not reported yet |
-| `store-datetime` | SQLite drops fractions of a second. Round or truncate to the precision of the column and validate the UTC range of a `TIMESTAMP` | Adapter | Not reported yet |
+| `store-datetime` | Evaluate a `DATE`, `DATETIME` or `TIMESTAMP` expression once per row. Round or truncate to the column precision and check the UTC range of a `TIMESTAMP` | Adapter | Not reported yet |
 | `temporal-default-modes`, `temporal-default-driver`, `temporal-signed-default`, `temporal-literal-default` | Normalize temporal defaults in the information schema under the current SQL modes before creating the SQLite column | Adapter | Not reported yet |
 | `automatic-default`, `automatic-update-type`, `automatic-update-arguments`, `automatic-update`, `automatic-column-clock`, `automatic-update-value`, `automatic-sqlite-default`, `show-automatic-default`, `show-automatic-update` | Preserve fractional seconds in automatic timestamps and share one clock across rows and explicit calls to `NOW(p)` | Adapter | Not reported yet |
 | `insert-ignore-null`, `update-ignore-null` | `IGNORE` skips rows when a required column receives NULL, instead of storing its type default | Keep | Not reported yet |

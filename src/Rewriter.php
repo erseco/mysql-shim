@@ -184,7 +184,7 @@ final class Rewriter
             return true;
         }
         foreach ($dates as $literal) {
-            if (!Dates::wholeSecond($literal)) {
+            if (strlen($literal) !== 19 || !Dates::canonicalDate($literal)) {
                 return true;
             }
         }

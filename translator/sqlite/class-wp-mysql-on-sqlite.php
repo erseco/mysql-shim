@@ -7601,18 +7601,9 @@ class WP_MySQL_On_SQLite extends PDO {
 				 *       supporting both strict and non-strict modes.
 				 */
 
-				if ( 'date' === $mysql_data_type ) {
-					$function_call = sprintf( 'DATE(%s)', $translated_value );
-				} elseif ( 'time' === $mysql_data_type ) {
+				if ( 'time' === $mysql_data_type ) {
 					// mysql-sqlite-bridge: store-time. SQLite wraps or rejects durations outside one day.
 					return sprintf( 'mysql_store_time(%s, %d, %d, %d)', $translated_value, $precision, $is_strict_mode, $this->is_sql_mode_active( 'TIME_TRUNCATE_FRACTIONAL' ) );
-				} elseif ( 'datetime' === $mysql_data_type || 'timestamp' === $mysql_data_type ) {
-					// mysql-sqlite-bridge: store-datetime. SQLite drops fractions of a second.
-					return sprintf(
-						'mysql_store_datetime(%s, %d, %d, %d, %d, %d, %d)',
-						$translated_value, $precision, $is_strict_mode, $this->is_sql_mode_active( 'TIME_TRUNCATE_FRACTIONAL' ),
-						$this->is_sql_mode_active( 'NO_ZERO_DATE' ), $this->is_sql_mode_active( 'NO_ZERO_IN_DATE' ), 'timestamp' === $mysql_data_type
-					);
 				} elseif ( 'year' === $mysql_data_type ) {
 					/*
 					 * The YEAR type in MySQL only uses 1 byte and therefore
@@ -7640,60 +7631,13 @@ class WP_MySQL_On_SQLite extends PDO {
 					);
 				}
 
-				// In strict mode, invalid date/time values are rejected.
-				// In non-strict mode, they get an IMPLICIT DEFAULT value.
-				if ( $is_strict_mode ) {
-					$fallback = sprintf(
-						"THROW('Incorrect %s value: ''' || %s || '''')",
-						$mysql_data_type,
-						$translated_value
-					);
-				} else {
-					$implicit_default = self::DATA_TYPE_IMPLICIT_DEFAULT_MAP[ $mysql_data_type ] ?? null;
-					$fallback         = null === $implicit_default
-						? 'NULL'
-						: $this->quote_sqlite_value( $implicit_default );
-				}
-
-				/*
-				 * Build the CASE expression for date/time validation.
-				 *
-				 * SQLite's DATE()/DATETIME() functions return NULL for zero
-				 * dates, so the CASE includes explicit checks controlled by
-				 * the NO_ZERO_DATE and NO_ZERO_IN_DATE SQL modes.
-				 *
-				 * In MySQL, the behavior of zero dates depends on these modes:
-				 *
-				 * NO_ZERO_DATE (see https://dev.mysql.com/doc/refman/8.4/en/sql-mode.html#sqlmode_no_zero_date):
-				 *   - Disabled: '0000-00-00' is permitted and produces no warning.
-				 *   - Enabled without strict mode: '0000-00-00' is permitted but produces a warning.
-				 *   - Enabled with strict mode: '0000-00-00' is not permitted and produces an error.
-				 *
-				 * NO_ZERO_IN_DATE (see https://dev.mysql.com/doc/refman/8.4/en/sql-mode.html#sqlmode_no_zero_in_date):
-				 *   - Disabled: dates with zero month/day parts (e.g. '2020-00-15') are permitted.
-				 *   - Enabled without strict mode: zero-part dates produce a warning and are stored as '0000-00-00'.
-				 *   - Enabled with strict mode: zero-part dates produce an error.
-				 */
-				return strtr(
-					"CASE
-						WHEN {value} IS NULL THEN NULL
-						WHEN {value} IN ('0000-00-00', '0000-00-00 00:00:00') AND NOT {reject_zero_date} THEN {zero_date_value}
-						WHEN SUBSTR({value}, 1, 4) != '0000' AND (SUBSTR({value}, 6, 2) = '00' OR SUBSTR({value}, 9, 2) = '00') AND NOT {reject_zero_in_date} THEN {value}
-						WHEN {function_call} > '0' THEN {function_call}
-						ELSE {fallback}
-					END",
-					array(
-						'{value}'               => $translated_value,
-						'{reject_zero_date}'    => (
-							$this->is_sql_mode_active( 'NO_ZERO_DATE' ) && $is_strict_mode
-						) ? 1 : 0,
-						'{zero_date_value}'     => 'date' === $mysql_data_type
-													? "'0000-00-00'"
-													: "'0000-00-00 00:00:00'",
-						'{reject_zero_in_date}' => $this->is_sql_mode_active( 'NO_ZERO_IN_DATE' ) ? 1 : 0,
-						'{function_call}'       => $function_call,
-						'{fallback}'            => $fallback,
-					)
+				// mysql-sqlite-bridge: store-datetime. Check a date once, including expressions with side effects.
+				// Older PDO passes integers to a function in 32 bits. QUOTE preserves both the digits and the type.
+				$quoted = PHP_VERSION_ID < 80400 || PHP_INT_SIZE < 8;
+				return sprintf(
+					"mysql_store_datetime(%s, %d, %d, %d, %d, %d, '%s', %d)",
+					$quoted ? "QUOTE($translated_value)" : $translated_value, $precision, $is_strict_mode, $this->is_sql_mode_active( 'TIME_TRUNCATE_FRACTIONAL' ),
+					$this->is_sql_mode_active( 'NO_ZERO_DATE' ), $this->is_sql_mode_active( 'NO_ZERO_IN_DATE' ), $mysql_data_type, $quoted
 				);
 			case 'bit':
 				/*
