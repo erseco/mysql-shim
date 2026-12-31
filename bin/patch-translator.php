@@ -299,7 +299,9 @@ const TRANSLATOR_PATCHES = [
         'to' => "\tprivate \$last_insert_id = '0';\n\n"
             . "\t/**\n\t * mysql-sqlite-bridge: changed-rows. A condition for each row of the next UPDATE or upsert.\n\t *\n"
             . "\t * @var (Closure(list<array{string, string}>): string)|null It gets each column that is assigned and its value for SQLite.\n\t */\n"
-            . "\tpublic \$shim_condition = null;\n",
+            . "\tpublic \$shim_condition = null;\n\n"
+            . "\t/** @var (Closure(string, Closure): PDOStatement)|null Count the rows that REPLACE deletes. */\n"
+            . "\tpublic \$shim_replace = null;\n",
     ],
     // INSERT and UPDATE must evaluate a generated default instead of storing its text.
     'update-list-default' => [
@@ -332,6 +334,18 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\$shim_where   = \$where_clause ? '(' . substr( ltrim( \$where_clause ), strlen( 'WHERE ' ) ) . ') AND ' : '';\n"
             . "\t\t\t\$where_clause = 'WHERE ' . \$shim_where . ( \$this->shim_condition )( \$shim_values );\n"
             . "\t\t}\n\n\t\t// Compose the UPDATE query.\n",
+    ],
+    'replace-affected-rows' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\$this->last_result_statement = \$this->execute_sqlite_query( \$query );\n"
+            . "\t\t\$this->last_insert_id        = \$this->connection->get_last_insert_id();\n",
+        'to' => "\t\t// mysql-sqlite-bridge: replace-affected-rows. The statement and its counter share the same transaction.\n"
+            . "\t\tif ( 'replaceStatement' === \$node->rule_name && null !== \$this->shim_replace ) {\n"
+            . "\t\t\t\$this->last_result_statement = ( \$this->shim_replace )( \$table_name, fn () => \$this->execute_sqlite_query( \$query ) );\n"
+            . "\t\t} else {\n"
+            . "\t\t\t\$this->last_result_statement = \$this->execute_sqlite_query( \$query );\n"
+            . "\t\t}\n"
+            . "\t\t\$this->last_insert_id = \$this->connection->get_last_insert_id();\n",
     ],
     'upsert-changed-rows' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',

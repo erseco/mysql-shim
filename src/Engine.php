@@ -782,6 +782,9 @@ final class Engine
                 return Result::done();
             }
             // The rows that change, for the count and the id.
+            if ($verb === 'REPLACE') {
+                $translator->shim_replace = $this->ids->replace(...);
+            }
             $translator->shim_condition = match ($verb) {
                 'INSERT' => $this->ids->track($scan),
                 'UPDATE' => $this->foundRows ? null : ChangedRows::condition($scan, $this->schema),
@@ -792,6 +795,7 @@ final class Engine
             throw QueryException::from($e, $verb);
         } finally {
             $translator->shim_condition = null;
+            $translator->shim_replace = null;
             $this->writing = false;
             if (SchemaChanges::handles($verb) || $verb === 'ROLLBACK') {
                 // SQLite undoes a temporary table too.

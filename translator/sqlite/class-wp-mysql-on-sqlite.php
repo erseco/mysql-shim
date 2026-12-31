@@ -646,6 +646,9 @@ class WP_MySQL_On_SQLite extends PDO {
 	 */
 	public $shim_condition = null;
 
+	/** @var (Closure(string, Closure): PDOStatement)|null Count the rows that REPLACE deletes. */
+	public $shim_replace = null;
+
 	/**
 	 * User-defined functions registered on the SQLite connection.
 	 *
@@ -2681,8 +2684,13 @@ class WP_MySQL_On_SQLite extends PDO {
 			return;
 		}
 
-		$this->last_result_statement = $this->execute_sqlite_query( $query );
-		$this->last_insert_id        = $this->connection->get_last_insert_id();
+		// mysql-sqlite-bridge: replace-affected-rows. The statement and its counter share the same transaction.
+		if ( 'replaceStatement' === $node->rule_name && null !== $this->shim_replace ) {
+			$this->last_result_statement = ( $this->shim_replace )( $table_name, fn () => $this->execute_sqlite_query( $query ) );
+		} else {
+			$this->last_result_statement = $this->execute_sqlite_query( $query );
+		}
+		$this->last_insert_id = $this->connection->get_last_insert_id();
 	}
 
 	/**

@@ -212,7 +212,6 @@ return [
     ],
     'REPLACE counts the rows that it deletes too' => [
         'origin' => 'MySQL manual, REPLACE Statement: "the affected-rows count is the sum of the rows deleted and inserted"',
-        'gaps' => ['replace-affected-rows'],
         'steps' => [
             $mixed('r'),
             "INSERT INTO r (k, v) VALUES ('a', 1), ('b', 1)",
