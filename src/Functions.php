@@ -210,7 +210,7 @@ final class Functions
         return $known[$list];
     }
 
-    private static function aggregate(\PDO $pdo, string $name, callable $step, callable $finalize): void
+    public static function aggregate(\PDO $pdo, string $name, callable $step, callable $finalize): void
     {
         if ($pdo instanceof \Pdo\Sqlite) {
             $pdo->createAggregate($name, $step, $finalize, 1);

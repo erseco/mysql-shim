@@ -319,9 +319,9 @@
         "15": {"rows":{"both":{"is":[["5"]],"unlike":["mariadb-11.8"]}}}
     },
     "spatial: the groups of maps of Mapping, and what else measures, are refused": {
-        "5": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
-        "6": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
-        "7": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4"]}}},
+        "5": {"answer":{"both":{"is":{"columns":["ST_COLLECT(null)"],"types":["null"],"rows":[[null]],"tx":false},"unlike":["mariadb-11.8"]}}},
+        "6": {"answer":{"both":{"is":{"columns":["count","geography"],"types":["int","string"],"rows":[["4","{\"type\": \"Polygon\", \"coordinates\": [[[-21.9426, 64.1466], [-16.4, 28.4], [-16.2, 28.4], [-3.7, 40.42], [-21.9426, 64.1466]]]}"]],"tx":false},"unlike":["mariadb-11.8"]}}},
+        "7": {"answer":{"both":{"is":{"columns":["count","geography"],"types":["int","string"],"rows":[["4","{\"type\": \"Point\", \"coordinates\": [-14.005401400502054, 44.2674303805222]}"]],"tx":false},"unlike":["mariadb-11.8"]}}},
         "11": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "12": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },

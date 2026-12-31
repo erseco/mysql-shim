@@ -21,6 +21,29 @@ use PHPUnit\Framework\TestCase;
 final class GeometryTest extends TestCase
 {
     #[DataProvider('bothPaths')]
+    public function testCollect(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        $db->query('CREATE TABLE places (id INT PRIMARY KEY, area GEOMETRY)');
+        $db->query("INSERT INTO places VALUES (1,Point(1,1)),(2,Point(2,2)),(3,Point(1,1)),(4,NULL),
+            (5,ST_GeomFromText('LINESTRING(0 0,1 0)')),(6,ST_GeomFromText('POLYGON((0 0,1 0,1 1,0 0))')),
+            (7,ST_GeomFromText('MULTIPOINT(4 5,6 7)')),(8,ST_GeomFromText('GEOMETRYCOLLECTION EMPTY')),
+            (9,ST_GeomFromText('POINT(21 40)',4326)),(10,ST_GeomFromText('POINT(43 -7)',4326))");
+        self::assertSame([
+            [4, null], [5, 'MULTILINESTRING((0 0,1 0))'], [6, 'MULTIPOLYGON(((0 0,1 0,1 1,0 0)))'],
+            [7, 'GEOMETRYCOLLECTION(MULTIPOINT((4 5),(6 7)))'], [8, 'GEOMETRYCOLLECTION(GEOMETRYCOLLECTION EMPTY)'],
+            [9, 'MULTIPOINT((21 40))'],
+        ], $db->query('SELECT id, ST_AsText(ST_Collect(area)) FROM places WHERE id BETWEEN 4 AND 9 GROUP BY id ORDER BY id')->rows);
+        self::assertSame([['MULTIPOINT((1 1),(2 2),(1 1))', 'blob']], $db->query('SELECT ST_AsText(ST_Collect(area)) AS g, TYPEOF(ST_Collect(area)) FROM places WHERE id <= 4 HAVING g IS NOT NULL')->rows);
+        self::assertSame([['MULTIPOINT((1 1),(2 2))']], $db->query('SELECT ST_AsText(ST_Collect(DISTINCT area)) AS g FROM places WHERE id <= 4 HAVING g IS NOT NULL')->rows);
+        self::assertSame([['GEOMETRYCOLLECTION(POINT(1 1),LINESTRING(0 0,1 0))']], $db->query('SELECT ST_AsText(ST_Collect(area)) FROM places WHERE id IN (1,5)')->rows);
+        self::assertSame([['MULTIPOINT((21 40),(43 -7))', 4326]], $db->query('SELECT ST_AsText(ST_Collect(area)), ST_SRID(ST_Collect(area)) FROM places WHERE id >= 9')->rows);
+        self::assertSame([[null]], $db->query('SELECT ST_Collect(area) FROM places WHERE id < 0')->rows);
+        $this->assertRefused('SELECT ST_Collect(g) FROM (SELECT Point(1,1) AS g UNION ALL SELECT ST_SRID(Point(1,1),3857)) AS points', 4034, '22S05', $passthrough);
+        $this->assertRefused("SELECT ST_Collect(x'0000000001020000000100000000000000000000000000000000000000')", 3037, '22023', $passthrough);
+    }
+
+    #[DataProvider('bothPaths')]
     public function testCentroids(bool $passthrough): void
     {
         $db = self::with('no features', $passthrough);
@@ -1234,7 +1257,7 @@ final class GeometryTest extends TestCase
             $engine->query("SELECT ST_AsText(ST_GeomFromText('POINT(1.7976931348623157e308 -1.7976931348623157e308)'))")->rows,
         );
         $refused = [
-            "ST_X($far)", "ST_Y($none)", "ST_SRID($far, 4326)", "ST_Area($polygon)", "ST_Length($line)", "ST_AsGeoJSON($far)",
+            "ST_X($far)", "ST_Y($none)", "ST_SRID($far, 4326)", "ST_Area($polygon)", "ST_Length($line)", "ST_AsGeoJSON($far)", "ST_Collect($far)",
             "ST_Distance($far, POINT(0,0))", "ST_Distance_Sphere(POINT(0,0), $none)",
             "ST_Buffer($far, 1)", "ST_Buffer($none, 1)", "ST_Buffer($line, 1)", "ST_Buffer($far, -1)",
             "ST_Intersects($far, ST_GeomFromText('POINT(0 0)'))", "ST_Intersects(ST_GeomFromText('POINT(5 5)'), $line)",
@@ -1503,8 +1526,6 @@ final class GeometryTest extends TestCase
             "MBRContains(ST_GeomFromText('POINT(1 2)',4326),ST_GeomFromText('POINT(1 2)',4326))" => "This version of MySQL on SQLite doesn't yet support 'MBRContains() in the reference system 4326'",
             "ST_Envelope(ST_GeomFromText('POINT(1 2)',4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_Envelope() in the reference system 4269'",
             "ST_Centroid(ST_GeomFromText('POINT(1 2)',4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_Centroid() in the reference system 4269'",
-            // The block of groups of maps of Mapping builds its groups with these.
-            "ST_Collect($point)" => 'no such function: ST_Collect',
             "ST_ConvexHull(ST_GeomFromText('POINT(1 2)',4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_ConvexHull() in the reference system 4269'",
             // No application of the three asked for these.
             "ST_Touches($point, $polygon)" => 'no such function: ST_Touches',
@@ -1552,6 +1573,7 @@ final class GeometryTest extends TestCase
             "SELECT ST_SRID(ST_GeomFromText('POINT(1 2)'), -1)" => "SRID value is out of range in 'st_srid'",
             "SELECT ST_SRID(ST_GeomFromText('POINT(200.5 10)'), 4326)" => 'A parameter of function st_srid contains a geometry with longitude 200.500000, which is out of range. It must be within (-180.000000, 180.000000].',
             "SELECT ST_SRID(ST_GeomFromText('LINESTRING(1 2,10 -90.25)'), 4326)" => 'A parameter of function st_srid contains a geometry with latitude -90.250000, which is out of range. It must be within [-90.000000, 90.000000].',
+            'SELECT ST_Collect(g) FROM (SELECT Point(1,1) AS g UNION ALL SELECT ST_SRID(Point(1,1),4326)) AS points' => 'Arguments to function st_collect contains geometries with different SRIDs: 0 and 4326. All geometries must have the same SRID.',
         ] as $sql => $message) {
             try {
                 $engine->query($sql);

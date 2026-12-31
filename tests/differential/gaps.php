@@ -44,7 +44,7 @@ return [
         'documented' => 'A row that breaks a `CHECK` constraint',
     ],
     'spatial-functions' => [
-        'title' => '`ST_Collect()`, `ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions are errors',
+        'title' => '`ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions are errors',
         'documented' => 'These fail with an error',
     ],
     'fulltext-prefix' => [

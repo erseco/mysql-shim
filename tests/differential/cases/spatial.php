@@ -394,7 +394,7 @@ return [
     ],
     'the groups of maps of Mapping, and what else measures, are refused' => [
         'origin' => 'Omeka S 4.3.0 with Mapping 2.4.2, MapGroups, reduced to the table of the features: the block asks whether the server has ST_Collect(), and leaves itself out of the page when it does not, as on MariaDB. Then the functions that the survey of the modules asked for one by one',
-        'gaps' => ['spatial-functions'],
+        'gaps' => ['spatial-functions', 'servers-disagree'],
         'steps' => [
             $features,
             $feature(1, 'Santa Cruz point', 'POINT(-16.2518 28.4636)'),
