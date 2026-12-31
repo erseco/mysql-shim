@@ -48,7 +48,7 @@ return [
         'documented' => 'An `ALTER TABLE` that makes a column smaller',
     ],
     'spatial-functions' => [
-        'title' => 'The spatial functions that measure or build geometries, such as `ST_Distance()`, `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, with a reference system other than 0, both it and `ST_Intersects()`',
+        'title' => 'Some spatial functions, such as `ST_Distance()`, `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, with a reference system other than 0, both it and `ST_Intersects()`',
         'documented' => 'These fail with an error',
     ],
     'fulltext-prefix' => [

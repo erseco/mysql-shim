@@ -29,11 +29,9 @@
         "3": {"rows":{"both":{"is":[["labels","CREATE TABLE `labels` (\n  `code` varchar(20) NOT NULL,\n  `label` varchar(255) DEFAULT NULL,\n  `exact` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL,\n  PRIMARY KEY (`code`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"]],"unlike":["mysql-8.4"]}}}
     },
     "audit: what measures a geometry or builds one, asked one by one": {
-        "2": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "3": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "4": {"error":{"both":{"is":1305,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"42000","unlike":["mysql-8.4"]}},"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "2": {"rows":{"both":{"is":[["1",null],["2","5"],["3",null]],"unlike":["mariadb-11.8"]}}},
+        "4": {"answer":{"both":{"is":{"error":3516,"state":"22S01","tx":false},"unlike":["mariadb-11.8"]}}},
         "5": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "6": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "7": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "8": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },

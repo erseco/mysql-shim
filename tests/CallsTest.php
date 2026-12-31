@@ -25,6 +25,7 @@ final class CallsTest extends TestCase
         yield 'strcmp with a collation' => ['STRCMP', ['a COLLATE `BINARY`', 'b'], '((CAST(a COLLATE `BINARY` AS TEXT) > CAST(b AS TEXT)) - (CAST(a COLLATE `BINARY` AS TEXT) < CAST(b AS TEXT)))'];
         yield 'field looks numbers up as strings too' => ['FIELD', ['a', "'2'", '3.5', "'x'", 'b'], "CASE a WHEN '2' THEN 1 WHEN 2 THEN 1 WHEN 3.5 THEN 2 WHEN '3.5' THEN 2 WHEN 'x' THEN 3 WHEN b THEN 4 ELSE 0 END"];
         yield 'elt' => ['ELT', ['a', "'x'", 'b'], "CASE CAST(a AS INTEGER) WHEN 1 THEN 'x' WHEN 2 THEN b END"];
+        yield 'coordinates as doubles and the result as bytes' => ['POINT', ['a', 'b'], 'CAST(POINT(CAST(a AS REAL), CAST(b AS REAL)) AS BLOB)'];
         yield 'part of a date' => ['DAYOFYEAR', ['a'], "CAST(STRFTIME('%j', a) AS INTEGER)"];
         yield 'unix time now' => ['UNIX_TIMESTAMP', [], "CAST(STRFTIME('%s', 'now') AS INTEGER)"];
         yield 'unix time in a format' => ['FROM_UNIXTIME', ['a', "'%Y-%m'"], "STRFTIME('%Y-%m', DATETIME(a + 0, 'unixepoch'))"];
@@ -77,7 +78,7 @@ final class CallsTest extends TestCase
             'TRUNCATE' => 1, 'FROM_UNIXTIME' => 3, 'UNIX_TIMESTAMP' => 2, 'DATEDIFF' => 1, 'TIMESTAMPDIFF' => 2, 'LAST_DAY' => 0, 'DATE_FORMAT' => 1,
             'WEEKOFYEAR' => 0, 'QUARTER' => 0, 'DAYOFWEEK' => 0, 'WEEKDAY' => 0, 'INSTR' => 1, 'ISNULL' => 0, 'LCASE' => 0, 'UCASE' => 0, 'LENGTH' => 0,
             'SPACE' => 0, 'UUID' => 1, 'ANY_VALUE' => 2, 'SOUNDEX' => 2, 'FORMAT' => 3, 'JSON_UNQUOTE' => 2, 'LAST_INSERT_ID' => 2, 'YEAR' => 0, 'SUBSTRING_INDEX' => 4, 'CRC32' => 2, 'ADDDATE' => 1, 'SUBDATE' => 3,
-            'ST_SRID' => 3, 'ST_BUFFER' => 3, 'ST_INTERSECTS' => 2, 'ST_NUMPOINTS' => 1, 'ST_ASTEXT' => 1] as $name => $count) {
+            'POINT' => 1, 'ST_SRID' => 3, 'ST_BUFFER' => 3, 'ST_INTERSECTS' => 2, 'ST_NUMPOINTS' => 1, 'ST_ASTEXT' => 1] as $name => $count) {
             yield $name . ' with ' . $count . ' arguments' => [$name, array_fill(0, $count, 'a')];
         }
     }

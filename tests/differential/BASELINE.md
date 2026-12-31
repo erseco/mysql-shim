@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 467 in another way than at least one of the two, in 84 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 465 in another way than at least one of the two, in 84 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -18,7 +18,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="number-as-text"></a>A number with decimals or an exponent that is written into a text column is measured, and kept, as SQLite writes it | 1 | Under "A text that is longer than its" |
 | <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
 | <a id="new-check-unseen"></a>An `ALTER TABLE` that cuts a text, when the mode is not strict, and adds a `CHECK` constraint in the same statement does not look at the rows for the new constraint | 1 | Under "An `ALTER TABLE` that makes a column smaller" |
-| <a id="spatial-functions"></a>The spatial functions that measure or build geometries, such as `ST_Distance()`, `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, with a reference system other than 0, both it and `ST_Intersects()` | 6 | Under "These fail with an error" |
+| <a id="spatial-functions"></a>Some spatial functions, such as `ST_Distance()`, `ST_Contains()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, with a reference system other than 0, both it and `ST_Intersects()` | 6 | Under "These fail with an error" |
 | <a id="fulltext-prefix"></a>A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-deleted-rows"></a>The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-first-rows"></a>A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
@@ -34,7 +34,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="upsert-insert-id"></a>`ON DUPLICATE KEY UPDATE` gives no id for the row when it gives the `AUTO_INCREMENT` column a value that is built from another assignment | 1 | Under "`ON DUPLICATE KEY UPDATE` that updates a row leaves an `insert_id` of 0" |
 | <a id="unused-ids"></a>The ids that are taken and not used are not the same ones, so the next id may be another number: the servers lose some after rows that bring their own id and keep the ones of a `ROLLBACK`, and the engine loses the one of a row that is ignored or updated | 4 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
-| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 24 | No |
+| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 25 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
 | <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
 | <a id="time-precision"></a>The time now has no fraction of a second, also when one is asked for, as in `NOW(3)` | 1 | Under "`DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second" |
@@ -297,17 +297,13 @@ Reasons: [show-create-table](#show-create-table), [servers-disagree](#servers-di
 
 Omeka S 4.3.0 with Mapping 2.4.2 and DataTypeGeometry 3.4.10: the functions that the survey of the modules asked for one by one, and that no other scenario asks on their own. For the length and the area of a point the two servers do not agree.
 
-Reasons: [spatial-functions](#spatial-functions).
+Reasons: [spatial-functions](#spatial-functions), [servers-disagree](#servers-disagree).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 2 <code>SELECT id, ST&#95;Length(shape) AS length FROM shapes ORDER BY id</code> | answer | <code>&#91;&#91;"1",null],&#91;"2","5"],&#91;"3",null]]</code> | <code>&#91;&#91;"1","0"],&#91;"2","5"],&#91;"3",null]]</code> | error 1305 (42000) |
-| 3 <code>SELECT id, ST&#95;Area(shape) AS area FROM shapes WHERE id = 3</code> | answer | <code>&#91;&#91;"3","16"]]</code> | <code>&#91;&#91;"3","16"]]</code> | error 1305 (42000) |
-| 4 <code>SELECT ST&#95;Area(shape) AS area FROM shapes WHERE id = 1</code> | error | <code>3516</code> | <code>—</code> | <code>1305</code> (as MariaDB 11.8) |
-| 4 <code>SELECT ST&#95;Area(shape) AS area FROM shapes WHERE id = 1</code> | state | <code>"22S01"</code> | <code>—</code> | <code>"42000"</code> (as MariaDB 11.8) |
-| 4 <code>SELECT ST&#95;Area(shape) AS area FROM shapes WHERE id = 1</code> | answer | error 3516 (22S01) | <code>&#91;&#91;"0"]]</code> | error 1305 (42000) (as MySQL 8.4) |
+| 2 <code>SELECT id, ST&#95;Length(shape) AS length FROM shapes ORDER BY id</code> | rows | <code>&#91;&#91;"1",null],&#91;"2","5"],&#91;"3",null]]</code> | <code>&#91;&#91;"1","0"],&#91;"2","5"],&#91;"3",null]]</code> | <code>&#91;&#91;"1",null],&#91;"2","5"],&#91;"3",null]]</code> (as MySQL 8.4) |
+| 4 <code>SELECT ST&#95;Area(shape) AS area FROM shapes WHERE id = 1</code> | answer | error 3516 (22S01) | <code>&#91;&#91;"0"]]</code> | error 3516 (22S01) (as MySQL 8.4) |
 | 5 <code>SELECT id FROM shapes WHERE MBRIntersects(ST&#95;GeomFromText('POINT(1 2)'), shape) = 1 ORDER BY id</code> | answer | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | error 1305 (42000) |
-| 6 <code>SELECT ST&#95;AsText(Point(1, 2)) AS made</code> | answer | <code>&#91;&#91;"POINT(1 2)"]]</code> | <code>&#91;&#91;"POINT(1 2)"]]</code> | error 1305 (42000) |
 | 7 <code>SELECT ST&#95;AsGeoJSON(shape) AS json FROM shapes WHERE id = 1</code> | answer | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1.0, 2.0]}"]]</code> | <code>&#91;&#91;"{\"type\": \"Point\", \"coordinates\": &#91;1, 2]}"]]</code> | error 1305 (42000) |
 | 8 <code>SELECT ST&#95;AsText(ST&#95;ConvexHull(shape)) AS hull FROM shapes WHERE id = 3</code> | answer | <code>&#91;&#91;"POLYGON((0 0,4 0,4 4,0 4,0 0))"]]</code> | <code>&#91;&#91;"POLYGON((0 0,0 4,4 4,4 0,0 0))"]]</code> | error 1305 (42000) |
 
@@ -1495,7 +1491,7 @@ Reasons: [affected-rows](#affected-rows), [alter-affected-rows](#alter-affected-
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 467 statements, it then answers 131 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 465 statements, it then answers 131 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1504,7 +1500,7 @@ the collation that it has in MySQL. Of the 467 statements, it then answers 131 l
 | audit: a foreign key to a table that is made later | 5 | 0 | 5 |
 | audit: what a session answers about its variables | 6 | 0 | 6 |
 | audit: how SHOW CREATE TABLE writes a spatial index and a text column | 2 | 0 | 2 |
-| audit: what measures a geometry or builds one, asked one by one | 7 | 0 | 7 |
+| audit: what measures a geometry or builds one, asked one by one | 5 | 0 | 5 |
 | audit: a number of more than 15 digits in a DECIMAL column | 4 | 0 | 4 |
 | audit: letters that are not another one with an accent, in the order of a list | 4 | 0 | 4 |
 | audit: a distance and a box on the globe, with the latitude first and the longitude first | 5 | 0 | 5 |
