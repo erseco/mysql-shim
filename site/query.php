@@ -15,15 +15,23 @@ class DemoStatement extends PDOStatement
     }
 }
 
-/** The mean time of a call in milliseconds. The clock of a browser has steps of up to 0.1 ms, so one call says little. */
-function mean(callable $call): array
+/**
+ * The mean time of a call in milliseconds. The clock of a browser has steps of up to 0.1 ms, so one call says little.
+ * A write is undone each time: one that adds rows to the table that it reads would never end.
+ */
+function mean(callable $call, ?Engine $undo): array
 {
-    $times = 0;
-    $start = hrtime(true);
+    [$times, $ms, $start] = [0, 0, hrtime(true)];
     do {
-        $call();
-        $ms = (hrtime(true) - $start) / 1e6;
-    } while (++$times < 300 && $ms < 150);
+        $undo?->query('START TRANSACTION');
+        try {
+            $from = hrtime(true);
+            $call();
+            $ms += (hrtime(true) - $from) / 1e6;
+        } finally {
+            $undo?->query('ROLLBACK');
+        }
+    } while (++$times < 300 && (hrtime(true) - $start) / 1e6 < 150);
 
     return [$ms / $times, $times];
 }
@@ -33,10 +41,23 @@ function answer(array $columns, array $rows, int $affected): array
     return ['columns' => $columns, 'rows' => array_slice($rows, 0, 100), 'count' => count($rows), 'affected' => $affected];
 }
 
+/** The table for the page, or null when it is too long for it or is not like it any more. */
+function rows(callable $query): ?array
+{
+    try {
+        $rows = $query('SELECT id, title, city, days, borrowed FROM loan ORDER BY id LIMIT 201');
+
+        return count($rows) > 200 ? null : $rows;
+    } catch (Throwable) {
+        return null;
+    }
+}
+
 $input = json_decode(file_get_contents('/input.json'), true);
 $sql = $input['sql'];
 $text = fn (string $value): string => "'" . addcslashes($value, "\\'") . "'";
-$output = ['rejected' => [], 'error' => null, 'result' => null, 'table' => null, 'first' => null, 'next' => null, 'bare' => null, 'plan' => []];
+$output = ['rejected' => [], 'error' => null, 'result' => null, 'kind' => null, 'route' => null, 'statement' => null, 'table' => null,
+    'first' => null, 'next' => null, 'bare' => null, 'plan' => []];
 
 // The table of the page, once with the bridge and once as somebody would write it for SQLite.
 $db = Engine::open(':memory:', ['database' => 'demo', 'variables' => ['max_allowed_packet' => 67108864]]);
@@ -64,41 +85,47 @@ try {
     $result = $db->query($sql);
     $output['first'] = (hrtime(true) - $start) / 1e6;
     $output['result'] = answer($result->columns, $result->rows, $result->affectedRows);
+    $output['kind'] = match (true) {
+        $result->columns !== [] => 'read',
+        preg_match('~^\s*(?:INSERT|UPDATE|DELETE|REPLACE|WITH)\b~i', $sql) === 1 => 'write',
+        default => 'other',
+    };
 } catch (Throwable $e) {
     $output['error'] = ['errno' => $e->errno ?? 0, 'message' => $e->getMessage()];
 }
 $after = $db->stats();
 $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [PDOStatement::class]);
 $output['trace'] = DemoStatement::$trace;
-$output['route'] = match (true) {
-    $after['translated'] > $before['translated'] => 'translated',
-    $after['direct'] > $before['direct'] => 'direct',
-    $after['canned'] > $before['canned'] => 'canned',
-    default => null,
-};
-
-// The statement that does the work. The others read the schema, or open and close a transaction.
-$own = preg_grep('~^\s*(?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|PRAGMA)\b~i', DemoStatement::$trace, PREG_GREP_INVERT);
-$output['statement'] = $statement = $own === [] ? null : trim(end($own));
 
 if ($output['error'] === null) {
-    try {
-        // Before the repeats, which would change the rows again.
-        $output['table'] = $db->query('SELECT id, title, city, days, borrowed FROM loan ORDER BY id')->rows;
-    } catch (Throwable) {
-        // The statement dropped the table, or took one of these columns away.
+    $output['route'] = match (true) {
+        $after['translated'] > $before['translated'] => 'translated',
+        $after['direct'] > $before['direct'] => 'direct',
+        default => 'canned',
+    };
+
+    // The statement that does the work comes last. The others read the schema, or open and close a transaction.
+    $own = array_map(trim(...), preg_grep('~^\s*(?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|PRAGMA)\b~i', DemoStatement::$trace, PREG_GREP_INVERT));
+    if ($output['kind'] === 'other') {
+        // To change how a table is made takes several, between the ones for the notes that the bridge keeps.
+        $own = preg_grep('~_mysql_information_schema_|\bsqlite_~', preg_grep('~^(?:CREATE|ALTER|DROP|INSERT|UPDATE|DELETE)\b~i', $own), PREG_GREP_INVERT);
+        $own = $own === [] ? [] : [implode(";\n", $own)];
     }
+    $output['statement'] = $statement = $own === [] ? null : end($own);
+    // Before the repeats.
+    $output['table'] = rows(fn (string $select): array => $db->query($select)->rows);
+    $undo = $output['kind'] === 'read' ? null : $db;
     try {
-        $output['next'] = mean(fn () => $db->query($sql));
+        $output['next'] = mean(fn () => $db->query($sql), $undo);
     } catch (Throwable) {
         // A statement such as CREATE TABLE only works once.
     }
-    if ($statement !== null && !str_contains($statement, '?')) {
+    if ($statement !== null && $output['kind'] !== 'other' && !str_contains($statement, '?')) {
         try {
             $output['plan'] = array_column($pdo->query('EXPLAIN QUERY PLAN ' . $statement)->fetchAll(PDO::FETCH_ASSOC), 'detail');
-            $output['bare'] = mean(fn () => $pdo->query($statement)->fetchAll(PDO::FETCH_NUM));
+            $output['bare'] = mean(fn () => $pdo->query($statement)->fetchAll(PDO::FETCH_NUM), $undo);
         } catch (Throwable) {
-            // The same.
+            // The page goes without them.
         }
     }
 }
@@ -107,6 +134,7 @@ try {
     $query = $plain->query($sql);
     $columns = array_map(fn (int $i): string => $query->getColumnMeta($i)['name'], $query->columnCount() > 0 ? range(0, $query->columnCount() - 1) : []);
     $output['alone'] = answer($columns, $query->fetchAll(PDO::FETCH_NUM), $query->rowCount());
+    $output['alone']['table'] = rows(fn (string $select): array => $plain->query($select)->fetchAll(PDO::FETCH_NUM));
 } catch (Throwable $e) {
     $output['alone'] = ['error' => preg_replace('~^SQLSTATE\[\w+\]: [^:]+: \d+ ~', '', $e->getMessage())];
 }

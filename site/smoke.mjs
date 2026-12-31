@@ -21,6 +21,7 @@ try {
   await page.goto('http://127.0.0.1:8765/');
   await done();
   assert.match(await text('#path .on'), /Translates/);
+  assert.equal(await page.locator('#path [aria-current=true]').count(), 1);
   assert.match(await text('#answer'), /4 rows/);
   assert.match(await text('#alone'), /an error/);
   assert.match(await text('#without'), /SEPARATOR/);
@@ -44,6 +45,7 @@ try {
   assert.equal(await page.getAttribute('[aria-label="days of row 4"]', 'aria-invalid'), 'true');
   await after(() => page.fill('[aria-label="borrowed of row 5"]', '2026-02-31'));
   assert.match(await text('#rejected'), /Row 5 is not stored: that date does not exist.*1292/);
+  assert.equal(await page.getAttribute('[aria-label="borrowed of row 5"]', 'aria-invalid'), 'true');
   await after(() => page.click('#reset'));
   assert.equal(await page.locator('#rejected .error').count(), 0);
 
@@ -74,8 +76,61 @@ try {
   await query("SELECT CONCAT(title, ' <b>\\'x\\'</b>') AS label FROM loan WHERE id = 1;");
   assert.equal(await text('#result td'), "Don Quijote <b>'x'</b>");
   assert.match(await text('#changes'), /a \|\| b/);
-  await query('SELEC 1');
-  assert.match(await text('#result'), /MySQL error 1064/);
+  await query("SELECT city, DATE_FORMAT(borrowed, '%Y') AS y FROM loan WHERE city <> 'Sevilla' GROUP BY city, y");
+  assert.match(await text('#statement'), /`city` <> 'Sevilla'/);
+  for (const [sql, errno] of [['SELEC 1', 1064], ['SELECT nope FROM loan', 1054]]) {
+    await query(sql);
+    assert.match(await text('#result'), new RegExp('MySQL error ' + errno));
+    assert.match(await text('#statement'), /^There is an error/);
+    assert.equal(await page.locator('#path .on').count(), 0);
+  }
+
+  // SQLite counts the same rows and stores another number.
+  await query('UPDATE loan SET days = 7/2 WHERE id = 1');
+  assert.equal(await page.inputValue('[aria-label="days of row 1"]'), '4');
+  assert.match(await text('#without'), /the bridge does not[^]*Don Quijote[^]*3/);
+  assert.match(await text('#changes'), /without decimals[^]*rounds it/);
+  await page.click('#reset');
+
+  // A refused row keeps its place when the bridge gives its number to a new one.
+  await page.click('#add');
+  await page.fill('[aria-label="days of row 9"]', 'many');
+  await query("INSERT INTO loan (title, city, days, borrowed) VALUES ('Zalacaín', 'Irún', 3, '2026-01-01')");
+  assert.equal(await page.inputValue('[aria-label="title of row 9"]'), 'Zalacaín');
+  assert.equal(await page.inputValue('[aria-label="days of row 10"]'), 'many');
+  assert.equal(await page.getAttribute('[aria-label="days of row 10"]', 'aria-invalid'), 'true');
+  assert.equal(await page.getAttribute('[aria-label="days of row 9"]', 'aria-invalid'), null);
+  await page.click('#reset');
+
+  // What somebody types while a write runs stays.
+  await page.fill('#sql', 'UPDATE loan SET days = 1');
+  await after(() => page.evaluate(() => {
+    document.getElementById('run').click();
+    const input = document.querySelector('[aria-label="title of row 1"]');
+    input.value = 'Fortunata';
+    input.dispatchEvent(new Event('input'));
+  }));
+  assert.equal(await page.inputValue('[aria-label="title of row 1"]'), 'Fortunata');
+  assert.match(await text('#status'), /meanwhile/);
+  await page.click('#reset');
+
+  // A write that reads its own table ends, and one that begins with WITH is a write.
+  await query('INSERT INTO loan (title, city, days, borrowed) SELECT a.title, a.city, a.days, a.borrowed FROM loan a, loan b');
+  assert.match(await text('#answer'), /64 rows changed/);
+  assert.equal(await page.locator('#grid tbody tr').count(), 72);
+  await page.click('#reset');
+  await query('WITH x AS (SELECT 1 AS n) DELETE FROM loan WHERE id IN (SELECT n FROM x)');
+  assert.match(await text('#answer'), /1 row changed/);
+  assert.equal(await page.locator('#grid tbody tr').count(), 7);
+  await page.click('#reset');
+
+  await query('ALTER TABLE loan DROP COLUMN days');
+  assert.match(await text('#statement'), /^CREATE TABLE[^]*DROP TABLE `loan`;\nALTER TABLE/);
+  assert.match(await text('#changes'), /makes a new one/);
+  assert.equal(await text('#without'), 'SQLite accepts it too.');
+  await query('TRUNCATE TABLE loan');
+  assert.equal(await text('#statement'), 'DELETE\nFROM `loan`');
+  await page.click('#reset');
   await query('CREATE TABLE author (id INT PRIMARY KEY)');
   assert.match(await text('#statement'), /^CREATE TABLE `author`/);
   assert.match(await text('#time'), /only be done once/);

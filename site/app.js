@@ -26,6 +26,7 @@ const SAMPLES = [
 
 /** What to say of a change: when SQLite gets the first and the query has the second, that this became that, and why. */
 const REASONS = [
+  [/_wp_sqlite_tmp_/, /\bALTER\b/i, 'ALTER TABLE', 'a new table', 'SQLite can hardly change how a table is made. So the bridge makes a new one, copies the rows and deletes the old one.'],
   [/_wp_sqlite_mysql_information_schema/, /./, 'SHOW COLUMNS', 'a table of the bridge', 'SQLite does not remember that a column was a VARCHAR(80). The bridge writes it down in a table of its own.'],
   [/GROUP_CONCAT/i, /\bSEPARATOR\b/i, "SEPARATOR ', '", "GROUP_CONCAT(…, ', ' …)", 'Both can put several texts in a list, but each one writes the comma in a different place.'],
   [/\bDATE(TIME)?\s*\(/i, /\bINTERVAL\b/i, 'INTERVAL 60 DAY', "DATE(…, '-60 DAY')", 'SQLite does not know INTERVAL. It goes back in time with a text such as “-60 DAY”.'],
@@ -37,7 +38,9 @@ const REASONS = [
   [/\bON CONFLICT\b/i, /\bON\s+DUPLICATE\b/i, 'ON DUPLICATE KEY UPDATE', 'ON CONFLICT DO UPDATE SET', 'The same idea in other words: if the row is already there, change it.'],
   [/mysql_fold/, /./, 'Málaga', 'Malaga', 'MySQL does not mind the accents when it searches or sorts, and SQLite does. So the bridge takes them off first, with mysql_fold.'],
   [/COLLATE `?NOCASE/i, /./, 'CIUDAD = ciudad', 'COLLATE NOCASE', 'This tells SQLite not to mind capital letters, as MySQL does.'],
-  [/ IS \(\+\(/, /\bUPDATE\b/i, 'WHERE …', '… AND NOT (days IS 14)', 'MySQL says how many rows have really changed. SQLite also counts the ones that were already like that, so the bridge leaves them out.'],
+  [/ IS \(\+\(/, /\bUPDATE\b/i, 'WHERE …', '… AND NOT (already so)', 'MySQL says how many rows have really changed. SQLite also counts the ones that were already like that, so the bridge leaves them out.'],
+  [/\* 1\.0 \//, /\//, '7 / 2 = 3.5', '7 * 1.0 / 2', 'SQLite divides whole numbers without decimals, and says 3. The bridge asks for the decimals, as MySQL does.'],
+  [/mysql_round/, /./, '3.5 → 4', 'mysql_round(…)', 'A column of whole numbers cannot keep 3.5. MySQL rounds it, and so does the bridge.'],
   [/mysql_store_datetime/, /./, "'2026-12-20'", 'mysql_store_datetime(…)', 'The bridge checks that the date exists before it stores it, as MySQL does.']
 ];
 
@@ -70,7 +73,8 @@ byId('reset').onclick = () => { rows = structuredClone(START); drawGrid(); edite
 function showRejected(rejected) {
   for (const input of grid.querySelectorAll('[aria-invalid]')) input.removeAttribute('aria-invalid');
   byId('rejected').replaceChildren(...rejected.map(({id, errno, message}) => {
-    const column = COLUMNS.findIndex(name => message.includes('loan.' + name) || message.includes("'" + name + "'"));
+    // The error of a date does not always say its column, and there is only one.
+    const column = errno === 1292 ? COLUMNS.indexOf('borrowed') : COLUMNS.findIndex(name => message.includes('loan.' + name) || message.includes("'" + name + "'"));
     const row = rows.findIndex(r => r[0] === id);
     if (column > 0 && row >= 0) grid.rows[row].cells[column].firstChild.setAttribute('aria-invalid', 'true');
     return el('p', {className: 'error'}, el('strong', {}, 'Row ' + id + ' is not stored: ' + (MISTAKES[errno] ?? message) + '.'), ' MySQL does the same, with error ' + errno + '. SQLite alone would keep it without a word.');
@@ -82,8 +86,8 @@ function showRejected(rejected) {
 
 /** Words, texts, spaces and signs. A backslash escapes a quote in MySQL and is one more letter in SQLite. */
 const tokens = (sql, mysql) => sql.match(mysql
-  ? /'(?:[^'\\]|\\[^]|'')*'|"(?:[^"\\]|\\[^]|"")*"|`[^`]*`|[\p{L}\p{N}_$@]+|\s+|\|\||[<>!]=|[^]/gu
-  : /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|[\p{L}\p{N}_$@]+|\s+|\|\||[<>!]=|[^]/gu) ?? [];
+  ? /'(?:[^'\\]|\\[^]|'')*'|"(?:[^"\\]|\\[^]|"")*"|`[^`]*`|[\p{L}\p{N}_$@]+|\s+|\|\||<=>|<>|<<|>>|->>?|[<>!=]=|[^]/gu
+  : /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|[\p{L}\p{N}_$@]+|\s+|\|\||<>|<<|>>|->>?|[<>!=]=|[^]/gu) ?? [];
 const isSpace = token => /^\s+$/.test(token);
 
 /** The positions of the tokens of `after` that are not in `before`, by their longest common subsequence. */
@@ -115,16 +119,17 @@ function tidy(list) {
     if (token === '(') depth++;
     if (token === ')') depth--;
     if (i === 0) return [token];
+    if (last === ';') return ['\n', token];
     if (depth === 0 && /^(FROM|WHERE|GROUP|HAVING|ORDER|LIMIT|SET|UNION)$/i.test(token)) return ['\n', token];
     const call = token === '(' && /^[\w`]+$/.test(last) && !/^(AS|IN|AND|OR|NOT|ON|WHEN|THEN|ELSE|BY|SELECT|FROM|WHERE|VALUES|SET|LIKE|IS|EXISTS|CHECK|KEY)$/i.test(last);
-    return call || /^[,).]$/.test(token) || /^[(.]$/.test(last) ? [token] : [' ', token];
+    return call || /^[,).;]$/.test(token) || /^[(.]$/.test(last) ? [token] : [' ', token];
   });
 }
 
 function showStatement(query, {route, statement, trace, error}) {
   for (const step of byId('path').children) {
     step.classList.toggle('on', step.dataset.route === route);
-    step.toggleAttribute('aria-current', step.dataset.route === route);
+    step.setAttribute('aria-current', String(step.dataset.route === route));
   }
   const mine = tokens(query.trim().replace(/;$/, ''), true);
   let theirs = tokens((statement ?? '').replace(/;$/, ''), false);
@@ -138,14 +143,17 @@ function showStatement(query, {route, statement, trace, error}) {
     else pieces.push(run = {marked, text: token});
   }
   byId('statement').replaceChildren(...pieces.map(({marked, text}) => marked ? el('mark', {}, text) : text));
-  if (!statement) byId('statement').textContent = 'Nothing. SQLite does not even know that somebody asked.';
+  if (!statement) {
+    byId('statement').textContent = error ? 'There is an error in the question. The answer below says which one.'
+      : route === 'canned' ? 'Nothing. SQLite does not even know that somebody asked.' : 'Several small steps. Open the list to see them.';
+  }
 
   const reasons = marks.size ? REASONS.filter(([lite, my]) => lite.test(statement) && my.test(query)) : [];
   byId('changes').replaceChildren(...reasons.map(([,, from, to, why]) => el('div', {},
     el('mark', {className: 'my'}, from), ' → ', el('mark', {}, to), el('p', {}, why))));
   if (!reasons.length) {
     byId('changes').append(el('p', {}, !statement
-      ? error ? 'The question did not get as far as SQLite.' : 'There is nothing to translate. Many applications ask the same things about the server when they start, and the bridge knows what to answer.'
+      ? error ? 'There is nothing to compare.' : route !== 'canned' ? 'What is one order in MySQL takes several here.' : 'There is nothing to translate. Many applications ask the same things about the server when they start, and the bridge knows what to answer.'
       : marks.size ? 'The bridge has written the marked words so that SQLite does the same as MySQL.'
       : 'It is not. Both databases understand this in the same way, so the bridge does not touch it.'));
   }
@@ -156,8 +164,7 @@ function showStatement(query, {route, statement, trace, error}) {
 
 /* The answers */
 
-const isWrite = sql => /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql);
-const says = (sql, {columns, count: n, affected}) => columns.length ? count(n, 'row') : isWrite(sql) ? count(affected, 'row') + ' changed' : 'done';
+const says = (kind, {columns, count: n, affected}) => columns.length ? count(n, 'row') : kind === 'write' ? count(affected, 'row') + ' changed' : 'done';
 const table = ({columns, rows: lines}) => el('div', {className: 'scroll'}, el('table', {},
   el('thead', {}, el('tr', {}, ...columns.map(name => Object.assign(el('th', {}, name), {scope: 'col'})))),
   el('tbody', {}, ...lines.map(line => el('tr', {}, ...line.map(value => el('td', {}, value === null ? 'NULL' : String(value))))))));
@@ -172,18 +179,23 @@ const bars = list => {
   }));
 };
 
-function showAnswers(query, {result, error, alone, rejected}) {
-  byId('answer').textContent = 'The answer, with the bridge: ' + (error ? 'an error' : says(query, result));
+function showAnswers({kind, result, error, table: mine, alone, rejected}) {
+  byId('answer').textContent = 'The answer, with the bridge: ' + (error ? 'an error' : says(kind, result));
   byId('result').replaceChildren(error ? el('p', {className: 'error'}, error.errno ? el('strong', {}, 'MySQL error ' + error.errno + ': ') : '', error.message)
     : result.rows.length ? table(result)
-    : el('p', {}, result.columns.length ? 'There is nothing like that in the table.' : isWrite(query) ? 'Look at the table above: it has the new data.' : 'It is done, and there is nothing to show. The next question starts again with the table above.'));
+    : el('p', {}, result.columns.length ? 'There is nothing like that in the table.' : kind !== 'read' && !mine ? 'It is done, but the table is now too long or too different to show it here.' : kind === 'write' ? 'Look at the table above: it has the new data.' : 'It is done, and there is nothing to show. The next question starts again with the table above.'));
   if (result?.count > result?.rows.length) byId('result').append(el('p', {className: 'note'}, 'These are the first ' + result.rows.length + '.'));
 
-  byId('alone').textContent = 'Without the bridge: ' + (alone.error ? 'an error' : says(query, alone));
-  const same = !alone.error && result && String(alone.rows) === String(result.rows) && says(query, alone) === says(query, result);
+  byId('alone').textContent = 'Without the bridge: ' + (alone.error ? 'an error' : says(kind, alone));
+  const alike = !alone.error && result && says(kind, alone) === says(kind, result) && String(alone.rows) === String(result.rows);
+  // A write can say the same and leave something else.
+  const left = mine && alone.table ? alone.table.filter(row => !mine.some(other => String(other) === String(row))) : [];
+  const same = alike && (kind === 'read' || !left.length);
   byId('without').replaceChildren(...alone.error ? [el('p', {}, 'SQLite gets the question in MySQL and does not understand it:'), el('p', {className: 'error'}, alone.error)]
+    : kind === 'other' && !left.length ? [el('p', {}, 'SQLite accepts it too.')]
     : same ? [el('p', {}, 'The same answer. Here the bridge was not needed.')]
     : [...alone.rows.length ? [table({...alone, rows: alone.rows.slice(0, 5)})] : [],
+      ...kind !== 'read' && left.length ? [el('p', {}, 'This is what it stores, and the bridge does not:'), table({columns: COLUMNS, rows: left.slice(0, 5)})] : [],
       el('p', {}, rejected.length ? 'SQLite has also stored the rows with mistakes.'
         : 'The answer is another one, and SQLite does not warn you. The application would believe it.')]);
 
@@ -208,13 +220,13 @@ function showTime({first, next, bare, plan, route}) {
 /* Running */
 
 const sql = byId('sql'), status = byId('status'), run = byId('run');
-let worker, timer, running = false, again = false;
+let worker, timer, running = false, again = false, edits = 0;
 
 function start() {
   clearTimeout(timer);
   if (running) { again = true; return; }
   running = true;
-  const query = sql.value;
+  const query = sql.value, before = edits;
   status.textContent = worker ? 'Running…' : 'Getting ready. The first time it downloads about 9 MB.';
   const limit = setTimeout(() => fail('It took too long. Try a smaller question.'), 60000);
   function finish(message) {
@@ -234,25 +246,37 @@ function start() {
     worker.onmessage = ({data}) => {
       if (data.failure) return fail(data.failure);
       // What a write leaves goes to the table of the page, unless somebody has changed it since.
-      if (data.table && !again && !isRead(query)) {
-        const refused = rows.filter(row => data.rejected.some(({id}) => id === row[0]) && !data.table.some(([id]) => id === row[0]));
+      const late = data.kind !== 'read' && edits !== before;
+      if (data.table && data.kind !== 'read' && !late) {
+        const refused = rows.filter(row => data.rejected.some(({id}) => id === row[0]));
+        // The bridge may have given the number of a refused row to a new one.
+        let last = Math.max(0, ...data.table.map(([id]) => id), ...refused.map(([id]) => id));
+        for (const row of refused.filter(row => data.table.some(([id]) => id === row[0]))) {
+          data.rejected.find(({id}) => id === row[0]).id = ++last;
+          row[0] = last;
+        }
         rows = [...data.table.map(([id, ...values]) => [id, ...values.map(String)]), ...refused].sort((a, b) => a[0] - b[0]);
         drawGrid();
       }
       showRejected(data.rejected);
       showStatement(query, data);
-      showAnswers(query, data);
+      showAnswers(data);
       showTime(data);
       if (sql.value === query) byId('bench').classList.remove('stale');
-      finish(sql.value !== query ? 'Press Run to ask the new question.' : data.error ? 'Done, with an error.' : isRead(query) ? 'Done. Change the data and the answer changes too.' : 'Done.');
+      finish(sql.value !== query ? 'Press Run to ask the new question.' : late ? 'Done, but you changed the data meanwhile. Press Run again.' : data.error ? 'Done, with an error.' : isRead(query) ? 'Done. Change the data and the answer changes too.' : 'Done.');
     };
     worker.postMessage({sql: query, rows});
   } catch (e) { fail(e.message); }
 }
 
-const isRead = query => /^\s*(\(|SELECT|SHOW|DESC|EXPLAIN|WITH|VALUES|TABLE)/i.test(query);
+// A WITH can also change rows, so it waits for the button when it seems to.
+const isRead = query => /^\s*(\(|SELECT|SHOW|DESC|EXPLAIN|WITH|VALUES|TABLE)/i.test(query) && !/^\s*WITH\b[^]*\b(UPDATE|DELETE)\b/i.test(query);
 /** A query that only reads follows each change of the table. One that writes waits for the button. */
-function edited(wait = 300) {
+function edited() {
+  edits++;
+  follow(300);
+}
+function follow(wait) {
   clearTimeout(timer);
   if (isRead(sql.value)) timer = setTimeout(start, wait);
   else waiting();
@@ -265,7 +289,7 @@ function waiting() {
 function choose(sample) {
   for (const button of byId('samples').children) button.ariaPressed = String(button.textContent === sample?.[0]);
   byId('meaning').textContent = sample?.[1] ?? 'A question of your own. The table is called loan.';
-  if (sample) { sql.value = sample[2]; edited(0); }
+  if (sample) { sql.value = sample[2]; follow(0); }
 }
 byId('samples').append(...SAMPLES.map(sample => el('button', {type: 'button', onclick: () => choose(sample)}, sample[0])));
 sql.oninput = () => { clearTimeout(timer); choose(); waiting(); };
