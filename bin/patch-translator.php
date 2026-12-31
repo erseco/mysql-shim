@@ -373,6 +373,34 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\t\t\$dropped ??= array();\n"
             . "\t\t\t\t\t\\MysqlSqliteBridge\\SchemaChanges::drop( \$this->connection->get_pdo(), \$table_is_temporary, \$table_name, \$action, \$column_map, \$dropped );\n",
     ],
+    'alter-change-missing' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\tcase WP_MySQL_Lexer::CHANGE_SYMBOL:\n"
+            . "\t\t\t\t\t\$old_name = \$this->unquote_sqlite_identifier(\n"
+            . "\t\t\t\t\t\t\$this->translate( \$action->get_first_child_node( 'fieldIdentifier' ) )\n"
+            . "\t\t\t\t\t);\n",
+        'to' => "\t\t\t\tcase WP_MySQL_Lexer::MODIFY_SYMBOL:\n"
+            . "\t\t\t\tcase WP_MySQL_Lexer::CHANGE_SYMBOL:\n"
+            . "\t\t\t\t\t// mysql-sqlite-bridge: alter-change-missing.\n"
+            . "\t\t\t\t\t\$old_name = \$this->unquote_sqlite_identifier(\n"
+            . "\t\t\t\t\t\t\$this->translate( \$action->get_first_child_node( 'fieldIdentifier' ) )\n"
+            . "\t\t\t\t\t);\n"
+            . "\t\t\t\t\tif ( ! isset( \$column_map[ strtolower( \$old_name ) ] ) ) {\n"
+            . "\t\t\t\t\t\tthrow WP_SQLite_Information_Schema_Exception::column_not_found( \$old_name, \$table_name );\n"
+            . "\t\t\t\t\t}\n"
+            . "\t\t\t\t\tif ( WP_MySQL_Lexer::MODIFY_SYMBOL === \$first_token->id ) {\n"
+            . "\t\t\t\t\t\tbreak;\n"
+            . "\t\t\t\t\t}\n",
+    ],
+    'alter-column-position' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$this->information_schema_builder->record_alter_table( \$node );\n",
+        'to' => "\t\t\t\$this->information_schema_builder->record_alter_table( \$node );\n"
+            . "\t\t\t// mysql-sqlite-bridge: alter-column-position.\n"
+            . "\t\t\tif ( count( \$column_names ) !== count( \$column_map ) || null !== \$node->get_first_descendant_node( 'place' ) ) {\n"
+            . "\t\t\t\t\\MysqlSqliteBridge\\SchemaChanges::position( \$this->connection->get_pdo(), \$table_is_temporary, \$table_name, \$node, \$column_map );\n"
+            . "\t\t\t}\n",
+    ],
     'show-create-missing' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\t\t\$sql = \$this->get_mysql_create_table_statement( \$table_is_temporary, \$table_name );\n",

@@ -281,6 +281,52 @@ final class SchemaChanges
         throw new QueryException("Can't DROP '$name'; check that column/key exists", '42000', 1091);
     }
 
+    /**
+     * Set the order before the translator builds the new table. It has already renamed the columns
+     * and appended the new ones. AFTER can name a column added earlier in the same statement.
+     *
+     * @param array<string, string> $copied The new names of the columns that survive the change.
+     */
+    public static function position(\PDO $pdo, bool $temporary, string $table, \WP_Parser_Node $node, array $copied): void
+    {
+        $records = $temporary ? 'temp._wp_sqlite_mysql_information_schema_tmp_columns' : 'main._wp_sqlite_mysql_information_schema_columns';
+        $where = 'table_name = ' . $pdo->quote($table);
+        $positions = $pdo->query("SELECT LOWER(column_name), ordinal_position FROM $records WHERE $where ORDER BY ordinal_position")->fetchAll(\PDO::FETCH_KEY_PAIR);
+        $columns = array_map('strval', array_values(array_intersect(array_keys($positions), array_map('strtolower', $copied))));
+        foreach ($node->get_descendant_nodes('alterListItem') as $action) {
+            $place = $action->get_first_child_node('place');
+            if ($action->get_first_child_token()->id === \WP_MySQL_Lexer::ADD_SYMBOL) {
+                foreach ($action->get_descendant_nodes('columnDefinition') as $column) {
+                    $columns[] = strtolower($column->get_first_descendant_token()->get_value());
+                }
+                $added = $action->get_first_child_node('identifier');
+                if ($added !== null) {
+                    $columns[] = strtolower($added->get_first_descendant_token()->get_value());
+                }
+            }
+            if ($place === null) {
+                continue;
+            }
+
+            $column = $action->get_first_child_node('identifier') ?? $action->get_first_child_node('fieldIdentifier');
+            $name = strtolower($column->get_first_descendant_token()->get_value());
+            $columns = array_values(array_diff($columns, [$name]));
+            $after = $place->get_first_child_node('identifier')?->get_first_descendant_token()->get_value();
+            $index = $after === null ? -1 : array_search(strtolower($after), $columns, true);
+            if ($index === false) {
+                throw new QueryException("Unknown column '$after' in '$table'", '42S22', 1054);
+            }
+            array_splice($columns, $index + 1, 0, [$name]);
+        }
+
+        $update = $pdo->prepare("UPDATE $records SET ordinal_position = ? WHERE $where AND column_name = ?");
+        foreach ($columns as $index => $column) {
+            if ($positions[$column] !== $index + 1) {
+                $update->execute([$index + 1, $column]);
+            }
+        }
+    }
+
     /** Runs some statements, and undoes them all when one fails. */
     private static function atomically(\WP_MySQL_On_SQLite $translator, \Closure $work): void
     {
