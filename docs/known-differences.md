@@ -372,6 +372,9 @@
   the ones that it does not know, and looks at the range for every geographic one, such as 4269.
   The text constructors also check coordinates in 4326, with errors 3616 for longitude and
   3617 for latitude. For example, `ST_GeomFromText('POINT(200 100)', 4326)` fails with 3617.
+  The constructors, `ST_AsText()`, `ST_AsWKT()`, `ST_AsBinary()` and `ST_AsWKB()` accept
+  `axis-order=long-lat`, `axis-order=lat-long` and `axis-order=srid-defined` as in MySQL.
+  An explicit order changes the coordinates only in 4326.
   Bytes with a coordinate that is not a finite number have no text, and what computes with them
   is error 3037, as in MySQL, which writes a 0 for one in the ring of a polygon.
 - `ST_Collect()` groups geometries for the maps in Omeka Mapping as in MySQL. MariaDB 11.8
