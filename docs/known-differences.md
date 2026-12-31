@@ -130,9 +130,8 @@
   The row that the error tells is counted in the order in which SQLite keeps the rows, which is not always the
   one of the key. A smaller `DECIMAL` scale rounds the stored values. One that only
   gives a column another name, or a type that holds all that its type did, does not look at its rows, so a
-  number that is out of the range of its column stays as it is. When the mode is not strict and the statement
-  that cuts a text also adds a `CHECK` constraint, the rows are not looked at for the new constraint. MySQL
-  refuses the statement when one of them breaks it.
+  number that is out of the range of its column stays as it is. When the same statement shortens a column
+  and adds a `CHECK`, the new constraint must hold for the resulting rows. A violation undoes the entire change.
 - A row that breaks a `CHECK` constraint gives MySQL error 3819 with SQLSTATE HY000. MariaDB gives 4025
   with 23000. `OPTIMIZE TABLE` and `REPAIR TABLE` can still report SQLite's error in a result row.
 - MySQL, and not MariaDB, answers 1265 and not 1406 to a text that it copies from a column, or from the temporary
@@ -148,9 +147,8 @@
   a row cannot be written with that text: an `UPDATE` that names the column is error 1406, also when it gives
   the column the text that it has, as an application that saves whole records does. Find those rows with
   `SELECT … WHERE CHAR_LENGTH(col) > n`, or `LENGTH(col)` for a `BINARY` or a `VARBINARY`, and shorten them.
-  `PRAGMA integrity_check` on the file tells of them too, as `CHECK constraint failed in` the table. While a
-  table holds one, an `ALTER TABLE` copies its rows as they are, and so does not look at them for a `CHECK`
-  constraint that the same statement adds.
+  `PRAGMA integrity_check` on the file tells of them too, as `CHECK constraint failed in` the table.
+  An `ALTER TABLE` can preserve these older values while still enforcing application `CHECK` constraints.
 - `rowid`, `oid` and `_rowid_` can be read in any table, because they are SQLite's names for
   its key. Assigning one is error 1054, as in MySQL.
 - Numbers follow SQLite: 64-bit signed integers, no unsigned types. What does not fit an

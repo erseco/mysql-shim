@@ -307,7 +307,7 @@ return [
     ],
     'an ALTER TABLE on a table with CHECK constraints of its own' => [
         'origin' => 'Limits: the constraints that an application declares have to hold for the rows that an ALTER TABLE cuts',
-        'gaps' => ['check-constraint-error', 'new-check-unseen', 'alter-affected-rows'],
+        'gaps' => ['check-constraint-error', 'alter-affected-rows'],
         'mode' => 'NO_ENGINE_SUBSTITUTION',
         'steps' => [
             'CREATE TABLE stock (id INT PRIMARY KEY, n INT, name VARCHAR(10), CONSTRAINT big CHECK (n > 200 OR n < 0))',
@@ -323,7 +323,7 @@ return [
             "SET SESSION sql_mode = 'STRICT_TRANS_TABLES'",
             'ALTER TABLE stock MODIFY name VARCHAR(2), ADD CONSTRAINT small CHECK (n < 1000)',
             'ALTER TABLE stock MODIFY n TINYINT',
-            // And without it they refuse a new constraint that a row breaks: the engine cuts the text and does not look.
+            // Even without strict mode, a row that violates the new constraint must undo the change.
             "SET SESSION sql_mode = ''",
             'ALTER TABLE stock MODIFY name VARCHAR(2), ADD CONSTRAINT small CHECK (n < 1000)',
             'SELECT id, name, n FROM stock ORDER BY id',

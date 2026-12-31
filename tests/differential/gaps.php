@@ -43,10 +43,6 @@ return [
         'title' => 'A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000',
         'documented' => 'A row that breaks a `CHECK` constraint',
     ],
-    'new-check-unseen' => [
-        'title' => 'An `ALTER TABLE` that cuts a text, when the mode is not strict, and adds a `CHECK` constraint in the same statement does not look at the rows for the new constraint',
-        'documented' => 'An `ALTER TABLE` that makes a column smaller',
-    ],
     'spatial-functions' => [
         'title' => 'Some spatial functions, such as `ST_Centroid()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions',
         'documented' => 'These fail with an error',
