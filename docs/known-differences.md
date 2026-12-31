@@ -125,7 +125,7 @@
 - An `ALTER TABLE` that makes a column smaller than what its rows hold is refused, or cuts them when the mode is
   not strict, as in MySQL: for the lengths of those four types and for the range of an integer or a `DECIMAL`.
   The row that the error tells is counted in the order in which SQLite keeps the rows, which is not always the
-  one of the key. To fewer decimals, the rows keep the ones they have, and MySQL rounds them. One that only
+  one of the key. A smaller `DECIMAL` scale rounds the stored values. One that only
   gives a column another name, or a type that holds all that its type did, does not look at its rows, so a
   number that is out of the range of its column stays as it is. When the mode is not strict and the statement
   that cuts a text also adds a `CHECK` constraint, the rows are not looked at for the new constraint. MySQL
