@@ -124,6 +124,48 @@ try {
   assert.equal(await page.locator('#grid tbody tr').count(), 7);
   await page.click('#reset');
 
+  // A second click does not repeat a change, and one that nobody has asked for does not run.
+  await page.fill('#sql', "INSERT INTO loan (title, city, days, borrowed) VALUES ('Zalacaín', 'Irún', 3, '2026-01-01')");
+  await after(() => page.evaluate(() => { for (const press of [1, 2]) document.getElementById('run').click(); }));
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('#grid tbody tr').count(), 9);
+  await page.click('#reset');
+  await sample('Book number 3');
+  await after(async () => {
+    await page.evaluate(() => {
+      document.getElementById('run').click();
+      document.getElementById('grid').querySelector('input').dispatchEvent(new Event('input'));
+      document.getElementById('run').click();
+      for (const button of document.querySelectorAll('#samples button')) if (button.textContent === 'Give Sevilla 14 days') button.click();
+      document.getElementById('status').textContent = '';
+    });
+    await page.waitForTimeout(700);
+    assert.match(await text('#status'), /Press Run/);
+    assert.equal(await page.inputValue('[aria-label="days of row 2"]'), '12');
+    await page.click('#run');
+  });
+  assert.equal(await page.inputValue('[aria-label="days of row 2"]'), '14');
+  await page.click('#reset');
+
+  // The same numbers written in another way, one that JSON does not have, and words that SQLite does not need.
+  await query('SELECT SUM(days) * 1.50 AS price FROM loan');
+  assert.match(await text('#without'), /The same numbers/);
+  await query('SELECT EXP(1000) AS n');
+  assert.match(await text('#answer'), /1 row/);
+  await query('SELECT title FROM loan FORCE INDEX (city) WHERE id = 1');
+  assert.match(await text('#changes'), /taken out/);
+
+  // A failure does not leave the answer to another question.
+  await page.evaluate(() => {
+    Worker.prototype.postMessage = function () { this.onmessage({data: {failure: 'It broke.'}}); };
+    document.getElementById('run').click();
+    delete Worker.prototype.postMessage;
+  });
+  assert.equal(await text('#status'), 'It broke.');
+  assert.equal(await text('#result'), '');
+  await page.reload();
+  await done();
+
   await query('ALTER TABLE loan DROP COLUMN days');
   assert.match(await text('#statement'), /^CREATE TABLE[^]*DROP TABLE `loan`;\nALTER TABLE/);
   assert.match(await text('#changes'), /makes a new one/);

@@ -36,9 +36,15 @@ function mean(callable $call, ?Engine $undo): array
     return [$ms / $times, $times];
 }
 
+/** JSON has no infinite numbers, so they go as text. */
+function finite(array $rows): array
+{
+    return array_map(fn (array $row): array => array_map(fn (mixed $value): mixed => is_float($value) && !is_finite($value) ? (string) $value : $value, $row), $rows);
+}
+
 function answer(array $columns, array $rows, int $affected): array
 {
-    return ['columns' => $columns, 'rows' => array_slice($rows, 0, 100), 'count' => count($rows), 'affected' => $affected];
+    return ['columns' => $columns, 'rows' => finite(array_slice($rows, 0, 100)), 'count' => count($rows), 'affected' => $affected];
 }
 
 /** The table for the page, or null when it is too long for it or is not like it any more. */
@@ -47,7 +53,7 @@ function rows(callable $query): ?array
     try {
         $rows = $query('SELECT id, title, city, days, borrowed FROM loan ORDER BY id LIMIT 201');
 
-        return count($rows) > 200 ? null : $rows;
+        return count($rows) > 200 ? null : finite($rows);
     } catch (Throwable) {
         return null;
     }
@@ -115,15 +121,19 @@ if ($output['error'] === null) {
     // Before the repeats.
     $output['table'] = rows(fn (string $select): array => $db->query($select)->rows);
     $undo = $output['kind'] === 'read' ? null : $db;
-    try {
-        $output['next'] = mean(fn () => $db->query($sql), $undo);
-    } catch (Throwable) {
-        // A statement such as CREATE TABLE only works once.
+    // The page gives up after a minute, so what is slow is not repeated.
+    $isQuick = $output['first'] < 500;
+    if ($isQuick) {
+        try {
+            $output['next'] = mean(fn () => $db->query($sql), $undo);
+        } catch (Throwable) {
+            // A statement such as CREATE TABLE only works once.
+        }
     }
     if ($statement !== null && $output['kind'] !== 'other' && !str_contains($statement, '?')) {
         try {
             $output['plan'] = array_column($pdo->query('EXPLAIN QUERY PLAN ' . $statement)->fetchAll(PDO::FETCH_ASSOC), 'detail');
-            $output['bare'] = mean(fn () => $pdo->query($statement)->fetchAll(PDO::FETCH_NUM), $undo);
+            $output['bare'] = $isQuick ? mean(fn () => $pdo->query($statement)->fetchAll(PDO::FETCH_NUM), $undo) : null;
         } catch (Throwable) {
             // The page goes without them.
         }

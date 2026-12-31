@@ -90,14 +90,14 @@ const tokens = (sql, mysql) => sql.match(mysql
   : /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|[\p{L}\p{N}_$@]+|\s+|\|\||<>|<<|>>|->>?|[<>!=]=|[^]/gu) ?? [];
 const isSpace = token => /^\s+$/.test(token);
 
-/** The positions of the tokens of `after` that are not in `before`, by their longest common subsequence. */
-function added(before, after) {
+/** The positions of the tokens of `after` that are not in `before`, by their longest common subsequence, and whether some of `before` are not in `after`. */
+function compare(before, after) {
   const same = token => /^['"]/.test(token) ? "'" + token.slice(1, -1) : token.replaceAll('`', '').toLowerCase();
   const words = list => list.map((token, i) => [same(token), i]).filter(([, i]) => !isSpace(list[i]));
   const a = words(before), b = words(after);
   const marked = new Set(b.map(([, i]) => i));
   // ponytail: quadratic, so a very long statement goes without marks. Myers' algorithm if somebody needs them.
-  if (a.length * b.length > 4e6) return new Set();
+  if (a.length * b.length > 4e6) return {marks: new Set(), tooLong: true};
   const best = Array.from({length: a.length + 1}, () => new Uint16Array(b.length + 1));
   for (let i = a.length - 1; i >= 0; i--) {
     for (let j = b.length - 1; j >= 0; j--) best[i][j] = a[i][0] === b[j][0] ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
@@ -107,7 +107,7 @@ function added(before, after) {
     else if (best[i + 1][j] >= best[i][j + 1]) i++;
     else j++;
   }
-  return marked;
+  return {marks: marked, removed: best[0][0] < a.length};
 }
 
 /** The translator puts a space around everything. Take out the ones that nobody would write, and start a line for each clause. */
@@ -133,7 +133,7 @@ function showStatement(query, {route, statement, trace, error}) {
   }
   const mine = tokens(query.trim().replace(/;$/, ''), true);
   let theirs = tokens((statement ?? '').replace(/;$/, ''), false);
-  const marks = added(mine, theirs.filter(token => !isSpace(token)));
+  const {marks, removed, tooLong} = compare(mine, theirs.filter(token => !isSpace(token)));
   if (route === 'translated') theirs = tidy(theirs);
   let word = 0, run = null;
   const pieces = [];
@@ -155,6 +155,8 @@ function showStatement(query, {route, statement, trace, error}) {
     byId('changes').append(el('p', {}, !statement
       ? error ? 'There is nothing to compare.' : route !== 'canned' ? 'What is one order in MySQL takes several here.' : 'There is nothing to translate. Many applications ask the same things about the server when they start, and the bridge knows what to answer.'
       : marks.size ? 'The bridge has written the marked words so that SQLite does the same as MySQL.'
+      : tooLong ? 'It is too long to compare it here word by word.'
+      : removed ? 'The bridge has taken out some words that mean nothing to SQLite.'
       : 'It is not. Both databases understand this in the same way, so the bridge does not touch it.'));
   }
   byId('more').hidden = !trace.length;
@@ -179,6 +181,10 @@ const bars = list => {
   }));
 };
 
+/** 60 and 60.00 are the same number. */
+const value = cell => cell !== null && cell !== '' && !isNaN(cell) ? Number(cell) : cell;
+const equal = (a, b) => JSON.stringify(a.map(row => row.map(value))) === JSON.stringify(b.map(row => row.map(value)));
+
 function showAnswers({kind, result, error, table: mine, alone, rejected}) {
   byId('answer').textContent = 'The answer, with the bridge: ' + (error ? 'an error' : says(kind, result));
   byId('result').replaceChildren(error ? el('p', {className: 'error'}, error.errno ? el('strong', {}, 'MySQL error ' + error.errno + ': ') : '', error.message)
@@ -187,13 +193,13 @@ function showAnswers({kind, result, error, table: mine, alone, rejected}) {
   if (result?.count > result?.rows.length) byId('result').append(el('p', {className: 'note'}, 'These are the first ' + result.rows.length + '.'));
 
   byId('alone').textContent = 'Without the bridge: ' + (alone.error ? 'an error' : says(kind, alone));
-  const alike = !alone.error && result && says(kind, alone) === says(kind, result) && String(alone.rows) === String(result.rows);
+  const alike = !alone.error && result && says(kind, alone) === says(kind, result) && equal(alone.rows, result.rows);
   // A write can say the same and leave something else.
-  const left = mine && alone.table ? alone.table.filter(row => !mine.some(other => String(other) === String(row))) : [];
+  const left = mine && alone.table ? alone.table.filter(row => !mine.some(other => equal([other], [row]))) : [];
   const same = alike && (kind === 'read' || !left.length);
   byId('without').replaceChildren(...alone.error ? [el('p', {}, 'SQLite gets the question in MySQL and does not understand it:'), el('p', {className: 'error'}, alone.error)]
     : kind === 'other' && !left.length ? [el('p', {}, 'SQLite accepts it too.')]
-    : same ? [el('p', {}, 'The same answer. Here the bridge was not needed.')]
+    : same ? [el('p', {}, String(alone.rows) === String(result.rows) ? 'The same answer. Here the bridge was not needed.' : 'The same numbers, but the bridge writes the decimals as MySQL does.')]
     : [...alone.rows.length ? [table({...alone, rows: alone.rows.slice(0, 5)})] : [],
       ...kind !== 'read' && left.length ? [el('p', {}, 'This is what it stores, and the bridge does not:'), table({columns: COLUMNS, rows: left.slice(0, 5)})] : [],
       el('p', {}, rejected.length ? 'SQLite has also stored the rows with mistakes.'
@@ -211,7 +217,7 @@ function showTime({first, next, bare, plan, route}) {
   byId('time').replaceChildren(...first === null ? [el('p', {}, 'There was an error, so there is nothing to measure.')] : [
     bars([['The first time', first, ms(first)], ...next ? [['After that', next[0], ms(next[0])]] : [], ...bare ? [['Only SQLite', bare[0], ms(bare[0]), 'lite']] : []]),
     el('p', {className: 'note'}, next ? 'Measured now in your browser, ' + (next[1] === 1 ? 'once.' : next[1] + ' times in a row.') + (bare ? ' The blue bar is SQLite with the text already translated. The rest is the work of the bridge.' : '')
-      : 'This can only be done once.')]);
+      : first > 500 ? 'It is slow, so it has been done only once.' : 'This can only be done once.')]);
   const meaning = step => /^SCAN/.test(step) ? 'It reads all the rows, one by one.' : /^SEARCH/.test(step) ? 'It goes straight to the rows that it needs.' : /TEMP B-TREE/.test(step) ? 'It puts them in order.' : '';
   byId('plan').replaceChildren(plan.length ? el('ol', {}, ...plan.map(step => el('li', {}, meaning(step), el('code', {}, step))))
     : el('p', {}, route === 'canned' ? 'It does not have to look.' : 'SQLite does not say it for this one.'));
@@ -220,24 +226,41 @@ function showTime({first, next, bare, plan, route}) {
 /* Running */
 
 const sql = byId('sql'), status = byId('status'), run = byId('run');
-let worker, timer, running = false, again = false, edits = 0;
+// The query that is running, and the one that was asked for meanwhile.
+let running = null, next = null;
+let worker, timer, edits = 0;
+
+/** The answer to the last question is not the one to this. */
+function clear() {
+  for (const id of ['statement', 'changes', 'plan', 'result', 'chart', 'without', 'time']) byId(id).replaceChildren();
+  for (const step of byId('path').children) { step.classList.remove('on'); step.removeAttribute('aria-current'); }
+  byId('more').hidden = true;
+  byId('answer').textContent = 'The answer, with the bridge';
+  byId('alone').textContent = 'Without the bridge';
+}
 
 function start() {
   clearTimeout(timer);
-  if (running) { again = true; return; }
-  running = true;
-  const query = sql.value, before = edits;
+  if (running !== null) {
+    // A second click does not repeat a change.
+    if (sql.value !== running || isRead(running)) next = sql.value;
+    return;
+  }
+  const query = running = sql.value, before = edits;
   status.textContent = worker ? 'Running…' : 'Getting ready. The first time it downloads about 9 MB.';
   const limit = setTimeout(() => fail('It took too long. Try a smaller question.'), 60000);
   function finish(message) {
     clearTimeout(limit);
-    running = false;
+    const asked = next;
+    running = next = null;
     status.textContent = message;
-    if (again) { again = false; start(); }
+    // Not when the box has something else by now: nobody has asked for that.
+    if (asked === sql.value) start();
   }
   function fail(message) {
     worker?.terminate();
     worker = null;
+    clear();
     finish(message);
   }
   try {
@@ -283,7 +306,7 @@ function follow(wait) {
 }
 function waiting() {
   byId('bench').classList.add('stale');
-  if (!running) status.textContent = 'Press Run, or Ctrl or ⌘ + Enter.';
+  if (running === null) status.textContent = 'Press Run, or Ctrl or ⌘ + Enter.';
 }
 
 function choose(sample) {
