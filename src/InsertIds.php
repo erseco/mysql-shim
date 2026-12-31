@@ -166,7 +166,7 @@ final class InsertIds
             $value = trim(explode(',', (string) preg_replace('~\((?:[^()]++|(?R))*+\)~', '', $row))[$position] ?? '');
             if (preg_match('~^-?[1-9]\d*$~D', $value) === 1) {
                 $own[] = $value;
-            } elseif (preg_match('~^(?:NULL|0|DEFAULT)$~Di', $value) !== 1) {
+            } elseif (!in_array(strtoupper($value), ['NULL', '0', 'DEFAULT'], true)) {
                 return [];
             }
         }
