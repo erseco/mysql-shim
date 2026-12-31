@@ -66,6 +66,16 @@ final class CannedAnswers
             return Result::done();
         }
 
+        if (preg_match('~^\s*SHOW\s~i', $skeleton) !== 1) {
+            $variable = '~^\s*SELECT\s+(@@(?:(?:SESSION|GLOBAL)\.)?([A-Za-z0-9_]+))(?:\s+(?:AS\s+)?`?([A-Za-z0-9_]+)`?)?\s*;?\s*$~i';
+            if (preg_match($variable, $skeleton, $match) !== 1) {
+                return null;
+            }
+            $value = $this->variables[strtolower($match[2])] ?? self::SEARCH[strtolower($match[2])] ?? null;
+
+            return $value === null ? null : Result::rows([$match[3] ?? $match[1]], [[$value]]);
+        }
+
         if (
             preg_match('~^\s*SHOW\s+(?:(?:SESSION|GLOBAL)\s+)?VARIABLES\s+LIKE\s*\?\s*;?\s*$~i', $skeleton) === 1
         ) {
@@ -81,13 +91,7 @@ final class CannedAnswers
             }
         }
 
-        $variable = '~^\s*SELECT\s+(@@(?:(?:SESSION|GLOBAL)\.)?([A-Za-z0-9_]+))(?:\s+(?:AS\s+)?`?([A-Za-z0-9_]+)`?)?\s*;?\s*$~i';
-        if (preg_match($variable, $skeleton, $match) !== 1) {
-            return null;
-        }
-        $value = $this->variables[strtolower($match[2])] ?? self::SEARCH[strtolower($match[2])] ?? null;
-
-        return $value === null ? null : Result::rows([$match[3] ?? $match[1]], [[$value]]);
+        return null;
     }
 
     /**

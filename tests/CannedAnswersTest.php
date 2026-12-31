@@ -105,6 +105,7 @@ final class CannedAnswersTest extends TestCase
     /** @return iterable<string, array{string, string, string}> */
     public static function showVariablesProvider(): iterable
     {
+        yield 'leading space' => ["\n  show\tvariables like 'version'", 'version', '8.4.0'];
         yield 'plain' => ["SHOW VARIABLES LIKE 'innodb_file_per_table'", 'innodb_file_per_table', 'ON'];
         yield 'escaped underscore' => ["SHOW VARIABLES LIKE 'innodb\\_file\\_per\\_table'", 'innodb_file_per_table', 'ON'];
         yield 'session, upper case name' => ["show session variables like 'VERSION' ;", 'version', '8.4.0'];
