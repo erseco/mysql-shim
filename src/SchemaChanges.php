@@ -523,6 +523,7 @@ final class SchemaChanges
         }
         $lost = array_keys(array_diff_assoc($parts, $this->parts($table)));
         if ($lost !== []) {
+            $lost = array_unique(array_map(static fn (string $part): string => str_starts_with($part, 'CHECK(') ? 'CHECK' : $part, $lost));
             throw new QueryException($asItWas . 'it has something that no statement of MySQL made here, and would lose it: ' . implode(', ', $lost));
         }
         $lost = array_values(array_diff($this->orphans($children), $orphans));
@@ -559,7 +560,7 @@ final class SchemaChanges
 
     /**
      * How many a table has of each thing that only is there afterwards if the translator knows of it: its indexes and
-     * its triggers, by name, and its checks and foreign keys. An index with no definition is a key inside the one of
+     * its triggers by name, its checks by expression and its foreign keys. An index with no definition is a key inside
      * the table, which the translator writes as an index with a name.
      *
      * @return array<string, int>
@@ -569,9 +570,29 @@ final class SchemaChanges
         $name = $this->pdo->quote($table) . ' COLLATE NOCASE';
         $objects = $this->pdo->query("SELECT type || ' ' || name FROM sqlite_master WHERE type IN ('index', 'trigger') AND sql IS NOT NULL AND tbl_name = " . $name . ' ORDER BY 1')->fetchAll(\PDO::FETCH_COLUMN);
         $definition = (string) $this->pdo->query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = " . $name)->fetchColumn();
-        preg_match_all('~`[^`]*`(*SKIP)(*F)|\b(?:CHECK|REFERENCES)\b~i', SqlScanner::scan($definition)->skeleton, $constraints);
+        // A new column limit must not hide a lost CHECK. Keep quoted values distinct, without their parentheses.
+        $plain = preg_replace_callback(
+            '~(--[^\n]*|/\*.*?\*/)|"((?:[^"]++|"")*+)"|\'(?:[^\']++|\'\')*+\'|`(?:[^`]++|``)*+`|\[[^\]]*\]~s',
+            static function (array $token): string {
+                // RENAME COLUMN changes backticks to double quotes in the saved definition.
+                if (isset($token[2])) {
+                    $token[0] = sprintf('`%s`', strtr($token[2], ['""' => '"', '`' => '``']));
+                } elseif (isset($token[1])) {
+                    return ' ';
+                }
 
-        return array_count_values([...$objects, ...array_map(strtoupper(...), $constraints[0])]);
+                return sprintf('#%s#', bin2hex($token[0]));
+            },
+            $definition,
+        );
+        if ($plain === null || preg_match_all('~\bREFERENCES\b|\bCHECK\s*(\((?:[^()]++|(?1))*+\))~i', $plain, $constraints, PREG_SET_ORDER) === false) {
+            throw new QueryException("Cannot read the constraints of table '$table'.");
+        }
+        foreach ($constraints as $constraint) {
+            $objects[] = isset($constraint[1]) ? 'CHECK' . $constraint[1] : 'REFERENCES';
+        }
+
+        return array_count_values($objects);
     }
 
     /**

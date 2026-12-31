@@ -634,6 +634,37 @@ final class MysqlCollationsTest extends TestCase
         }
     }
 
+    #[DataProvider('paths')]
+    public function testANewLengthLimitCannotReplaceAnExistingCheck(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, false);
+        $engine->query('CREATE TABLE pets (name VARCHAR(9) COLLATE utf8mb4_unicode_ci)');
+        // A program using SQLite replaced the table, leaving its MySQL metadata in place.
+        $pdo = $engine->pdo();
+        foreach (["length(trim(name)) > 0 AND name <> 'a)b'", "length('name') <= 9", 'length([name]) <= 8'] as $check) {
+            $pdo->exec("DROP TABLE pets; CREATE TABLE pets (\n`name` TEXT COLLATE NOCASE CHECK /* ) */ ($check)\n)");
+            $pdo->exec("INSERT INTO pets VALUES ('José')");
+            $before = self::schema($pdo);
+            try {
+                $engine->migrateCollations();
+                self::fail('A different CHECK replaced the original one.');
+            } catch (QueryException $e) {
+                self::assertStringEndsWith('would lose it: CHECK', $e->getMessage());
+            }
+            self::assertSame($before, self::schema($pdo));
+            self::assertSame([['José']], self::rows($engine, 'SELECT name FROM pets'));
+        }
+    }
+
+    public function testTheLengthCheckOfARenamedColumnSurvivesMigration(): void
+    {
+        $engine = $this->open(true, false);
+        $engine->query('CREATE TABLE pets (name VARCHAR(9) COLLATE utf8mb4_unicode_ci)');
+        $engine->query('ALTER TABLE pets RENAME COLUMN name TO `new ("name" ``alias``)`');
+        self::assertSame(['pets'], $engine->migrateCollations());
+        self::assertSame(1406, self::refused($engine, "INSERT INTO pets VALUES ('0123456789')")->errno);
+    }
+
     /** What the engine made is written again, whatever it is called, and so is what the application had turned off. */
     #[DataProvider('paths')]
     public function testMigratingLosesNothingThatAStatementOfMySqlMade(bool $passthrough): void
