@@ -8,9 +8,9 @@ namespace MysqlSqliteBridge;
  * What fits a column. MySQL refuses a text that is longer than its column and a number that is out of the
  * range of its type, or cuts them when the mode is not strict. SQLite keeps whatever it is given.
  *
- * A text that is written is measured by a CHECK constraint of its column, which SQLite looks at by itself:
+ * Column limits are CHECK constraints, which SQLite looks at by itself:
  * nothing is asked about the table when a row is written, and no PHP runs for it. The rows that are already
- * there are measured when an ALTER TABLE changes the type of their column, and so are the numbers.
+ * there are measured when an ALTER TABLE changes the type of their column.
  */
 final class ColumnLimits
 {
@@ -56,14 +56,14 @@ final class ColumnLimits
 
     /**
      * What the translator adds to a column when it writes its table for SQLite: the CHECK constraint that
-     * refuses a text that is longer than the column. It has no name, so that SQLite tells its text when a row
+     * refuses a value outside its range. It has no name, so that SQLite tells its text when a row
      * breaks it, where an ALTER TABLE ... RENAME COLUMN writes the new name of the column.
      *
      * @param array<string, mixed> $column What the translator wrote about the column.
      */
     public static function check(array $column): string
     {
-        $limit = self::text($column['DATA_TYPE'], (int) $column['CHARACTER_MAXIMUM_LENGTH']);
+        $limit = self::text($column['DATA_TYPE'], (int) $column['CHARACTER_MAXIMUM_LENGTH']) ?? self::number($column);
 
         return $limit === null ? '' : ' CHECK (' . sprintf($limit[0], self::quote($column['COLUMN_NAME'])) . ')';
     }
@@ -72,11 +72,15 @@ final class ColumnLimits
     public static function refused(string $message): ?string
     {
         // SQLite puts the new name of a column between double quotes.
-        if (preg_match('~CHECK constraint failed: length\((?:CAST\()?([`"])(.+?)\1(?: AS BLOB\))?\) <= \d+$~', $message, $match) !== 1) {
+        if (preg_match('~CHECK constraint failed: length\((?:CAST\()?([`"])(.+?)\1(?: AS BLOB\))?\) <= \d+$~', $message, $match) === 1) {
+            $reason = 'Data too long';
+        } elseif (preg_match('~CHECK constraint failed: \+([`"])(.+?)\1 BETWEEN -?[\d.]+ AND [\d.]+$~', $message, $match) === 1) {
+            $reason = 'Out of range value';
+        } else {
             return null;
         }
 
-        return "Data too long for column '" . str_replace($match[1] . $match[1], $match[1], $match[2]) . "'";
+        return "$reason for column '" . str_replace($match[1] . $match[1], $match[1], $match[2]) . "'";
     }
 
     /**
@@ -94,7 +98,7 @@ final class ColumnLimits
         $columns = self::columns($pdo, $temporary, $table);
         foreach ($columns as $column) {
             $limit = self::text($column['DATA_TYPE'], (int) $column['CHARACTER_MAXIMUM_LENGTH']);
-            $limit ??= self::number($column['DATA_TYPE'], $column['COLUMN_TYPE'], (int) $column['NUMERIC_PRECISION'], (int) $column['NUMERIC_SCALE']);
+            $limit ??= self::number($column, true);
             if ($limit !== null) {
                 $limits[$column['COLUMN_NAME']] = $limit;
             }
@@ -263,6 +267,10 @@ final class ColumnLimits
     {
         $forgiven = $strict ? self::$forgiven : self::EVERYTHING;
         $limit = $forgiven === null ? null : self::text($column['DATA_TYPE'], (int) $column['CHARACTER_MAXIMUM_LENGTH']);
+        if ($limit === null && $forgiven === self::EVERYTHING && ($number = self::number($column)) !== null) {
+            // In strict mode IGNORE can still supply a quoted number. MIN and MAX sort text after numbers.
+            return sprintf($number[1], $strict ? "CAST($value AS NUMERIC)" : $value);
+        }
         // Spaces in binary strings are bytes like the others.
         if ($limit === null || ($forgiven === self::SPACES && self::counts($column['DATA_TYPE']) === 'bytes')) {
             return $value;
@@ -327,17 +335,35 @@ final class ColumnLimits
     /**
      * An integer has the range of its type, and a DECIMAL the one of its digits once it is rounded to its scale.
      *
-     * @param string $written The type as MySQL shows it, which is where it says UNSIGNED.
+     * @param array<string, mixed> $column What the translator knows about the column.
      *
      * @return array{0: string, 1: string, 2: string, 3: float, 4: float, 5?: int}|null
      */
-    private static function number(string $type, string $written, int $precision, int $scale): ?array
+    private static function number(array $column, bool $alter = false): ?array
     {
-        $unsigned = str_contains($written, 'unsigned');
-        $value = '%s';
+        $type = $column['DATA_TYPE'];
+        $unsigned = str_contains($column['COLUMN_TYPE'] ?? '', 'unsigned');
+        // Identify the range checks in SQLite errors without naming a constraint after a column that can be renamed.
+        $value = $alter ? '%s' : '+%s';
         if ($type === 'decimal') {
-            $high = str_repeat('9', $precision - $scale) . '.' . str_repeat('9', $scale);
-            [$low, $value] = ['-' . $high, Calls::sql('ROUND', ['%s', (string) $scale])];
+            $scale = (int) $column['NUMERIC_SCALE'];
+            $precision = (int) $column['NUMERIC_PRECISION'];
+            $name = $column['COLUMN_NAME'];
+            if ($scale > 30) {
+                throw new QueryException("Too big scale $scale specified for column '$name'. Maximum is 30.", '42000', 1425);
+            }
+            if ($precision > 65) {
+                throw new QueryException("Too-big precision $precision specified for '$name'. Maximum is 65.", '42000', 1426);
+            }
+            if ($precision < $scale) {
+                throw new QueryException("For float(M,D), double(M,D) or decimal(M,D), M must be >= D (column '$name').", '42000', 1427);
+            }
+            $high = str_repeat('9', ($precision ?: 10) - $scale) . '.' . str_repeat('9', $scale);
+            $low = '-' . $high;
+            // Writes are rounded before storage. Keep PHP functions out of the persistent schema.
+            if ($alter) {
+                $value = Calls::sql('ROUND', ['%s', (string) $scale]);
+            }
         } else {
             [$low, $high, $doubled] = self::RANGES[$type] ?? [null, null, null];
             $high = $unsigned ? $doubled : $high;

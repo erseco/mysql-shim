@@ -50,6 +50,7 @@ final class QueryException extends \RuntimeException
         'Incorrect time value' => [1292, '22007'],
         // What ColumnLimits::refused() says.
         'Data too long for column' => [1406, '22001'],
+        'Out of range value for column' => [1264, '22003'],
     ];
 
     public function __construct(

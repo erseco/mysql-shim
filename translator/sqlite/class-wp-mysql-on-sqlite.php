@@ -6509,7 +6509,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		$columns_table = $this->information_schema_builder->get_table_name( $is_temporary, 'columns' );
 		$columns       = $this->execute_sqlite_query(
 			'
-				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, column_default, data_type, extra, character_maximum_length, column_type, datetime_precision
+				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, column_default, data_type, extra, character_maximum_length, column_type, datetime_precision, numeric_precision, numeric_scale
 				FROM ' . $this->quote_sqlite_identifier( $columns_table ) . '
 				WHERE table_schema = ?
 				AND table_name = ?
@@ -6864,7 +6864,7 @@ class WP_MySQL_On_SQLite extends PDO {
 		$columns_table = $this->information_schema_builder->get_table_name( $is_temporary, 'columns' );
 		$columns       = $this->execute_sqlite_query(
 			'
-				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, data_type, column_default, extra, character_maximum_length, datetime_precision
+				SELECT LOWER(column_name) AS COLUMN_NAME, is_nullable, data_type, column_default, extra, character_maximum_length, column_type, datetime_precision, numeric_precision, numeric_scale
 				FROM ' . $this->quote_sqlite_identifier( $columns_table ) . '
 				WHERE table_schema = ?
 				AND table_name = ?

@@ -24,8 +24,8 @@ return [
         'documented' => 'Trailing spaces count',
     ],
     'column-limits' => [
-        'title' => 'A write can exceed the range of a number or the length of a `VARCHAR` after a NUL character',
-        'documented' => 'The range of a number is not enforced when it is written',
+        'title' => 'A write can exceed the length of a `VARCHAR` after a NUL character',
+        'documented' => 'A `CHAR` or `VARCHAR` is measured up to its first NUL character',
     ],
     'copied-text' => [
         'title' => 'MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine',

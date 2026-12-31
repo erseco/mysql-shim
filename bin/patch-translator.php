@@ -211,6 +211,16 @@ const TRANSLATOR_PATCHES = [
             . "\t\t}\n"
             . "\t\tif ( null === \$collate_node ) {\n",
     ],
+    'decimal-zero-precision' => [
+        'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
+        'from' => "\t\tlist ( \$precision, \$scale )       = \$this->get_column_numeric_attributes( \$node, \$data_type );\n",
+        'to' => "\t\tlist ( \$precision, \$scale )       = \$this->get_column_numeric_attributes( \$node, \$data_type );\n"
+            . "\t\t// mysql-sqlite-bridge: decimal-zero-precision. DECIMAL(0,0) takes the default precision.\n"
+            . "\t\tif ( 'decimal' === \$data_type && 0 === \$precision && 0 === \$scale ) {\n"
+            . "\t\t\t\$precision   = 10;\n"
+            . "\t\t\t\$column_type = str_replace( '(0,0)', '(10,0)', \$column_type );\n"
+            . "\t\t}\n",
+    ],
     'column-default-collation' => [
         'file' => 'sqlite/class-wp-sqlite-information-schema-builder.php',
         'from' => "\t\tlist ( \$charset, \$collation )        = \$this->get_column_charset_and_collation( \$node, \$data_type );\n",
@@ -786,7 +796,7 @@ const TRANSLATOR_PATCHES = [
     'insert-column-length' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "is_nullable, column_default, data_type, extra\n",
-        'to' => "is_nullable, column_default, data_type, extra, character_maximum_length, column_type, datetime_precision\n",
+        'to' => "is_nullable, column_default, data_type, extra, character_maximum_length, column_type, datetime_precision, numeric_precision, numeric_scale\n",
     ],
     'insert-column-limit' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
@@ -797,7 +807,7 @@ const TRANSLATOR_PATCHES = [
     'update-column-length' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "is_nullable, data_type, column_default, extra\n",
-        'to' => "is_nullable, data_type, column_default, extra, character_maximum_length, datetime_precision\n",
+        'to' => "is_nullable, data_type, column_default, extra, character_maximum_length, column_type, datetime_precision, numeric_precision, numeric_scale\n",
     ],
     'update-column-limit' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',

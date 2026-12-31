@@ -1709,6 +1709,11 @@ class WP_SQLite_Information_Schema_Builder {
 	private function extract_column_data( string $table_name, string $column_name, WP_Parser_Node $node, int $position ): array {
 		list ( $data_type, $column_type ) = $this->get_column_data_types( $node );
 		list ( $precision, $scale )       = $this->get_column_numeric_attributes( $node, $data_type );
+		// mysql-sqlite-bridge: decimal-zero-precision. DECIMAL(0,0) takes the default precision.
+		if ( 'decimal' === $data_type && 0 === $precision && 0 === $scale ) {
+			$precision   = 10;
+			$column_type = str_replace( '(0,0)', '(10,0)', $column_type );
+		}
 
 		// Like MySQL, check the width of a BIT column before its default value.
 		if ( 'bit' === $data_type ) {
