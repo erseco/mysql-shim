@@ -572,16 +572,16 @@ final class SchemaChanges
         $definition = (string) $this->pdo->query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = " . $name)->fetchColumn();
         // A new column limit must not hide a lost CHECK. Keep quoted values distinct, without their parentheses.
         $plain = preg_replace_callback(
-            '~(\'(?:[^\']++|\'\')*+\'|"(?:[^"]++|"")*+"|`(?:[^`]++|``)*+`|\[[^\]]*\])|--[^\n]*|/\*.*?\*/~s',
+            '~(--[^\n]*|/\*.*?\*/)|"((?:[^"]++|"")*+)"|\'(?:[^\']++|\'\')*+\'|`(?:[^`]++|``)*+`|\[[^\]]*\]~s',
             static function (array $token): string {
-                if (!isset($token[1])) {
+                // RENAME COLUMN changes backticks to double quotes in the saved definition.
+                if (isset($token[2])) {
+                    $token[0] = sprintf('`%s`', strtr($token[2], ['""' => '"', '`' => '``']));
+                } elseif (isset($token[1])) {
                     return ' ';
                 }
-                // RENAME COLUMN changes backticks to double quotes in the saved definition.
-                $quote = $token[1][0];
-                $value = str_replace($quote . $quote, $quote, substr($token[1], 1, -1));
 
-                return ($quote === "'" ? 's' : 'i') . bin2hex($value) . '#';
+                return sprintf('#%s#', bin2hex($token[0]));
             },
             $definition,
         );

@@ -660,7 +660,7 @@ final class MysqlCollationsTest extends TestCase
     {
         $engine = $this->open(true, false);
         $engine->query('CREATE TABLE pets (name VARCHAR(9) COLLATE utf8mb4_unicode_ci)');
-        $engine->query('ALTER TABLE pets RENAME COLUMN name TO `new (name)`');
+        $engine->query('ALTER TABLE pets RENAME COLUMN name TO `new ("name" ``alias``)`');
         self::assertSame(['pets'], $engine->migrateCollations());
         self::assertSame(1406, self::refused($engine, "INSERT INTO pets VALUES ('0123456789')")->errno);
     }
