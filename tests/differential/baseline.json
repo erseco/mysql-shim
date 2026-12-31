@@ -180,8 +180,7 @@
         "2": {"error":{"both":{"is":3819,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"HY000","unlike":["mariadb-11.8"]}}},
         "4": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "6": {"error":{"both":{"is":3819,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"HY000","unlike":["mariadb-11.8"]}}},
-        "12": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "13": {"rows":{"both":{"is":[["1","ab","300"],["2","ab","3000"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "12": {"error":{"both":{"is":3819,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"HY000","unlike":["mariadb-11.8"]}}}
     },
     "limits: a default that is longer than its column is refused": {
         "12": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},

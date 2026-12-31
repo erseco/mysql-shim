@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 454 in another way than at least one of the two, in 84 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 453 in another way than at least one of the two, in 84 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -17,7 +17,6 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="cut-then-read"></a>When the mode is not strict and an `UPDATE` cuts a text to its column, the assignments after it read the whole text | 1 | Under "When the mode is not strict and an `UPDATE` cuts a text" |
 | <a id="number-as-text"></a>A number with decimals or an exponent that is written into a text column is measured, and kept, as SQLite writes it | 1 | Under "A text that is longer than its" |
 | <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
-| <a id="new-check-unseen"></a>An `ALTER TABLE` that cuts a text, when the mode is not strict, and adds a `CHECK` constraint in the same statement does not look at the rows for the new constraint | 1 | Under "An `ALTER TABLE` that makes a column smaller" |
 | <a id="spatial-functions"></a>Some spatial functions, such as `ST_Centroid()` and `ST_Collect()`, are errors, and so are `ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions | 6 | Under "These fail with an error" |
 | <a id="fulltext-prefix"></a>A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-deleted-rows"></a>The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
@@ -647,7 +646,7 @@ Reasons: [alter-affected-rows](#alter-affected-rows).
 
 Limits: the constraints that an application declares have to hold for the rows that an ALTER TABLE cuts.
 
-Reasons: [check-constraint-error](#check-constraint-error), [new-check-unseen](#new-check-unseen), [alter-affected-rows](#alter-affected-rows).
+Reasons: [check-constraint-error](#check-constraint-error), [alter-affected-rows](#alter-affected-rows).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
@@ -656,8 +655,8 @@ Reasons: [check-constraint-error](#check-constraint-error), [new-check-unseen](#
 | 4 <code>ALTER TABLE stock MODIFY name VARCHAR(3), ADD CONSTRAINT positive CHECK (n &gt;= 0)</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
 | 6 <code>INSERT INTO stock VALUES (3, -1, 'x')</code> | error | <code>3819</code> | <code>4025</code> | <code>3819</code> (as MySQL 8.4) |
 | 6 <code>INSERT INTO stock VALUES (3, -1, 'x')</code> | state | <code>"HY000"</code> | <code>"23000"</code> | <code>"HY000"</code> (as MySQL 8.4) |
-| 12 <code>ALTER TABLE stock MODIFY name VARCHAR(2), ADD CONSTRAINT small CHECK (n &lt; 1000)</code> | answer | error 3819 (HY000) | error 4025 (23000) | 0 affected, id 0 |
-| 13 <code>SELECT id, name, n FROM stock ORDER BY id</code> | rows | <code>&#91;&#91;"1","abc","300"],&#91;"2","ab","3000"]]</code> | <code>&#91;&#91;"1","abc","300"],&#91;"2","ab","3000"]]</code> | <code>&#91;&#91;"1","ab","300"],&#91;"2","ab","3000"]]</code> |
+| 12 <code>ALTER TABLE stock MODIFY name VARCHAR(2), ADD CONSTRAINT small CHECK (n &lt; 1000)</code> | error | <code>3819</code> | <code>4025</code> | <code>3819</code> (as MySQL 8.4) |
+| 12 <code>ALTER TABLE stock MODIFY name VARCHAR(2), ADD CONSTRAINT small CHECK (n &lt; 1000)</code> | state | <code>"HY000"</code> | <code>"23000"</code> | <code>"HY000"</code> (as MySQL 8.4) |
 
 ### limits: a default that is longer than its column is refused
 
@@ -1480,7 +1479,7 @@ Reasons: [affected-rows](#affected-rows), [alter-affected-rows](#alter-affected-
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 454 statements, it then answers 131 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 453 statements, it then answers 131 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1517,7 +1516,7 @@ the collation that it has in MySQL. Of the 454 statements, it then answers 131 l
 | limits: a column that is made smaller cuts what it holds when the mode is not strict | 2 | 0 | 2 |
 | limits: what is not measured | 10 | 0 | 10 |
 | limits: an ALTER TABLE looks at the rows only of a column that it makes smaller | 3 | 0 | 3 |
-| limits: an ALTER TABLE on a table with CHECK constraints of its own | 5 | 0 | 5 |
+| limits: an ALTER TABLE on a table with CHECK constraints of its own | 4 | 0 | 4 |
 | limits: a default that is longer than its column is refused | 3 | 0 | 3 |
 | limits: a number that is written into a text column | 3 | 0 | 3 |
 | moodle: sql_equal() with and without the case and the accents [scan] | 3 | 3 | 0 |

@@ -766,10 +766,10 @@ final class ColumnLimitsTest extends TestCase
             // CHECK TABLE is about the file, as in MySQL, and not about what the rows hold. SQLite tells of them.
             self::assertSame([['status', 'OK']], array_map(static fn (array $row): array => array_slice($row, 2), self::rows($engine, 'CHECK TABLE older')));
             self::assertContains('CHECK constraint failed in older', $engine->pdo()->query('PRAGMA integrity_check')->fetchAll(\PDO::FETCH_COLUMN));
-            // A CHECK constraint, or a name with the word, is a change like any other. MySQL would look at the
-            // rows for the new constraint: here they are copied as they are while one of them holds such a text.
+            // A legacy text can stay, but a new application constraint still has to hold.
             $engine->query('ALTER TABLE older ADD COLUMN `check` INT, ADD CONSTRAINT positive CHECK (n > 0)');
-            $engine->query('ALTER TABLE older ADD CONSTRAINT negative CHECK (n < 0)');
+            self::assertRefused($engine, 'ALTER TABLE older ADD CONSTRAINT negative CHECK (n < 0)', [3819, 'HY000'], "Check constraint 'negative' is violated.");
+            $engine->query('ALTER TABLE older ADD CONSTRAINT negative CHECK (n < 0) NOT ENFORCED');
             $engine->query('ALTER TABLE older ALTER CHECK positive NOT ENFORCED');
             $engine->query('ALTER TABLE older DROP CHECK negative, DROP CHECK positive, DROP COLUMN `check`');
             // A longer type, another name or another case of it do not look at the rows, in either mode.
@@ -1068,6 +1068,28 @@ final class ColumnLimitsTest extends TestCase
         self::assertSame([[1, 'abc', 5], [2, 'ab', 1]], self::rows($engine, 'SELECT * FROM t ORDER BY id'));
         self::assertRefused($engine, 'UPDATE t SET n = 0', [3819, 'HY000'], "Check constraint 'positive' is violated.");
         self::assertSame('0', (string) $engine->pdo()->query('PRAGMA ignore_check_constraints')->fetchColumn());
+    }
+
+    #[DataProvider('bothPaths')]
+    public function testACheckOnAnotherColumnSurvivesAResizeRetry(bool $passthrough): void
+    {
+        foreach (['', 'TEMPORARY'] as $kind) {
+            $db = self::engine($passthrough, ['sql_mode' => '']);
+            $db->query("CREATE $kind TABLE stock (id INT PRIMARY KEY, label VARCHAR(10), n INT)");
+            $db->query("INSERT INTO stock VALUES (1,'abcde',NULL), (2,'ab',3000)");
+            $before = self::rows($db, 'SHOW CREATE TABLE stock');
+            $rows = self::rows($db, 'SELECT * FROM stock ORDER BY id');
+            $alter = 'ALTER TABLE stock MODIFY label VARCHAR(2), ADD CONSTRAINT ok CHECK (n > 0), ADD CONSTRAINT small CHECK (n < 1000)';
+            self::assertRefused($db, $alter, [3819, 'HY000'], "Check constraint 'small' is violated.");
+            self::assertSame($rows, self::rows($db, 'SELECT * FROM stock ORDER BY id'));
+            self::assertSame($before, self::rows($db, 'SHOW CREATE TABLE stock'));
+            self::assertFalse($db->inTransaction());
+            self::assertSame('0', (string) $db->pdo()->query('PRAGMA ignore_check_constraints')->fetchColumn());
+            $db->query('UPDATE stock SET n=10 WHERE id=2');
+            $db->query($alter);
+            self::assertSame([[1, 'ab', null], [2, 'ab', 10]], self::rows($db, 'SELECT * FROM stock ORDER BY id'));
+            self::assertRefused($db, 'UPDATE stock SET n=1200 WHERE id=1', [3819, 'HY000'], "Check constraint 'small' is violated.");
+        }
     }
 
     /** Both servers answer 1067 to a DEFAULT that is longer than its column. MySQL cuts the spaces at its end, and MariaDB refuses them. */

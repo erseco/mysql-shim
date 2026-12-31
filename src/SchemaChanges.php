@@ -32,8 +32,8 @@ final class SchemaChanges
     /** The translator fails at this one. */
     private const RENAME_COLUMN = '~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')\s+RENAME\s+COLUMN\s+(`(?:[^`]|``)+`|[A-Za-z0-9_$]+)\s+TO\s+(`(?:[^`]|``)+`|[A-Za-z0-9_$]+)\s*;?\s*$~i';
 
-    /** An ALTER TABLE that may give a column another type, to which the translator copies the rows as they are. */
-    private const RESIZES = '~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')\s.*\b(?:MODIFY|CHANGE)\b~is';
+    /** Changing a type or a CHECK may require validating rows after the translator has copied them. */
+    private const VALIDATES_ROWS = '~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')\s.*\b(?:MODIFY|CHANGE|CHECK)\b~is';
 
     /** A foreign key in the output of SHOW CREATE TABLE, with the comma that precedes its line. */
     private const FOREIGN_KEY = '~,\s*\n\s*(CONSTRAINT `((?:[^`]|``)+)` FOREIGN KEY [^\n]*?)(?=,?\n)~';
@@ -142,7 +142,7 @@ final class SchemaChanges
                 return $result;
             }
         }
-        if (preg_match(self::RESIZES, $skeleton, $match) === 1) {
+        if (preg_match(self::VALIDATES_ROWS, $skeleton, $match) === 1) {
             self::atomically($translator, fn () => $this->resize($translator, $sql, self::name($match[1])));
 
             return Result::done();
@@ -164,7 +164,7 @@ final class SchemaChanges
      * than its column, of an earlier version or one that the change itself is about to cut, they are copied
      * once more as they are: ColumnLimits::fit() looks at the columns that the change made smaller.
      */
-    private function rebuild(\WP_MySQL_On_SQLite $translator, string $sql): Result
+    private function rebuild(\WP_MySQL_On_SQLite $translator, string $sql, bool &$retried = false): Result
     {
         try {
             $result = self::answer($translator, $sql);
@@ -177,6 +177,8 @@ final class SchemaChanges
                 throw $e;
             }
         }
+
+        $retried = true;
 
         return $this->unchecked(static fn (): Result => self::answer($translator, $sql));
     }
@@ -209,10 +211,29 @@ final class SchemaChanges
     {
         $temporary = $this->exists($table, true);
         $before = array_change_key_case(ColumnLimits::of($this->pdo, $temporary, $table));
-        $this->rebuild($translator, $sql);
+        $retried = false;
+        $this->rebuild($translator, $sql, $retried);
         $smaller = ColumnLimits::smaller($before, ColumnLimits::of($this->pdo, $temporary, $table), self::renamed($translator, $sql));
         $strict = $translator->is_sql_mode_active('STRICT_TRANS_TABLES') || $translator->is_sql_mode_active('STRICT_ALL_TABLES');
         ColumnLimits::fit($this->pdo, ($temporary ? 'temp.' : 'main.') . self::quote($table), $smaller, $strict);
+        if ($retried) {
+            // The retry bypassed every CHECK. Updating a shortened column only rechecks constraints that use it.
+            foreach ($this->checks($table, $temporary, true) as $name => $clause) {
+                if ($translator->query('SELECT 1 FROM ' . self::quote($table) . " WHERE NOT ($clause) LIMIT 1")->fetchColumn() !== false) {
+                    throw new QueryException("Check constraint '$name' is violated.", 'HY000', 3819);
+                }
+            }
+        }
+    }
+
+    /** @return array<string, string> MySQL expressions by constraint name. */
+    private function checks(string $table, bool $temporary, bool $enforced): array
+    {
+        $records = $temporary ? 'temp._wp_sqlite_mysql_information_schema_tmp_' : 'main._wp_sqlite_mysql_information_schema_';
+
+        return $this->pdo->query("SELECT c.constraint_name, c.check_clause FROM {$records}check_constraints c"
+            . " JOIN {$records}table_constraints t USING (constraint_schema, constraint_name) WHERE t.table_name = " . $this->pdo->quote($table)
+            . " AND t.constraint_type = 'CHECK'" . ($enforced ? " AND t.enforced = 'YES'" : ''))->fetchAll(\PDO::FETCH_KEY_PAIR);
     }
 
     /** @return array<string, string> The name that each column had before a CHANGE clause gave it another, by the new one, both in lower case. */
@@ -639,9 +660,7 @@ final class SchemaChanges
 
         $records = $schema . '._wp_sqlite_mysql_information_schema_' . ($temporary ? 'tmp_' : '');
         [$t, $old, $new] = array_map($this->pdo->quote(...), [$table, $from, $to]);
-        $checks = $this->pdo->query("SELECT c.constraint_name, c.check_clause FROM {$records}check_constraints c"
-            . " JOIN {$records}table_constraints t USING (constraint_schema, constraint_name) WHERE t.table_name = $t AND t.constraint_type = 'CHECK'")->fetchAll(\PDO::FETCH_KEY_PAIR);
-        foreach ($checks as $name => $clause) {
+        foreach ($this->checks($table, $temporary, false) as $name => $clause) {
             if (strcasecmp($from, $to) !== 0 && in_array(strtolower($from), self::columnsIn($clause), true)) {
                 throw new QueryException("Check constraint '$name' uses column '$from', hence column cannot be dropped or renamed.", 'HY000', 3959);
             }
