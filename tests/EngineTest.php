@@ -3015,6 +3015,19 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testTimeKeepsMicrosecondPrecisionEvenAtZero(): void
+    {
+        $db = self::engine();
+        $db->query('CREATE TABLE durations (id INT PRIMARY KEY, tm TIME(6))');
+        $db->query("INSERT INTO durations VALUES (1,''), (2,'   ')");
+        $db->query("INSERT IGNORE INTO durations VALUES (3,'bad'),(4,'x123'),(5,'-00:00:00.0000005'),(6,'12:34:56.0000009'),"
+            . " (7,'1234.0000099'),(8,'10:10:60.341234'),(9,'2024-1-2 1:2')");
+        self::assertSame([
+            ['00:00:00.000000'], ['00:00:00.000000'], ['00:00:00.000000'], ['00:00:00.000000'],
+            ['-00:00:00.000001'], ['12:34:56.000001'], ['00:12:34.000010'], ['00:00:00.000000'], ['01:02:00.000000'],
+        ], $db->query('SELECT tm FROM durations ORDER BY id')->rows);
+    }
+
     public function testADateThatDoesNotExist(): void
     {
         foreach ([true, false] as $passthrough) {
