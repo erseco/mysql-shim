@@ -358,11 +358,11 @@
   `@variable := value` inside a query, generated columns,
   and the spatial functions, except the ones that store a geometry and read it back:
   `ST_GeomFromText()`, `ST_GeometryFromText()`, `ST_PointFromText()`, `ST_LineStringFromText()`,
-  `ST_PolygonFromText()`, `Point()`, `ST_AsBinary()`, `ST_AsWKB()`, `ST_AsText()`, `ST_AsWKT()`,
+  `ST_PolygonFromText()`, `Point()`, `ST_AsBinary()`, `ST_AsWKB()`, `ST_AsText()`, `ST_AsWKT()`, `ST_AsGeoJSON()`,
   `ST_GeometryType()`, `ST_SRID()`, `ST_X()`, `ST_Y()`, `ST_NumPoints()` and `ST_ExteriorRing()`,
   and the spatial operations described below. The following functions give error 1305:
   `ST_Centroid()`, used by DataTypeGeometry and Cartography,
-  and `ST_Collect()`, `ST_ConvexHull()` and `ST_AsGeoJSON()`, which the groups of maps of
+  and `ST_Collect()` and `ST_ConvexHull()`, which the groups of maps of
   Mapping ask for. The column keeps the
   bytes that MySQL keeps, but it does not refuse a text. Of the reference systems that
   have the latitude first, only 4326 does here. `ST_SRID()` with a second argument, which MariaDB
@@ -373,6 +373,9 @@
   `ST_GeomFromText('POINT(200 100)', 4326)` is not refused, which it is in MySQL.
   Bytes with a coordinate that is not a finite number have no text, and what computes with them
   is error 3037, as in MySQL, which writes a 0 for one in the ring of a polygon.
+- `ST_AsGeoJSON()` writes longitude first for SRID 4326. It accepts a decimal limit and the
+  bounding box and CRS flags. Spacing and the decimal point in whole coordinates follow
+  MySQL 8.4. MariaDB writes a more compact representation.
 - `ST_Distance()` takes points and multipoints in Cartesian reference systems 0 and 3857.
   `ST_Distance_Sphere()` takes points and multipoints in 0 (longitude and latitude in degrees) and
   4326 (latitude first in text by default). It gives the shortest great-circle distance in metres,

@@ -74,6 +74,10 @@ final class Calls
             return $name === 'BIT_LENGTH' ? '(' . $bytes . ' * 8)' : $bytes;
         }
 
+        if ($name === 'ST_ASGEOJSON' && $count > 1) {
+            return 'ST_ASGEOJSON(' . $arguments[0] . ', quote(' . implode('), quote(', array_slice($arguments, 1)) . '))';
+        }
+
         return match (true) {
             // "||" binds tighter than any other operator of SQLite.
             $name === 'CONCAT' && $count > 0 => '((' . implode(') || (', $arguments) . '))',
