@@ -36,28 +36,6 @@ final class CannedAnswersTest extends TestCase
         self::assertSame(0, $result->affectedRows);
     }
 
-    /** @return iterable<string, array{string, string}> */
-    public static function lockProvider(): iterable
-    {
-        yield 'get' => ["SELECT GET_LOCK('moodle-1', 5)", "GET_LOCK('moodle-1', 5)"];
-        yield 'release' => ["select release_lock('a') ;", "release_lock('a')"];
-        yield 'is free' => ["SELECT IS_FREE_LOCK ('a')", "IS_FREE_LOCK ('a')"];
-        yield 'leading space' => ["\n SELECT  GET_LOCK('x)', 0)", "GET_LOCK('x)', 0)"];
-        yield 'alias' => ["SELECT GET_LOCK('a', 5) AS locked", 'locked'];
-        yield 'bare alias' => ["SELECT RELEASE_LOCK('a') `unlocked` ;", 'unlocked'];
-    }
-
-    #[DataProvider('lockProvider')]
-    public function testNamedLocksAreAlwaysGranted(string $sql, string $column): void
-    {
-        $result = self::answer($sql);
-
-        self::assertNotNull($result);
-        self::assertTrue($result->hasRows);
-        self::assertSame([$column], $result->columns);
-        self::assertSame([[1]], $result->rows);
-    }
-
     /** @return iterable<string, array{string}> */
     public static function notCannedProvider(): iterable
     {

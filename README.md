@@ -151,7 +151,7 @@ extension.
 
 ## How it works
 
-The engine scans each statement, and again when it has rewritten it. It answers by itself what needs no database, such as a named lock. It
+The engine scans each statement, and again when it has rewritten it. It answers by itself what needs no database, such as a configured server variable. It
 rewrites the expressions that SQLite evaluates in another way. A `SELECT`, `INSERT`, `UPDATE` or `DELETE`
 that SQLite then reads like MySQL runs directly. The rest, with most of the DDL and `information_schema`, goes
 through the [WordPress MySQL-on-SQLite translator](https://github.com/WordPress/sqlite-database-integration),

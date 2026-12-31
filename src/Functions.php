@@ -61,12 +61,57 @@ final class Functions
         self::define($pdo, 'mysql_exact', self::exact(...), 1);
         self::aggregate($pdo, 'mysql_sum_double', self::addDouble(...), static fn (?array $total): ?float => $total[0] ?? null);
         self::aggregate($pdo, 'mysql_avg_double', self::addDouble(...), static fn (?array $total): ?float => $total === null ? null : $total[0] / $total[1]);
+        self::locks($pdo);
         self::define($pdo, 'mysql_uuid', self::uuid(...), 0, false);
         // SQLite's GROUP_CONCAT cannot take DISTINCT and a separator together.
         if ($pdo instanceof \Pdo\Sqlite) {
             $pdo->createAggregate('group_concat_distinct', [self::class, 'collectDistinct'], [self::class, 'joinDistinct']);
         } else {
             $pdo->sqliteCreateAggregate('group_concat_distinct', [self::class, 'collectDistinct'], [self::class, 'joinDistinct']);
+        }
+    }
+
+    private static function locks(\PDO $pdo): void
+    {
+        // A named lock belongs to the connection, even across a rollback. A second GET_LOCK needs another release.
+        $locks = [];
+        $id = spl_object_id($pdo);
+        self::define($pdo, 'connection_id', static fn (): int => $id, 0, false);
+        self::define($pdo, 'release_all_locks', static function () use (&$locks): int {
+            $count = array_sum($locks);
+            $locks = [];
+
+            return $count;
+        }, 0, false);
+        foreach (['get_lock', 'release_lock', 'is_free_lock', 'is_used_lock'] as $action) {
+            self::define($pdo, 'mysql_' . $action, static function (?string $name) use (&$locks, $action, $id): ?int {
+                if ($name === null || preg_match('~^[\x{0000}-\x{FFFF}]+$~uD', $name) !== 1) {
+                    throw new QueryException('Incorrect user-level lock name', '42000', 3057);
+                }
+                if (mb_strlen($name, 'UTF-8') > 64) {
+                    throw new QueryException('User-level lock name should not exceed 64 characters', '42000', 4163);
+                }
+                $key = self::lower($name);
+                if ($action === 'get_lock') {
+                    $locks[$key] = ($locks[$key] ?? 0) + 1;
+
+                    return 1;
+                }
+                if ($action === 'is_free_lock') {
+                    return (int) !isset($locks[$key]);
+                }
+                if (!isset($locks[$key])) {
+                    return null;
+                }
+                if ($action === 'is_used_lock') {
+                    return $id;
+                }
+                if (--$locks[$key] === 0) {
+                    unset($locks[$key]);
+                }
+
+                return 1;
+            }, $action === 'get_lock' ? 2 : 1, false);
         }
     }
 

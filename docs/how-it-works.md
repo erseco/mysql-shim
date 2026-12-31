@@ -26,7 +26,7 @@ go in or none.
 
 1. `SqlScanner` distinguishes literals, comments and quoted identifiers. The engine
    rejects unbound parameter markers in text queries. `CannedAnswers` handles
-   selected variables, named locks and empty metadata lists.
+   selected variables and empty metadata lists. Named locks are functions of the connection.
 2. `Rewriter` adapts syntax including `GROUP_CONCAT`, binary `LIKE`, `REGEXP` and
    MySQL limits. A statement with `MATCH … AGAINST` also loads `Searches`, which
    finds the table of each search in the tree that the translator's parser makes,

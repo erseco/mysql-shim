@@ -6,7 +6,7 @@ namespace MysqlSqliteBridge;
 
 /**
  * Answers the questions a single-user, in-process database can answer without
- * running anything: server variables, named locks and isolation levels.
+ * running anything: server variables and isolation levels.
  */
 final class CannedAnswers
 {
@@ -64,14 +64,6 @@ final class CannedAnswers
         // There is one connection, so there is nothing to isolate from.
         if (preg_match('~^\s*SET\s+(?:(?:SESSION|GLOBAL)\s+)?TRANSACTION\s~i', $skeleton) === 1) {
             return Result::done();
-        }
-
-        // Nobody else can hold a named lock.
-        $lock = '~^\s*SELECT\s+(?:GET_LOCK|RELEASE_LOCK|IS_FREE_LOCK)\s*\([^()]*\)(?:\s+(?:AS\s+)?`?([A-Za-z0-9_]+)`?)?\s*;?\s*$~i';
-        if (preg_match($lock, $skeleton, $match) === 1) {
-            $expression = rtrim(trim((string) preg_replace('~^\s*SELECT\s+~i', '', $sql)), "; \t\r\n");
-
-            return Result::rows([$match[1] ?? $expression], [[1]]);
         }
 
         if (
