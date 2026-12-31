@@ -159,6 +159,23 @@ final class EngineTest extends TestCase
         self::assertSame([[2]], $engine->query('SELECT COUNT(*) FROM stream_test')->rows);
     }
 
+    public function testStreamingSelectsKeepQuotedDelimitersAndComments(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            foreach (['select', 'cursor'] as $method) {
+                $cursor = $db->$method("/* ; */ SELECT 'a;b', 'c?d' /* ; */;");
+                self::assertSame([['a;b', 'c?d']], iterator_to_array($cursor));
+                try {
+                    $db->$method("SELECT 'a;b'; SELECT 2");
+                    self::fail('Second statement accepted');
+                } catch (QueryException $e) {
+                    self::assertSame([1235, '42000'], [$e->errno, $e->sqlState]);
+                }
+            }
+        }
+    }
+
     public function testCursorRejectsMultipleStatementsAndWritesBeforeExecutingThem(): void
     {
         $engine = self::engine();

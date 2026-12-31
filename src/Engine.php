@@ -164,7 +164,7 @@ final class Engine
         // What ROW_COUNT() gives after rows, and after an error.
         $counted = -1;
         try {
-            $result = $this->answer($sql);
+            $result = $this->answer(self::withoutVersion($sql));
             $counted = $result->hasRows ? -1 : $result->affectedRows;
 
             return $result;
@@ -179,10 +179,11 @@ final class Engine
     /** Consume a SELECT once, on this connection, without retaining its rows. */
     public function cursor(string $sql): Cursor
     {
-        if (Schema::describes(SqlScanner::scan($sql)->skeleton)) {
+        $scan = SqlScanner::scan($sql);
+        if (Schema::describes($scan->skeleton)) {
             throw new QueryException('Metadata answers cannot be streamed', 'HY000', 1235);
         }
-        $result = $this->select($sql);
+        $result = $this->stream($sql, $scan);
         if (!$result instanceof Cursor) {
             throw new QueryException('This SELECT cannot be streamed', 'HY000', 1235);
         }
@@ -193,11 +194,16 @@ final class Engine
     /** A cursor for one SELECT, or its Result when the engine has the answer: LAST_INSERT_ID() and the metadata. */
     public function select(string $sql): Cursor|Result
     {
-        if (preg_match('~^\s*SELECT\b~i', SqlScanner::scan($sql)->skeleton) !== 1 || count(SqlScanner::split($sql)) !== 1) {
+        return $this->stream($sql, SqlScanner::scan($sql));
+    }
+
+    private function stream(string $sql, ScannedSql $scan): Cursor|Result
+    {
+        if (preg_match('~^\s*SELECT\b~i', $scan->skeleton) !== 1 || (str_contains($sql, ';') && count(SqlScanner::split($sql)) !== 1)) {
             throw new QueryException('A cursor requires one SELECT statement', '42000', 1235);
         }
         try {
-            $answer = $this->answer($sql, true);
+            $answer = $this->answer($sql, $scan);
             if ($answer instanceof Cursor) {
                 // It is read while other statements run: what its searches find lives as long as it.
                 $this->endSearches($answer);
@@ -228,7 +234,7 @@ final class Engine
         }
     }
 
-    private function answer(string $sql, bool $stream = false): Result|Cursor
+    private function answer(string $sql, ?ScannedSql $select = null): Result|Cursor
     {
         if ($this->writing) {
             // PHP did not come back from a write, and this is what runs at shutdown. What the write left is not whole.
@@ -236,12 +242,11 @@ final class Engine
             $this->endLostTransaction();
         }
         $this->ids->start();
-        $sql = self::withoutVersion($sql);
         // SQLite substitutes NULL for an unbound marker, even in a DELETE.
         if (str_contains($sql, '?') && !$this->markersAreQuoted($sql)) {
             throw new QueryException('Invalid SQL or unbound parameter marker', '42000', 1064);
         }
-        $scan = SqlScanner::scan($sql);
+        $scan = $select ?? SqlScanner::scan($sql);
         if (trim($scan->skeleton, " \t\r\n;") === '') {
             return self::nothing($sql);
         }
@@ -274,7 +279,7 @@ final class Engine
             return $answer;
         }
 
-        return $this->run($sql, $scan, $stream);
+        return $this->run($sql, $scan, $select !== null);
     }
 
     private function run(string $sql, ScannedSql $scan, bool $stream = false): Result|Cursor
