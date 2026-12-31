@@ -183,9 +183,10 @@ const bars = list => {
 
 /** 60 and 60.00 are the same number. */
 const value = cell => cell !== null && cell !== '' && !isNaN(cell) ? Number(cell) : cell;
-const equal = (a, b) => JSON.stringify(a.map(row => row.map(value))) === JSON.stringify(b.map(row => row.map(value)));
+const lines = list => list.map(row => JSON.stringify(row.map(value)));
+const equal = (a, b, sorted = true) => String(sorted ? lines(a) : lines(a).sort()) === String(sorted ? lines(b) : lines(b).sort());
 
-function showAnswers({kind, result, error, table: mine, alone, rejected}) {
+function showAnswers(query, {kind, result, error, table: mine, alone, rejected}) {
   byId('answer').textContent = 'The answer, with the bridge: ' + (error ? 'an error' : says(kind, result));
   byId('result').replaceChildren(error ? el('p', {className: 'error'}, error.errno ? el('strong', {}, 'MySQL error ' + error.errno + ': ') : '', error.message)
     : result.rows.length ? table(result)
@@ -193,13 +194,13 @@ function showAnswers({kind, result, error, table: mine, alone, rejected}) {
   if (result?.count > result?.rows.length) byId('result').append(el('p', {className: 'note'}, 'These are the first ' + result.rows.length + '.'));
 
   byId('alone').textContent = 'Without the bridge: ' + (alone.error ? 'an error' : says(kind, alone));
-  const alike = !alone.error && result && says(kind, alone) === says(kind, result) && equal(alone.rows, result.rows);
+  const alike = !alone.error && result && says(kind, alone) === says(kind, result) && equal(alone.rows, result.rows, /\bORDER\s+BY\b/i.test(query));
   // A write can say the same and leave something else.
   const left = mine && alone.table ? alone.table.filter(row => !mine.some(other => equal([other], [row]))) : [];
   const same = alike && (kind === 'read' || !left.length);
   byId('without').replaceChildren(...alone.error ? [el('p', {}, 'SQLite gets the question in MySQL and does not understand it:'), el('p', {className: 'error'}, alone.error)]
     : kind === 'other' && !left.length ? [el('p', {}, 'SQLite accepts it too.')]
-    : same ? [el('p', {}, String(alone.rows) === String(result.rows) ? 'The same answer. Here the bridge was not needed.' : 'The same numbers, but the bridge writes the decimals as MySQL does.')]
+    : same ? [el('p', {}, String(alone.rows.toSorted()) === String(result.rows.toSorted()) ? 'The same answer. Here the bridge was not needed.' : 'The same numbers, but the bridge writes the decimals as MySQL does.')]
     : [...alone.rows.length ? [table({...alone, rows: alone.rows.slice(0, 5)})] : [],
       ...kind !== 'read' && left.length ? [el('p', {}, 'This is what it stores, and the bridge does not:'), table({columns: COLUMNS, rows: left.slice(0, 5)})] : [],
       el('p', {}, rejected.length ? 'SQLite has also stored the rows with mistakes.'
@@ -283,7 +284,7 @@ function start() {
       }
       showRejected(data.rejected);
       showStatement(query, data);
-      showAnswers(data);
+      showAnswers(query, data);
       showTime(data);
       if (sql.value === query) byId('bench').classList.remove('stale');
       finish(sql.value !== query ? 'Press Run to ask the new question.' : late ? 'Done, but you changed the data meanwhile. Press Run again.' : data.error ? 'Done, with an error.' : isRead(query) ? 'Done. Change the data and the answer changes too.' : 'Done.');

@@ -72,6 +72,8 @@ $db->query('CREATE TABLE loan (id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(
 $plain = new PDO('sqlite::memory:');
 $plain->exec('CREATE TABLE loan (id INTEGER PRIMARY KEY, title VARCHAR(80) NOT NULL, city VARCHAR(20) NOT NULL,'
     . ' days INT NOT NULL, borrowed DATE NOT NULL)');
+// The same index as the bridge, or a query without ORDER BY would give its rows in another order.
+$plain->exec('CREATE INDEX loan__city ON loan (city)');
 $insert = $plain->prepare('INSERT INTO loan VALUES (?, ?, ?, ?, ?)');
 foreach ($input['rows'] as $row) {
     $insert->execute($row);

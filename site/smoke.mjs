@@ -150,6 +150,10 @@ try {
   // The same numbers written in another way, one that JSON does not have, and words that SQLite does not need.
   await query('SELECT SUM(days) * 1.50 AS price FROM loan');
   assert.match(await text('#without'), /The same numbers/);
+  for (const sql of ['SELECT city FROM loan', 'SELECT DISTINCT days, title FROM loan', 'SELECT id FROM loan LIMIT 3']) {
+    await query(sql);
+    assert.match(await text('#without'), /The same answer/, sql);
+  }
   await query('SELECT EXP(1000) AS n');
   assert.match(await text('#answer'), /1 row/);
   await query('SELECT title FROM loan FORCE INDEX (city) WHERE id = 1');
