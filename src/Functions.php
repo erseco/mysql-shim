@@ -14,7 +14,7 @@ final class Functions
     private const TEXT_FUNCTIONS = [
         'md5' => 'md5', 'sha' => 'sha1', 'sha1' => 'sha1', 'sha2' => 'sha2', 'crc32' => 'crc32',
         'substring_index' => 'substringIndex', 'lpad' => 'lpad', 'rpad' => 'rpad', 'right' => 'right',
-        'repeat' => 'repeat', 'reverse' => 'reverse', 'locate' => 'locate', 'find_in_set' => 'findInSet',
+        'insert' => 'insert', 'repeat' => 'repeat', 'reverse' => 'reverse', 'locate' => 'locate', 'find_in_set' => 'findInSet',
         'truncate' => 'truncate', 'week' => 'week', 'timestampdiff' => 'timestampDiff',
         'date_format' => 'dateFormat', 'str_to_date' => 'strToDate', 'trim' => 'trim', 'soundex' => 'soundex',
         'format' => 'format', 'json_unquote' => 'jsonUnquote', 'round' => 'round', 'signed' => 'signed',
@@ -334,6 +334,19 @@ final class Functions
         return implode($delimiter, $count > 0 ? array_slice($parts, 0, $count) : array_slice($parts, $count));
     }
 
+    private static function insert(string $value, string $position, string $length, string $replacement): string
+    {
+        // MySQL checks the position in bytes before counting characters.
+        $start = (int) $position - 1;
+        if ($start < 0 || $start >= strlen($value)) {
+            return $value;
+        }
+        $length = (int) $length;
+        $tail = $length < 0 || $length >= strlen($value) ? '' : mb_substr($value, $start + $length, null, 'UTF-8');
+
+        return mb_substr($value, 0, $start, 'UTF-8') . $replacement . $tail;
+    }
+
     private static function lpad(string $value, string $length, string $pad): ?string
     {
         $missing = self::padding($value, (int) $length, $pad);
@@ -359,7 +372,12 @@ final class Functions
             return '';
         }
 
-        return $pad === '' ? null : mb_substr(str_repeat($pad, $missing), 0, $missing, 'UTF-8');
+        if ($pad === '') {
+            return null;
+        }
+        $size = mb_strlen($pad, 'UTF-8');
+
+        return str_repeat($pad, intdiv($missing, $size)) . mb_substr($pad, 0, $missing % $size, 'UTF-8');
     }
 
     private static function right(string $value, string $length): string

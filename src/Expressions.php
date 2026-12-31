@@ -1465,6 +1465,21 @@ final class Expressions
             // Before PHP 8.4, a function gets a number in 32 bits.
             $inner = 'CAST(' . $inner . ' AS CHAR)';
         }
+        // A decimal length rounds away from zero at a tie, a DOUBLE to even. Strings are truncated.
+        if (in_array($word, ['LEFT', 'RIGHT', 'LPAD', 'RPAD', 'REPEAT', 'SPACE', 'INSERT'], true) && !in_array(null, $arguments['items'], true)) {
+            $values = array_column($arguments['items'], 'text');
+            foreach (match ($word) {
+                'SPACE' => [0],
+                'INSERT' => [1, 2],
+                default => [1],
+            } as $index) {
+                $scale = $this->scale($arguments['items'][$index] ?? null);
+                if ($scale) {
+                    $values[$index] = ($scale < 0 ? 'MYSQL_ROUND_DOUBLE(' : 'ROUND(') . $values[$index] . ')';
+                    $inner = implode(', ', $values);
+                }
+            }
+        }
         if ($arguments['binary'] && isset(self::COMPARING[$word]) && !in_array(null, $arguments['items'], true)) {
             $values = array_column($arguments['items'], 'text');
             if (preg_match('~\sCOLLATE\s+\S+$~Di', $values[0]) !== 1) {

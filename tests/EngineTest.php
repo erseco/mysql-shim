@@ -22,6 +22,26 @@ final class EngineTest extends TestCase
         return Engine::open(':memory:', $options + ['translator' => MYSQL_SHIM_TRANSLATOR]);
     }
 
+    public function testStringPositionsAndLengths(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            foreach ([
+                "INSERT('abc', 0, 1, 'X'), INSERT('abc', 4, 1, 'X'), INSERT('abc', 1, 0, 'X'), INSERT('abc', 3, 1, 'X')" => ['abc', 'abc', 'Xabc', 'abX'],
+                "INSERT('aéあ', 2, 1, '😀'), INSERT('ñ', 2, 1, 'X'), INSERT('abc', 2, -1, 'X'), INSERT('abc', 2, 99, 'X')" => ['a😀あ', 'ñX', 'aX', 'aX'],
+                "INSERT('abcd', 1.5, 1.5, 'X'), INSERT('abcd', '1.8', '1.8', 'X'), INSERT('abc', 2, NULL, 'X')" => ['aXd', 'Xbcd', null],
+                "LEFT('abcd', 2.5), RIGHT('abcd', 2.5e0), REPEAT('a', 2.5), SPACE(1.7)" => ['abc', 'cd', 'aaa', '  '],
+                "LEFT('abcd', '2.8'), RIGHT('abcd', 1.6), REPEAT('a', '2.8'), SPACE(2.5e0)" => ['ab', 'cd', 'aa', '  '],
+                "LPAD('a', 4.5, 'ñü'), RPAD('a', 3.6, 'ñü'), LPAD('x', -0.5, 'z'), RPAD('abc', 1.1, '')" => ['ñüñüa', 'añüñ', null, 'a'],
+            ] as $expressions => $expected) {
+                self::assertSame([$expected], $db->query("SELECT $expressions")->rows, $expressions);
+            }
+            $db->query('CREATE TABLE lengths (d DOUBLE, n DECIMAL(5,2))');
+            $db->query('INSERT INTO lengths VALUES (2.5, 2.5)');
+            self::assertSame([['ab', 'abc', 'abc']], $db->query("SELECT LEFT('abcd', d), LEFT('abcd', n), LEFT('abcd', 5 / 2) FROM lengths")->rows);
+        }
+    }
+
     public function testCursorConsumesOneStatementAndReleasesItOnEarlyStop(): void
     {
         $engine = self::engine();

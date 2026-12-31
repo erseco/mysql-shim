@@ -95,7 +95,7 @@ final class CallsTest extends TestCase
         $pdo = mysql_shim_test_pdo();
         Functions::register($pdo);
 
-        foreach (['MD5' => 1, 'SHA' => 1, 'SHA1' => 1, 'SHA2' => 2, 'SUBSTRING_INDEX' => 3, 'LPAD' => 3, 'RPAD' => 3, 'RIGHT' => 2, 'REPEAT' => 2, 'REVERSE' => 1,
+        foreach (['INSERT' => 4, 'MD5' => 1, 'SHA' => 1, 'SHA1' => 1, 'SHA2' => 2, 'SUBSTRING_INDEX' => 3, 'LPAD' => 3, 'RPAD' => 3, 'RIGHT' => 2, 'REPEAT' => 2, 'REVERSE' => 1,
             'STR_TO_DATE' => 2, 'CRC32' => 1, 'FIND_IN_SET' => 2, 'LOCATE' => 3, 'WEEK' => 2, 'TRUNCATE' => 2, 'SPACE' => 1, 'WEEKOFYEAR' => 1] as $name => $count) {
             $sql = 'SELECT ' . Calls::sql($name, array_fill(0, $count, 'NULL'));
             self::assertSame([null], $pdo->query($sql)->fetch(\PDO::FETCH_NUM), $sql);
