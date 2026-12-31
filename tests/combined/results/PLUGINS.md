@@ -3,6 +3,9 @@
 Written by a script from the results of the runs. A verdict is of the whole path of a plugin: install, activate, create or use,
 list, update, reload, uninstall. "Verified pass" means that each stage that the plugin has was seen to work and its rows were read back.
 
+One verdict was corrected by hand on 31 December 2026: Cartography. No stage searches, so the script gave it a "verified pass", which
+[omeka.json](omeka.json) still has. What the candidate fixed in it is in that file: it stores, changes and deletes its points and polygons.
+
 | Application | Browser | verified pass | the others |
 | --- | --- | ---: | --- |
 | Moodle 5.3 | Chromium, the release | 19 | 24 excluded, 10 external-service dependency, 2 baseline failure, 2 unverified |
@@ -10,9 +13,9 @@ list, update, reload, uninstall. "Verified pass" means that each stage that the 
 | Moodle 5.3 | Firefox, the candidate | 11 | 24 excluded, 19 not run, 3 external-service dependency |
 | Moodle 5.3 | Webkit, the candidate | 11 | 24 excluded, 19 not run, 3 external-service dependency |
 | Omeka S 4.3.0 | Chromium, the release | 79 | 14 unverified, 7 no release for this version, 3 SQL incompatibility, 3 unsupported PHP-WASM extension, 1 baseline failure, 1 external-service dependency |
-| Omeka S 4.3.0 | Chromium, the candidate | 80 | 14 unverified, 7 no release for this version, 3 unsupported PHP-WASM extension, 2 SQL incompatibility, 1 baseline failure, 1 external-service dependency |
-| Omeka S 4.3.0 | Firefox, the candidate | 7 | 90 not run, 7 no release for this version, 2 SQL incompatibility, 1 unverified, 1 baseline failure |
-| Omeka S 4.3.0 | Webkit, the candidate | 7 | 90 not run, 7 no release for this version, 2 SQL incompatibility, 1 unverified, 1 baseline failure |
+| Omeka S 4.3.0 | Chromium, the candidate | 79 | 14 unverified, 7 no release for this version, 3 SQL incompatibility, 3 unsupported PHP-WASM extension, 1 baseline failure, 1 external-service dependency |
+| Omeka S 4.3.0 | Firefox, the candidate | 6 | 90 not run, 7 no release for this version, 3 SQL incompatibility, 1 unverified, 1 baseline failure |
+| Omeka S 4.3.0 | Webkit, the candidate | 6 | 90 not run, 7 no release for this version, 3 SQL incompatibility, 1 unverified, 1 baseline failure |
 | FacturaScripts 2026.85 | Chromium, the release | 22 | 4 excluded, 3 unverified, 2 external-service dependency, 1 unsupported PHP-WASM extension, 1 unavailable dependency, 1 SQL incompatibility |
 | FacturaScripts 2026.85 | Chromium, the candidate | 22 | 4 excluded, 3 unverified, 2 external-service dependency, 1 unsupported PHP-WASM extension, 1 unavailable dependency, 1 baseline failure |
 | FacturaScripts 2026.85 | Firefox, the candidate | 9 | 19 not run, 4 excluded, 1 timeout, 1 unverified |
@@ -195,7 +198,7 @@ Rank: downloads of the releases of each module, from the official catalog. It is
 | 105 | Ldap | 0.7.0 | unsupported PHP-WASM extension | unsupported PHP-WASM extension | not run | not run | stage install: requires PHP ldap extension |
 | 106 | BulkImportFiles | 3.4.9 | verified pass | verified pass | not run | not run |  |
 | 107 | CopyResources | 1.0.2 | unverified | unverified | not run | not run | every stage passed with the module active and no statement failed, but it adds no page, API resource, form, block, data type or asset of its own that could be asked for |
-| 109 | Cartography | 3.4.5 | SQL incompatibility | verified pass | verified pass | verified pass |  |
+| 109 | Cartography | 3.4.5 | SQL incompatibility | SQL incompatibility | SQL incompatibility | SQL incompatibility | every stage passed; its search by box is error 1305 (`MBRContains()`), and MySQL answers it with nothing |
 
 ## FacturaScripts 2026.85
 
