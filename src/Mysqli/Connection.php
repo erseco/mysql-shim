@@ -52,6 +52,40 @@ final class Connection
         return $this->run($sql);
     }
 
+    public function real_query(string $query): bool
+    {
+        $this->pending = [$query];
+
+        return $this->next_result();
+    }
+
+    public function begin_transaction(int $flags = 0, ?string $name = null): bool
+    {
+        return $this->transaction('START TRANSACTION', $flags);
+    }
+
+    public function commit(int $flags = 0, ?string $name = null): bool
+    {
+        return $this->transaction('COMMIT', $flags);
+    }
+
+    public function rollback(int $flags = 0, ?string $name = null): bool
+    {
+        return $this->transaction('ROLLBACK', $flags);
+    }
+
+    private function transaction(string $sql, int $flags): bool
+    {
+        // Names are comments on the server. Flags can change the transaction and cannot be ignored.
+        if ($flags !== 0) {
+            $this->fail(new QueryException('Transaction flags are not supported', '42000', 1235));
+
+            return false;
+        }
+
+        return $this->query($sql) === true;
+    }
+
     public function multi_query(string $sql): bool
     {
         $this->pending = SqlScanner::split($sql);
@@ -84,14 +118,21 @@ final class Connection
 
             return false;
         }
-        $this->stored = $result instanceof Result ? $result : null;
+        if ($result instanceof Result) {
+            $this->stored = $result;
+            $this->affected_rows = -1;
+        }
 
         return true;
     }
 
     public function store_result(): Result|false
     {
-        $result = $this->stored ?? false;
+        if ($this->stored === null) {
+            return false;
+        }
+        $result = $this->stored;
+        $this->affected_rows = $result->num_rows;
         $this->stored = null;
 
         return $result;

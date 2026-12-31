@@ -231,6 +231,48 @@ final class ConnectionTest extends TestCase
         self::assertSame('00000', $connection->sqlstate);
     }
 
+    public function testRealQueryBuffersOneStatementForStoreResult(): void
+    {
+        $db = self::connection();
+        self::assertTrue($db->real_query("INSERT INTO t (name) VALUES ('a;b'), ('b')"));
+        self::assertFalse($db->store_result());
+        self::assertSame(2, $db->affected_rows);
+        self::assertTrue($db->real_query('SELECT id, name FROM t ORDER BY id'));
+        self::assertSame([-1, 2], [$db->affected_rows, $db->field_count]);
+        self::assertSame([['1', 'a;b'], ['2', 'b']], $db->store_result()->fetch_all());
+        self::assertSame(2, $db->affected_rows);
+        self::assertFalse($db->store_result());
+        self::assertFalse($db->real_query('SELECT 1; DELETE FROM t'));
+        self::assertFalse($db->more_results());
+        self::assertFalse($db->real_query('SELECT * FROM missing'));
+        self::assertSame(1146, $db->errno);
+        self::assertFalse($db->store_result());
+        self::assertSame('2', $db->query('SELECT COUNT(*) FROM t')->fetch_column());
+    }
+
+    public function testExplicitTransactionsUseTheEnginesTransaction(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = new Connection(Engine::open(':memory:', ['passthrough' => $passthrough]), '8.4.0');
+            $db->query('CREATE TABLE t (id INT PRIMARY KEY)');
+            self::assertTrue($db->begin_transaction(name: 'test'));
+            self::assertTrue($db->engine()->inTransaction());
+            self::assertTrue($db->query('INSERT INTO t VALUES (1)'));
+            self::assertTrue($db->commit());
+            self::assertFalse($db->engine()->inTransaction());
+            self::assertTrue($db->begin_transaction());
+            self::assertTrue($db->query('INSERT INTO t VALUES (2)'));
+            foreach (['begin_transaction', 'commit', 'rollback'] as $method) {
+                self::assertFalse($db->$method(1));
+                self::assertSame([1235, '42000'], [$db->errno, $db->sqlstate]);
+                self::assertTrue($db->engine()->inTransaction());
+            }
+            self::assertTrue($db->rollback());
+            self::assertFalse($db->engine()->inTransaction());
+            self::assertSame([['1']], $db->query('SELECT id FROM t')->fetch_all());
+        }
+    }
+
     public function testMultiQueryRunsStatementsOneByOne(): void
     {
         $connection = self::connection();
