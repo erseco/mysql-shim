@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 397 in another way than at least one of the two, in 76 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 396 in another way than at least one of the two, in 76 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -32,7 +32,6 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 27 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
 | <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
-| <a id="time-precision"></a>The time now has no fraction of a second, also when one is asked for, as in `NOW(3)` | 1 | Under "`DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second" |
 | <a id="missing-parent-table"></a>A foreign key to a table that does not exist is taken, in `CREATE TABLE` and in `ALTER TABLE`. Until that table is there, a row for the table with the key is error 1146, also when the key is `NULL` | 1 | Under "A foreign key to a table that does not exist" |
 | <a id="session-variables"></a>A system variable that no server has is `NULL` and can be set here. The servers return error 1193. The default connection collation follows MySQL with PDO and differs from MariaDB | 1 | Under "A system variable that the library does not keep" |
 | <a id="show-create-table"></a>`SHOW CREATE TABLE` leaves out the collation of a text column that has the one of its table | 1 | Under "`SHOW CREATE TABLE` leaves out the collation" |
@@ -237,13 +236,12 @@ Reasons: [servers-disagree](#servers-disagree).
 
 The same audit: the drop of a column that is not there, the user of the connection, and the time now with a precision.
 
-Reasons: [current-user](#current-user), [time-precision](#time-precision), [servers-disagree](#servers-disagree).
+Reasons: [current-user](#current-user), [servers-disagree](#servers-disagree).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 4 <code>SELECT CURRENT&#95;USER AS who</code> | answer | <code>&#91;&#91;"root@%"]]</code> | <code>&#91;&#91;"root@%"]]</code> | error 1054 (42S22) |
 | 5 <code>SELECT CURRENT&#95;USER() AS who</code> | answer | <code>&#91;&#91;"root@%"]]</code> | <code>&#91;&#91;"root@%"]]</code> | error 1305 (42000) |
-| 6 <code>SELECT LENGTH(NOW(3)) AS a, LENGTH(CURRENT&#95;TIMESTAMP(3)) AS b, LENGTH(CURTIME(3)) AS c, LENGTH(CURRENT&#95;TIME(3)…</code> | rows | <code>&#91;&#91;"23","23","12","12","12","23","23","23"]]</code> | <code>&#91;&#91;"23","23","12","12","12","23","23","23"]]</code> | <code>&#91;&#91;"19","19","8","8","8","19","19","19"]]</code> |
 | 7 <code>SELECT LENGTH(LOCALTIME) AS a, LENGTH(LOCALTIME()) AS b</code> | rows | <code>&#91;&#91;"19","19"]]</code> | <code>&#91;&#91;"8","8"]]</code> | <code>&#91;&#91;"19","19"]]</code> (as MySQL 8.4) |
 | 8 <code>CREATE TABLE plain (id INT PRIMARY KEY, made DATE DEFAULT CURRENT&#95;DATE)</code> | answer | error 1064 (42000) | 0 affected, id 0 | error 1064 (42000) (as MySQL 8.4) |
 
@@ -1341,12 +1339,12 @@ Reasons: [affected-rows](#affected-rows).
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 397 statements, it then answers 131 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 396 statements, it then answers 131 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
 | audit: a time and an interval of days | 1 | 0 | 1 |
-| audit: what the audit found and is as it was | 5 | 0 | 5 |
+| audit: what the audit found and is as it was | 4 | 0 | 4 |
 | audit: a foreign key to a table that is made later | 5 | 0 | 5 |
 | audit: what a session answers about its variables | 3 | 0 | 3 |
 | audit: how SHOW CREATE TABLE writes a spatial index and a text column | 2 | 0 | 2 |

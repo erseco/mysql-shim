@@ -262,6 +262,15 @@ final class FunctionsTest extends TestCase
         );
     }
 
+    public function testSysdateCannotBeUsedInAnIndex(): void
+    {
+        $pdo = mysql_shim_test_pdo();
+        Functions::register($pdo);
+        $pdo->exec('CREATE TABLE t (a TEXT)');
+        $this->expectException(\PDOException::class);
+        $pdo->exec('CREATE INDEX by_time ON t (mysql_sysdate(26))');
+    }
+
     public function testFunctionsCanBeUsedInIndexes(): void
     {
         $pdo = mysql_shim_test_pdo();

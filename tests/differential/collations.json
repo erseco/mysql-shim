@@ -5,7 +5,6 @@
     "audit: what the audit found and is as it was": {
         "4": {"answer":{"both":{"is":{"error":1054,"state":"42S22","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "5": {"answer":{"both":{"is":{"error":1305,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "6": {"rows":{"both":{"is":[["19","19","8","8","8","19","19","19"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "7": {"rows":{"both":{"is":[["19","19"]],"unlike":["mariadb-11.8"]}}},
         "8": {"answer":{"both":{"is":{"error":1064,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}}
     },

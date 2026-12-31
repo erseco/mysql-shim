@@ -2617,6 +2617,40 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testCurrentTimeWithPrecision(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE moments (id INT PRIMARY KEY, label VARCHAR(30), tm TIME(3))');
+            $db->query('INSERT INTO moments VALUES (1,NOW(6),CURTIME(3)),(2,CURRENT_TIMESTAMP(6),UTC_TIME(3))');
+            $rows = $db->query('SELECT label, tm FROM moments ORDER BY id')->rows;
+            self::assertSame($rows[0], $rows[1]);
+            self::assertSame(substr($rows[0][0], 11, 12), $rows[0][1]);
+            $result = $db->query('SELECT NOW(6), NOW(0), CURRENT_TIMESTAMP( 3 ), LOCALTIME(4), LOCALTIMESTAMP(6),'
+                . " UTC_TIMESTAMP(6), CURRENT_TIME(1), CURTIME(02), UTC_TIME(6), SYSDATE(5), 'NOW(3)' AS literal FROM moments");
+            self::assertSame('NOW(6)', $result->columns[0]);
+            $now = $result->rows[0][0];
+            self::assertMatchesRegularExpression('~^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{6}$~D', $now);
+            foreach ($result->rows as $row) {
+                self::assertSame([
+                    $now, substr($now, 0, 19), substr($now, 0, 23), substr($now, 0, 24), $now, $now,
+                    substr($now, 11, 10), substr($now, 11, 11), substr($now, 11),
+                ], array_slice($row, 0, 9));
+                self::assertMatchesRegularExpression('~^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{5}$~D', $row[9]);
+                self::assertSame('NOW(3)', $row[10]);
+            }
+            foreach (['NOW' => 'now', 'CURRENT_TIMESTAMP' => 'now', 'CURRENT_TIME' => 'curtime', 'UTC_TIME' => 'utc_time', 'SYSDATE' => 'sysdate'] as $name => $function) {
+                try {
+                    $db->query("SELECT $name(7)");
+                    self::fail($name);
+                } catch (QueryException $e) {
+                    self::assertSame([1426, '42000'], [$e->errno, $e->sqlState]);
+                    self::assertSame("Too-big precision 7 specified for '$function'. Maximum is 6.", $e->getMessage());
+                }
+            }
+        }
+    }
+
     /** MySQL reads these words with and without parentheses. SQLite has three of them, and only without. */
     public function testTheTimeNowUnderEachOfItsNames(): void
     {

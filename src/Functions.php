@@ -75,6 +75,7 @@ final class Functions
         self::aggregate($pdo, 'mysql_avg_double', self::addDouble(...), static fn (?array $total): ?float => $total === null ? null : $total[0] / $total[1]);
         self::locks($pdo);
         self::define($pdo, 'mysql_uuid', self::uuid(...), 0, false);
+        self::define($pdo, 'mysql_sysdate', static fn (int $length): string => substr(Dates::now(), 0, $length), 1, false);
         // SQLite's GROUP_CONCAT cannot take DISTINCT and a separator together.
         if ($pdo instanceof \Pdo\Sqlite) {
             $pdo->createAggregate('group_concat_distinct', [self::class, 'collectDistinct'], [self::class, 'joinDistinct']);
