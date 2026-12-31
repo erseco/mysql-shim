@@ -156,6 +156,17 @@ final class FunctionsTest extends TestCase
         yield 'timestampdiff counts the time' => ["mysql_timestampdiff('MONTH', '2024-01-15 10:00:00', '2024-02-15 09:59:59')", '0'];
         yield 'timestampdiff of a full month' => ["mysql_timestampdiff('MONTH', '2024-01-15 10:00:00', '2024-02-15 10:00:00')", '1'];
         yield 'timestampdiff in years' => ["mysql_timestampdiff('YEAR', '2000-01-01', '2024-01-01')", '24'];
+        yield 'before the first year' => ['mysql_from_days(365)', '0000-00-00'];
+        yield 'the day after 9999' => ['mysql_from_days(3652425)', null];
+        yield 'before the overflow cutoff' => ['mysql_from_days(3652499)', null];
+        yield 'past the overflow cutoff' => ['mysql_from_days(3652500)', '0000-00-00'];
+        yield 'no leap day in year zero' => ["mysql_to_days('0000-03-01')", '60'];
+        yield 'no leap day in year 100' => ["mysql_to_days('0100-03-01')", '36584'];
+        yield 'leap day in year 2000' => ["mysql_to_days('2000-12-31')", '730850'];
+        yield 'two-digit year before the cutoff' => ["mysql_to_days('690101')", '755688'];
+        yield 'two-digit year at the cutoff' => ["mysql_to_days('700101')", '719528'];
+        yield 'short year with an impossible date' => ["mysql_to_seconds('230229')", null];
+        yield 'a date before the epoch' => ["mysql_to_seconds(' 1970-01-01  ')", '62167219200'];
         yield 'week of what is not a date' => ["mysql_week('x')", null];
         yield 'str_to_date with a two-digit year' => ["mysql_str_to_date('70-01-02', '%y-%m-%d')", '1970-01-02'];
         yield 'str_to_date with a two-digit year of this century' => ["mysql_str_to_date('69-01-02', '%y-%m-%d')", '2069-01-02'];

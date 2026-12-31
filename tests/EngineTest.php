@@ -47,6 +47,46 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testCalendarDayNumbers(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE moments (id INT PRIMARY KEY, stamp VARCHAR(40))');
+            $db->query("INSERT INTO moments VALUES (1,'0000-01-01'),(2,'0001-01-01'),(3,'1969-12-31 23:59:59.999999'),"
+                . "(4,'2024-02-29 12:34:56.912345'),(5,'2024-02-29 23:59:59.9999999'),(6,'9999-12-31 23:59:59'),"
+                . "(7,'0000-00-00'),(8,'2024-02-30'),(9,NULL)");
+            $numbers = $db->query('SELECT TO_DAYS(stamp), TO_SECONDS(stamp), FROM_DAYS(TO_DAYS(stamp)) AS again FROM moments ORDER BY id');
+            self::assertSame(['TO_DAYS(stamp)', 'TO_SECONDS(stamp)', 'again'], $numbers->columns);
+            self::assertSame([
+                [1, 86400, '0000-00-00'], [366, 31622400, '0001-01-01'], [719527, 62167219199, '1969-12-31'],
+                [739310, 63876429296, '2024-02-29'], [739311, 63876470400, '2024-03-01'], [3652424, 315569519999, '9999-12-31'],
+                [null, null, null], [null, null, null], [null, null, null],
+            ], $numbers->rows);
+            self::assertSame([[4]], $db->query("SELECT id FROM moments WHERE TO_SECONDS(stamp) = '63876429296'")->rows);
+            self::assertSame([[4]], $db->query('SELECT id FROM moments WHERE FROM_DAYS(TO_DAYS(stamp)) = 20240229')->rows);
+            self::assertSame([[728779, 739251, 63871333199]], $db->query("SELECT TO_DAYS(950501), TO_DAYS('24-01-01'), TO_SECONDS(240101125959)")->rows);
+            self::assertSame([['1970-01-02', '1970-01-01', '1970-01-01']], $db->query("SELECT FROM_DAYS(719528.5), FROM_DAYS(719528.5e0), FROM_DAYS('719528.5')")->rows);
+            self::assertSame([['1970-01-01']], $db->query('SELECT FROM_DAYS(719528.5e0)')->rows);
+        }
+    }
+
+    public function testWeeksAtYearBoundaries(): void
+    {
+        $db = self::engine();
+        $db->query('CREATE TABLE days (d VARCHAR(10))');
+        $db->query("INSERT INTO days VALUES ('0000-01-01'), ('0001-01-01'), ('0069-12-31'), ('0100-01-01'), ('2000-12-31'), ('2021-01-01'), ('2024-02-29')");
+        self::assertSame([
+            [1, 0, 1, 52, 1, 0, 1, 52, '0000/01 4294967295/52 Sunday 0 01 00 001 1st'],
+            [0, 1, 53, 1, 1, 1, 1, 1, '0000/53 0001/01 Monday 1 00 01 001 1st'],
+            [52, 53, 52, 1, 53, 52, 1, 52, '0069/52 0070/01 Tuesday 2 52 53 365 31st'],
+            [0, 0, 52, 53, 0, 0, 52, 52, '0099/52 0099/53 Friday 5 00 00 001 1st'],
+            [53, 52, 53, 52, 53, 52, 1, 52, '2000/53 2000/52 Sunday 0 53 52 366 31st'],
+            [0, 0, 52, 53, 0, 0, 53, 52, '2020/52 2020/53 Friday 5 00 00 001 1st'],
+            [8, 9, 8, 9, 9, 9, 9, 9, '2024/08 2024/09 Thursday 4 08 09 060 29th'],
+        ], $db->query('SELECT WEEK(d,0), WEEK(d,1), WEEK(d,2), WEEK(d,3), WEEK(d,4), WEEK(d,5), WEEK(d,6), WEEK(d,7),'
+            . " DATE_FORMAT(d,'%X/%V %x/%v %W %w %U %u %j %D') FROM days ORDER BY d")->rows);
+    }
+
     public function testCompoundExtractUnits(): void
     {
         $units = 'YEAR_MONTH DAY_HOUR DAY_MINUTE DAY_SECOND HOUR_MINUTE HOUR_SECOND MINUTE_SECOND DAY_MICROSECOND HOUR_MICROSECOND MINUTE_MICROSECOND SECOND_MICROSECOND MICROSECOND';
