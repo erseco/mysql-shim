@@ -46,6 +46,7 @@ final class QueryException extends \RuntimeException
         'readonly database' => [1290, 'HY000'],
         'Incorrect date value' => [1292, '22007'],
         'Incorrect datetime value' => [1292, '22007'],
+        'Incorrect timestamp value' => [1292, '22007'],
         'Incorrect time value' => [1292, '22007'],
         // What ColumnLimits::refused() says.
         'Data too long for column' => [1406, '22001'],

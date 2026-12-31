@@ -279,7 +279,18 @@ final class Engine
             return $answer;
         }
 
-        return $this->run($sql, $scan, $select !== null);
+        if ($select !== null) {
+            return $this->run($sql, $scan, true);
+        }
+
+        // The rewriter validates date literals before the translator sees the statement.
+        $previous = ColumnLimits::$forgiven;
+        ColumnLimits::$forgiven = stripos($scan->skeleton, 'IGNORE') !== false && $this->ignores($scan->skeleton) ? ColumnLimits::EVERYTHING : null;
+        try {
+            return $this->run($sql, $scan);
+        } finally {
+            ColumnLimits::$forgiven = $previous;
+        }
     }
 
     private function run(string $sql, ScannedSql $scan, bool $stream = false): Result|Cursor
@@ -337,7 +348,6 @@ final class Engine
             return $this->translate($sql, $scan, $doubles, true, $scales);
         }
 
-        ColumnLimits::$forgiven = stripos($scan->skeleton, 'IGNORE') !== false && $this->ignores($scan->skeleton) ? ColumnLimits::EVERYTHING : null;
         try {
             return $this->translate($sql, $scan, $doubles, false, $scales);
         } catch (QueryException $e) {
@@ -365,8 +375,6 @@ final class Engine
             $rounded = $this->rewrite($original, $originalScan, true);
 
             return $this->translate($rounded, SqlScanner::scan($rounded), [], false);
-        } finally {
-            ColumnLimits::$forgiven = null;
         }
     }
 

@@ -32,6 +32,36 @@ final class ColumnLimitsTest extends TestCase
     }
 
     #[DataProvider('bothPaths')]
+    public function testIgnoreAcceptsZeroDatesWithoutChangingTheNextWrite(bool $passthrough): void
+    {
+        $db = self::engine($passthrough);
+        $db->query('CREATE TABLE dates (id INT AUTO_INCREMENT PRIMARY KEY, d DATE NOT NULL, dt DATETIME NOT NULL, ts TIMESTAMP NOT NULL, t TIME NOT NULL, y YEAR NOT NULL)');
+        $db->query('INSERT IGNORE INTO dates () VALUES ()');
+        $db->query("INSERT IGNORE INTO dates VALUES (2,'0000-00-00','0000-00-00 00:00:00','0000-00-00','00:00:00',0),"
+            . "(3,'2024-02-31','2024-00-01','bad','bad',2200)");
+        $db->query("INSERT INTO dates VALUES (4,'2024-03-10','2024-03-10','2024-03-10','13:47:01',2024)");
+        self::assertSame(1, $db->query("UPDATE IGNORE dates SET d='2024-02-30', dt='0000-00-00', ts='2024-11-31' WHERE id=4")->affectedRows);
+        $zero = ['0000-00-00', '0000-00-00 00:00:00', '0000-00-00 00:00:00', '00:00:00', '0000'];
+        self::assertSame(
+            [$zero, $zero, $zero, ['0000-00-00', '0000-00-00 00:00:00', '0000-00-00 00:00:00', '13:47:01', '2024']],
+            $db->query('SELECT d, dt, ts, t, y FROM dates ORDER BY id')->rows,
+        );
+        foreach ([
+            "INSERT IGNORE INTO dates (d) VALUES ('2024-02-30',1)" => [1136, '21S01'],
+            "INSERT INTO dates VALUES (5,'2024-01-01','2024-01-01','0000-00-00','14:00:00',2024)" => [1292, '22007'],
+            "UPDATE dates SET d='2024-02-30'" => [1292, '22007'],
+        ] as $sql => $expected) {
+            try {
+                $db->query($sql);
+                self::fail($sql);
+            } catch (QueryException $e) {
+                self::assertSame($expected, [$e->errno, $e->sqlState]);
+            }
+            self::assertNull(ColumnLimits::$forgiven);
+        }
+    }
+
+    #[DataProvider('bothPaths')]
     public function testIgnoreWritesTheTypeDefaultForExplicitNull(bool $passthrough): void
     {
         $db = self::engine($passthrough);

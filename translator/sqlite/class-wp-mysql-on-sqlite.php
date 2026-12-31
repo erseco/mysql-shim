@@ -7537,6 +7537,8 @@ class WP_MySQL_On_SQLite extends PDO {
 			case 'datetime':
 			case 'timestamp':
 			case 'year':
+				// mysql-sqlite-bridge: ignore-invalid-dates.
+				$is_strict_mode = $is_strict_mode && \MysqlSqliteBridge\ColumnLimits::EVERYTHING !== \MysqlSqliteBridge\ColumnLimits::$forgiven;
 				/*
 				 * MySQL supports date and time components without a zero padding,
 				 * but that doesn't work with date and time functions in SQLite.

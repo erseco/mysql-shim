@@ -2700,7 +2700,7 @@ final class Expressions
         $read = $value['kind'] === self::NUMBER ? Dates::fromNumber($value['text'], $zeros) : null;
         $date = $text === null ? null : Dates::toStore($type, $read === null ? $text : $read['date'] . ' ' . $read['time'], $zeros);
         if ($date === false) {
-            if ($this->schema->strict) {
+            if ($this->schema->strict && ColumnLimits::$forgiven !== ColumnLimits::EVERYTHING) {
                 throw new QueryException('Incorrect ' . ($type === 'date' ? 'date' : 'datetime') . " value: '$text' for column '$column' at row 1", '22007', 1292);
             }
             $date = $type === 'date' ? '0000-00-00' : '0000-00-00 00:00:00';
