@@ -806,7 +806,18 @@ class WP_MySQL_On_SQLite extends PDO {
 	 *
 	 * @var array<string, string>
 	 */
-	private $session_system_variables = array();
+	private $session_system_variables = self::SESSION_DEFAULTS;
+
+	// mysql-sqlite-bridge: session-defaults.
+	private const SESSION_DEFAULTS = array(
+		'autocommit'               => 1,
+		'foreign_key_checks'       => 1,
+		'time_zone'                => '+00:00',
+		'character_set_client'     => 'utf8mb4',
+		'character_set_connection' => 'utf8mb4',
+		'character_set_results'    => 'utf8mb4',
+		'collation_connection'     => 'utf8mb4_general_ci',
+	);
 
 	/**
 	 * A name-to-value map of MySQL user variables.
@@ -4165,9 +4176,10 @@ class WP_MySQL_On_SQLite extends PDO {
 				$part instanceof WP_MySQL_Token
 				&& WP_MySQL_Lexer::NAMES_SYMBOL === $part->id
 			) {
-				// "SET NAMES ..." is a no-op for now.
-				// TODO: Validate charset compatibility with UTF-8.
-				//       See: https://github.com/WordPress/sqlite-database-integration/issues/192
+				// mysql-sqlite-bridge: set-utf8-names.
+				$charset = $definition[0]->get_first_descendant_token()->get_value();
+				$collation = isset( $definition[1] ) ? $definition[1]->get_first_child_node( 'collationName' )->get_first_descendant_token()->get_value() : null;
+				$this->session_system_variables = \MysqlSqliteBridge\Collations::connection( $charset, $collation, $this->mysql_version ) + $this->session_system_variables;
 			} elseif (
 				$part instanceof WP_Parser_Node
 				&& 'charsetClause' === $part->rule_name
@@ -4296,6 +4308,10 @@ class WP_MySQL_On_SQLite extends PDO {
 				}
 				$this->set_sql_modes( $sql_modes );
 			} else {
+				// mysql-sqlite-bridge: session-default-value.
+				if ( $value_node->has_child_token( WP_MySQL_Lexer::DEFAULT_SYMBOL ) && isset( self::SESSION_DEFAULTS[ $name ] ) ) {
+					$value = self::SESSION_DEFAULTS[ $name ];
+				}
 				$this->session_system_variables[ $name ] = $value;
 			}
 		} elseif ( WP_MySQL_Lexer::GLOBAL_SYMBOL === $type ) {

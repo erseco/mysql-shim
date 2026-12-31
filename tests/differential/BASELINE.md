@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 457 in another way than at least one of the two, in 84 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 454 in another way than at least one of the two, in 84 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -39,7 +39,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
 | <a id="time-precision"></a>The time now has no fraction of a second, also when one is asked for, as in `NOW(3)` | 1 | Under "`DATETIME`, `TIMESTAMP` and `TIME` columns do not keep the fraction of a second" |
 | <a id="missing-parent-table"></a>A foreign key to a table that does not exist is taken, in `CREATE TABLE` and in `ALTER TABLE`. Until that table is there, a row for the table with the key is error 1146, also when the key is `NULL` | 1 | Under "A foreign key to a table that does not exist" |
-| <a id="session-variables"></a>A system variable that the engine does not keep is `NULL` until a `SET` gives it a value, as `@@autocommit`, `@@time_zone` and `@@collation_connection` are, and so is one that no server has, which is error 1193 there, also in a `SET` | 1 | Under "A system variable that the library does not keep" |
+| <a id="session-variables"></a>A system variable that no server has is `NULL` and can be set here. The servers return error 1193. The default connection collation follows MySQL with PDO and differs from MariaDB | 1 | Under "A system variable that the library does not keep" |
 | <a id="show-create-table"></a>`SHOW CREATE TABLE` leaves out the collation of a text column that has the one of its table | 1 | Under "`SHOW CREATE TABLE` leaves out the collation" |
 | <a id="decimal-digits"></a>A `DECIMAL` is a `REAL` of SQLite, which has 15 digits: a longer number is read, compared and added as the nearest one that fits | 1 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="letters-order"></a>`ORDER BY` puts a letter that is not another one with an accent, such as `ß`, `œ`, `æ`, `đ`, `ł` and `ø`, after the `z`, and `utf8mb4_unicode_ci` puts it with `ss`, `oe`, `ae`, `d`, `l` and `o` | 1 | Under "A letter that is not another one with an accent" |
@@ -275,10 +275,7 @@ Reasons: [session-variables](#session-variables).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 0 <code>SELECT @@autocommit</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;null]]</code> |
-| 1 <code>SELECT @@character&#95;set&#95;connection AS charset</code> | rows | <code>&#91;&#91;"utf8mb4"]]</code> | <code>&#91;&#91;"utf8mb4"]]</code> | <code>&#91;&#91;null]]</code> |
-| 2 <code>SELECT @@collation&#95;connection AS collation</code> | rows | <code>&#91;&#91;"utf8mb4&#95;general&#95;ci"]]</code> | <code>&#91;&#91;"utf8mb4&#95;uca1400&#95;ai&#95;ci"]]</code> | <code>&#91;&#91;null]]</code> |
-| 3 <code>SELECT @@time&#95;zone</code> | rows | <code>&#91;&#91;"+00:00"]]</code> | <code>&#91;&#91;"+00:00"]]</code> | <code>&#91;&#91;null]]</code> |
+| 2 <code>SELECT @@collation&#95;connection AS collation</code> | rows | <code>&#91;&#91;"utf8mb4&#95;general&#95;ci"]]</code> | <code>&#91;&#91;"utf8mb4&#95;uca1400&#95;ai&#95;ci"]]</code> | <code>&#91;&#91;"utf8mb4&#95;general&#95;ci"]]</code> (as MySQL 8.4) |
 | 7 <code>SELECT @@nosuch&#95;variable</code> | answer | error 1193 (HY000) | error 1193 (HY000) | <code>&#91;&#91;null]]</code> |
 | 8 <code>SET nosuch&#95;variable = 1</code> | answer | error 1193 (HY000) | error 1193 (HY000) | 0 affected, id 0 |
 
@@ -1483,14 +1480,14 @@ Reasons: [affected-rows](#affected-rows), [alter-affected-rows](#alter-affected-
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 457 statements, it then answers 131 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 454 statements, it then answers 131 like both servers, and 19 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
 | audit: a time and an interval of days | 1 | 0 | 1 |
 | audit: what the audit found and is as it was | 5 | 0 | 5 |
 | audit: a foreign key to a table that is made later | 5 | 0 | 5 |
-| audit: what a session answers about its variables | 6 | 0 | 6 |
+| audit: what a session answers about its variables | 3 | 0 | 3 |
 | audit: how SHOW CREATE TABLE writes a spatial index and a text column | 2 | 0 | 2 |
 | audit: what measures a geometry or builds one, asked one by one | 4 | 0 | 4 |
 | audit: a number of more than 15 digits in a DECIMAL column | 4 | 0 | 4 |
