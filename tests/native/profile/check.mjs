@@ -60,10 +60,11 @@ try {
   // SQLite may recompile a SELECT while PDO still holds the old column names.
   const rename = join(work, 'rename.jsonl');
   const select = 'SELECT * FROM aliases ORDER BY n';
+  const bound = "SELECT * FROM aliases WHERE n = '1'";
   writeFileSync(rename, [
     'CREATE TABLE aliases (n INT PRIMARY KEY, label VARCHAR(50))',
-    "INSERT INTO aliases VALUES (1.0, 'a')", select, select,
-    'ALTER TABLE aliases RENAME COLUMN label TO name', select,
+    "INSERT INTO aliases VALUES (1.0, 'a')", select, select, bound, bound.replace("'1'", "'01'"),
+    'ALTER TABLE aliases RENAME COLUMN label TO name', select, bound,
   ].map(sql => JSON.stringify({ request: 'one', sql })).join('\n'));
   const checkRename = (name, dir) => JSON.parse(execFileSync(process.execPath, [
     here('replay.mjs'), runtime, name, dir, 'sampledb', rename,
@@ -79,7 +80,10 @@ try {
   }
   const reused = checkRename('cache', cached);
   assert.deepEqual(fresh.errors, []);
-  assert.notEqual(fresh.answers[2], fresh.answers[5]);
+  assert.equal(fresh.answers[2], fresh.answers[4]);
+  assert.equal(fresh.answers[4], fresh.answers[5]);
+  assert.notEqual(fresh.answers[2], fresh.answers[7]);
+  assert.equal(fresh.answers[7], fresh.answers[8]);
   assert.equal(reused.stats.statementHits, 1);
   assert.deepEqual(reused.answers, fresh.answers);
   const trace = join(work, 'sample.jsonl');

@@ -1993,10 +1993,26 @@ final class EngineTest extends TestCase
         $path = (string) tempnam(sys_get_temp_dir(), 'shim');
         try {
             [$one, $other] = [Engine::open($path, ['translator' => MYSQL_SHIM_TRANSLATOR]), Engine::open($path, ['translator' => MYSQL_SHIM_TRANSLATOR])];
-            $one->query('CREATE TABLE a (id INT)');
+            $one->query('CREATE TABLE a (id INT, label VARCHAR(8))');
             self::assertSame([['a']], $one->query('SHOW TABLES')->rows);
             $other->query('CREATE TABLE b (id INT)');
             self::assertSame([['a'], ['b']], $one->query('SHOW TABLES')->rows);
+
+            $query = "SELECT * FROM a WHERE label = 'one'";
+            $schema = (fn () => $this->schema)->call($one);
+            self::assertSame(['id', 'label'], $one->query($query)->columns);
+            self::assertCount(1, $schema->prepared);
+            $other->query('ALTER TABLE a RENAME COLUMN id TO n');
+            self::assertSame(['n', 'label'], $one->query($query)->columns);
+            self::assertCount(1, $schema->prepared);
+            $one->pdo()->exec('PRAGMA busy_timeout = 1');
+            $other->pdo()->exec('BEGIN EXCLUSIVE');
+            try {
+                self::assertFalse($schema->refresh());
+                self::assertSame([], $schema->prepared);
+            } finally {
+                $other->pdo()->exec('ROLLBACK');
+            }
         } finally {
             unlink($path);
         }
