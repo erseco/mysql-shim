@@ -120,6 +120,9 @@ final class Rewriter
     {
         $doubles = $scales = [];
         $skeleton = $scan->skeleton;
+        if (isset($schema->orders[$skeleton]) && !$roundIntegers && self::shape($scan) !== null) {
+            return self::spelled($schema->orders[$skeleton], $scan->literals);
+        }
         $constructs = preg_match(self::TRIGGER, $skeleton) === 1;
         $expressions = self::hasExpressions($scan, $schema) || ($roundIntegers && !str_contains($skeleton, '/*!'));
         $isPlain = !$constructs && !$expressions;
@@ -151,6 +154,13 @@ final class Rewriter
         }
         if ($rewritten === $numbered) {
             return $sql;
+        }
+        // ORDER BY alone depends on column types, not on the strings. Keep numbers such as LIMIT in the key.
+        if ($isPlain && !$decimals && $names === [] && $schema !== null && $schema->isKnown && self::shape($scan) !== null) {
+            if (count($schema->orders) >= 32) {
+                $schema->orders = [];
+            }
+            $schema->orders[$skeleton] = $rewritten;
         }
         $isPlain = false;
 

@@ -59,6 +59,8 @@ final class Schema
      * @var array<string, array{string, list<bool>, list<int|string|null>, array<string, string>}>
      */
     public array $plain = [];
+    /** @var array<string, string> A numbered ORDER BY rewrite by exact skeleton. */
+    public array $orders = [];
     /** Whether translated cursors already know the collations used in this schema. */
     public bool $collationsKnown = false;
     /** @var array<string, Result> The last answers about the tables, the oldest first. */
@@ -394,6 +396,7 @@ final class Schema
         $this->names = null;
         $this->fulltext = [];
         $this->plain = [];
+        $this->orders = [];
         $this->collationsKnown = false;
         $this->answers = [];
     }
