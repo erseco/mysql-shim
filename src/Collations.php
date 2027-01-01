@@ -162,7 +162,7 @@ final class Collations
         foreach (array_keys(self::ORDER) as $id) {
             $key = self::remembered(static fn (string $text): string => self::sortKey($text, $id));
             self::define($pdo, 'mysql_order_' . $id, static function (string $a, string $b) use ($id, $key): int {
-                if (\preg_match('~[\x80-\xff]~', $a . $b) !== 1) {
+                if (\preg_match('~[^\x20-\x7e]~', $a . $b) !== 1) {
                     return $id === 255 ? strcasecmp($a, $b) : strcasecmp(rtrim($a, ' '), rtrim($b, ' '));
                 }
 
@@ -348,14 +348,14 @@ final class Collations
     }
 
     /** Equality keys have arbitrary representatives. Put distinct Latin letters just after their base letter. */
-    public static function sortKey(mixed $value, int $id): mixed
+    public static function sortKey(mixed $value, int $id = 255): mixed
     {
-        if (!is_string($value)) {
+        if (!\is_string($value)) {
             return $value;
         }
-        // Keep the byte order of ASCII controls used by the native paged sort in PassthroughPolicy.
-        if (\preg_match('~[\x80-\xff]~', $value) !== 1) {
-            return \strtolower($id === 255 ? $value : \rtrim($value, ' '));
+        // The Unicode families ignore several control characters, including NUL.
+        if (\preg_match('~[^\x20-\x7e]~', $value) !== 1) {
+            return $id === 255 ? \strtolower($value) : \strtolower(\rtrim($value, ' '));
         }
         if (!isset(self::ORDER[$id])) {
             return $value;

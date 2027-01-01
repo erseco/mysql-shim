@@ -1659,6 +1659,10 @@ final class Expressions
             default => self::UNKNOWN,
         };
         $value = self::value($text, $kind);
+        if ($word === 'MYSQL_FOLD' && $this->clause === 'ORDER BY') {
+            // The sort key already folds case. NOCASE would stop comparing at a NUL.
+            return $value + ['collated' => true];
+        }
         $scale = $this->scaleOf($word, $arguments['items']);
         if ($scale !== null && $scale < 0 && ($word === 'SUM' || $word === 'AVG') && !$isDistinct && $text === $opening . $inner . ')') {
             // The servers add in order. A window needs the function of SQLite.
