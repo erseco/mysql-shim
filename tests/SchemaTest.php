@@ -6,6 +6,7 @@ namespace MysqlSqliteBridge\Tests;
 
 use MysqlSqliteBridge\Engine;
 use MysqlSqliteBridge\Schema;
+use MysqlSqliteBridge\SqlScanner;
 use PHPUnit\Framework\TestCase;
 
 final class SchemaTest extends TestCase
@@ -112,6 +113,16 @@ final class SchemaTest extends TestCase
         $schema->forget();
         self::assertFalse($schema->isBinary('t', 'b'));
         self::assertTrue($schema->isBinary('t', 'a'));
+    }
+
+    public function testOrderedDescriptionsFallBackBeforeTheTranslatorHasCreatedItsTables(): void
+    {
+        $scan = SqlScanner::scan("SELECT column_name FROM information_schema.columns WHERE table_name='t' AND table_schema='books' ORDER BY ordinal_position");
+        $pdo = mysql_shim_test_pdo();
+        $describe = static fn (): array => [];
+        self::assertNull((new Schema($pdo, $describe))->description($scan));
+        $schema = new Schema($pdo, $describe, null, static fn (): string => 'books');
+        self::assertNull($schema->description($scan));
     }
 
     public function testTheTypeOfAColumnIsReadWithoutTheTranslator(): void
