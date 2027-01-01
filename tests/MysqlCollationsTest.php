@@ -167,6 +167,22 @@ final class MysqlCollationsTest extends TestCase
     }
 
     #[DataProvider('paths')]
+    public function testDistinctCountsEachPartWithItsOwnComparison(bool $passthrough): void
+    {
+        foreach ([false, true] as $mysql) {
+            $db = $this->open($passthrough, $mysql, true);
+            $db->query('CREATE TABLE pairs (a VARCHAR(20) COLLATE utf8mb4_unicode_ci, b VARCHAR(20) COLLATE utf8mb4_bin, c VARCHAR(20) COLLATE utf8mb4_0900_bin, i INT)');
+            $db->query("INSERT INTO pairs VALUES ('José','A','a',1),('Jose ', 'A ', 'a ',1), ('JOSE','a','A',1), ('Jose','a','A',2), ('q',NULL,'a',1), (NULL,'A','a',1)");
+            $sql = 'SELECT COUNT(DISTINCT a,b), COUNT(DISTINCT a,c), COUNT(DISTINCT a,i), COUNT(DISTINCT a,b,i), COUNT(DISTINCT a COLLATE utf8mb4_bin, i) FROM pairs';
+            self::assertSame([[2, 4, 3, 3, 5]], self::rows($db, $sql));
+            self::assertSame([[2, 3, 3]], self::rows($db, 'SELECT COUNT(DISTINCT LOWER(a),b), COUNT(DISTINCT b,c), COUNT(DISTINCT i,b) FROM pairs'));
+            $db->query('DELETE FROM pairs');
+            $db->query("INSERT INTO pairs VALUES ('a,b','c','',1),('a','b,c','',1),('a','b\\0c','',1),('a','b\\0d','',1),('a','b\\0d ','',1),('a','B\\0d','',1),('a',NULL,'',1)");
+            self::assertSame([[5, 5]], self::rows($db, 'SELECT COUNT(DISTINCT a,b), COUNT(DISTINCT b,c) FROM pairs'));
+        }
+    }
+
+    #[DataProvider('paths')]
     public function testGroupingAndDistinctKeepTheComparisonOfTheText(bool $passthrough): void
     {
         foreach ([false, true] as $mysql) {
