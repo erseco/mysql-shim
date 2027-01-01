@@ -82,10 +82,10 @@ final class Rewriter
     private const TEXT = '~\b(?!(?:COUNT|SUM|AVG|MIN|MAX|IN|VALUES|AND|OR|ON|WHERE|FROM|JOIN|NOT|EXISTS|AS|BY|SELECT|ABS|FLOOR|CEIL|ROUND|RAND|LENGTH|DISTINCT)\b)[A-Za-z_]\w*\s*\(~i';
 
     /** A string that may be a date. One that looks like a time is a date too where a date is stored. */
-    private const DATE = '~^(?:\d{4}-\d{1,2}-\d{1,2}|\d{8}(?:\d{6})?$|\d+:\d+(?::\d+(?:\.\d*)?)?$)~D';
+    private const DATE = '\d{4}-\d{1,2}-\d{1,2}|\d{8}(?:\d{6})?$|\d+:\d+(?::\d+(?:\.\d*)?)?$';
 
     /** A string with a number that may need rounding. */
-    private const DECIMAL = '~^-?\d*(?:\.\d+(?:e[+-]?\d+)?|\.?e[+-]?\d+)$~Di';
+    private const DECIMAL = '-?\d*(?:\.\d+(?:e[+-]?\d+)?|\.?e[+-]?\d+)$';
 
     /** A number that is only a value: no date has less than six digits. ORDER BY 2 and what is in a quoted name do not count. */
     private const VALUE = '~`[^`]*+`(*SKIP)(*FAIL)|(?:[=<>(]|\bLIMIT|\bOFFSET)\s*+\K[1-9]\d{0,4}(?![\w.$\x80-\xff])~i';
@@ -175,7 +175,7 @@ final class Rewriter
     public static function shape(ScannedSql $scan): ?string
     {
         if ($scan->sqlite === null || strlen($scan->skeleton) > self::LONGEST || stripos($scan->skeleton, 'LIKE') !== false
-            || self::needsDates($scan) || preg_grep(self::DECIMAL, $scan->literals) !== []) {
+            || self::needsLiterals($scan, true)) {
             return null;
         }
 
@@ -184,16 +184,16 @@ final class Rewriter
     }
 
     /** A valid whole second among string literals needs no rewriting. Numbers can be short dates such as 101. */
-    private static function needsDates(ScannedSql $scan): bool
+    private static function needsLiterals(ScannedSql $scan, bool $decimals): bool
     {
-        $dates = preg_grep(self::DATE, $scan->literals);
-        if ($dates === []) {
+        $pattern = $decimals ? '~^(?:' . self::DATE . '|' . self::DECIMAL . ')~Di' : '~^(?:' . self::DATE . ')~D';
+        if ($scan->literals === [] || ($special = preg_grep($pattern, $scan->literals)) === []) {
             return false;
         }
         if (preg_match('~^\s*INSERT\s+INTO\s+[`\w$]+\s*\([^()]+\)\s*VALUES\s*\(\s*\?(?:\s*,\s*\?)*+\s*\)\s*;?\s*$~i', $scan->skeleton) !== 1) {
             return true;
         }
-        foreach ($dates as $literal) {
+        foreach ($special as $literal) {
             if (strlen($literal) !== 19 || !Dates::canonicalDate($literal)) {
                 return true;
             }
@@ -247,7 +247,7 @@ final class Rewriter
         if ($writes && (preg_match(self::ROUNDED, $skeleton) === 1 || preg_match(self::ASSIGNED, $skeleton) === 1)) {
             return true;
         }
-        if (self::needsDates($scan) || ($writes && preg_grep(self::DECIMAL, $scan->literals) !== [])) {
+        if (self::needsLiterals($scan, $writes)) {
             return true;
         }
         // The rest depends on the columns, and a pass takes longer than most statements.

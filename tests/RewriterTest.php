@@ -470,6 +470,8 @@ final class RewriterTest extends TestCase
             yield ["INSERT INTO t (a, b) VALUES ('2024-02-29 12:34:56', '$date')"];
         }
         yield ["INSERT INTO t (a, b) VALUES ('2024-02-29 12:34:56', 101)"];
+        yield ["INSERT INTO t (a, b) VALUES ('2024-02-29 12:34:56', '1E-3')"];
+        yield ["INSERT INTO t (a, b) VALUES ('-1.0000000000000000', '2024-02-29 12:34:56')"];
         yield ["INSERT INTO t (a) VALUES ('2024-02-29 12:34:56') ON DUPLICATE KEY UPDATE b = 101"];
         yield ["SELECT a FROM t WHERE b = '2024-02-29 12:34:56'"];
         yield ['SELECT ' . str_repeat('a', 1994)];
