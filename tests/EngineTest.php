@@ -1528,6 +1528,23 @@ final class EngineTest extends TestCase
         self::assertSame(5, $db->stats()['direct']);
     }
 
+    public function testOrderedDescriptionsCanReferToTheCurrentDatabase(): void
+    {
+        $db = self::withUsers(['database' => 'Books']);
+        $reference = self::withUsers(['database' => 'Books', 'passthrough' => false]);
+        foreach ([
+            "table_schema = DATABASE() AND table_name = 'mdl_user'",
+            "table_name = 'MDL_USER' AND table_schema = schema( )",
+            "table_name = 'missing' AND table_schema = DATABASE()",
+        ] as $where) {
+            $sql = "SELECT column_name, data_type, column_key FROM information_schema.columns WHERE $where ORDER BY ordinal_position";
+            $expected = $reference->query($sql);
+            self::assertEquals($expected, $db->query($sql));
+            self::assertEquals($expected, $db->query($sql));
+        }
+        self::assertSame([3, 3], [$db->stats()['direct'], $db->stats()['canned']]);
+    }
+
     public function testWhatATableIsLikeAfterARollback(): void
     {
         $engine = self::engine();

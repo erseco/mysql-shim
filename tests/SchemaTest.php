@@ -123,6 +123,7 @@ final class SchemaTest extends TestCase
         self::assertNull((new Schema($pdo, $describe))->description($scan));
         $schema = new Schema($pdo, $describe, null, static fn (): string => 'books');
         self::assertNull($schema->description($scan));
+        self::assertNull($schema->description(SqlScanner::scan($scan->skeleton)));
     }
 
     public function testTheTypeOfAColumnIsReadWithoutTheTranslator(): void

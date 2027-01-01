@@ -345,17 +345,22 @@ final class Schema
     /** Read a single table's fields in declaration order, using the same index as records(). */
     public function description(ScannedSql $scan): ?Result
     {
-        if (count($scan->literals) !== 2 || $scan->sqlite === null || preg_match(
+        $current = count($scan->literals) === 1;
+        $database = 'table_schema\s*=\s*' . ($current ? '(?:DATABASE|SCHEMA)\(\s*\)' : '\?');
+        if ((!$current && count($scan->literals) !== 2) || $scan->sqlite === null || preg_match(
             '~^\s*SELECT\s+(' . self::FIELD . '(?:\s*,\s*' . self::FIELD . ')*)\s+FROM\s+information_schema\.columns\s+WHERE\s+'
-            . '(?:(table_name)\s*=\s*\?\s+AND\s+table_schema|table_schema\s*=\s*\?\s+AND\s+table_name)\s*=\s*\?\s+ORDER\s+BY\s+ordinal_position\s*;?\s*$~iD',
+            . '(?:(table_name)\s*=\s*\?\s+AND\s+' . $database . '|' . $database . '\s+AND\s+table_name\s*=\s*\?)\s+ORDER\s+BY\s+ordinal_position\s*;?\s*$~iD',
             $scan->skeleton,
             $match,
         ) !== 1) {
             return null;
         }
-        [$table, $database] = isset($match[2]) ? $scan->literals : array_reverse($scan->literals);
-        if ($database !== ($this->database ??= $this->ask?->__invoke('SELECT DATABASE()'))) {
-            return null;
+        $table = $scan->literals[0];
+        if (!$current) {
+            [$table, $name] = isset($match[2]) ? $scan->literals : array_reverse($scan->literals);
+            if ($name !== ($this->database ??= $this->ask?->__invoke('SELECT DATABASE()'))) {
+                return null;
+            }
         }
         try {
             return Result::read($this->pdo->query('SELECT ' . $match[1] . ' FROM ' . sprintf(self::COLUMNS, self::SAVED, $this->pdo->quote($table)) . ' ORDER BY ordinal_position'));
