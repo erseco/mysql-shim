@@ -119,11 +119,12 @@ final class Numbers
             }
             [$whole, $decimals] = [substr($digits, 0, strlen($digits) - $scale), substr($digits, strlen($digits) - $scale)];
         }
-        // The shortest text that reads back as the same number tells how it was written.
-        if (strlen(ltrim($whole, '0')) + $scale > 15 && strlen(trim(strtr(self::text($number), ['-' => '', '.' => '']), '0')) > 15) {
+        // Leading zeros on either side of the point take no significant digits.
+        $decimals = str_pad($decimals, $scale, '0');
+        if (strlen(ltrim($whole . $decimals, '0')) > 15 && strlen(trim(strtr(self::text($number), ['-' => '', '.' => '']), '0')) > 15) {
             return null;
         }
-        $digits = $scale === 0 ? $whole : $whole . '.' . str_pad($decimals, $scale, '0');
+        $digits = $scale === 0 ? $whole : $whole . '.' . $decimals;
 
         return $sign === '-' && trim($digits, '0.') !== '' ? '-' . $digits : $digits;
     }

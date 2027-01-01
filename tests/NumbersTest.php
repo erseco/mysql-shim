@@ -78,7 +78,11 @@ final class NumbersTest extends TestCase
         yield 'sixteen digits' => [12345678901234.5, 2, '12345678901234.50'];
         yield 'fifteen digits after the point' => [0.5, 15, '0.500000000000000'];
         yield 'sixteen digits after the point' => [0.5, 16, '0.5000000000000000'];
-        yield 'more than fifteen digits in a small amount' => [0.061263907036879506, 16, null];
+        yield 'fifteen significant digits after one zero' => [0.061263907036879506, 16, '0.0612639070368795'];
+        yield 'fifteen significant digits after three zeros' => [-0.00012345678901234567, 18, '-0.000123456789012346'];
+        yield 'sixteen significant digits after one zero' => [0.061263907036879506, 17, null];
+        yield 'rounding a product with leading zeros' => [0.1 * 0.1 * 0.1, 17, '0.00100000000000000'];
+        yield 'beyond the precision of the product' => [0.1 * 0.1 * 0.1, 18, null];
         yield 'a large float that would show extra digits' => [-60000000000000100.0, 2, '-60000000000000100.00'];
         yield 'fifteen digits in minor units' => [-9999999999999.99, 2, '-9999999999999.99'];
         yield 'precision of the scaled integer at its limit' => [999999999999999.0, 0, '999999999999999'];

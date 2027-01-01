@@ -4453,8 +4453,8 @@ final class EngineTest extends TestCase
             'SELECT SUM(units), MIN(whole) FROM amounts WHERE id < 0' => [[null, null]],
             // MySQL: "12345678901234567890.1234567891" in the second row, which is more than the 15 digits of a REAL.
             'SELECT big FROM amounts ORDER BY id' => [['1.5000000000'], [1.2345678901234567e19], ['123456.5000000000']],
-            // MySQL: "-843.75000000000000000" and "0.00100000000000000". The second product is 0.0010000000000000002 for SQLite.
-            'SELECT price * rate * rate * 1.000 FROM amounts WHERE id > 1 ORDER BY id' => [['-843.75000000000000000'], [0.0010000000000000002]],
+            'SELECT price * rate * rate * 1.000 FROM amounts WHERE id > 1 ORDER BY id' => [['-843.75000000000000000'], ['0.00100000000000000']],
+            'SELECT 0.1 * 0.10000000 * 0.10000000, -0.01 * 0.10000000 * 0.10000000' => [['0.00100000000000000', '-0.000100000000000000']],
             "SELECT IFNULL(price, 'n/a'), IF(id = 1, price, 'x'), CASE WHEN id = 1 THEN price ELSE 'none' END FROM amounts ORDER BY id" => [
                 ['53.97', '53.97', '53.97'], ['-15.00', 'x', 'none'], ['0.10', 'x', 'none'],
             ],
