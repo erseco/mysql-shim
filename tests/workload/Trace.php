@@ -13,8 +13,8 @@ final class Trace
     public static ?string $refused = null;
     private static ?string $request = null;
 
-    /** @param \Closure(string): Result $run */
-    public static function record(Engine $engine, string $sql, \Closure $run): Result
+    /** @param \Closure(string): (Result|Cursor) $run */
+    public static function record(Engine $engine, string $sql, \Closure $run): Result|Cursor
     {
         self::$request ??= bin2hex(random_bytes(4));
         self::$refused = null;
@@ -25,7 +25,7 @@ final class Trace
         try {
             $result = $run($sql);
             $entry['ms'] = (hrtime(true) - $start) / 1e6;
-            $entry += ['rows' => count($result->rows), 'affected' => $result->affectedRows, 'id' => $result->insertId];
+            $entry += $result instanceof Cursor ? ['cursor' => true] : ['rows' => count($result->rows), 'affected' => $result->affectedRows, 'id' => $result->insertId];
 
             return $result;
         } catch (QueryException $e) {
