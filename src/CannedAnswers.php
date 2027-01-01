@@ -40,7 +40,6 @@ final class CannedAnswers
         '(?:PROCEDURE|FUNCTION)\s+STATUS' => ['Db', 'Name', 'Type', 'Definer', 'Modified', 'Created', 'Security_type', 'Comment',
             'character_set_client', 'collation_connection', 'Database Collation'],
         '(?:(?:GLOBAL|SESSION)\s+)?STATUS' => ['Variable_name', 'Value'],
-        '(?:WARNINGS|ERRORS)' => ['Level', 'Code', 'Message'],
     ];
 
     /** What FullText does, for an application that leaves out of a search what the index does not have, as Moodle. */
@@ -52,6 +51,13 @@ final class CannedAnswers
     /** @var array<string, string> */
     private array $variables = [];
 
+    /** @var array<int, int> Number of values evaluated at each INSERT list position. */
+    private array $rows = [];
+    /** @var list<array{int, int, array{string, int, string}}> Row, INSERT list position and diagnostic. */
+    private array $warnings = [];
+    private int $count = 0;
+    private int $errors = 0;
+
     /** @param array<string, string|int> $variables Server variables, by name. */
     public function __construct(array $variables = [])
     {
@@ -60,16 +66,76 @@ final class CannedAnswers
         }
     }
 
+    public function clear(): void
+    {
+        $this->rows = $this->warnings = [];
+        $this->count = $this->errors = 0;
+    }
+
+    public function failed(QueryException $error): void
+    {
+        $this->clear();
+        $this->count = $this->errors = 1;
+        $this->warnings[] = [0, 0, ['Error', $error->errno, $error->getMessage()]];
+    }
+
+    /** The translator visits columns in table order, which can differ from the INSERT list. */
+    public function storeText(?string $value, int $length, string $column, string $type, int $truncate, ?int $position): ?string
+    {
+        $kept = ColumnLimits::stored($value, $length, $column, $type, $truncate);
+        if ($position === null) {
+            return $kept;
+        }
+        $row = $this->rows[$position] = ($this->rows[$position] ?? 0) + 1;
+        if ($kept === $value) {
+            return $kept;
+        }
+        $spaces = in_array($type, ['char', 'varchar'], true) && strlen(rtrim((string) $value, ' ')) <= strlen((string) $kept);
+        // MySQL's default max_error_count bounds the list, but not the count.
+        if ((!$spaces || $type !== 'char') && ++$this->count <= 64) {
+            $this->warnings[] = [$row, $position, [$spaces ? 'Note' : 'Warning', 1265, "Data truncated for column '$column' at row $row"]];
+        }
+
+        return $kept;
+    }
+
     public function answer(string $sql, ScannedSql $scan): ?Result
     {
         $skeleton = $scan->skeleton;
+        if (preg_match('~^\s*SHOW\s+(?:(COUNT\s*\(\s*\*\s*\))\s+)?(WARNINGS|ERRORS)(?:\s+LIMIT\s+(?:(\d+)\s*,\s*)?(\d+)(?:\s+OFFSET\s+(\d+))?)?\s*;?\s*$~iD', $skeleton, $show) === 1) {
+            $errors = strcasecmp($show[2], 'ERRORS') === 0;
+            if (($show[1] !== '' && isset($show[4])) || (isset($show[5]) && $show[3] !== '')) {
+                throw new QueryException('Invalid LIMIT clause', '42000', 1064);
+            }
+            if ($show[1] !== '') {
+                $name = $errors ? 'error_count' : 'warning_count';
+
+                return Result::rows(["@@session.$name"], [[$errors ? $this->errors : $this->count]]);
+            }
+            sort($this->warnings);
+            $rows = $errors && !$this->errors ? [] : array_column($this->warnings, 2);
+
+            return Result::rows(['Level', 'Code', 'Message'], array_slice($rows, (int) ($show[5] ?? $show[3] ?? 0), (int) ($show[4] ?? 64)));
+        }
+        $warnings = $this->count;
+        $errors = $this->errors;
+        if ($warnings || $this->rows !== []) {
+            $this->clear();
+        }
 
         if (preg_match('~^\s*SELECT\s+' . self::VARIABLE . '~i', $skeleton, $match) === 1) {
             $columns = $values = [];
             $offset = 0;
             do {
                 $name = strtolower($match[3]);
-                $value = $this->variables[$name] ?? self::SEARCH[$name] ?? null;
+                if (strcasecmp($match[2], 'GLOBAL') === 0 && ($name === 'warning_count' || $name === 'error_count')) {
+                    throw new QueryException("Variable '$name' is a SESSION variable", 'HY000', 1238);
+                }
+                $value = $this->variables[$name] ?? self::SEARCH[$name] ?? match ($name) {
+                    'warning_count' => $warnings,
+                    'error_count' => $errors,
+                    default => null,
+                };
                 if ($value === null) {
                     return null;
                 }

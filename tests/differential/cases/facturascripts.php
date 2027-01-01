@@ -39,7 +39,7 @@ return [
     ],
     'a reference that is longer than its column' => [
         'origin' => 'FacturaScripts 2026.85, Core/Table/variantes.xml: referencia is character varying(30) and codbarras character varying(20)',
-        'gaps' => ['warnings'],
+        'gaps' => [],
         'steps' => [
             strtr($variants, ['{key}' => ', CONSTRAINT uniq_variantes_referencia UNIQUE (referencia)']),
             $variant('REF-0001'),
@@ -60,7 +60,7 @@ return [
     ],
     'what does not fit is cut when the mode is not strict' => [
         'origin' => 'FacturaScripts 2026.85, the same table on a server without STRICT_TRANS_TABLES, which hosting providers still have',
-        'gaps' => ['warnings'],
+        'gaps' => [],
         'mode' => 'NO_ENGINE_SUBSTITUTION',
         'steps' => [
             strtr($variants, ['{key}' => '']),

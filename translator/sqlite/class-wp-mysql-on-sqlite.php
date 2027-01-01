@@ -6749,7 +6749,7 @@ class WP_MySQL_On_SQLite extends PDO {
 				$position          = array_search( $column['COLUMN_NAME'], $insert_list, true );
 				$identifier        = $this->quote_sqlite_identifier( $select_list[ $position ] );
 				// mysql-sqlite-bridge: insert-column-limit.
-				$value             = \MysqlSqliteBridge\ColumnLimits::cut( $this->cast_value_for_saving( $column['DATA_TYPE'], $identifier, null, (int) $column['DATETIME_PRECISION'] ), $column, $is_strict_mode );
+				$value             = \MysqlSqliteBridge\ColumnLimits::cut( $this->cast_value_for_saving( $column['DATA_TYPE'], $identifier, null, (int) $column['DATETIME_PRECISION'] ), $column, $is_strict_mode, $position );
 				$is_auto_increment = str_contains( $column['EXTRA'], 'auto_increment' );
 
 				/*
@@ -6967,7 +6967,7 @@ class WP_MySQL_On_SQLite extends PDO {
 			// Apply type casting.
 			$target_column = $this->quote_sqlite_identifier( $table_alias ?? $table_name ) . '.' . $this->translate( end( $column_ref_parts ) );
 			// mysql-sqlite-bridge: update-column-limit.
-			$value         = \MysqlSqliteBridge\ColumnLimits::cut( $this->cast_value_for_saving( $data_type, $value, $target_column, (int) $column_info['DATETIME_PRECISION'] ), $column_info, $is_strict_mode, $target_column );
+			$value         = \MysqlSqliteBridge\ColumnLimits::cut( $this->cast_value_for_saving( $data_type, $value, $target_column, (int) $column_info['DATETIME_PRECISION'] ), $column_info, $is_strict_mode );
 
 			/*
 			 * In MySQL non-STRICT mode, when a column is declared as NOT NULL,

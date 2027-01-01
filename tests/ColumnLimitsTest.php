@@ -579,30 +579,98 @@ final class ColumnLimitsTest extends TestCase
         self::assertSame([['abcde']], self::rows($engine, 'SELECT name FROM t WHERE id = 4'));
     }
 
+    #[DataProvider('bothPaths')]
+    public function testTruncationWarningsFollowTheInsertListAndCountNullRows(bool $passthrough): void
+    {
+        $db = self::engine($passthrough);
+        $db->query('CREATE TABLE t (v VARCHAR(3), c CHAR(2), b VARBINARY(2))');
+        $db->query("INSERT IGNORE INTO t (b,c,v) VALUES ('ab ','def','abcx'), (NULL,'xx  ','abc  '), ('😊',NULL,NULL)");
+        $warnings = [
+            ['Warning', 1265, "Data truncated for column 'b' at row 1"],
+            ['Warning', 1265, "Data truncated for column 'c' at row 1"],
+            ['Warning', 1265, "Data truncated for column 'v' at row 1"],
+            ['Note', 1265, "Data truncated for column 'v' at row 2"],
+            ['Warning', 1265, "Data truncated for column 'b' at row 3"],
+        ];
+        self::assertSame([], self::rows(self::engine($passthrough), 'SHOW WARNINGS'));
+        self::assertSame([], self::rows($db, 'SHOW ERRORS'));
+        self::assertSame($warnings, self::rows($db, 'SHOW WARNINGS;'));
+        self::assertSame([], self::rows($db, 'SHOW WARNINGS LIMIT 0'));
+        self::assertSame([$warnings[1], $warnings[2]], self::rows($db, 'show warnings limit 1, 2'));
+        self::assertSame([$warnings[3]], self::rows($db, 'SHOW WARNINGS LIMIT 1 OFFSET 3'));
+        $count = $db->query('show count(*) warnings');
+        self::assertSame([['@@session.warning_count'], [[5]]], [$count->columns, $count->rows]);
+        self::assertSame([[0]], self::rows($db, 'SHOW COUNT(*) ERRORS'));
+        self::assertSame([[5, 0, 5]], self::rows($db, 'SELECT @@warning_count, @@error_count, @@session.warning_count'));
+        self::assertSame([], self::rows($db, 'SHOW WARNINGS'));
+        self::assertSame([['abc', 'de', '6162'], ['abc', 'xx', null], [null, null, 'F09F']], self::rows($db, 'SELECT v,c,HEX(b) FROM t'));
+        $db->query("REPLACE INTO t (v,c) VALUES ('ab   ', 'ab  ')");
+        self::assertSame([['Note', 1265, "Data truncated for column 'v' at row 1"]], self::rows($db, 'SHOW WARNINGS'));
+        $db->query("INSERT INTO t VALUES ('abc','xy','ab')");
+        self::assertSame([], self::rows($db, 'SHOW WARNINGS'));
+    }
+
+    public function testWarningListIsBoundedButItsCountIsNot(): void
+    {
+        $db = self::engine(true, ['sql_mode' => 'NO_ENGINE_SUBSTITUTION']);
+        $db->query('CREATE TABLE t (v VARCHAR(1))');
+        $db->query('INSERT INTO t VALUES ' . implode(',', array_fill(0, 70, "('xy')")));
+        self::assertCount(64, self::rows($db, 'SHOW WARNINGS'));
+        self::assertSame([['Warning', 1265, "Data truncated for column 'v' at row 64"]], self::rows($db, 'SHOW WARNINGS LIMIT 63, 2'));
+        self::assertSame([[70]], self::rows($db, 'SHOW COUNT ( * ) WARNINGS'));
+        self::assertSame([[70]], self::rows($db, 'SELECT @@local.warning_count AS n'));
+        self::assertSame([[0]], self::rows($db, 'SELECT @@warning_count'));
+    }
+
+    public function testShowErrorsReturnsTheLastQueryErrorAndPreservesIt(): void
+    {
+        $db = self::engine(true);
+        $db->query('CREATE TABLE t (v VARCHAR(1))');
+        self::assertRefused($db, "INSERT INTO t VALUES ('too long')", self::TOO_LONG, "Data too long for column 'v'");
+        $error = [['Error', 1406, "Data too long for column 'v'"]];
+        self::assertSame($error, self::rows($db, 'SHOW ERRORS LIMIT 1'));
+        self::assertSame($error, self::rows($db, 'SHOW WARNINGS'));
+        $result = $db->query('SHOW COUNT(*) ERRORS');
+        self::assertSame([['@@session.error_count'], [[1]]], [$result->columns, $result->rows]);
+        self::assertSame([[1, 1]], self::rows($db, 'SELECT @@session.error_count, @@warning_count'));
+        self::assertSame([], self::rows($db, 'SHOW ERRORS'));
+        foreach (['SHOW COUNT(*) WARNINGS LIMIT 1', 'SHOW ERRORS LIMIT 1,2 OFFSET 3', 'SELECT @@global.warning_count', 'SELECT @@GLOBAL.error_count'] as $sql) {
+            try {
+                $db->query($sql);
+                self::fail($sql);
+            } catch (QueryException $error) {
+                self::assertSame(str_starts_with($sql, 'SHOW') ? 1064 : 1238, $error->errno);
+                self::assertSame([['Error', $error->errno, $error->getMessage()]], self::rows($db, 'SHOW ERRORS'));
+            }
+        }
+        $db->query('SELECT 1');
+        self::assertSame([[0]], self::rows($db, 'SHOW COUNT(*) ERRORS'));
+    }
+
     public function testWhatTheTranslatorWritesIsCutOnlyWhereMysqlCuts(): void
     {
         $varchar = ['COLUMN_NAME' => "t's", 'DATA_TYPE' => 'varchar', 'CHARACTER_MAXIMUM_LENGTH' => '005'];
-        $varbinary = ['DATA_TYPE' => 'varbinary', 'CHARACTER_MAXIMUM_LENGTH' => '4'];
+        $varbinary = ['COLUMN_NAME' => 'v', 'DATA_TYPE' => 'varbinary', 'CHARACTER_MAXIMUM_LENGTH' => '4'];
         $int = ['DATA_TYPE' => 'int', 'CHARACTER_MAXIMUM_LENGTH' => null];
 
         $char = ['COLUMN_NAME' => 'c', 'DATA_TYPE' => 'char', 'CHARACTER_MAXIMUM_LENGTH' => 3];
-        $binary = ['DATA_TYPE' => 'binary', 'CHARACTER_MAXIMUM_LENGTH' => 2];
+        $binary = ['COLUMN_NAME' => 'b', 'DATA_TYPE' => 'binary', 'CHARACTER_MAXIMUM_LENGTH' => 2];
         // What fits is written as it came, and the value is in the statement once.
-        $cut = "mysql_store_chars(x, 5, 't''s', 1)";
-        $bytes = '(SELECT CASE WHEN length(CAST(value AS BLOB)) <= 4 THEN value ELSE substr(CAST(value AS BLOB), 1, 4) END FROM (SELECT x AS value))';
+        $cut = "mysql_store_text(x, 5, 't''s', 'varchar', 1, NULL)";
+        $bytes = "CAST(mysql_store_text(x, 4, 'v', 'varbinary', 1, NULL) AS BLOB)";
 
-        self::assertSame("mysql_store_chars(CAST(x AS TEXT), 5, 't''s', 0)", ColumnLimits::cut('CAST(x AS TEXT)', $varchar, true));
-        self::assertSame("mysql_store_chars(CAST(x AS TEXT), 5, 't''s', 1)", ColumnLimits::cut('CAST(x AS TEXT)', $varchar, false));
-        self::assertSame("mysql_store_chars(x, 3, 'c', 1)", ColumnLimits::cut('x', $char, false));
+        self::assertSame("mysql_store_text(CAST(x AS TEXT), 5, 't''s', 'varchar', 0, NULL)", ColumnLimits::cut('CAST(x AS TEXT)', $varchar, true));
+        self::assertSame("mysql_store_text(CAST(x AS TEXT), 5, 't''s', 'varchar', 1, NULL)", ColumnLimits::cut('CAST(x AS TEXT)', $varchar, false));
+        self::assertSame("mysql_store_text(x, 3, 'c', 'char', 1, NULL)", ColumnLimits::cut('x', $char, false));
         self::assertSame($bytes, ColumnLimits::cut('x', $varbinary, false));
-        self::assertSame('(SELECT CASE WHEN length(CAST(value AS BLOB)) <= 2 THEN value ELSE substr(CAST(value AS BLOB), 1, 2) END FROM (SELECT x AS value))', ColumnLimits::cut('x', $binary, false));
+        self::assertSame("CAST(mysql_store_text(x, 2, 'b', 'binary', 1, NULL) AS BLOB)", ColumnLimits::cut('x', $binary, false));
         self::assertSame('MAX(-2147483648, MIN(2147483647, x))', ColumnLimits::cut('x', $int, false));
         self::assertSame('x', ColumnLimits::cut('x', ['DATA_TYPE' => 'longtext', 'CHARACTER_MAXIMUM_LENGTH' => '4294967295'], false));
 
         try {
             ColumnLimits::$forgiven = ColumnLimits::SPACES;
-            self::assertSame("mysql_store_chars(x, 5, 't''s', 0)", ColumnLimits::cut('x', $varchar, true));
-            self::assertSame("mysql_store_chars(x, 3, 'c', 0)", ColumnLimits::cut('x', $char, true));
+            self::assertSame("mysql_store_text(x, 5, 't''s', 'varchar', 0, NULL)", ColumnLimits::cut('x', $varchar, true));
+            self::assertSame("mysql_store_text(x, 3, 'c', 'char', 0, NULL)", ColumnLimits::cut('x', $char, true));
             self::assertSame('x', ColumnLimits::cut('x', $varbinary, true));
             self::assertSame('x', ColumnLimits::cut('x', $binary, true));
             self::assertSame('x', ColumnLimits::cut('x', $int, true));

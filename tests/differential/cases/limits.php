@@ -49,7 +49,7 @@ return [
     ],
     'spaces after the length are cut, and IGNORE cuts the rest' => [
         'origin' => 'Limits: a form field that is pasted with spaces, and the INSERT IGNORE of an import',
-        'gaps' => ['warnings'],
+        'gaps' => [],
         'steps' => [
             $notes,
             "INSERT INTO notes (id, title, code, hash) VALUES (1, 'abcde   ', 'abc   ', 'abcd')",

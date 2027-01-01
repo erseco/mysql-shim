@@ -85,10 +85,6 @@ return [
         'title' => 'MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL',
         'documented' => null,
     ],
-    'warnings' => [
-        'title' => '`SHOW WARNINGS` never has rows',
-        'documented' => null,
-    ],
     'current-user' => [
         'title' => '`CURRENT_USER` is an error, with and without parentheses: the engine has no users',
         'documented' => '`GROUP BY … WITH ROLLUP` is refused',

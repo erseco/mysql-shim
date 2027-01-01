@@ -72,6 +72,7 @@ final class Engine
         Functions::define($pdo, 'row_count', static fn (): int => $counted['rows'], 0, false);
         $this->sqlMode = $options['sql_mode'] ?? null;
         $this->canned = new CannedAnswers($options['variables'] ?? []);
+        Functions::define($pdo, 'mysql_store_text', $this->canned->storeText(...), 6, false);
         $this->schema = new Schema($pdo, fn (string $table): array => $this->translator()->query(
             'SELECT COLUMN_NAME, DATA_TYPE, COALESCE(NUMERIC_SCALE, DATETIME_PRECISION), EXTRA FROM information_schema.columns'
             . ' WHERE table_schema = DATABASE() AND table_name = ' . $this->pdo->quote($table) . ' ORDER BY ORDINAL_POSITION',
@@ -168,8 +169,10 @@ final class Engine
             $counted = $result->hasRows ? -1 : $result->affectedRows;
 
             return $result;
-        } catch (\PDOException $e) {
-            throw QueryException::from($e);
+        } catch (QueryException|\PDOException $e) {
+            $error = $e instanceof QueryException ? $e : QueryException::from($e);
+            $this->canned->failed($error);
+            throw $error;
         } finally {
             $this->counted['rows'] = $counted;
             $this->endSearches();
@@ -823,6 +826,8 @@ final class Engine
         }
 
         ++$this->stats['translated'];
+        // A retry starts again at the first row.
+        $this->canned->clear();
         $translator->shim_now = $this->schema->now;
         $this->writing = $verb !== 'SELECT';
         try {

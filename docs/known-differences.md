@@ -127,7 +127,7 @@
 - A text that is longer than its `CHAR`, `VARCHAR`, `BINARY` or `VARBINARY` column is refused, or cut when the
   mode is not strict or the statement has `IGNORE`, as in MySQL. The message of the error names the column and
   not the row: it is `Data too long for column 'name'`, and MySQL adds ` at row 2`, which SQLite does not tell.
-  `SHOW WARNINGS` has no row for what was cut. `LENGTH()`, `OCTET_LENGTH()` and `BIT_LENGTH()`
+  `LENGTH()`, `OCTET_LENGTH()` and `BIT_LENGTH()`
   count the full value, including embedded NULs. `CHAR_LENGTH()` and `CHARACTER_LENGTH()` stop at
   the first NUL in text. Writes to `CHAR` and `VARCHAR` through the bridge count characters on both sides
   of a NUL. The SQLite constraint alone, including in an older file or a direct PDO write, stops at that
@@ -250,9 +250,11 @@
   `UPDATE` reads the old value of a column that it has just assigned, and `DIV` or
   `GROUP_CONCAT(… SEPARATOR …)` are syntax errors. With `ANSI_QUOTES` alone, `||` joins two texts, and in MySQL
   it is `OR`.
-- `SHOW WARNINGS`, `SHOW ERRORS` and `SHOW STATUS` have no rows, and `@@warning_count` is `NULL`: after a
-  statement that MySQL ends with a warning, such as an `INSERT IGNORE` that skips a row, there is nothing to
-  read. `SHOW COUNT(*) WARNINGS` is an error.
+- `SHOW WARNINGS` lists text and binary truncations in `INSERT` and `REPLACE`, and the last query error.
+  `SHOW ERRORS` lists just the error. Both keep up to 64 messages per connection. Their `COUNT(*)` forms
+  and `@@warning_count` and `@@error_count` give the counts before that limit. Reading the variables
+  clears the messages. Repeating either `SHOW` keeps them. Other warnings, such as a skipped duplicate,
+  a truncated `UPDATE` or a number outside its range, are missing. `SHOW STATUS` has no rows.
 - A file is one database: `select_db()` of the mysqli classes gives `true` and changes nothing, also for a name
   that does not exist, and `USE` with another name, except `information_schema`, is error 1105, and not 1049.
 - The mysqli classes have no `prepare()`. A call to it is an `Error` of PHP.

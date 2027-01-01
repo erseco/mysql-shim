@@ -1078,7 +1078,7 @@ UPSTREAM,
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\t\$value             = \$this->cast_value_for_saving( \$column['DATA_TYPE'], \$identifier );\n",
         'to' => "\t\t\t\t// mysql-sqlite-bridge: insert-column-limit.\n"
-            . "\t\t\t\t\$value             = \\MysqlSqliteBridge\\ColumnLimits::cut( \$this->cast_value_for_saving( \$column['DATA_TYPE'], \$identifier, null, (int) \$column['DATETIME_PRECISION'] ), \$column, \$is_strict_mode );\n",
+            . "\t\t\t\t\$value             = \\MysqlSqliteBridge\\ColumnLimits::cut( \$this->cast_value_for_saving( \$column['DATA_TYPE'], \$identifier, null, (int) \$column['DATETIME_PRECISION'] ), \$column, \$is_strict_mode, \$position );\n",
     ],
     'update-column-length' => [
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
@@ -1089,7 +1089,7 @@ UPSTREAM,
         'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
         'from' => "\t\t\t\$value         = \$this->cast_value_for_saving( \$data_type, \$value, \$target_column );\n",
         'to' => "\t\t\t// mysql-sqlite-bridge: update-column-limit.\n"
-            . "\t\t\t\$value         = \\MysqlSqliteBridge\\ColumnLimits::cut( \$this->cast_value_for_saving( \$data_type, \$value, \$target_column, (int) \$column_info['DATETIME_PRECISION'] ), \$column_info, \$is_strict_mode, \$target_column );\n",
+            . "\t\t\t\$value         = \\MysqlSqliteBridge\\ColumnLimits::cut( \$this->cast_value_for_saving( \$data_type, \$value, \$target_column, (int) \$column_info['DATETIME_PRECISION'] ), \$column_info, \$is_strict_mode );\n",
     ],
 ];
 
