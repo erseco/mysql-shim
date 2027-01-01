@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 267 in another way than at least one of the two, in 55 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 266 in another way than at least one of the two, in 55 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -693,7 +693,6 @@ Reasons: [spatial-functions](#spatial-functions), [servers-disagree](#servers-di
 | 8 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, 4326), ?), g) = 1 ORDER BY id ← &#91;"POINT(…</code> | state | <code>"HY000"</code> | <code>—</code> | <code>"42000"</code> (as MariaDB 11.8) |
 | 8 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, 4326), ?), g) = 1 ORDER BY id ← &#91;"POINT(…</code> | answer | error 3033 (HY000) | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1235 (42000) (as MySQL 8.4) |
 | 9 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, 4326), ?), g) = 1 ORDER BY id ← &#91;"POINT…</code> | answer | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1235 (42000) |
-| 10 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;GeomFromText(?, 4326), g) = 1 ORDER BY id ← &#91;"POINT(28.4636 -16.2…</code> | answer | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | error 1235 (42000) |
 | 12 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?), ?), g) = 1 ORDER BY id ← &#91;"POINT(-16.25…</code> | answer | error 3037 (22023) | <code>&#91;]</code> | error 3037 (22023) (as MySQL 8.4) |
 
 ### spatial: DataTypeGeometry gives its geographies the reference system 4326
@@ -1000,7 +999,7 @@ Reasons: [decimal-display](#decimal-display), [servers-disagree](#servers-disagr
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 267 statements, it then answers 98 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 266 statements, it then answers 98 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1041,7 +1040,7 @@ the collation that it has in MySQL. Of the 267 statements, it then answers 98 li
 | spatial: the polygon around a point has 32 corners in MySQL | 5 | 0 | 5 |
 | spatial: the radius of a buffer | 10 | 0 | 10 |
 | spatial: two numbers that differ in their last bit are the same for MySQL | 1 | 0 | 1 |
-| spatial: features and a place in two reference systems | 7 | 0 | 7 |
+| spatial: features and a place in two reference systems | 6 | 0 | 6 |
 | spatial: DataTypeGeometry gives its geographies the reference system 4326 | 5 | 0 | 5 |
 | spatial: DataTypeGeometry gives the reference system 4326 to a geography that is not on the globe | 10 | 0 | 10 |
 | spatial: the reference system, the points of a line and the ring of a polygon | 9 | 0 | 9 |
