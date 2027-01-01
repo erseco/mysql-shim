@@ -48,6 +48,12 @@ final class Collations
         'utf8mb4_spanish_ci' => 'spanish_ci', 'utf8mb4_0900_ai_ci' => '0900_ai_ci',
     ];
 
+    /** MySQL collation numbers can travel in a cached statement without adding string literals. */
+    private const ORDER = [45 => 'utf8mb4_general_ci', 224 => 'utf8mb4_unicode_ci', 231 => 'utf8mb4_spanish_ci', 246 => 'utf8mb4_unicode_520_ci', 255 => 'utf8mb4_0900_ai_ci'];
+
+    /** @var array<int, \Closure(string): string> */
+    private static array $orderKeys = [];
+
     /** How many texts each collation remembers, and how long they may be. */
     private const REMEMBERED = 10000;
     private const LONGEST = 200;
@@ -294,6 +300,36 @@ final class Collations
         } finally {
             self::$forced = $before;
         }
+    }
+
+    public static function orderId(?string $name): ?int
+    {
+        $id = array_search(strtolower($name ?? ''), self::ORDER, true);
+
+        return $id !== false && self::usable() ? $id : null;
+    }
+
+    /** Equality keys have arbitrary representatives. Put distinct Latin letters just after their base letter. */
+    public static function sortKey(mixed $value, int $id): mixed
+    {
+        if (!is_string($value)) {
+            return $value;
+        }
+        // Keep the byte order of ASCII controls used by the native paged sort in PassthroughPolicy.
+        if (\preg_match('~[\x80-\xff]~', $value) !== 1) {
+            return \strtolower($id === 255 ? $value : \rtrim($value, ' '));
+        }
+        if (!isset(self::ORDER[$id])) {
+            return $value;
+        }
+        $key = self::$orderKeys[$id] ??= self::keyOf(self::FAMILIES[self::ORDER[$id]]);
+        $text = $key($value);
+
+        return $id === 45 || preg_match('~[\x80-\xff]~', $text) !== 1 ? $text : strtr($text, [
+            'Æ' => 'a' . self::LAST, 'Đ' => 'd' . self::LAST, 'Ð' => 'd' . self::LAST . self::LAST,
+            'Ƒ' => 'f' . self::LAST, 'Ħ' => 'h' . self::LAST, 'ı' => 'i' . self::LAST, 'Ł' => 'l' . self::LAST,
+            'Ñ' => 'n' . self::LAST, 'Ŋ' => 'n' . self::LAST . self::LAST, 'Ø' => 'o' . self::LAST, 'Ŧ' => 't' . self::LAST,
+        ]);
     }
 
     /** FIND_IN_SET counts trailing spaces even with a PAD SPACE collation. */

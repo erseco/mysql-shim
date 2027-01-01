@@ -94,9 +94,4 @@ return [
         'title' => 'A `DECIMAL` is a `REAL` of SQLite, which has 15 digits: a longer number is read, compared and added as the nearest one that fits',
         'documented' => 'A `DECIMAL` is read with the digits of its scale',
     ],
-    'letters-order' => [
-        'title' => '`ORDER BY` puts a letter that is not another one with an accent, such as `ß`, `œ`, `æ`, `đ`, `ł` and `ø`, after the `z`, and `utf8mb4_unicode_ci` puts it with `ss`, `oe`,'
-            . ' `ae`, `d`, `l` and `o`',
-        'documented' => 'A letter that is not another one with an accent',
-    ],
 ];

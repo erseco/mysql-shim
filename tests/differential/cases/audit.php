@@ -261,13 +261,13 @@ return [
     'letters that are not another one with an accent, in the order of a list' => [
         'origin' => 'Omeka S 4.3.0, a list of items sorted by title: Straße came after Strasse, although it was added before it. For utf8mb4_unicode_ci the two are the same text,'
             . ' and the id then decides',
-        'gaps' => ['letters-order'],
+        'gaps' => [],
         'steps' => [
             'CREATE TABLE titles (id INT PRIMARY KEY, title VARCHAR(40)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
             "INSERT INTO titles VALUES (1, 'Straße'), (2, 'Strasse'), (3, 'Strasa'), (4, 'Strast'), (5, 'cœur'), (6, 'coeur'), (7, 'cod'), (8, 'cof')",
             'SELECT id, title FROM titles ORDER BY title, id',
             'SELECT id, title FROM titles ORDER BY title DESC, id DESC',
-            // So the second page of a list does not have the same titles.
+            // A tie can move a title across a page boundary.
             'SELECT id, title FROM titles ORDER BY title, id LIMIT 3 OFFSET 3',
             'CREATE TABLE letters (id INT PRIMARY KEY, letter VARCHAR(10)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
             "INSERT INTO letters VALUES (1, 'æ'), (2, 'b'), (3, 'đ'), (4, 'e'), (5, 'é'), (6, 'f'), (7, 'ł'), (8, 'm'), (9, 'n'), (10, 'ñ'), (11, 'ø'), (12, 'p'), (13, 'z')",

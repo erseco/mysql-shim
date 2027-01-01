@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 327 in another way than at least one of the two, in 60 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 322 in another way than at least one of the two, in 59 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -29,7 +29,6 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="session-variables"></a>A system variable that no server has is `NULL` and can be set here. The servers return error 1193. The default connection collation follows MySQL with PDO and differs from MariaDB | 1 | Under "A system variable that the library does not keep" |
 | <a id="show-create-table"></a>`SHOW CREATE TABLE` leaves out the collation of a text column that has the one of its table | 1 | Under "`SHOW CREATE TABLE` leaves out the collation" |
 | <a id="decimal-digits"></a>A `DECIMAL` is a `REAL` of SQLite, which has 15 digits: a longer number is read, compared and added as the nearest one that fits | 1 | Under "A `DECIMAL` is read with the digits of its scale" |
-| <a id="letters-order"></a>`ORDER BY` puts a letter that is not another one with an accent, such as `ß`, `œ`, `æ`, `đ`, `ł` and `ø`, after the `z`, and `utf8mb4_unicode_ci` puts it with `ss`, `oe`, `ae`, `d`, `l` and `o` | 1 | Under "A letter that is not another one with an accent" |
 
 ## Where MySQL and MariaDB do not agree
 
@@ -300,19 +299,6 @@ Reasons: [decimal-digits](#decimal-digits), [decimal-display](#decimal-display).
 | 4 <code>SELECT id FROM measures WHERE value &gt; 9007199254740992 ORDER BY id</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | <code>&#91;]</code> |
 | 5 <code>SELECT value + 1 AS next, value = 9007199254740992 AS one&#95;less FROM measures WHERE id = 1</code> | types | <code>&#91;"string","int"]</code> | <code>&#91;"string","int"]</code> | <code>&#91;"float","int"]</code> |
 | 5 <code>SELECT value + 1 AS next, value = 9007199254740992 AS one&#95;less FROM measures WHERE id = 1</code> | rows | <code>&#91;&#91;"9007199254740994.0000000000000000","0"]]</code> | <code>&#91;&#91;"9007199254740994.0000000000000000","0"]]</code> | <code>&#91;&#91;"9007199254740992","1"]]</code> |
-
-### audit: letters that are not another one with an accent, in the order of a list
-
-Omeka S 4.3.0, a list of items sorted by title: Straße came after Strasse, although it was added before it. For utf8mb4_unicode_ci the two are the same text, and the id then decides.
-
-Reasons: [letters-order](#letters-order).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 2 <code>SELECT id, title FROM titles ORDER BY title, id</code> | rows | <code>&#91;&#91;"7","cod"],&#91;"5","cœur"],&#91;"6","coeur"],&#91;"8","cof"],&#91;"3","Strasa"],&#91;"1","Straße"],&#91;"2","Strasse"],&#91;"4","Strast"]]</code> | <code>&#91;&#91;"7","cod"],&#91;"5","cœur"],&#91;"6","coeur"],&#91;"8","cof"],&#91;"3","Strasa"],&#91;"1","Straße"],&#91;"2","Strasse"],&#91;"4","Strast"]]</code> | <code>&#91;&#91;"7","cod"],&#91;"6","coeur"],&#91;"8","cof"],&#91;"5","cœur"],&#91;"3","Strasa"],&#91;"2","Strasse"],&#91;"4","Strast"],&#91;"1","Straße"]]</code> |
-| 3 <code>SELECT id, title FROM titles ORDER BY title DESC, id DESC</code> | rows | <code>&#91;&#91;"4","Strast"],&#91;"2","Strasse"],&#91;"1","Straße"],&#91;"3","Strasa"],&#91;"8","cof"],&#91;"6","coeur"],&#91;"5","cœur"],&#91;"7","cod"]]</code> | <code>&#91;&#91;"4","Strast"],&#91;"2","Strasse"],&#91;"1","Straße"],&#91;"3","Strasa"],&#91;"8","cof"],&#91;"6","coeur"],&#91;"5","cœur"],&#91;"7","cod"]]</code> | <code>&#91;&#91;"1","Straße"],&#91;"4","Strast"],&#91;"2","Strasse"],&#91;"3","Strasa"],&#91;"5","cœur"],&#91;"8","cof"],&#91;"6","coeur"],&#91;"7","cod"]]</code> |
-| 4 <code>SELECT id, title FROM titles ORDER BY title, id LIMIT 3 OFFSET 3</code> | rows | <code>&#91;&#91;"8","cof"],&#91;"3","Strasa"],&#91;"1","Straße"]]</code> | <code>&#91;&#91;"8","cof"],&#91;"3","Strasa"],&#91;"1","Straße"]]</code> | <code>&#91;&#91;"5","cœur"],&#91;"3","Strasa"],&#91;"2","Strasse"]]</code> |
-| 7 <code>SELECT letter FROM letters ORDER BY letter, id</code> | rows | <code>&#91;&#91;"æ"],&#91;"b"],&#91;"đ"],&#91;"e"],&#91;"é"],&#91;"f"],&#91;"ł"],&#91;"m"],&#91;"n"],&#91;"ñ"],&#91;"ø"],&#91;"p"],&#91;"z"]]</code> | <code>&#91;&#91;"æ"],&#91;"b"],&#91;"đ"],&#91;"e"],&#91;"é"],&#91;"f"],&#91;"ł"],&#91;"m"],&#91;"n"],&#91;"ñ"],&#91;"ø"],&#91;"p"],&#91;"z"]]</code> | <code>&#91;&#91;"b"],&#91;"e"],&#91;"é"],&#91;"f"],&#91;"m"],&#91;"n"],&#91;"ñ"],&#91;"p"],&#91;"z"],&#91;"æ"],&#91;"ø"],&#91;"đ"],&#91;"ł"]]</code> |
 
 ### audit: a distance and a box on the globe, with the latitude first and the longitude first
 
@@ -1042,7 +1028,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 7 <code>SELECT COUNT(&#42;) AS names FROM (SELECT name FROM authors UNION SELECT name FROM authors) AS u</code> | rows | <code>&#91;&#91;"2"]]</code> | <code>&#91;&#91;"2"]]</code> | <code>&#91;&#91;"4"]]</code> |
 | 8 <code>SELECT id, CASE name WHEN 'jose' THEN 'same' ELSE 'other' END AS which FROM authors ORDER BY id</code> | rows | <code>&#91;&#91;"1","same"],&#91;"2","same"],&#91;"3","same"],&#91;"4","other"]]</code> | <code>&#91;&#91;"1","same"],&#91;"2","same"],&#91;"3","same"],&#91;"4","other"]]</code> | <code>&#91;&#91;"1","other"],&#91;"2","other"],&#91;"3","same"],&#91;"4","other"]]</code> |
 | 9 <code>SELECT id FROM authors WHERE name &gt; 'josd' AND name &lt; 'josf' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"2"],&#91;"3"]]</code> |
-| 16 <code>SELECT id FROM authors ORDER BY name, id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"1"],&#91;"3"],&#91;"2"],&#91;"4"]]</code> |
 
 ### unicode: a text column next to one of another collation
 
@@ -1117,7 +1102,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 327 statements, it then answers 126 like both servers, and 7 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 322 statements, it then answers 126 like both servers, and 7 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1128,7 +1113,6 @@ the collation that it has in MySQL. Of the 327 statements, it then answers 126 l
 | audit: how SHOW CREATE TABLE writes a spatial index and a text column | 2 | 0 | 2 |
 | audit: what measures a geometry or builds one, asked one by one | 4 | 0 | 4 |
 | audit: a number of more than 15 digits in a DECIMAL column | 4 | 0 | 4 |
-| audit: letters that are not another one with an accent, in the order of a list | 4 | 0 | 4 |
 | audit: a distance and a box on the globe, with the latitude first and the longitude first | 3 | 0 | 3 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 10 | 10 | 0 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [scan] | 6 | 6 | 0 |
@@ -1176,7 +1160,7 @@ the collation that it has in MySQL. Of the 327 statements, it then answers 126 l
 | unicode: a table without a text column gets one [a date] | 3 | 3 | 0 |
 | unicode: a table without a text column gets one [JSON] | 3 | 3 | 0 |
 | unicode: a table without a text column gets one [dates and a number] | 3 | 3 | 0 |
-| unicode: what is computed from a text column | 5 | 4 | 1 |
+| unicode: what is computed from a text column | 4 | 4 | 0 |
 | unicode: a text column next to one of another collation | 8 | 3 | 6 |
 | unicode: which letter comes first | 6 | 1 | 5 |
 | writes: an UPDATE that may not give the same value twice counts the rows that it matches | 1 | 0 | 1 |
