@@ -183,6 +183,35 @@ final class MysqlCollationsTest extends TestCase
     }
 
     #[DataProvider('paths')]
+    public function testDistinctKeepsColumnNamesAndOrigins(bool $passthrough): void
+    {
+        foreach ([false, true] as $mysql) {
+            $db = $this->open($passthrough, $mysql, true);
+            $db->query('CREATE TEMPORARY TABLE names (id INT PRIMARY KEY, label VARCHAR(20) COLLATE utf8mb4_unicode_ci)');
+            $db->query("INSERT INTO names VALUES (1,'José'),(2,'Jose'),(3,'Luz')");
+            $sql = 'SELECT DISTINCT(label), label AS heading, LOWER(label) AS lowered FROM names ORDER BY heading';
+            $result = $db->query($sql);
+            self::assertSame(['label', 'heading', 'lowered'], $result->columns);
+            self::assertSame([false, false, true], $result->computed);
+            self::assertCount(2, $result->rows);
+            $cursor = $db->select($sql);
+            self::assertSame($result->computed, $cursor->computed);
+            self::assertSame($result->columns, $cursor->columns);
+            self::assertSame($result->rows, iterator_to_array($cursor));
+            $result = $db->query('SELECT DISTINCT n.*, LOWER(label),label, UPPER(label),label FROM names n ORDER BY id');
+            self::assertSame([false, false, true, false, true, false], $result->computed);
+            self::assertSame([true], $db->query('SELECT DISTINCT n.x FROM (SELECT LOWER(label) AS x FROM names) n')->computed);
+
+            self::assertSame([[0], [1]], self::rows($db, 'SELECT DISTINCT(id) DIV 2 AS n FROM names ORDER BY n'));
+            $names = ['COUNT( DISTINCT(id))', 'COUNT(DISTINCT(label))', 'COUNT(DISTINCT (label))',
+                'COUNT(DISTINCT(LOWER(label)))', 'COUNT(DISTINCT(id)) + 1'];
+            $result = $db->query('SELECT ' . implode(', ', $names) . ' FROM names');
+            self::assertSame($names, $result->columns);
+            self::assertSame([[3, 2, 2, 2, 4]], $result->rows);
+        }
+    }
+
+    #[DataProvider('paths')]
     public function testGroupingAndDistinctKeepTheComparisonOfTheText(bool $passthrough): void
     {
         foreach ([false, true] as $mysql) {
