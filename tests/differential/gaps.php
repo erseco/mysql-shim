@@ -43,10 +43,6 @@ return [
         'title' => 'A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives',
         'documented' => '`MATCH … AGAINST` searches and ranks as InnoDB does',
     ],
-    'fulltext-unsupported' => [
-        'title' => '`WITH QUERY EXPANSION` is an error',
-        'documented' => '`MATCH … AGAINST` searches and ranks as InnoDB does',
-    ],
     'decimal-display' => [
         'title' => 'A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does;'
             . ' next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number;'

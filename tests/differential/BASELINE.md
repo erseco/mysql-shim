@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 281 in another way than at least one of the two, in 57 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 279 in another way than at least one of the two, in 56 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -17,7 +17,6 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="fulltext-prefix"></a>A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-deleted-rows"></a>The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-first-rows"></a>A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
-| <a id="fulltext-unsupported"></a>`WITH QUERY EXPANSION` is an error | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="decimal-display"></a>A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does; next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="result-types"></a>A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables | 1 | Under "Affected rows are the rows that changed" |
@@ -449,17 +448,6 @@ Reasons: [fulltext-first-rows](#fulltext-first-rows).
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 9 <code>SELECT id FROM picked WHERE MATCH (body) AGAINST (? IN BOOLEAN MODE) LIMIT 1 ← &#91;"apple"]</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"8"]]</code> | <code>&#91;&#91;"8"]]</code> (as MariaDB 11.8) |
-
-### fulltext: what a search cannot do yet
-
-Shared: the words that a search adds on its own, and the words that only have to be near each other.
-
-Reasons: [fulltext-unsupported](#fulltext-unsupported).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 15 <code>SELECT id FROM articles WHERE MATCH (title, body) AGAINST (? WITH QUERY EXPANSION) ORDER BY id ← &#91;"kiwi"]</code> | answer | <code>&#91;&#91;"1"],&#91;"2"],&#91;"4"],&#91;"5"],&#91;"8"],&#91;"9"],&#91;"13"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"4"],&#91;"5"],&#91;"8"],&#91;"9"],&#91;"13"]]</code> | error 1235 (42000) |
-| 16 <code>SELECT id FROM articles WHERE MATCH (title, body) AGAINST (? IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION) OR…</code> | answer | <code>&#91;&#91;"1"],&#91;"2"],&#91;"4"],&#91;"5"],&#91;"8"],&#91;"9"],&#91;"13"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"4"],&#91;"5"],&#91;"8"],&#91;"9"],&#91;"13"]]</code> | error 1235 (42000) |
 
 ### limits: a text that is copied from a column into a shorter one
 
@@ -1041,7 +1029,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 281 statements, it then answers 98 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 279 statements, it then answers 98 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1065,7 +1053,6 @@ the collation that it has in MySQL. Of the 281 statements, it then answers 98 li
 | fulltext: the start of a word that a row has in several words | 3 | 0 | 3 |
 | fulltext: the columns that a search cannot have | 1 | 0 | 1 |
 | fulltext: a boolean search with a limit and without an order | 1 | 0 | 1 |
-| fulltext: what a search cannot do yet | 2 | 0 | 2 |
 | limits: a text that is copied from a column into a shorter one | 5 | 0 | 5 |
 | limits: an ALTER TABLE on a table with CHECK constraints of its own | 3 | 0 | 3 |
 | limits: a default that is longer than its column is refused | 3 | 0 | 3 |

@@ -456,7 +456,7 @@ return [
     ],
     'what a search cannot do yet' => [
         'origin' => 'Shared: the words that a search adds on its own, and the words that only have to be near each other',
-        'gaps' => ['fulltext-unsupported'],
+        'gaps' => [],
         'steps' => [
             ...$articles,
             ['SELECT id FROM articles WHERE MATCH (title, body) AGAINST (? WITH QUERY EXPANSION) ORDER BY id', ['kiwi']],

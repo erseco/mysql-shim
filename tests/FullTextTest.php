@@ -1095,19 +1095,29 @@ final class FullTextTest extends TestCase
         }
     }
 
-    public function testWhatASearchCannotDoIsRefused(): void
+    public function testExpansionUsesOnlyTheFirstMatchingDocumentsAndKeepsTheirRelevance(): void
     {
         foreach ([true, false] as $passthrough) {
-            $engine = self::engine($passthrough, [[1, 'apple banana', 'kiwi']]);
-            $expansion = [1235, '42000', "This version of MySQL on SQLite doesn't yet support 'WITH QUERY EXPANSION'"];
-            self::assertSame($expansion, self::answer($engine, "SELECT id FROM ft WHERE MATCH (title, body) AGAINST ('kiwi' WITH QUERY EXPANSION)"));
-            self::assertSame($expansion, self::answer($engine, "SELECT id FROM ft WHERE MATCH (title, body) AGAINST ('kiwi' IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION)"));
-            self::assertSame(
-                [[1]],
-                self::answer($engine, "SELECT id FROM ft WHERE MATCH (title, body) AGAINST ('\"apple kiwi\"@4' IN BOOLEAN MODE)"),
-            );
-            // The words of a text are not what follows them.
-            self::assertSame([[1]], $engine->query("SELECT id FROM ft WHERE MATCH (title, body) AGAINST ('with query expansion apple')")->rows);
+            $engine = self::engine($passthrough, [
+                [1, 'apple banana', 'apple banana'], [2, 'orange kiwi', ''], [3, 'apple', 'pear'],
+                [4, 'banana orange', 'ignored'], [5, 'apple', ''], [6, 'pear', ''], [7, 'kiwi', 'banana'],
+                [8, 'unrelated', ''], [9, 'apple', 'pear banana'], [10, 'apple', 'banana'],
+            ]);
+            $sql = "SELECT id, MATCH(title, body) AGAINST ('apple' WITH QUERY EXPANSION) AS score FROM ft ORDER BY id";
+            self::assertSame([
+                0.3624762296676636, 0.0, 0.3640212416648865, 0.0906190574169159, 0.0906190574169159,
+                0.2734021842479706, 0.0906190574169159, 0.0, 0.45464029908180237, 0.1812381148338318,
+            ], array_column(self::answer($engine, $sql), 1));
+            $search = static fn (string $words): array => array_column(self::answer($engine, "SELECT id FROM ft WHERE MATCH(title, body) AGAINST ($words) ORDER BY id"), 0);
+            self::assertSame([1, 2, 4, 7, 9, 10], $search("CONCAT('ki','wi') IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION"));
+            self::assertSame([1], $search("'\"apple banana\"' WITH QUERY EXPANSION"));
+            self::assertSame([], $search("'\"kiwi banana\"' WITH QUERY EXPANSION"));
+            self::assertSame([1, 3, 5, 9, 10], $search("'with query expansion apple'"));
+            $engine->query("INSERT INTO ft VALUES (11,'apple','un thé à la menthe'), (12,'thé',''), (13,'the',''), (14,'menthe',''), (15,'apple','the'),"
+                . " (16,'flower','apple 123'), (17,'thank','123'), (18,'the','is'), (19,'a apple','go'), (20,'a cat','go b zz')");
+            self::assertSame([1, 3, 4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 17, 19], $search("'apple' WITH QUERY EXPANSION"));
+            $engine->query("UPDATE ft SET body = 'found' WHERE MATCH(title, body) AGAINST ('123' WITH QUERY EXPANSION)");
+            self::assertSame([1, 3, 5, 9, 10, 11, 15, 16, 17, 19], array_column(self::answer($engine, "SELECT id FROM ft WHERE body = 'found' ORDER BY id"), 0));
         }
     }
 

@@ -110,6 +110,8 @@ final class SearchesTest extends TestCase
             return array_values(self::schema()->searches);
         };
         $read = ['NATURAL', 'SELECT `t` FROM `f`', 'a word'];
+        self::assertSame([['EXPAND', $read[1], 'a word']], $searches('UPDATE f SET n = 1 WHERE MATCH (t) AGAINST (@w WITH QUERY EXPANSION)'));
+        self::assertSame([['EXPAND EXACT', 'SELECT `label` FROM `f`', 'ab']], $searches("UPDATE f SET n = 1 WHERE MATCH (label) AGAINST (CONCAT('a', 'b') in natural language mode with query expansion)"));
         self::assertSame([$read], $searches('UPDATE f SET n = 1 WHERE MATCH (t) AGAINST (@w)'));
         self::assertSame([$read], $searches("DELETE FROM f WHERE MATCH (t) AGAINST ('a word')"));
         self::assertSame([$read, ['BOOLEAN', 'SELECT `title` FROM `f`', 'b']], $searches("INSERT INTO g SELECT id, 1 FROM f WHERE MATCH (t) AGAINST (@w) AND MATCH (title) AGAINST ('b' IN BOOLEAN MODE)"));
@@ -163,9 +165,6 @@ final class SearchesTest extends TestCase
     /** @return iterable<string, array{string, int, string, string}> */
     public static function refused(): iterable
     {
-        $expansion = "This version of MySQL on SQLite doesn't yet support 'WITH QUERY EXPANSION'";
-        yield 'query expansion' => ["SELECT MATCH (t) AGAINST ('x' WITH QUERY EXPANSION) FROM f", 1235, '42000', $expansion];
-        yield 'query expansion after the mode' => ["SELECT MATCH (t) AGAINST (CONCAT('a', 'b') in natural language mode with query expansion) FROM f", 1235, '42000', $expansion];
         yield 'a mistake in the words' => ["SELECT MATCH (t) AGAINST ('+' IN BOOLEAN MODE) FROM f", 1064, '42000', 'syntax error, unexpected $end'];
         yield 'a mistake in words between spaces' => ["SELECT MATCH (t) AGAINST (\n '(a' IN BOOLEAN MODE ) FROM f", 1064, '42000', 'syntax error, unexpected $end'];
         yield 'a mistake in words that are asked' => ["SELECT MATCH (t) AGAINST (CONCAT('+', '') IN BOOLEAN MODE) FROM f", 1064, '42000', 'syntax error, unexpected $end'];
