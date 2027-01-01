@@ -188,7 +188,9 @@
   gives `17.990000` and `10 / 4` gives `2.5000`; and the same after `AVG()`, `MIN()`, `MAX()`,
   `ROUND()`, `TRUNCATE()`, `ABS()`, `MOD()`, `COALESCE()`, `IFNULL()`, `NULLIF()`, `GREATEST()`, `LEAST()`,
   `LAG()`, `LEAD()`, `FIRST_VALUE()`, `LAST_VALUE()`, `NTH_VALUE()` and `CAST(… AS DECIMAL(p,s))`,
-  through a subquery, a `UNION`, a star and another name. Half is rounded away from zero.
+  through a subquery, a `UNION`, a star and another name. A branch that gives `NULL` leaves
+  the scale alone. With a `DECIMAL(10,2)` price of 1.50, `(SELECT MAX(price) FROM items) + 1`
+  gives `2.50`. Half is rounded away from zero.
   `CONCAT`, `CONCAT_WS`, `GROUP_CONCAT(price)`, `CAST(price AS CHAR)`, `CONVERT(price, CHAR)`
   and the length functions also keep the scale. For a `DECIMAL(10,2)` with a value of −15,
   `CONCAT(price, ' EUR')` gives `-15.00 EUR` and `LENGTH(price)` gives 6. What is not the same:
@@ -207,8 +209,7 @@
   `IF(price > 0, price, 0)` gives `0.00` where MySQL gives `0`; `ROUND(price, 4)` of a
   `DECIMAL(10,2)` gives `53.97`, as MySQL does, and MariaDB gives `53.9700`; next to a text it is a
   number, as in `IFNULL(price, 'n/a')`, in an `IF()` or a `CASE` with a text in a branch and in a
-  `UNION` with a text or with `NULL`, and so is a subquery in a calculation,
-  `(SELECT MAX(price) FROM items) + 1`; and with `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode`, or
+  `UNION` with a text. With `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode`, or
   with an executable comment `/*! … */` in the statement, no scale is shown, and it is the number
   `1.5`.
 - JSON is written without white space, and `->` compares its result as JSON text.

@@ -430,7 +430,7 @@ return [
             // More than 15 digits are not in the file.
             'SELECT big FROM amounts ORDER BY id',
             'SELECT price * rate * rate * 1.000 FROM amounts ORDER BY id',
-            // Next to a text, and as a subquery in a calculation, it is a number.
+            // A text alternative, literal NULL and arithmetic on scalar subqueries.
             "SELECT IFNULL(price, 'n/a'), IF(id = 1, price, 'x'), CASE WHEN id = 1 THEN price ELSE 'none' END FROM amounts ORDER BY id",
             'SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT NULL',
             "SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT 'x'",

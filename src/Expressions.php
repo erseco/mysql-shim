@@ -309,7 +309,7 @@ final class Expressions
         $level = $this->level(true);
         foreach ($this->columns(['selects' => $level['selects'], 'names' => []]) as [$name, $values]) {
             // In a UNION it is the longest one. A star whose columns are not known hides how many there are.
-            $this->scales[] = str_starts_with($name, self::STAR) ? '*' : self::commonScale(array_map(fn (array $value): ?int => $this->scale($value) ?? $this->scaleOfQuery($value), $values));
+            $this->scales[] = str_starts_with($name, self::STAR) ? '*' : $this->valueScale($values);
         }
         if (count($level['selects']) > 1 && in_array('*', $this->scales, true)) {
             // And in a UNION, also which of them go together.
@@ -1917,7 +1917,7 @@ final class Expressions
             $values = count($columns) === 1 ? $columns[0][1] : [];
             $date = $this->commonDate($values);
 
-            return self::value($group['text'], self::common([$kind])) + ['selects' => $group['selects']] + ($date !== null
+            return self::value($group['text'], self::common([$kind])) + ['selects' => $group['selects'], 'scale' => $this->valueScale($values)] + ($date !== null
                 ? ['date' => $date, 'collated' => true]
                 : ['collated' => count($group['kinds']) !== 1, 'binary' => array_filter($values, $this->isBinary(...)) !== []]);
         }
@@ -2969,22 +2969,28 @@ final class Expressions
             // The digits: it may be in parentheses.
             return stripos($value['text'], 'e') !== false ? -1 : strspn(substr((string) strrchr($value['text'], '.'), 1), '0123456789');
         }
-        if (!isset($value['name']) || $this->schema === null) {
-            return null;
+        if (isset($value['table'])) {
+            return $this->schema?->scale($value['table'], $value['column']);
         }
 
-        return self::commonScale(array_map(
-            fn (array $source): ?int => isset($source['table']) ? $this->schema->scale($source['table'], $source['column']) : (isset($source['name']) ? null : $this->scale($source)),
-            $this->sources($value),
-        ));
+        return isset($value['name']) && $this->schema !== null ? $this->valueScale($this->sources($value)) : null;
     }
 
-    /** The scale of the only value that a subquery gives, when the subquery is all there is. */
-    private function scaleOfQuery(array $value): ?int
+    /**
+     * A literal NULL does not affect the scale of a UNION or a choice between values.
+     *
+     * @param list<array|null> $values
+     */
+    private function valueScale(array $values): ?int
     {
-        $columns = isset($value['selects']) ? $this->columns(['selects' => $value['selects'], 'names' => []]) : [];
+        $scales = [];
+        foreach ($values as $value) {
+            if ($value === null || $value['kind'] !== self::NULL) {
+                $scales[] = $this->scale($value);
+            }
+        }
 
-        return count($columns) === 1 ? self::commonScale(array_map($this->scale(...), $columns[0][1])) : null;
+        return self::commonScale($scales);
     }
 
     /** @param list<int|null> $scales */
@@ -3018,7 +3024,7 @@ final class Expressions
         } elseif (!in_array($function, ['SUM', 'AVG', 'ABS', 'MOD', 'LAG', 'LEAD', 'FIRST_VALUE', 'LAST_VALUE', 'NTH_VALUE'], true)) {
             return null;
         }
-        $scale = self::commonScale(array_map($this->scale(...), array_values(array_filter($arguments, static fn (?array $value): bool => $value === null || $value['kind'] !== self::NULL))));
+        $scale = $this->valueScale($arguments);
 
         if ($function === 'ROUND' && $scale === -1) {
             return -2;
