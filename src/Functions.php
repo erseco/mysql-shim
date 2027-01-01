@@ -53,12 +53,10 @@ final class Functions
         self::define($pdo, 'mysql_sort', Collations::sortKey(...), 1);
         self::define($pdo, 'mysql_pattern', Collations::patternKey(...), 2);
         self::define($pdo, 'mysql_char_length', static fn (?string $value): ?int => $value === null ? null : mb_strlen(self::characters($value), 'UTF-8'), 1);
-        $order = static function (mixed $value, ?int $id = null): mixed {
+        self::define($pdo, 'mysql_order', static function (mixed $value): mixed {
             // NOCASE compares only up to the first zero. Escape both bytes without changing their order.
-            return is_string($value) ? str_replace(["\1", "\0"], ["\1\2", "\1\1"], $id === null ? Accents::fold($value) : Collations::sortKey($value, $id)) : $value;
-        };
-        self::define($pdo, 'mysql_order', $order, 1);
-        self::define($pdo, 'mysql_order', $order, 2);
+            return is_string($value) ? str_replace(["\1", "\0"], ["\1\2", "\1\1"], Accents::fold($value)) : $value;
+        }, 1);
         // LIKE pattern ESCAPE 'x', for a pattern that is not a literal: see the rewriter.
         self::define($pdo, 'like_escape', [self::class, 'likeEscape'], 2);
         // MATCH (columns) AGAINST (words): see Searches. The class loads at the first search, and the function must not keep its connection alive.

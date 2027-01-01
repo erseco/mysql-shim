@@ -82,6 +82,33 @@ final class AccentsTest extends TestCase
         }
     }
 
+    public function testPaddingSortsAfterControlsAndBeforeLetters(): void
+    {
+        // A space before a control and the control itself each take a two-byte weight below the final pad.
+        self::assertSame("a\x1f \x1f \x1f\tb\x1f\x1f\x1f\0 ", Collations::sortKey("A  \tB\x1f\0", 45));
+        foreach ([true, false] as $passthrough) {
+            $db = Engine::open(':memory:', ['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE labels (id INT PRIMARY KEY, legacy VARCHAR(40) COLLATE utf8mb4_general_ci,'
+                . ' title VARCHAR(40) COLLATE utf8mb4_unicode_ci, modern VARCHAR(40) COLLATE utf8mb4_0900_ai_ci)');
+            $insert = $db->pdo()->prepare('INSERT INTO labels VALUES (?, ?, ?, ?)');
+            foreach (['', ' ', "\0", 'A', 'a ', "a\0", "a \0", "a  \0", "a\x1f", "a\t", "a \t", "a  \t",
+                'a  Z', 'a Z', 'ab', "Á \t", "a\x1f\0", "A \tZ", "a  \x1f", "a \x1f"] as $i => $label) {
+                $insert->execute([$i + 1, $label, $label, $label]);
+            }
+            // MySQL 8.4 pads the shorter value in general_ci and unicode_ci, but not in 0900_ai_ci.
+            foreach ([
+                'legacy' => [3, 1, 2, 6, 10, 17, 9, 7, 11, 16, 18, 20, 8, 12, 19, 4, 5, 13, 14, 15],
+                'title' => [1, 2, 3, 10, 11, 16, 18, 12, 4, 5, 6, 7, 8, 9, 17, 19, 20, 13, 14, 15],
+                'modern' => [1, 3, 2, 4, 6, 9, 17, 10, 5, 7, 20, 11, 16, 18, 8, 19, 12, 13, 14, 15],
+            ] as $column => $ids) {
+                self::assertSame($ids, array_column($db->query("SELECT id FROM labels ORDER BY $column, id LIMIT 20")->rows, 0));
+                self::assertSame($ids, array_column($db->query("SELECT id FROM labels ORDER BY $column, id")->rows, 0));
+            }
+            self::assertSame([4, 5, 13, 14], array_column($db->query("SELECT id FROM labels WHERE legacy BETWEEN 'a' AND 'a Z' ORDER BY id")->rows, 0));
+            self::assertSame([["a\0", "a\t", 'A']], $db->query('SELECT MIN(legacy), MIN(title), MIN(modern) FROM labels WHERE id > 3')->rows);
+        }
+    }
+
     public function testSortingASimpleColumnFoldsOnlyWhatSqliteCannot(): void
     {
         $engine = self::engine();
@@ -108,15 +135,16 @@ final class AccentsTest extends TestCase
         }
         self::assertSame(['610101010262', null], $pdo->query("SELECT hex(mysql_order('Á'||char(0,1)||'B')), mysql_order(NULL)")->fetch(\PDO::FETCH_NUM));
         $folded = [];
-        Functions::define($pdo, 'mysql_order', static function (?string $value, int $id) use (&$folded): ?string {
-            self::assertSame(45, $id);
+        Functions::define($pdo, 'mysql_order', static function (?string $value) use (&$folded): ?string {
             $folded[] = $value;
 
             return Accents::fold($value);
-        }, 2);
-        $engine->query('SELECT id FROM p ORDER BY name COLLATE utf8mb4_general_ci LIMIT 1');
+        }, 1);
+        $pdo->query(PassthroughPolicy::ordered('SELECT id FROM p ORDER BY mysql_fold(name) LIMIT 1', $schema));
         self::assertContains('Álvaro', $folded);
         self::assertNotContains('Zoe', $folded);
+        $padded = 'SELECT id FROM p ORDER BY mysql_fold(name, 45) LIMIT 1';
+        self::assertSame($padded, PassthroughPolicy::ordered($padded, $schema));
         $pdo->exec("CREATE TABLE old (name TEXT); INSERT INTO old VALUES (X'41'), ('Z')");
         $sql = 'SELECT name FROM old ORDER BY mysql_fold(name) LIMIT 2';
         self::assertSame(['A', 'Z'], $pdo->query(PassthroughPolicy::ordered($sql, $schema))->fetchAll(\PDO::FETCH_COLUMN));

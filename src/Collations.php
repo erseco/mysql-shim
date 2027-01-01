@@ -355,13 +355,19 @@ final class Collations
         }
         // The Unicode families ignore several control characters, including NUL.
         if (\preg_match('~[^\x20-\x7e]~', $value) !== 1) {
-            return $id === 255 ? \strtolower($value) : \strtolower(\rtrim($value, ' '));
+            return $id === 255 ? \strtolower($value) : \strtolower(\rtrim($value, ' ')) . ' ';
         }
         if (!isset(self::ORDER[$id])) {
             return $value;
         }
         $key = self::$orderKeys[$id] ??= self::keyOf(self::FAMILIES[self::ORDER[$id]]);
         $text = $key($value);
+
+        if ($id !== 255) {
+            // The final space stands for all padding. A control and the spaces before it must sort below it.
+            $text = preg_replace_callback('~(?<! ) *+[\x00-\x1f]~', static fn (array $m): string
+                => str_repeat("\x1f ", strlen($m[0]) - 1) . "\x1f" . $m[0][-1], $text) . ' ';
+        }
 
         return $id === 45 || preg_match('~[\x80-\xff]~', $text) !== 1 ? $text : strtr($text, [
             'Æ' => 'a' . self::LAST, 'Đ' => 'd' . self::LAST, 'Ð' => 'd' . self::LAST . self::LAST,
