@@ -121,6 +121,26 @@ final class ChangedRowsTest extends TestCase
         self::assertNotNull(ChangedRows::condition($scan, self::schema()));
     }
 
+    public function testOnlyLiteralUpsertsCanBindTheValuesOfAWholeRow(): void
+    {
+        $schema = new Schema(mysql_shim_test_pdo(), static fn (): array => [['uid', 'varchar', null, ''], ['body', 'blob', null, ''], ['n', 'int', '0', '']]);
+        $sql = "INSERT INTO writes (uid,body,n) VALUES ('x','data',123) ON DUPLICATE KEY UPDATE Body='new',n=0";
+        self::assertSame(
+            'INSERT INTO writes (uid,body,n) VALUES (?1, CAST(?2 AS BLOB), 123) ON CONFLICT DO UPDATE SET body = CAST(?3 AS BLOB), n = 0'
+                . ' WHERE mysql_updated_id(NULL, ' . self::same('body', 'CAST(?3 AS BLOB)') . ' AND ' . self::same('n', '0') . ')',
+            ChangedRows::literalUpsert(SqlScanner::scan($sql), $schema),
+        );
+        foreach ([
+            ['uid,body,n', 'uid,body'], ['uid,body,n', 'uid,body,n,label'], ['uid,body,n', 'body,body,n'], ['uid,body,n', 'uid,body,missing'],
+            ["'data'", '42'], ["'data'", '?'], ['123', "'123'"], ['123', '1+2'], ['123', '12345678901'],
+            ["'x','data',123", "'x','data',123),('a','b',3"], ['n=0', 'n=n+1'], ['n=0', 'n=VALUES(n)'],
+            ['n=0', 'missing=0'], ['n=0', 'n=0,'], ['n=0', 'n='], ['n=0', 'n=0; DELETE FROM writes'],
+        ] as [$before, $after]) {
+            $other = str_replace($before, $after, $sql);
+            self::assertNull(ChangedRows::literalUpsert(SqlScanner::scan($other), $schema), $other);
+        }
+    }
+
     public function testOnlyTranslatedLiteralDefaultsCanBeCompared(): void
     {
         $scan = SqlScanner::scan('UPDATE c SET v = default, note = DEFAULT');

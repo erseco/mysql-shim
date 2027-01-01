@@ -18,6 +18,7 @@ final class PassthroughPolicy
     public const INSERT = 'INSERT';
     public const REPLACE = 'REPLACE';
     public const UPDATE = 'UPDATE';
+    public const UPSERT = 'UPSERT';
     public const DELETE = 'DELETE';
 
     /**

@@ -148,6 +148,10 @@ if (str_contains(file_get_contents($target . '/src/Engine.php'), '$this->schema-
     $params = str_contains(file_get_contents($target . '/src/Engine.php'), 'PassthroughPolicy::integerFilter') ? '$integer === null ? $scan->literals : null' : '$scan->literals';
     $replace('src/Engine', '$statement->execute(' . $params . ')', 'Profile::execute($statement, ' . $params . ')');
 }
+if (str_contains(file_get_contents($target . '/src/Engine.php'), '$this->pdo->prepare($upsert)')) {
+    $replace('src/Engine', '$this->pdo->prepare($upsert)', 'Profile::prepare($this->pdo, $upsert)');
+    $replace('src/Engine', '$statement->execute($scan->literals)', 'Profile::execute($statement, $scan->literals)');
+}
 $replace('src/Engine', '// SQLite undoes a failed statement.', 'Profile::count("refused"); // SQLite undoes a failed statement.');
 $replace('src/Functions', '->createFunction($name, $function,', '->createFunction($name, Profile::callback("fn:$name", $function),');
 $replace('src/Functions', '->sqliteCreateFunction($name, $function,', '->sqliteCreateFunction($name, Profile::callback("fn:$name", $function),');

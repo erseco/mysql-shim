@@ -359,6 +359,12 @@ final class Engine
                     $this->schema->plain[$shape] = [$kind, $doubles, $scales, $special];
                 }
             }
+            // Session stores often need only reads and one upsert on a freshly opened connection.
+            if ($kind === '' && $this->passthrough && $this->ownsConnection && $this->translator === null
+                && $this->sqlMode === null && $scan->sqlite !== null && stripos($scan->skeleton, 'DUPLICATE') !== false
+                && !Collations::areGiven($this->pdo)) {
+                $kind = PassthroughPolicy::UPSERT;
+            }
         }
 
         if ($kind !== '' && !$this->informationSchema && ($special === [] || PassthroughPolicy::storesAsWritten($kind, $scan, $special))) {
@@ -714,6 +720,16 @@ final class Engine
      */
     private function runDirectly(string $kind, string $sql, ScannedSql $scan, array $doubles, bool $stream, array $scales = []): Result|Cursor|null
     {
+        if ($kind === PassthroughPolicy::UPSERT) {
+            $upsert = ChangedRows::literalUpsert($scan, $this->schema);
+            if ($upsert === null) {
+                return null;
+            }
+            $statement = $this->pdo->prepare($upsert);
+            $statement->execute($scan->literals);
+
+            return Result::done($this->ids->counted($statement->rowCount(), $this->foundRows));
+        }
         // Checking the names below can send a statement back to the translator after SQLite
         // has already evaluated its first row. Decide before execution for a one-shot cursor.
         if ($stream && $scan->sqlite !== $sql) {
