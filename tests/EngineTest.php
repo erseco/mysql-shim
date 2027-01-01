@@ -4394,6 +4394,33 @@ final class EngineTest extends TestCase
      * @param array<string, mixed> $options
      */
     #[DataProvider('pathProvider')]
+    public function testUserVariablesCountOnlyTheRowsThatChange(array $options): void
+    {
+        $db = self::engine($options);
+        $db->query('CREATE TABLE counters (id INT PRIMARY KEY, n INT, s VARCHAR(8))');
+        $db->query("INSERT INTO counters VALUES (1, 1, 'A'), (2, 2, 'a'), (3, NULL, NULL)");
+        foreach ([
+            ["SET @One = 1, @tag = 'a'", 0],
+            ['UPDATE counters SET n = @one WHERE id = 1', 0],
+            ['UPDATE counters SET n = @ONE WHERE id = 2', 1],
+            ['UPDATE counters SET n = @missing WHERE id = 3', 0],
+            ['UPDATE counters SET s = @tag WHERE id < 3', 1],
+            ['UPDATE counters AS c SET c.n = @one, c.s = @tag WHERE c.id < 3', 0],
+            ['SET @one = 2', 0],
+            ['UPDATE counters SET n = @one ORDER BY id LIMIT 2', 2],
+            ['UPDATE counters SET n = @one ORDER BY id LIMIT 2', 0],
+            ["INSERT INTO counters VALUES (1, 1, 'a') ON DUPLICATE KEY UPDATE n = @one", 0],
+            ['SET @one = 3', 0],
+            ["INSERT INTO counters VALUES (1, 1, 'a') ON DUPLICATE KEY UPDATE n = @one", 2],
+        ] as [$sql, $expected]) {
+            self::assertSame($expected, $db->query($sql)->affectedRows, $sql);
+            self::assertSame([[$expected]], $db->query('SELECT ROW_COUNT()')->rows, $sql);
+        }
+        self::assertSame([[1, 3, 'a'], [2, 2, 'a'], [3, null, null]], $db->query('SELECT * FROM counters ORDER BY id')->rows);
+    }
+
+    /** @param array<string, mixed> $options */
+    #[DataProvider('pathProvider')]
     public function testAnUpdateCountsTheRowsThatItChanges(array $options): void
     {
         $engine = self::engine($options);

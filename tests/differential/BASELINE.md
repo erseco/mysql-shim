@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 268 in another way than at least one of the two, in 56 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 267 in another way than at least one of the two, in 55 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -19,7 +19,6 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="fulltext-first-rows"></a>A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="decimal-display"></a>A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="result-types"></a>The reference classifies the MySQL `YEAR` result type as text. The engine and MariaDB report an integer | 1 | Under "`YEAR()` returns an integer" |
-| <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables | 1 | Under "Affected rows are the rows that changed" |
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 28 | No |
 | <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
 | <a id="missing-parent-table"></a>A missing foreign key parent gives MySQL error 1824 instead of MariaDB error 1005. After an import with checks off, a row can give 1146 even if the key is `NULL` | 1 | Under "A foreign key to a table that does not exist" |
@@ -985,16 +984,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 6 <code>SELECT COUNT(&#42;) AS found FROM (SELECT name FROM authors) AS s WHERE s.name = 'jose'</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"1"]]</code> |
 | 8 <code>SELECT id, CASE name WHEN 'jose' THEN 'same' ELSE 'other' END AS which FROM authors ORDER BY id</code> | rows | <code>&#91;&#91;"1","same"],&#91;"2","same"],&#91;"3","same"],&#91;"4","other"]]</code> | <code>&#91;&#91;"1","same"],&#91;"2","same"],&#91;"3","same"],&#91;"4","other"]]</code> | <code>&#91;&#91;"1","other"],&#91;"2","other"],&#91;"3","same"],&#91;"4","other"]]</code> |
 
-### writes: an UPDATE that may not give the same value twice counts the rows that it matches
-
-The same manual page: each of these leaves its rows as they were, and the servers count none.
-
-Reasons: [affected-rows](#affected-rows).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 14 <code>UPDATE c SET v = @one WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
-
 ### writes: what a DECIMAL still shows in another way
 
 MySQL manual, "Precision Math" and "Cast Functions": a DECIMAL has up to 65 digits and becomes a text with all of them; SQLite keeps it as a REAL, with 15.
@@ -1011,7 +1000,7 @@ Reasons: [decimal-display](#decimal-display), [servers-disagree](#servers-disagr
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 268 statements, it then answers 98 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 267 statements, it then answers 98 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1069,7 +1058,6 @@ the collation that it has in MySQL. Of the 268 statements, it then answers 98 li
 | unicode: a table without a text column gets one [JSON] | 3 | 3 | 0 |
 | unicode: a table without a text column gets one [dates and a number] | 3 | 3 | 0 |
 | unicode: what is computed from a text column | 2 | 2 | 0 |
-| writes: an UPDATE that may not give the same value twice counts the rows that it matches | 1 | 0 | 1 |
 | writes: what a DECIMAL still shows in another way | 4 | 0 | 4 |
 
 The statements that the option answers in another way, and still not like the servers:

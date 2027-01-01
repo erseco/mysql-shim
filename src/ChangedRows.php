@@ -91,7 +91,7 @@ final class ChangedRows
         $isPure = [];
         $kept = null;
         foreach (($isList ? self::assignments($match[1]) : null) ?? [] as $i => [$column, $value]) {
-            $isPure[$i] = self::isPure($value, $columns);
+            $isPure[$i] = self::isPure($value, $columns, true);
             if (strcasecmp($column, (string) $generated) === 0 && preg_match('~^LAST_INSERT_ID\s*\(\s*`?' . preg_quote($column, '~') . '`?\s*\)$~Di', $value) === 1) {
                 $kept = $i;
             }
@@ -142,7 +142,7 @@ final class ChangedRows
                 continue;
             }
             $type = $definition['type'] ?? '';
-            if (!self::isPure($value, $columns) || (!$translated && isset(self::CONVERTED[$type]) && !self::isKept($type, $value, $scan->literals, $schema->zeroInDate))) {
+            if (!self::isPure($value, $columns, $translated) || (!$translated && isset(self::CONVERTED[$type]) && !self::isKept($type, $value, $scan->literals, $schema->zeroInDate))) {
                 return null;
             }
         }
@@ -209,8 +209,12 @@ final class ChangedRows
     }
 
     /** @param array<string, mixed> $columns */
-    private static function isPure(string $value, array $columns): bool
+    private static function isPure(string $value, array $columns, bool $translated): bool
     {
+        // The translator replaces a read of a user variable with its literal value.
+        if (str_starts_with($value, '@')) {
+            return $translated && preg_match('~^@[\w$.]+$~D', $value) === 1;
+        }
         if (str_starts_with($value, '(') && preg_match('~^\(\s*SELECT\s+(?:[+-]?\d+|\x00\d+\x00|NULL)\s*\)$~iD', $value) === 1) {
             return true;
         }

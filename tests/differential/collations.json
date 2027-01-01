@@ -240,9 +240,6 @@
     "unicode: a table that changes keeps the collation of its columns": {
         "18": {"affected":{"both":{"is":2,"unlike":["mariadb-11.8"]}}}
     },
-    "writes: an UPDATE that may not give the same value twice counts the rows that it matches": {
-        "14": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "writes: what a DECIMAL still shows in another way": {
         "5": {"rows":{"both":{"is":[["1.5000000000"],["12345678901234567000"],["123456.5000000000"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "6": {"rows":{"both":{"is":[["53.97000000000000000"],["-843.75000000000000000"],["0.001"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
