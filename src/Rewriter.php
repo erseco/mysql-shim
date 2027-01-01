@@ -265,6 +265,9 @@ final class Rewriter
             }
         }
         $names = $schema === null ? [] : self::names($skeleton);
+        if ($schema !== null && !$writes && preg_match('~(?:(?<!<)[<>]=?|\bBETWEEN\b)\s*\?|\b(?:MIN|MAX)\s*\(~i', $skeleton) === 1 && $schema->has('text', $names)) {
+            return true;
+        }
         if ($schema !== null && $writes && stripos($skeleton, 'SET') !== false && $schema->has('text', $names)
             && ($schema->has('decimal', $names) || $schema->has('double', $names))
             && preg_match('~\bSET\s+' . self::NAME . '\s*=\s*+(?!NULL\b|\?|\d+\s*(?:,|WHERE\b|;|$))~i', $skeleton) === 1) {

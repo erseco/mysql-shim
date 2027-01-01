@@ -1495,8 +1495,9 @@ final class Expressions
         [$this->named, $this->assigned] = [$named, $assigned];
         $inner = $arguments['text'];
         $only = count($arguments['items']) === 1 ? $arguments['items'][0] : null;
-        if (($isDistinct || $word === 'MIN' || $word === 'MAX') && $this->collation($only) !== '') {
-            $inner = rtrim($inner, " \t\r\n") . $this->collation($only);
+        $extreme = $word === 'MIN' || $word === 'MAX';
+        if (($isDistinct || $extreme) && ($compare = ($extreme ? $this->textOrder([$only]) : null) ?? $this->collation($only)) !== '') {
+            $inner = rtrim($inner, " \t\r\n") . $compare;
         } elseif ($isDistinct && $word === 'COUNT' && count($arguments['items']) > 1 && !in_array(null, $arguments['items'], true)) {
             // SQLite only counts one value: the rows where none is NULL, joined.
             $values = array_column($arguments['items'], 'text');
@@ -1945,7 +1946,8 @@ final class Expressions
                     $leftKind === self::MIXED && self::isText($this->resolved($right)) ? 'CAST(' . $a . ' AS CHAR)' : $this->protect($left, $right),
                     $rightKind === self::MIXED && self::isText($this->resolved($left)) ? 'CAST(' . $b . ' AS CHAR)' : $this->protect($right, $left),
                 ];
-                $a .= $this->collationFor($left, $right);
+                $order = $isRange ? $this->textOrder([$left, $right]) : null;
+                $a .= $order ?? $this->collationFor($left, $right);
             }
         }
         if ($operator !== '<=>') {
@@ -2129,7 +2131,7 @@ final class Expressions
             $b = $highNumber ?? $b . ($this->isString($high, $this->kind($high), true) ? ' + 0' : '');
         } else {
             [$a, $b] = [$this->protect($low, $value), $this->protect($high, $value)];
-            $text .= $this->collationFor($value, $low, $high);
+            $text .= $this->textOrder([$value, $low, $high]) ?? $this->collationFor($value, $low, $high);
         }
 
         return $text . $between . $a . $and . $b;
@@ -2411,6 +2413,13 @@ final class Expressions
         $name = $this->inherited($items, $this->schema);
 
         return $name === '' ? $this->schema->connectionCollation : $name;
+    }
+
+    private function textOrder(array $items): ?string
+    {
+        $id = Collations::orderId($this->textName($items));
+
+        return $id === null ? null : ' COLLATE mysql_order_' . $id;
     }
 
     private function textCollation(array $items): ?string
