@@ -125,11 +125,6 @@ return [
             . ' `ae`, `d`, `l` and `o`',
         'documented' => 'A letter that is not another one with an accent',
     ],
-    'accents-by-name' => [
-        'title' => '`ORDER BY` minds the accents when its name is also an alias of the statement, or comes after an operator that is a word, such as `BINARY`; `LIKE` ignores them with any'
-            . ' `COLLATE` but a `_bin` one',
-        'documented' => '`ORDER BY` minds the accents when the name that it sorts by is also an alias',
-    ],
     'autocommit-transaction' => [
         'title' => 'With `SET autocommit = 0` a transaction is open after the next statement, whatever it does. For the servers it opens with the first one that reads or writes a table',
         'documented' => '`autocommit(false)` of the global `mysqli` class does nothing',

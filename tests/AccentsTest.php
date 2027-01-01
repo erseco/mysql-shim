@@ -228,6 +228,17 @@ final class AccentsTest extends TestCase
     public static function answers(): iterable
     {
         yield 'two queries in parentheses' => ["(SELECT id FROM p WHERE name LIKE 'alv%') UNION (SELECT id FROM p WHERE name LIKE 'ZÓ%') ORDER BY id", [[1], [2]]];
+        yield 'a pattern after a group' => ["SELECT id FROM p WHERE id > 0 AND(name) LIKE 'a%' ORDER BY id", [[2], [3]]];
+        yield 'a pattern on bytes' => ["SELECT id FROM p WHERE data LIKE 'X%'", []];
+        yield 'a pattern on a text given the name of bytes' => ["SELECT id FROM (SELECT id, name AS data FROM p) q WHERE data LIKE 'alv%'", [[2]]];
+        yield 'an order on a number given the name of a text' => ['SELECT id FROM (SELECT id, n AS name FROM p) q ORDER BY name', [[1], [2], [3]]];
+        yield 'a separate letter of a language' => ["SELECT 'año' LIKE 'ano' COLLATE utf8mb4_spanish_ci", [[0]]];
+        yield 'the pattern tells accents apart' => ["SELECT id FROM p WHERE name LIKE 'zóE' COLLATE utf8mb4_0900_as_ci", []];
+        yield 'the column tells accents apart' => ["SELECT id FROM p WHERE name COLLATE UTF8MB4_0900_AS_CI LIKE 'ál%' ORDER BY id", [[2]]];
+        yield 'a quoted collation of a pattern' => ["SELECT id FROM p WHERE name NOT LIKE 'ál%' COLLATE 'utf8mb4_0900_as_ci' ORDER BY id", [[1], [3]]];
+        yield 'the letters also differ in case' => ["SELECT id FROM p WHERE name LIKE 'á%' COLLATE utf8mb4_0900_as_cs", []];
+        yield 'a binary name in quotes' => ["SELECT id FROM p WHERE name LIKE 'zoe' COLLATE `UTF8MB4_BIN`", []];
+        yield 'a name that overrides the binary column' => ["SELECT id FROM p WHERE nickname COLLATE utf8mb4_unicode_ci LIKE 'zoE'", [[1]]];
         yield 'a pattern in two pieces inside a call' => ["SELECT id FROM p WHERE name LIKE LOWER('ÁL' 'VA%')", [[2]]];
         yield 'a collation in capitals before the one of the column' => ["SELECT id FROM p WHERE nickname LIKE 'Á' COLLATE UTF8MB4_UNICODE_CI ORDER BY id", [[2], [3]]];
         // For a client in latin1. In utf8mb4 the servers do not take this collation.
@@ -244,6 +255,9 @@ final class AccentsTest extends TestCase
         yield 'an alias in quotes' => ["SELECT CONCAT(name, 'x') AS `k` FROM p ORDER BY k", [['albax'], ['Álvarox'], ['Zoex']]];
         yield 'an alias after a small as' => ["SELECT CONCAT(name, 'x') as k FROM p ORDER BY k", [['albax'], ['Álvarox'], ['Zoex']]];
         yield 'an alias of two lines' => ["SELECT CONCAT(name,\n'x') AS k FROM p ORDER BY k", [['albax'], ['Álvarox'], ['Zoex']]];
+        yield 'the name that an aggregate gives to its own ordered input' => ['SELECT GROUP_CONCAT(name ORDER BY name) AS name FROM p', [['alba,Álvaro,Zoe']]];
+        yield 'a binary expression before a text order' => ['SELECT id, BINARY name FROM p ORDER BY name', [[3, 'alba'], [2, 'Álvaro'], [1, 'Zoe']]];
+        yield 'a column after a word operator' => ['SELECT id, name REGEXP town FROM p ORDER BY town', [[3, 0], [1, 0], [2, 0]]];
         yield 'an operator in small letters before a name' => ['SELECT id, 1 or name FROM p ORDER BY name', [[3, 1], [2, 1], [1, 1]]];
         yield 'a column called like the word before an alias' => ['SELECT id AS k FROM p ORDER BY `as`', [[2], [3], [1]]];
         yield 'a table with an alias before a comma' => ['SELECT x.id FROM p AS x, z AS y WHERE x.id = y.id ORDER BY x.name', [[3], [2], [1]]];

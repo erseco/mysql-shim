@@ -67,6 +67,9 @@ final class Accents
     /** A name, a call, a group or a literal in the numbered skeleton of the Rewriter. */
     private const OPERAND = '(?:(?:[A-Za-z_]\\w*\\s*)?(\\((?:[^()]++|(?-1))*+\\))|' . self::NAME . '|\\x00\\d+\\x00)';
 
+    /** A bare collation, a quoted identifier or a string literal in the numbered statement. */
+    private const COLLATION = '(`\w+`|\w+|\x00\d+\x00)';
+
     /** @var array<string, string>|null */
     private static ?array $map = null;
 
@@ -147,25 +150,31 @@ final class Accents
     private static function like(string $sql, array &$literals, Schema $schema, array &$names): string
     {
         // After a word or a sign that ends an expression, so that it is all that is on the left.
-        $pattern = '~(?:^|[(,=]|\b(?:WHERE|AND|OR|NOT|ON|WHEN|THEN|ELSE|SELECT|DISTINCT|HAVING|BY)\b|\|\||&&)\s*+\K(' . self::OPERAND . ')(\s+(?:NOT\s+)?LIKE\s+)(?!BINARY\b)(' . self::OPERAND . ')~i';
+        $pattern = '~(?:^|[(,=]|\b(?:WHERE|AND|OR|NOT|ON|WHEN|THEN|ELSE|SELECT|DISTINCT|HAVING|BY)\b|\|\||&&)\s*+\K(' . self::OPERAND . ')(\s+(?:COLLATE\s+' . self::COLLATION . '\s+)?(?:NOT\s+)?LIKE\s+)(?!BINARY\b)(' . self::OPERAND . ')~i';
 
         preg_match_all($pattern, $sql, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
         // A name may be what another query gives, when it is read from one. WHERE and ON do not see the names of their own SELECT.
         $isCertain = preg_match('~\b(?:FROM|JOIN|LATERAL)\s*\(|,\s*\(\s*SELECT\b|\b(?:WITH|HAVING)\b~i', $sql) !== 1;
         $result = '';
         $end = 0;
-        foreach ($matches as [[$text, $at], [$left], , [$like], [$right]]) {
+        foreach ($matches as [[$text, $at], [$left], , [$like], [$before], [$right]]) {
             $result .= substr($sql, $end, $at - $end);
             $end = $at + strlen($text);
             $compared = Rewriter::names($left . ' ' . $right);
             // The collation that the pattern names comes first.
-            $isNamed = preg_match('~\G\s+COLLATE\s+(\w+)~i', $sql, $collation, 0, $end) === 1 && Collations::isFolded($collation[1]);
+            $name = preg_match('~\G\s+COLLATE\s+' . self::COLLATION . '~i', $sql, $collation, 0, $end) === 1 ? $collation[1] : $before;
+            $name = str_starts_with($name, "\0") ? $literals[(int) substr($name, 1)] : trim($name, '`');
+            $keep = $name !== '' && Collations::mindsAccents($name);
             // A name that the statement gives may be any of its columns.
-            if (!$isNamed && ($schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared) || ($isCertain && (self::isBytes($left, $schema) || self::isBytes($right, $schema))))) {
+            if ($name !== '' ? !$keep && !Collations::isFolded($name) : ($schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared)
+                || ($isCertain && (self::isBytes($left, $schema) || self::isBytes($right, $schema))))) {
                 $result .= $text;
                 continue;
             }
-            if (preg_match('~^(?:(?:LOWER|UPPER|LCASE|UCASE)\s*\(\s*)?\x00(\d+)\x00\s*\)?$~Di', $right, $literal) === 1) {
+            if ($keep) {
+                // SQLite LIKE ignores the case of ASCII only.
+                $right = 'LOWER(' . $right . ')';
+            } elseif (preg_match('~^(?:(?:LOWER|UPPER|LCASE|UCASE)\s*\(\s*)?\x00(\d+)\x00\s*\)?$~Di', $right, $literal) === 1) {
                 $folded = (string) self::fold($literals[(int) $literal[1]]);
                 if (preg_match('~[a-z\x80-\xff]~', $folded) !== 1) {
                     // Without letters it is the same, and an index may find it.
@@ -179,7 +188,7 @@ final class Accents
             }
             // AND(name) LIKE 'x' has no space before what is now a call.
             $gap = $left[0] === '(' ? ' ' : '';
-            $folded = $gap . self::folded($left, $sql, $schema) . $like . $right;
+            $folded = $gap . ($keep ? 'LOWER(' . $left . ')' : self::folded($left, $sql, $schema)) . $like . $right;
             if (self::isSelected(substr($sql, 0, $at))) {
                 // An item of its own starts after the space.
                 $names += [$folded => $text, ltrim($folded) => $text];
@@ -245,14 +254,14 @@ final class Accents
                 $query = self::query($before);
                 $changed = $start . (preg_replace_callback(
                     '~\G(\s*+)((?:[^(),]++|(\((?:[^()]++|(?3))*+\)))++)(,|$)~',
-                    static function (array $item) use ($sql, $schema, $query): string {
+                    static function (array $item) use ($schema, $query): string {
                         $value = (string) preg_replace('~(?:\s+COLLATE\s+\w+)?\s*(?:(?<=[\s)`])(?:ASC|DESC)\s*)?$~Di', '', $item[2], 1);
                         $end = substr($item[2], strlen($value));
                         if (preg_match('~^\s+COLLATE\s+(\w+)~i', $end, $collation) === 1 && !Collations::isFolded($collation[1])) {
                             // It has an order of its own.
                             return $item[0];
                         }
-                        $sorted = self::sorted($value, $sql, $query, $schema);
+                        $sorted = self::sorted($value, $query, $schema);
 
                         // The collation that is written would count, and not the one that ignores the accents.
                         return $item[1] . $sorted . ($sorted === $value || !str_contains($sorted, 'mysql_fold') ? $end : preg_replace('~^\s+COLLATE\s+\w+~i', '', $end)) . $item[4];
@@ -271,7 +280,7 @@ final class Accents
     }
 
     /** @param array{items: list<array{string, string}>, from: string}|null $query */
-    private static function sorted(string $value, string $sql, ?array $query, Schema $schema): string
+    private static function sorted(string $value, ?array $query, Schema $schema): string
     {
         $isName = preg_match('~^(?:`[^`]*`|[\w$\x80-\xff]++)$~D', $value) === 1;
         $named = array_filter($query['items'] ?? [], static fn (array $item): bool => $isName && $item[1] === strtolower(trim($value, '`')));
@@ -284,7 +293,8 @@ final class Accents
             // The names that the query gives do not count for what it reads.
             return self::isText($meant, $query['from'], $schema) ? 'mysql_fold(' . $meant . ')' : (count($named) > 1 && str_contains($meant, '.') && self::isColumn($meant) ? $meant : $value);
         }
-        if (!self::isText($value, $sql, $schema)) {
+        // Only a derived table can supply another alias. A GROUP_CONCAT cannot see the name of its result.
+        if (!self::isText($value, $query['from'] ?? '', $schema)) {
             return $value;
         }
 

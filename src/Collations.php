@@ -546,9 +546,15 @@ final class Collations
     /** @return array{array<string, string>, bool, bool} The letters of its language, and whether it minds the case and the accents. */
     private static function named(string $name): array
     {
-        $case = preg_match('~_cs(?:_ks)?$~D', $name) === 1;
+        $case = self::caseSensitive($name);
 
         return [self::letters($name), $case, $case || self::mindsAccents($name)];
+    }
+
+    /** Whether a pattern must compare the case of the letters as well as their accents. */
+    public static function caseSensitive(string $name): bool
+    {
+        return preg_match('~(?:_bin|_cs(?:_ks)?|^binary)\z~i', $name) === 1;
     }
 
     /** Whether a collation that does not mind the case tells "a" from "á". This one of latin1 does not say it. */

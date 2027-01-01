@@ -31,7 +31,9 @@ go in or none.
    MySQL limits. A statement with `MATCH … AGAINST` also loads `Searches`, which
    finds the table of each search in the tree that the translator's parser makes,
    and `FullText`, which ranks its rows. `Accents` makes `LIKE` and `ORDER BY` ignore
-   accents, except in a column with a `_bin` collation. `Expressions` uses column types to handle
+   accents by default. An explicit `COLLATE` on either side of `LIKE` can preserve
+   accents (`utf8mb4_0900_as_ci`) or also case (`utf8mb4_0900_as_cs` or `_bin`).
+   `Expressions` uses column types to handle
    numeric coercion, dates, bitwise precedence, ENUM and SET positions, rounding
    and assignment order. A complete literal before a comma or closing parenthesis
    can skip operator parsing while retaining the same value conversion.
