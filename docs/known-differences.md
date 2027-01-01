@@ -130,8 +130,11 @@
   not the row: it is `Data too long for column 'name'`, and MySQL adds ` at row 2`, which SQLite does not tell.
   `LENGTH()`, `OCTET_LENGTH()` and `BIT_LENGTH()` count the full value, including embedded NULs.
   `CHAR_LENGTH()` and `CHARACTER_LENGTH()` count characters on both sides of a NUL in text
-  literals and columns, and bytes in binary columns and binary casts. An expression that mixes
-  bytes and text can still give a different length. Writes to `CHAR` and `VARCHAR` through the
+  literals and columns, and bytes in binary columns and binary casts. For those inputs,
+  `LEFT`, `RIGHT`, `SUBSTR`, `SUBSTRING` and `MID` also count characters or bytes as appropriate.
+  For example, `LEFT('é\0海', 2)` returns `é` followed by a NUL and `LEFT(BINARY 'é', 1)`
+  returns just the first byte (`C3`). An expression that mixes bytes and text can still give a
+  different length. Writes to `CHAR` and `VARCHAR` through the
   bridge also count past a NUL. SQLite constraints on their own, including a `CHECK` that uses
   `CHAR_LENGTH()`, stop at that character.
   A numeric literal is formatted before measuring the text. A `VARCHAR(5)` accepts

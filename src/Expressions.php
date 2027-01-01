@@ -92,7 +92,7 @@ final class Expressions
     ];
 
     private const TEXT_FUNCTIONS = [
-        'CONCAT' => true, 'CONCAT_WS' => true, 'GROUP_CONCAT' => true, 'GROUP_CONCAT_DISTINCT' => true, 'SUBSTR' => true, 'SUBSTRING' => true,
+        'CONCAT' => true, 'CONCAT_WS' => true, 'GROUP_CONCAT' => true, 'GROUP_CONCAT_DISTINCT' => true, 'SUBSTR' => true, 'SUBSTRING' => true, 'MID' => true,
         'SUBSTRING_INDEX' => true, 'LEFT' => true, 'RIGHT' => true, 'LOWER' => true, 'UPPER' => true, 'LCASE' => true, 'UCASE' => true,
         'TRIM' => true, 'LTRIM' => true, 'RTRIM' => true, 'REPLACE' => true, 'INSERT' => true, 'LPAD' => true, 'RPAD' => true, 'REPEAT' => true,
         'REVERSE' => true, 'SPACE' => true, 'HEX' => true, 'UNHEX' => true, 'MD5' => true, 'SHA' => true, 'SHA1' => true, 'SHA2' => true,
@@ -376,7 +376,7 @@ final class Expressions
      *         "items" are the values it lists, null for one that is not a plain value; "selects" are the queries of a UNION, or the only one;
      *         "tail" says that the query cannot be a part of a UNION as it is; "binary" says that some value is compared byte by byte.
      */
-    private function level(bool $top = false, ?bool $union = null, bool $writes = false, bool $window = false, ?string $clause = null, bool $asText = false): array
+    private function level(bool $top = false, ?bool $union = null, bool $writes = false, bool $window = false, ?string $clause = null, bool $asText = false, bool $substring = false): array
     {
         $clause ??= $this->clause;
         $outer = [$this->clause, $this->target, $this->targetColumns, $this->unique, $this->selected, $this->named, $this->items, $this->scope, $this->with, $this->union];
@@ -393,6 +393,7 @@ final class Expressions
         $selects = [];
         $item = 0;
         $text = $this->space();
+        $from = false;
         // Only at the start of a level, or after UNION, can a parenthesis hold a whole query of a UNION.
         $operand = true;
 
@@ -424,6 +425,11 @@ final class Expressions
                     $query = true;
                 }
                 if (!$query && !$top) {
+                    // SUBSTRING(text FROM start FOR length) has the same arguments as the comma form.
+                    if ($substring && (($word === 'FROM' && $item === 0) || ($word === 'FOR' && $from && $item === 1))) {
+                        $from = true;
+                        ++$item;
+                    }
                     // EXTRACT(YEAR FROM x), CONVERT(x USING y): not a clause.
                     // GROUP_CONCAT orders by the number, not by its text.
                     $asText = false;
@@ -461,6 +467,9 @@ final class Expressions
                 continue;
             }
             if ($token === ',') {
+                if ($from) {
+                    $items[0] = null; // A mix of both forms is for the parser to reject.
+                }
                 ++$item;
                 $text .= $token;
                 ++$this->at;
@@ -1536,7 +1545,11 @@ final class Expressions
             // It reads the rows of the tables, and not what the query gives.
             $this->named = [];
         }
-        $arguments = $this->level(asText: in_array($word, ['CONCAT', 'CONCAT_WS', 'GROUP_CONCAT', 'LENGTH', 'OCTET_LENGTH', 'BIT_LENGTH', 'CHAR_LENGTH', 'CHARACTER_LENGTH'], true));
+        $substring = in_array($word, ['SUBSTR', 'SUBSTRING', 'MID'], true);
+        $arguments = $this->level(
+            asText: in_array($word, ['CONCAT', 'CONCAT_WS', 'GROUP_CONCAT', 'LENGTH', 'OCTET_LENGTH', 'BIT_LENGTH', 'CHAR_LENGTH', 'CHARACTER_LENGTH'], true),
+            substring: $substring,
+        );
         [$this->named, $this->assigned] = [$named, $assigned];
         $inner = $arguments['text'];
         $only = count($arguments['items']) === 1 ? $arguments['items'][0] : null;
@@ -1566,17 +1579,38 @@ final class Expressions
             $inner = 'CAST(' . $inner . ' AS CHAR)';
         }
         // A decimal argument rounds away from zero at a tie, a DOUBLE to even. Strings are truncated.
-        if (in_array($word, ['LEFT', 'RIGHT', 'LPAD', 'RPAD', 'REPEAT', 'SPACE', 'INSERT', 'FROM_DAYS'], true) && !in_array(null, $arguments['items'], true)) {
+        $slice = $substring || $word === 'LEFT' || $word === 'RIGHT';
+        $byteSlice = false;
+        if (($slice || in_array($word, ['LPAD', 'RPAD', 'REPEAT', 'SPACE', 'INSERT', 'FROM_DAYS'], true)) && !in_array(null, $arguments['items'], true)) {
             $values = array_column($arguments['items'], 'text');
             foreach (match ($word) {
                 'SPACE', 'FROM_DAYS' => [0],
-                'INSERT' => [1, 2],
+                'INSERT', 'SUBSTR', 'SUBSTRING', 'MID' => [1, 2],
                 default => [1],
             } as $index) {
                 $scale = $this->scale($arguments['items'][$index] ?? null);
                 if ($scale) {
                     $values[$index] = ($scale < 0 ? 'MYSQL_ROUND_DOUBLE(' : 'ROUND(') . $values[$index] . ')';
                     $inner = implode(', ', $values);
+                } elseif ($slice && isset($values[$index]) && self::isText($arguments['kinds'][$index])) {
+                    $values[$index] = 'mysql_signed(quote(' . $values[$index] . '))';
+                    $inner = implode(', ', $values);
+                }
+                // Older PDO versions pass only 32 bits of an integer to a callback.
+                if ($slice && $scale !== null && (strlen($values[$index]) > 9 || !ctype_digit($values[$index]))) {
+                    $values[$index] = '(' . $values[$index] . ') * 1.0';
+                }
+            }
+            if ($slice && isset($values[1]) && count($values) <= ($substring ? 3 : 2)) {
+                $first = $arguments['items'][0];
+                $byteSlice = ($first['binaryCast'] ?? false) || $this->isBytes($first);
+                if ($word === 'RIGHT' && $byteSlice) {
+                    $text = 'mysql_right_bytes(';
+                    $inner = implode(', ', $values);
+                } elseif ($word !== 'RIGHT' && ($byteSlice || in_array($arguments['kinds'][0], [self::LITERAL, self::TEXT], true))) {
+                    // SQLite SUBSTR stops at the first NUL in a text.
+                    $text = $byteSlice ? 'mysql_substring_bytes(' : 'mysql_substring(';
+                    $inner = $word === 'LEFT' ? $values[0] . ', 1, ' . $values[1] : implode(', ', $values);
                 }
             }
         }
@@ -1659,6 +1693,12 @@ final class Expressions
             default => self::UNKNOWN,
         };
         $value = self::value($text, $kind);
+        if ($byteSlice) {
+            return $value + ['binary' => true, 'binaryCast' => true];
+        }
+        if ($slice && $this->schema !== null) {
+            $value['comparison'] = $this->inherited([$arguments['items'][0] ?? null], $this->schema);
+        }
         if ($word === 'MYSQL_FOLD' && $this->clause === 'ORDER BY') {
             // The sort key already folds case. NOCASE would stop comparing at a NUL.
             return $value + ['collated' => true];
@@ -1826,9 +1866,9 @@ final class Expressions
             case 'NCHAR':
                 $decimal = $this->decimalText($source, formatFloat: true);
                 if ($decimal !== null) {
-                    return self::value($length === '' ? $decimal : 'LEFT(' . $decimal . ', ' . $length . ')', self::TEXT);
+                    return self::value($length === '' ? $decimal : 'mysql_substring(' . $decimal . ', 1, ' . $length . ')', self::TEXT);
                 }
-                return self::value($length === '' ? $asWritten : 'LEFT(CAST(' . $value['text'] . ' AS CHAR), ' . $length . ')', self::TEXT);
+                return self::value($length === '' ? $asWritten : 'mysql_substring(CAST(' . $value['text'] . ' AS CHAR), 1, ' . $length . ')', self::TEXT);
             default:
                 return self::value($asWritten, self::TEXT) + ['collated' => true, 'binary' => true, 'binaryCast' => $name === 'BINARY'];
         }
@@ -2450,6 +2490,7 @@ final class Expressions
     {
         $names = [];
         $isBinary = false;
+        $computed = false;
         foreach ([$left, ...$others] as $value) {
             if ($value === null) {
                 continue;
@@ -2458,11 +2499,12 @@ final class Expressions
                 return '';
             }
             $isBinary = $isBinary || $this->isBinary($value);
+            $computed = $computed || isset($value['comparison']);
             if (isset($value['name'])) {
                 $names[] = $value;
             }
         }
-        if ($names === [] && ($comparison = $this->textCollation([$left, ...$others])) !== null) {
+        if (($names === [] || $computed) && ($comparison = $this->textCollation([$left, ...$others])) !== null) {
             return $comparison;
         }
         if (count($names) === 2 && ($a = $this->textName([$names[0]])) !== null && ($b = $this->textName([$names[1]])) !== null && $a !== $b) {

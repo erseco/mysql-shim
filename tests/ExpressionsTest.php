@@ -566,7 +566,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'list of unknown' => [
             "SELECT 1 FROM a WHERE SUBSTRING(x, 1) IN ('5', 6, 'a', 1.5, -2) AND nope(x) NOT IN ('5')",
-            "SELECT 1 FROM a WHERE SUBSTRING(x, 1) COLLATE NOCASE IN ('5', 6, '6', 'a', 1.5, '1.5', -2, '-2') AND nope(x) COLLATE NOCASE NOT IN ('5', 5)",
+            "SELECT 1 FROM a WHERE mysql_substring(x, 1) COLLATE NOCASE IN ('5', 6, '6', 'a', 1.5, '1.5', -2, '-2') AND nope(x) COLLATE NOCASE NOT IN ('5', 5)",
         ];
         yield 'list with expressions' => [
             "SELECT 1 FROM a WHERE n + 1 IN (1 + 1, n, '5') AND x IN (n + 1, 'a')",
@@ -606,7 +606,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'collation' => [
             "SELECT 1 FROM a WHERE x COLLATE utf8mb4_bin > 5 AND SUBSTRING(x, 1) COLLATE utf8mb4_bin = '5'",
-            "SELECT 1 FROM a WHERE x COLLATE RTRIM + 0 > 5 AND SUBSTRING(x, 1) COLLATE RTRIM = '5'",
+            "SELECT 1 FROM a WHERE x COLLATE RTRIM + 0 > 5 AND mysql_substring(x, 1) COLLATE RTRIM = '5'",
         ];
         yield 'two strings in a row' => [
             "SELECT 1 FROM a WHERE n + 1 = '1' '2' AND x = 'a' 'b' 'c'",
@@ -624,9 +624,17 @@ final class ExpressionsTest extends TestCase
             "SELECT 1 FROM a WHERE made > DATE '2024-01-05' AND made > TIMESTAMP'2024-01-05 10:00:00' AND x > 5",
             "SELECT 1 FROM a WHERE made > CONCAT('2024-01-05', ' 00:00:00') AND made > '2024-01-05 10:00:00' AND x + 0 > 5",
         ];
+        yield 'substring positions and lengths' => [
+            "SELECT SUBSTRING(x FROM 2 FOR 3) AS a, LEFT(x,n) AS b, MID(x,1,'2x') AS c, SUBSTRING(x,2,2.5e0) AS d FROM a",
+            "SELECT mysql_substring(x, 2, 3) AS a, mysql_substring(x, 1, (n) * 1.0) AS b, mysql_substring(x, 1, mysql_signed(quote('2x'))) AS c, mysql_substring(x, 2, (MYSQL_ROUND_DOUBLE(2.5e0)) * 1.0) AS d FROM a",
+        ];
+        yield 'invalid slices stay for the parser' => [
+            'SELECT SUBSTRING(x, 2 FROM 3),LEFT(x),SUBSTR(x,1,2,3) FROM a',
+            'SELECT SUBSTRING(x, 2 FROM 3),LEFT(x),SUBSTR(x,1,2,3) FROM a',
+        ];
         yield 'functions with the name of a clause' => [
             "SELECT LEFT(x, 1) > 5, RIGHT (x, 1) > 5, REPLACE(x, 'a', 'b') > 5, INSERT(x, 1, 1, 'b') > 5, MOD(n, 2) = '1' FROM a",
-            "SELECT LEFT(x, 1) + 0 > 5 AS `LEFT(x, 1) > 5`, RIGHT (x, 1) + 0 > 5 AS `RIGHT (x, 1) > 5`, REPLACE(x, 'a', 'b') + 0 > 5 AS `REPLACE(x, 'a', 'b') > 5`, INSERT(x, 1, 1, 'b') + 0 > 5 AS `INSERT(x, 1, 1, 'b') > 5`, MOD(n, 2) = 1 AS `MOD(n, 2) = '1'` FROM a",
+            "SELECT mysql_substring(x, 1, 1) + 0 > 5 AS `LEFT(x, 1) > 5`, RIGHT (x, 1) + 0 > 5 AS `RIGHT (x, 1) > 5`, REPLACE(x, 'a', 'b') + 0 > 5 AS `REPLACE(x, 'a', 'b') > 5`, INSERT(x, 1, 1, 'b') + 0 > 5 AS `INSERT(x, 1, 1, 'b') > 5`, MOD(n, 2) = 1 AS `MOD(n, 2) = '1'` FROM a",
         ];
         yield 'casts to numbers' => [
             "SELECT CAST(x AS SIGNED) > '5', cast(x as decimal(10, 2)) > '5', CONVERT(x, UNSIGNED) > '5', CAST(x AS UNSIGNED INTEGER) = '5' FROM a",
@@ -634,7 +642,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'casts to strings' => [
             "SELECT CAST(n AS CHAR) > 5, CAST(n AS CHAR(5)) = 5, CONVERT(x USING utf8mb4) > 5, CAST(CONCAT('REAL', x) AS CHAR) > '5' FROM a",
-            "SELECT CAST(n AS CHAR) + 0 > 5 AS `CAST(n AS CHAR) > 5`, LEFT(CAST(n AS CHAR), 5) + 0 = 5 AS `CAST(n AS CHAR(5)) = 5`, CONVERT(x USING utf8mb4) + 0 > 5 AS `CONVERT(x USING utf8mb4) > 5`, CAST(CONCAT('REAL', x) AS CHAR) > '5' FROM a",
+            "SELECT CAST(n AS CHAR) + 0 > 5 AS `CAST(n AS CHAR) > 5`, mysql_substring(CAST(n AS CHAR), 1, 5) + 0 = 5 AS `CAST(n AS CHAR(5)) = 5`, CONVERT(x USING utf8mb4) + 0 > 5 AS `CONVERT(x USING utf8mb4) > 5`, CAST(CONCAT('REAL', x) AS CHAR) > '5' FROM a",
         ];
         yield 'nullif of several types' => [
             "SELECT NULLIF(n + 1, 'a') > '5', NULLIF(CONCAT(x), 1) > 5, NULLIF(n, n) FROM a",
@@ -682,7 +690,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'range of an unknown value' => [
             "SELECT 1 FROM a WHERE SUBSTRING(x, 1) BETWEEN '4' AND '6' AND SUBSTRING(x, 1) NOT BETWEEN '4' AND '6' AND SUBSTRING(x, 1) BETWEEN 'a' AND '6' AND SUBSTRING(x, 1) BETWEEN '4' AND 'b'",
-            "SELECT 1 FROM a WHERE SUBSTRING(x, 1) COLLATE NOCASE BETWEEN '4' AND '6' AND SUBSTRING(x, 1) COLLATE NOCASE NOT BETWEEN '4' AND '6' AND SUBSTRING(x, 1) COLLATE NOCASE BETWEEN 'a' AND '6' AND SUBSTRING(x, 1) COLLATE NOCASE BETWEEN '4' AND 'b'",
+            "SELECT 1 FROM a WHERE mysql_substring(x, 1) COLLATE NOCASE BETWEEN '4' AND '6' AND mysql_substring(x, 1) COLLATE NOCASE NOT BETWEEN '4' AND '6' AND mysql_substring(x, 1) COLLATE NOCASE BETWEEN 'a' AND '6' AND mysql_substring(x, 1) COLLATE NOCASE BETWEEN '4' AND 'b'",
         ];
         yield 'range of a string' => [
             "SELECT 1 FROM a WHERE '5' BETWEEN n AND 10 AND '5' BETWEEN '1' AND x AND '5' BETWEEN 1 AND x AND 'a' BETWEEN 1 AND x",
@@ -698,7 +706,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'null-safe' => [
             "SELECT n <=> '5', x <=> 5, n + 1 <=> '5', '5' <=> n + 1, SUBSTRING(x, 1) <=> '5' FROM a",
-            "SELECT COALESCE(n = '5', n IS NULL AND '5' IS NULL) AS `n <=> '5'`, COALESCE(x + 0 = 5, x + 0 IS NULL AND 5 IS NULL) AS `x <=> 5`, COALESCE(n + 1 = 5, n + 1 IS NULL AND '5' IS NULL) AS `n + 1 <=> '5'`, COALESCE(5 = n + 1, '5' IS NULL AND n + 1 IS NULL) AS `'5' <=> n + 1`, COALESCE(SUBSTRING(x, 1) = '5', SUBSTRING(x, 1) IS NULL AND '5' IS NULL) AS `SUBSTRING(x, 1) <=> '5'` FROM a",
+            "SELECT COALESCE(n = '5', n IS NULL AND '5' IS NULL) AS `n <=> '5'`, COALESCE(x + 0 = 5, x + 0 IS NULL AND 5 IS NULL) AS `x <=> 5`, COALESCE(n + 1 = 5, n + 1 IS NULL AND '5' IS NULL) AS `n + 1 <=> '5'`, COALESCE(5 = n + 1, '5' IS NULL AND n + 1 IS NULL) AS `'5' <=> n + 1`, COALESCE(mysql_substring(x, 1) = '5', mysql_substring(x, 1) IS NULL AND '5' IS NULL) AS `SUBSTRING(x, 1) <=> '5'` FROM a",
         ];
         yield 'negation' => [
             'SELECT !n, ! n = 1, !(n > 1), !!n, !n + 1 FROM a',
@@ -847,7 +855,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'collation of a cast' => [
             "SELECT 1 FROM c WHERE CAST(t AS BINARY) = CONCAT(t, '') AND CAST(bin AS CHAR(2)) = 'a' AND CAST(t AS CHAR(2)) = 'a' AND CONVERT(bin USING utf8mb4) = t",
-            "SELECT 1 FROM c WHERE CAST(t AS BINARY) = CONCAT(t, '') AND LEFT(CAST(bin AS CHAR), 2) COLLATE NOCASE = 'a' AND LEFT(CAST(t AS CHAR), 2) COLLATE NOCASE = 'a' AND CONVERT(bin USING utf8mb4) = t",
+            "SELECT 1 FROM c WHERE CAST(t AS BINARY) = CONCAT(t, '') AND mysql_substring(CAST(bin AS CHAR), 1, 2) COLLATE NOCASE = 'a' AND mysql_substring(CAST(t AS CHAR), 1, 2) COLLATE NOCASE = 'a' AND CONVERT(bin USING utf8mb4) = t",
         ];
         yield 'texts written in other ways' => [
             "SELECT 1 FROM c WHERE x'41' = CONCAT(t, '') AND _utf8mb4'a' = CONCAT(t, '') AND N'a' = t",
