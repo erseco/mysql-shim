@@ -450,12 +450,16 @@
   southern vertex and has 32 sides. Its coordinates can differ slightly from MySQL, especially
   near the poles. The limits on point-in-polygon tests above still apply to this polygon.
 - In 0 and 3857, `ST_Buffer()`, `ST_Intersects()` and `ST_Disjoint()` are available. `ST_Buffer()`
-  takes a point, and not a line or a polygon. A third argument is error 1582, as in MariaDB: MySQL
-  builds the polygon of an `ST_Buffer_Strategy()` and says 1210 for anything else, as in
-  `ST_Buffer(g, 1, 2)`. It gives the polygon of MySQL 8.4, with its 32 corners and
+  takes a point, a two-point line or an axis-aligned rectangle without holes. The line has round ends.
+  A positive radius rounds the corners of the rectangle. A negative one insets its sides and can leave
+  an empty geometry collection. The coordinates of the arcs can differ from MySQL by rounding.
+  A third argument is error 1582, as in MariaDB. MySQL accepts an `ST_Buffer_Strategy()`
+  and says 1210 for anything else, as in `ST_Buffer(g, 1, 2)`. For a point the bridge gives the
+  polygon of MySQL 8.4, with its 32 corners and
   the same bytes, and not the one of 126 corners of MariaDB: a feature next to the edge of a radius
   is found or not as in MySQL, which is not always as in MariaDB. As in MySQL, a radius of
-  0.00000000001 or less gives the point back, a negative one is error 1210, and one under
+  magnitude at most 0.00000000001 gives the input back. For a point or line a larger negative
+  radius is error 1210. For a point, a positive radius under
   0.000000008435, or lost in the rounding of the coordinates, is error 3035, because the polygon
   has no area. So is one so large that a corner is beyond the numbers of a `DOUBLE`. A radius or a
   reference system written as `0x02` or `b'10'` is read as 0, as in any calculation here, so
