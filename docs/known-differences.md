@@ -211,8 +211,10 @@
   `IF(price > 0, price, 0)` gives `0.00` where MySQL gives `0`; `ROUND(price, 4)` of a
   `DECIMAL(10,2)` gives `53.97`, as MySQL does, and MariaDB gives `53.9700`. A text alternative
   keeps each decimal's own scale in `IFNULL(price, 'n/a')`, `IF()`, `COALESCE()`, `CASE` and
-  explicit values of a `UNION`. When an executable comment `/*! … */` or a change in quoting
-  prevents rewriting the statement, the result can still be the number `1.5`.
+  explicit values of a `UNION`. In a `SELECT`, the configured MySQL version determines which parts
+  of an executable comment are read. An index hint such as `/*!40100 FORCE INDEX (PRIMARY) */`
+  keeps the scale of the selected columns. When a change in quoting prevents rewriting the
+  statement, the result can still be the number `1.5`.
 - JSON is written without white space, and `->` compares its result as JSON text.
 - `UNION` may keep the last of two texts that are equal except for the case.
 - A string is a number for a comparison only when all of it is one. MySQL also

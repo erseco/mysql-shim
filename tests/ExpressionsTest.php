@@ -1170,7 +1170,7 @@ final class ExpressionsTest extends TestCase
         foreach (['SELECT * FROM u WHERE n = 5', 'SELECT u.* FROM u', 'SELECT id, n FROM t WHERE d = 5 AND n = 1.5', 'SELECT COUNT(n), (n) FROM t WHERE d = 5', 'SELECT id FROM t WHERE n = 1.5', 'SELECT t.id FROM t WHERE id = 15',
             'SELECT id AS v1 FROM t WHERE n = 2', 'SELECT s FROM t LIMIT 5', 'UPDATE t SET n = 1 WHERE id = 2', 'SELECT COUNT(*) FROM t', 'SELECT n * 2, COUNT(*) AS k FROM t', 'SELECT n * id FROM t', 'SELECT COUNT( * ), n FROM t',
             'SHOW COLUMNS FROM t', 'SET @x = 1.5', 'EXPLAIN SELECT d FROM t', 'CREATE TABLE z AS SELECT 1.5 AS half', 'DESCRIBE t',
-            // An executable comment is left to the translator, with all the statement.
+            // Only the engine knows the server version and can expand an executable comment.
             'SELECT d FROM t /*!40100 FORCE INDEX (PRIMARY) */', 'SELECT 1.5 /*!, 2 */', 'SELECT * /*! */ FROM t'] as $sql) {
             self::assertFalse(Rewriter::hasDecimals(SqlScanner::scan($sql), $schema), $sql);
         }

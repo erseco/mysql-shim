@@ -3224,12 +3224,51 @@ final class EngineTest extends TestCase
         }
     }
 
-    public function testCodeInACommentIsLeftToTheTranslator(): void
+    public function testTheTranslatorChoosesTheActivePartsOfAComment(): void
     {
         $engine = self::withUsers();
 
         self::assertSame([[3]], $engine->query('SELECT 1 /*!50000 + 2 */')->rows);
         self::assertSame([[1]], $engine->query('SELECT 1 /*!99999 / 0 */')->rows);
+        $before = $engine->stats()['direct'];
+        $result = $engine->query('SELECT 1 /*!50000 + 2 */, 7 /*!50000 / */ 2;');
+        self::assertSame(['1  + 2', '7  /  2'], $result->columns);
+        self::assertSame([[3, '3.5000']], $result->rows);
+        self::assertSame($before, $engine->stats()['direct']);
+
+        foreach ([50744, 80400] as $version) {
+            $db = self::engine(['mysql_version' => $version]);
+            $read = 'SELECT 1.50 AS a /*!80400 , 2.350 AS b */ /*!90000 , 3.4000 AS c */';
+            $expected = $version === 80400 ? [['1.50', '2.350']] : [['1.50']];
+            self::assertSame($expected, $db->query($read)->rows);
+            self::assertSame($expected, iterator_to_array($db->cursor($read)));
+            self::assertSame([['/*! , bogus */', '1.50', '4.20']], $db->query("SELECT '/*! , bogus */' AS label, 1.50 AS amount /*!50000 , '4.20' AS text_value */")->rows);
+            self::assertSame([['1.5', 2]], $db->query('SELECT 1.5 /*!, 2 */')->rows);
+            self::assertSame([['3.50']], $db->query("select 3.50 /*!99999 , 'wrong' */")->rows);
+        }
+    }
+
+    public function testACommentCannotTurnAnIncompleteOrMultipleStatementIntoASingleRead(): void
+    {
+        $db = self::engine();
+        $active = (fn (string $sql): string => $this->rewrite($sql, SqlScanner::scan($sql), false))->bindTo($db, Engine::class);
+        foreach ([
+            "SELECT 1.50 /*!50000 , 'unfinished */",
+            'SELECT 1 /*!50000 , 2',
+            'SELECT 1 /*!50000 + 2 */; SELECT 9',
+            'SELECT 1 /*!50000 + 2 */;x',
+            'SELECT 1 /*!50000 + 2; SELECT 9 */',
+            'INSERT INTO t SELECT 1 /*!50000 , 2 */',
+            'SELECT 1 /*+ NO_ICP(x) */',
+            'SELECT 1 AS `/*!word` /* ordinary */',
+        ] as $sql) {
+            self::assertSame($sql, $active($sql));
+        }
+        self::assertSame('SELECT 1 + 2', $active('SELECT 1/*!50000 + 2 */'));
+        self::assertSame('SELECT 1 + 2', $active('SELECT 1/*!50000+ 2 */'));
+        self::assertSame('SELECT 1 AS n', $active('SELECT 1/*!99999 , 2 */AS n'));
+        self::assertSame('SELECT  1 AS n', $active('SELECT  1  /*!99999 , 2 */  AS n'));
+        self::assertSame("SELECT 1 \t  + 2 ;", $active("SELECT 1 \t/*!50000  + 2 */;  "));
     }
 
     public function testCorpusMostlyRunsDirectly(): void
@@ -4285,8 +4324,7 @@ final class EngineTest extends TestCase
     }
 
     /**
-     * Expressions does not read a statement with an executable comment, so nothing tells the scale of what it selects.
-     * A DECIMAL is then the number that SQLite keeps, and no column takes the scale of another one that has its name.
+     * A versioned index hint leaves each selected column's own scale intact, even under another name.
      *
      * @param array<string, mixed> $options
      */
@@ -4299,13 +4337,10 @@ final class EngineTest extends TestCase
         self::assertAnswers($engine, [
             // As MySQL: an integer and a DOUBLE.
             'SELECT qty AS price, w AS cost FROM items /*!40100 FORCE INDEX (PRIMARY) */ ORDER BY 1' => [[3, 2.5], [4, 0.5]],
-            // MySQL: "0.1000" and "1.5000".
-            'SELECT cost AS price FROM items /*!40100 FORCE INDEX (PRIMARY) */ ORDER BY 1' => [[0.1], [1.5]],
-            // MySQL: "3.330000" and "-5.01".
-            'SELECT price / 3 AS q, SUM(price) AS s FROM items /*!40100 FORCE INDEX (PRIMARY) */' => [[3.33, -5.01]],
-            // MySQL: "9.99" and "0.1000".
-            'SELECT * FROM items /*!40100 FORCE INDEX (PRIMARY) */ WHERE id = 1' => [[1, 3, 9.99, 0.1, 2.5, 'a']],
-            // Without the comment they are read, each with its own scale.
+            'SELECT cost AS price FROM items /*!40100 FORCE INDEX (PRIMARY) */ ORDER BY 1' => [['0.1000'], ['1.5000']],
+            'SELECT price / 3 AS q, SUM(price) AS s FROM items /*!40100 FORCE INDEX (PRIMARY) */' => [['3.330000', '-5.01']],
+            'SELECT * FROM items /*!40100 FORCE INDEX (PRIMARY) */ WHERE id = 1' => [[1, 3, '9.99', '0.1000', 2.5, 'a']],
+            'SELECT id /*!40100 , price */ /*!99999 , absent */ FROM items /*!40100 WHERE id = 2 */' => [[2, '-15.00']],
             'SELECT qty AS price, w AS cost FROM items ORDER BY 1' => [[3, 2.5], [4, 0.5]],
             'SELECT cost AS price, price AS cost FROM items ORDER BY 1' => [['0.1000', '9.99'], ['1.5000', '-15.00']],
             // A query in FROM gives a column the name of another one.

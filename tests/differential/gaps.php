@@ -44,8 +44,7 @@ return [
         'documented' => '`MATCH … AGAINST` searches and ranks as InnoDB does',
     ],
     'decimal-display' => [
-        'title' => 'A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does;'
-            . ' and with an executable comment it can be a number without its scale',
+        'title' => 'A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does',
         'documented' => 'A `DECIMAL` is read with the digits of its scale',
     ],
     'result-types' => [
