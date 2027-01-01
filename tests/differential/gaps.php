@@ -127,7 +127,7 @@ return [
     ],
     'accents-by-name' => [
         'title' => '`ORDER BY` minds the accents when its name is also an alias of the statement, or comes after an operator that is a word, such as `BINARY`; `LIKE` ignores them with any'
-            . ' `COLLATE` but a `_bin` one, and shows `mysql_fold()` in the name of its column',
+            . ' `COLLATE` but a `_bin` one',
         'documented' => '`ORDER BY` minds the accents when the name that it sorts by is also an alias',
     ],
     'autocommit-transaction' => [

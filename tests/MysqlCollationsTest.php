@@ -149,7 +149,7 @@ final class MysqlCollationsTest extends TestCase
         self::assertSame('NOCASE', $collation(['mysql_collation' => true]));
     }
 
-    /** With the option, what a statement names is the collation of MySQL too. No column has such a name. */
+    /** A statement can name a collation independently of how the table was created. */
     #[DataProvider('paths')]
     public function testACollationThatAStatementNames(bool $passthrough): void
     {
@@ -158,7 +158,28 @@ final class MysqlCollationsTest extends TestCase
             . " 'É' = 'e' COLLATE UTF8MB4_GENERAL_CI, 'A' = 'a' COLLATE utf8mb4_bin";
 
         self::assertSame([[1, 1, 0, 1, 0, 1, 0, 0, 1, 0]], self::rows($this->open($passthrough, true, true), $sql));
-        self::assertSame([[0, 0, 0, 0, 0, 0, 0, 0, 1, 0]], self::rows($this->open($passthrough, false, true), $sql));
+        self::assertSame([[1, 1, 0, 1, 0, 1, 0, 0, 1, 0]], self::rows($this->open($passthrough, false, true), $sql));
+    }
+
+    #[DataProvider('paths')]
+    public function testAnExplicitComparisonLeavesIndexesAndChecksAlone(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, false);
+        $engine->query('CREATE TABLE t (id INT PRIMARY KEY, code VARCHAR(20) UNIQUE, CHECK (code COLLATE utf8mb4_unicode_ci <> \'x\'))');
+        $engine->query("INSERT INTO t VALUES (1, 'Straße'), (2, 'Strasse'), (3, 'x ')");
+        $sql = "SELECT id FROM t WHERE code COLLATE UTF8MB4_UNICODE_CI = 'strasse' ORDER BY id";
+        self::assertEquals([[1], [2]], iterator_to_array($engine->cursor($sql)));
+        self::assertEquals([[1], [2]], $engine->query($sql)->rows);
+        self::assertEquals([[2]], $engine->query("SELECT id FROM t WHERE code = 'strasse'")->rows);
+        self::assertSame(['code' => 'NOCASE'], Collations::columns($engine->pdo(), 't'));
+        self::assertSame('ok', $engine->pdo()->query('PRAGMA integrity_check')->fetchColumn());
+        foreach (['code COLLATE utf8mb4_unicode_ci', "code COLLATE 'UTF8MB4_UNICODE_CI'", 'code COLLATE `utf8mb4_unicode_ci`', "'ß' = 'ss' COLLATE utf8mb4_unicode_ci"] as $item) {
+            self::assertSame([$item], $engine->query(" SELECT $item FROM t")->columns);
+        }
+        self::assertEquals([[1]], $engine->query(" SELECT 'ß' = 'ss' COLLATE 'UTF8MB4_UNICODE_CI'")->rows);
+        self::assertEquals([[1]], $engine->query(" SELECT 'ß' = 'ss' COLLATE `utf8mb4_unicode_ci`")->rows);
+        self::assertEquals([[0, 0, 1]], $engine->query("SELECT 'A' LIKE 'a' COLLATE UTF8MB4_BIN, 'A' REGEXP 'a' COLLATE `BINARY`, BINARY 'A' LIKE 'a' COLLATE utf8mb4_unicode_ci")->rows);
+        self::assertStringContainsString('utf8mb4_unknown_bin', self::refused($engine, "SELECT 'x' = 'x' COLLATE utf8mb4_unknown_bin")->getMessage());
     }
 
     /** Only migrateCollations() changes how the texts of a table compare: not the option, and not a change of the table. */
@@ -202,13 +223,13 @@ final class MysqlCollationsTest extends TestCase
 
     /** What an application pays for the option without using it is nothing: SQLite never asks for a comparator. */
     #[DataProvider('paths')]
-    public function testAConnectionToAFileWithoutSuchTablesNeverHasTheComparators(bool $passthrough): void
+    public function testOnlyAnExplicitComparisonNeedsTheComparatorsForOldTables(bool $passthrough): void
     {
         $engine = $this->open($passthrough, false);
         $engine->query(self::PEOPLE);
         foreach ([
             "INSERT INTO people (name, code, n) VALUES ('José', 'a', 1), ('ana', 'b', 2)", "UPDATE people SET n = 3 WHERE name = 'ANA'", "SELECT id FROM people WHERE name IN ('jose', 'ana') ORDER BY name",
-            'SELECT COUNT(DISTINCT name) FROM people GROUP BY code', "SELECT id FROM people WHERE name COLLATE utf8mb4_unicode_ci = 'jose'", 'ALTER TABLE people ADD COLUMN extra VARCHAR(9) COLLATE utf8mb4_unicode_ci',
+            'SELECT COUNT(DISTINCT name) FROM people GROUP BY code', 'ALTER TABLE people ADD COLUMN extra VARCHAR(9) COLLATE utf8mb4_unicode_ci',
             'CREATE TABLE copy LIKE people', 'RENAME TABLE copy TO moved', 'OPTIMIZE TABLE people', 'CHECK TABLE people', "DELETE FROM people WHERE name = 'ana'",
         ] as $sql) {
             $engine->query($sql);
@@ -219,6 +240,8 @@ final class MysqlCollationsTest extends TestCase
         }
         self::assertFalse(Collations::areGiven(self::connection($engine)));
 
+        self::assertEquals([[1]], $engine->query("SELECT id FROM people WHERE name COLLATE utf8mb4_unicode_ci = 'jose'")->rows);
+        self::assertTrue(Collations::areGiven(self::connection($engine)));
         self::assertTrue(Collations::areGiven($engine->pdo()));
         $mysql = $this->open($passthrough, true);
         self::assertTrue(Collations::areGiven(self::connection($mysql)));

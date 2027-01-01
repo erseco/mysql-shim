@@ -149,7 +149,10 @@ final class CollationsTest extends TestCase
         $equal = static fn (string $a, string $b): int => 0;
         method_exists($pdo, 'createCollation') ? $pdo->createCollation('utf8mb4_polish_ci', $equal) : $pdo->sqliteCreateCollation('utf8mb4_polish_ci', $equal);
         $known = [];
-        Collations::learnNames($pdo, SqlScanner::scan("SELECT a COLLATE NOCASE, b COLLATE utf8mb4_klingon_ci, c COLLATE `utf8mb4_polish_ci`, d COLLATE 'UTF8MB4_CZECH_CI'"), $known);
+        Collations::learnNames($pdo, SqlScanner::scan('SELECT a COLLATE mysql_unknown_ci, b COLLATE extra_unicode_ci'), $known);
+        self::assertFalse(Collations::areGiven($pdo));
+        Collations::learnNames($pdo, SqlScanner::scan("SELECT a COLLATE NOCASE, a COLLATE mysql_unicode_ci, b COLLATE utf8mb4_klingon_ci, c COLLATE `utf8mb4_polish_ci`, d COLLATE 'UTF8MB4_CZECH_CI'"), $known);
+        self::assertTrue(Collations::areGiven($pdo));
         self::assertSame(['utf8mb4_polish_ci' => true, 'utf8mb4_czech_ci' => true], $known);
         self::assertSame([1, 0, 1], $pdo->query("SELECT 'a' = 'b' COLLATE utf8mb4_polish_ci, 'a' = 'b' COLLATE utf8mb4_czech_ci, 'á' = 'A' COLLATE utf8mb4_czech_ci")->fetch(\PDO::FETCH_NUM));
     }

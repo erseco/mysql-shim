@@ -233,6 +233,9 @@ final class Rewriter
         if (preg_match(self::STATEMENT, $skeleton, $statement) !== 1 || str_contains($skeleton, '/*!')) {
             return false;
         }
+        if (stripos($skeleton, 'COLLATE') !== false && $schema !== null && strcasecmp($statement[1] ?? '', 'SELECT') === 0) {
+            return true;
+        }
         if (preg_match(self::COUNTED, $skeleton, $counted) === 1) {
             $skeleton = trim(substr($counted[1], 1, -1));
         }

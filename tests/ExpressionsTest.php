@@ -590,7 +590,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'collation' => [
             "SELECT 1 FROM a WHERE x COLLATE utf8mb4_bin > 5 AND SUBSTRING(x, 1) COLLATE utf8mb4_bin = '5'",
-            "SELECT 1 FROM a WHERE x COLLATE utf8mb4_bin + 0 > 5 AND SUBSTRING(x, 1) COLLATE utf8mb4_bin = '5'",
+            "SELECT 1 FROM a WHERE x COLLATE RTRIM + 0 > 5 AND SUBSTRING(x, 1) COLLATE RTRIM = '5'",
         ];
         yield 'two strings in a row' => [
             "SELECT 1 FROM a WHERE n + 1 = '1' '2' AND x = 'a' 'b' 'c'",
@@ -811,7 +811,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'collation in the statement' => [
             "SELECT 1 FROM c WHERE CONCAT(t, '') COLLATE utf8mb4_bin = t AND CONCAT(t, '') COLLATE utf8mb4_general_ci = bin AND BINARY t = CONCAT(t, '')",
-            "SELECT 1 FROM c WHERE CONCAT(t, '') COLLATE utf8mb4_bin = t AND CONCAT(t, '') COLLATE utf8mb4_general_ci = bin AND BINARY t = CONCAT(t, '')",
+            "SELECT 1 FROM c WHERE CONCAT(t, '') COLLATE RTRIM = t AND CONCAT(t, '') COLLATE mysql_general_ci = bin AND BINARY t = CONCAT(t, '')",
         ];
         yield 'collation of a cast' => [
             "SELECT 1 FROM c WHERE CAST(t AS BINARY) = CONCAT(t, '') AND CAST(bin AS CHAR(2)) = 'a' AND CAST(t AS CHAR(2)) = 'a' AND CONVERT(bin USING utf8mb4) = t",
@@ -999,6 +999,20 @@ final class ExpressionsTest extends TestCase
         foreach ([...$cases['queries'], ...array_column($cases['writes'], 0)] as $sql) {
             yield $sql => [$sql];
         }
+    }
+
+    public function testOnlyReadingNeedsTheComparatorOfAnExpression(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE a (x VARCHAR(8))');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
+        $scan = SqlScanner::scan('  SeLeCt x AS name FROM a GROUP BY x COLLATE utf8mb4_unicode_ci');
+        self::assertTrue(Rewriter::hasExpressions($scan, $schema));
+        self::assertFalse(Rewriter::hasExpressions($scan));
+        self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan('DELETE FROM a WHERE x COLLATE utf8mb4_unicode_ci IS NULL'), $schema));
+        self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan('SELECT x FROM a GROUP BY x'), $schema));
+        $sql = 'SELECT x FROM a ORDER BY x COLLATE utf8mb4_spanish_ci';
+        self::assertSame($sql, self::rewrite($sql));
     }
 
     /** A date and any other value, in any order and place, so that the answer does not depend on the rest of the statement. */
