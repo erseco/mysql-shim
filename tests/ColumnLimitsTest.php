@@ -1282,6 +1282,22 @@ final class ColumnLimitsTest extends TestCase
         self::assertSame([['123', '456']], self::rows($db, 'SELECT label,c FROM t'));
     }
 
+    public function testAnUpdateReusesTheColumnCheckButNotTheTextOrItsLength(): void
+    {
+        $db = self::engine(true);
+        $db->query('CREATE TABLE t (id INT PRIMARY KEY, label VARCHAR(3), n INT)');
+        $db->query("INSERT INTO t VALUES (1,'one',1), (2,'two',2)");
+        foreach (['new' => 1, 'old' => 2] as $label => $id) {
+            $sql = "UPDATE t SET label='$label', n=7 WHERE id=$id";
+            self::assertSame(1, $db->query($sql)->affectedRows);
+            self::assertSame(0, $db->query($sql)->affectedRows);
+        }
+        foreach (['long', 'a\\0bc'] as $label) {
+            self::assertRefused($db, "UPDATE t SET label='$label', n=7 WHERE id=1", self::TOO_LONG, "Data too long for column 'label'");
+        }
+        self::assertSame([['new', 7], ['old', 7]], self::rows($db, 'SELECT label,n FROM t ORDER BY id'));
+    }
+
     /**
      * MySQL and MariaDB end the message with the row of the statement: " at row 3" for this INSERT, and for an
      * UPDATE the place of the row among the ones that it read, " at row 1" here. SQLite tells the constraint

@@ -626,6 +626,7 @@ final class Engine
         $target = PassthroughPolicy::writeTarget($kind, $scan->skeleton);
         // No columns: an unknown table. Let the translator handle it.
         $columns = $target === null ? [] : $this->schema->columns($target['table']);
+        $text = [];
         foreach ($columns as $name => $column) {
             if ($kind === PassthroughPolicy::UPDATE && str_contains($column['extra'], 'on update')) {
                 return '';
@@ -642,13 +643,14 @@ final class Engine
                 $special[$name] = $column['scale'] > 0 ? "{$column['type']}({$column['scale']})" : $column['type'];
             } elseif (!$insert && ($column['type'] === 'char' || $column['type'] === 'varchar')) {
                 // A copied value can contain a NUL past which SQLite's CHECK does not count.
-                $special[$name] = $column['type'];
+                $text[$name] = $column['type'];
             } elseif ($insert && str_contains($column['extra'], 'auto_increment')) {
                 $special[$name] = 'auto_increment';
             }
         }
 
-        return $columns === [] ? '' : $kind;
+        // The shape tells a literal from a copy. Only dates and generated keys need their values checked each time.
+        return $columns === [] || ($text !== [] && !PassthroughPolicy::storesAsWritten($kind, $scan, $text)) ? '' : $kind;
     }
 
     /**
