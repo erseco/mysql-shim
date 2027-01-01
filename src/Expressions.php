@@ -1622,9 +1622,14 @@ final class Expressions
         if ($word === 'NULLIF' && isset($arguments['items'][0], $arguments['items'][1])) {
             // A function never converts what it gets; the comparison does.
             [$a, $b] = $arguments['items'];
-            $comparison = $this->compare($a, ' = ', '=', $b);
-            if (self::common($kinds) !== $this->resolved($a) || $comparison !== $a['text'] . ' = ' . $b['text']) {
-                $text = 'CASE WHEN ' . $comparison . ' THEN NULL ELSE ' . $a['text'] . ' END';
+            $collation = $this->textCollation([$a, $b]);
+            if ($collation !== null) {
+                $text = 'NULLIF(' . $a['text'] . $collation . ', ' . $b['text'] . ')';
+            } else {
+                $comparison = $this->compare($a, ' = ', '=', $b);
+                if (self::common($kinds) !== $this->resolved($a) || $comparison !== $a['text'] . ' = ' . $b['text']) {
+                    $text = 'CASE WHEN ' . $comparison . ' THEN NULL ELSE ' . $a['text'] . ' END';
+                }
             }
         }
 
@@ -1879,7 +1884,9 @@ final class Expressions
     private function case(): ?array
     {
         $start = $this->at;
-        $simple = $searched = $this->tokens[$this->at++];
+        $prefix = $searched = $this->tokens[$this->at++];
+        $simple = '';
+        $tested = [];
         $gap = $this->space();
         $subject = null;
         $differs = false;
@@ -1891,9 +1898,10 @@ final class Expressions
             $text = $value['text'];
             if ($word === '') {
                 $subject = $text === '' ? null : $value['operand'] ?? self::value('(' . $text . ')', $value['kind']);
-                $simple .= $text === '' ? '' : $gap . $text;
+                $prefix .= $text === '' ? '' : $gap . $text;
             } elseif ($word === 'WHEN' && $subject !== null) {
-                $comparison = $this->compare($subject, ' = ', '=', $value['operand'] ?? self::value('(' . $text . ')', $value['kind']));
+                $tested[] = $test = $value['operand'] ?? self::value('(' . $text . ')', $value['kind']);
+                $comparison = $this->compare($subject, ' = ', '=', $test);
                 $differs = $differs || $comparison !== $subject['text'] . ' = ' . $text;
                 $simple .= $text;
                 $searched .= $comparison;
@@ -1925,7 +1933,10 @@ final class Expressions
             if ($word === 'END') {
                 $date = $this->commonDate($chosen);
                 $kind = self::common($kinds);
-                $case = '';
+                // All WHEN values share one collation. Keep a simple CASE to evaluate its subject once.
+                $collation = $subject === null ? null : $this->textCollation([$subject, ...$tested]);
+                $differs = $differs && $collation === null;
+                $case = $differs ? '' : $prefix . $collation;
                 foreach ($parts as $i => [$plain, $comparison, $result]) {
                     if ($kind === self::MIXED && isset($chosen[$i])) {
                         $result = $this->decimalText($chosen[$i]) ?? $result;

@@ -364,8 +364,7 @@
         "4": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "unicode: what is computed from a text column": {
-        "6": {"rows":{"both":{"is":[["1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "8": {"rows":{"both":{"is":[["1","other"],["2","other"],["3","same"],["4","other"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "6": {"rows":{"both":{"is":[["1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "writes: what a DECIMAL still shows in another way": {
         "5": {"rows":{"both":{"is":[["1.5000000000"],["12345678901234567000"],["123456.5000000000"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
