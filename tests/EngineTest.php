@@ -4541,7 +4541,7 @@ final class EngineTest extends TestCase
             self::assertSame([$rows = str_starts_with($sql, 'UPDATE') ? 1 : 2, 0], [$engine->query($sql)->affectedRows, $engine->query($sql)->affectedRows], $sql);
             self::assertSame($sql, $translator->get_last_mysql_query());
             // SQLite works out the condition with the values of the statement.
-            self::assertStringContainsString("`note` IS (+(mysql_store_chars(CAST('" . ($rows === 1 ? 'once' : 'twice') . "' AS TEXT), 20, 'note', 0))) COLLATE `BINARY`", implode('', array_column($translator->get_last_sqlite_queries(), 'sql')));
+            self::assertStringContainsString("`note` IS (+(mysql_store_text(CAST('" . ($rows === 1 ? 'once' : 'twice') . "' AS TEXT), 20, 'note', 'varchar', 0, NULL))) COLLATE `BINARY`", implode('', array_column($translator->get_last_sqlite_queries(), 'sql')));
         }
         // And only the statement that asks for it gets one.
         $translator->query('UPDATE c SET v = v');

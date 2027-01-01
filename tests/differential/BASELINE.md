@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 347 in another way than at least one of the two, in 65 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 342 in another way than at least one of the two, in 62 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -27,7 +27,6 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="unused-ids"></a>The servers keep the ids when the connection closes during a transaction | 1 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 27 | No |
-| <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
 | <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
 | <a id="missing-parent-table"></a>A missing foreign key parent gives MySQL error 1824 instead of MariaDB error 1005. After an import with checks off, a row can give 1146 even if the key is `NULL` | 1 | Under "A foreign key to a table that does not exist" |
 | <a id="session-variables"></a>A system variable that no server has is `NULL` and can be set here. The servers return error 1193. The default connection collation follows MySQL with PDO and differs from MariaDB | 1 | Under "A system variable that the library does not keep" |
@@ -365,27 +364,6 @@ Reasons: [unicode-equality](#unicode-equality).
 | 14 <code>UPDATE variantes SET precio = 4 WHERE referencia = 'café-01';</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
 | 15 <code>SELECT referencia, precio FROM variantes ORDER BY idvariante ASC;</code> | rows | <code>&#91;&#91;"CAMISETA-ÑU","12.5"],&#91;"camiseta-ñu","0"],&#91;"Camiseta-Nu","0"],&#91;"CAFÉ-01","4"],&#91;"cafe-01","4"],&#91;"CAFE-02","0"]]</code> | <code>&#91;&#91;"CAMISETA-ÑU","12.5"],&#91;"camiseta-ñu","0"],&#91;"Camiseta-Nu","0"],&#91;"CAFÉ-01","4"],&#91;"cafe-01","4"],&#91;"CAFE-02","0"]]</code> | <code>&#91;&#91;"CAMISETA-ÑU","12.5"],&#91;"camiseta-ñu","0"],&#91;"Camiseta-Nu","0"],&#91;"CAFÉ-01","3.2"],&#91;"cafe-01","0"],&#91;"CAFE-02","0"]]</code> |
 
-### facturascripts: a reference that is longer than its column
-
-FacturaScripts 2026.85, Core/Table/variantes.xml: referencia is character varying(30) and codbarras character varying(20).
-
-Reasons: [warnings](#warnings).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 9 <code>SHOW WARNINGS;</code> | rows | <code>&#91;&#91;"Note","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;&#91;"Note","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;]</code> |
-| 11 <code>SHOW WARNINGS;</code> | rows | <code>&#91;&#91;"Warning","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;&#91;"Warning","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;]</code> |
-
-### facturascripts: what does not fit is cut when the mode is not strict
-
-FacturaScripts 2026.85, the same table on a server without STRICT_TRANS_TABLES, which hosting providers still have.
-
-Reasons: [warnings](#warnings).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 2 <code>SHOW WARNINGS;</code> | rows | <code>&#91;&#91;"Warning","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;&#91;"Warning","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;]</code> |
-
 ### facturascripts: the totals of an invoice
 
 FacturaScripts 2026.85, Core/Table/lineasfacturascli.xml, whose amounts are double precision, and the sums of Calculator and Subcuenta.
@@ -506,17 +484,6 @@ Reasons: [fulltext-unsupported](#fulltext-unsupported).
 | 17 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | answer | <code>&#91;&#91;"1","1.2950408458709717"]]</code> | <code>&#91;&#91;"1","1.2950408458709717"]]</code> | error 1235 (42000) |
 | 18 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | answer | <code>&#91;&#91;"1","1.114091396331787"]]</code> | <code>&#91;&#91;"1","1.114091396331787"]]</code> | error 1235 (42000) |
 | 19 <code>SELECT id, MATCH (title, body) AGAINST (? IN BOOLEAN MODE) AS score FROM articles WHERE MATCH (title, body) AG…</code> | answer | <code>&#91;&#91;"7","3.0271196365356445"]]</code> | <code>&#91;&#91;"7","3.0271196365356445"]]</code> | error 1235 (42000) |
-
-### limits: spaces after the length are cut, and IGNORE cuts the rest
-
-Limits: a form field that is pasted with spaces, and the INSERT IGNORE of an import.
-
-Reasons: [warnings](#warnings).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 2 <code>SHOW WARNINGS</code> | rows | <code>&#91;&#91;"Note","1265","Data truncated for column 'title' at row 1"]]</code> | <code>&#91;&#91;"Note","1265","Data truncated for column 'title' at row 1"]]</code> | <code>&#91;]</code> |
-| 10 <code>SHOW WARNINGS</code> | rows | <code>&#91;&#91;"Warning","1265","Data truncated for column 'hash' at row 1"],&#91;"Warning","1265","Data truncated for column 'title' at row 1"]]</code> | <code>&#91;&#91;"Warning","1265","Data truncated for column 'hash' at row 1"],&#91;"Warning","1265","Data truncated for column 'title' at row 1"]]</code> | <code>&#91;]</code> |
 
 ### limits: a text that is copied from a column into a shorter one
 
@@ -1186,7 +1153,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 347 statements, it then answers 125 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 342 statements, it then answers 125 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1201,8 +1168,6 @@ the collation that it has in MySQL. Of the 347 statements, it then answers 125 l
 | audit: a distance and a box on the globe, with the latitude first and the longitude first | 3 | 0 | 3 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 10 | 10 | 0 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [scan] | 6 | 6 | 0 |
-| facturascripts: a reference that is longer than its column | 2 | 0 | 2 |
-| facturascripts: what does not fit is cut when the mode is not strict | 1 | 0 | 1 |
 | facturascripts: the totals of an invoice | 1 | 0 | 1 |
 | facturascripts: amounts in DECIMAL columns keep their scale | 3 | 0 | 3 |
 | fulltext: a boolean search and its operators | 1 | 0 | 1 |
@@ -1214,7 +1179,6 @@ the collation that it has in MySQL. Of the 347 statements, it then answers 125 l
 | fulltext: the columns that a search cannot have | 1 | 0 | 1 |
 | fulltext: a boolean search with a limit and without an order | 1 | 0 | 1 |
 | fulltext: what a search cannot do yet | 5 | 0 | 5 |
-| limits: spaces after the length are cut, and IGNORE cuts the rest | 2 | 0 | 2 |
 | limits: a text that is copied from a column into a shorter one | 5 | 0 | 5 |
 | limits: a text is cut to its column when the mode is not strict | 1 | 0 | 1 |
 | limits: an ALTER TABLE on a table with CHECK constraints of its own | 3 | 0 | 3 |

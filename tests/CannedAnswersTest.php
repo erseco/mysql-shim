@@ -65,6 +65,9 @@ final class CannedAnswersTest extends TestCase
         yield 'not at the start' => ["EXPLAIN SELECT GET_LOCK('a', 1)"];
         yield 'a list that is not empty' => ["SHOW TABLES LIKE 'events'"];
         yield 'an empty list not at the start' => ['EXPLAIN SHOW TRIGGERS'];
+        yield 'warnings in another statement' => ['EXPLAIN SHOW WARNINGS'];
+        yield 'a statement after errors' => ['SHOW ERRORS; SELECT 1'];
+        yield 'a negative offset' => ['SHOW WARNINGS LIMIT 1 OFFSET -2'];
         yield 'a longer word' => ['SHOW EVENTS_OF t'];
     }
 

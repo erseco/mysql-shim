@@ -291,13 +291,18 @@ final class ColumnLimits
     }
 
     /** SQLite's length() and substr() stop at NUL. Keep the original value whenever it fits. */
-    public static function characters(?string $value, int $length, string $column, int $truncate): ?string
+    public static function stored(?string $value, int $length, string $column, string $type, int $truncate): ?string
     {
-        if ($value === null || strlen($value) <= $length || mb_strlen($value, 'UTF-8') <= $length) {
+        if ($value === null || strlen($value) <= $length) {
             return $value;
         }
-        if (!$truncate && mb_strlen(rtrim($value, ' '), 'UTF-8') > $length) {
-            if (str_contains($value, "\0")) {
+        $kept = match (self::counts($type)) {
+            'characters' => mb_substr($value, 0, $length, 'UTF-8'),
+            'text bytes' => mb_strcut($value, 0, $length, 'UTF-8'),
+            default => substr($value, 0, $length),
+        };
+        if (!$truncate && strlen(rtrim($value, ' ')) > strlen($kept)) {
+            if (str_contains($value, "\0") && self::counts($type) === 'characters') {
                 throw new QueryException("Data too long for column '$column'", '22001', 1406);
             }
 
@@ -305,7 +310,7 @@ final class ColumnLimits
             return $value;
         }
 
-        return mb_substr($value, 0, $length, 'UTF-8');
+        return $kept;
     }
 
     /**
@@ -315,32 +320,27 @@ final class ColumnLimits
      *
      * @param array<string, mixed> $column What the translator knows about the column.
      */
-    public static function cut(string $value, array $column, bool $strict, ?string $target = null): string
+    public static function cut(string $value, array $column, bool $strict, ?int $position = null): string
     {
         $forgiven = $strict ? self::$forgiven : self::EVERYTHING;
-        if (self::counts($column['DATA_TYPE']) === 'characters') {
+        $type = $column['DATA_TYPE'];
+        $counts = self::counts($type);
+        $truncate = (int) ($forgiven === self::EVERYTHING);
+        if ($counts === 'characters' || ($counts === 'text bytes' && $forgiven !== null) || ($counts === 'bytes' && $truncate)) {
             $name = str_replace("'", "''", $column['COLUMN_NAME']);
             $length = (int) $column['CHARACTER_MAXIMUM_LENGTH'];
-            $truncate = (int) ($forgiven === self::EVERYTHING);
+            // Only INSERT and REPLACE supply a position. UPDATE can evaluate a value twice to count changes.
+            $position ??= 'NULL';
+            $store = "mysql_store_text($value, $length, '$name', '$type', $truncate, $position)";
 
-            return "mysql_store_chars($value, $length, '$name', $truncate)";
+            return $counts === 'bytes' ? "CAST($store AS BLOB)" : $store;
         }
-        $limit = $forgiven === null ? null : self::text($column['DATA_TYPE'], (int) $column['CHARACTER_MAXIMUM_LENGTH']);
-        if ($limit === null && $forgiven === self::EVERYTHING && ($number = self::number($column)) !== null) {
+        if ($truncate && ($number = self::number($column)) !== null) {
             // In strict mode IGNORE can still supply a quoted number. MIN and MAX sort text after numbers.
             return sprintf($number[1], $strict ? "CAST($value AS NUMERIC)" : $value);
         }
-        // Spaces in binary strings are bytes like the others.
-        if ($limit === null || ($forgiven === self::SPACES && self::counts($column['DATA_TYPE']) === 'bytes')) {
-            return $value;
-        }
-        [$test, $cut] = $limit;
-        $kept = sprintf($test, 'value') . ($forgiven === self::SPACES ? ' OR NOT (' . sprintf($test, 'rtrim(value)') . ')' : '');
 
-        // Correlate an UPDATE to its row. Otherwise SQLite computes even UUID() only once per statement.
-        $outer = $target === null ? '' : ", $target IS NULL";
-        // What fits is written as it is: SQLite cuts a text at its first NUL character.
-        return "(SELECT CASE WHEN $kept THEN value ELSE " . sprintf($cut, 'value') . " END FROM (SELECT $value AS value$outer))";
+        return $value;
     }
 
     /**

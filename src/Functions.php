@@ -75,7 +75,6 @@ final class Functions
         self::define($pdo, 'mysql_decimal_text', static fn (?float $number, int $scale): ?string => $number === null ? null : Numbers::decimal($number, min(30, max(0, $scale))) ?? Numbers::text($number), 2);
         self::define($pdo, 'mysql_store_time', self::storeTime(...), 4);
         self::define($pdo, 'mysql_store_datetime', self::storeDateTime(...), 8);
-        self::define($pdo, 'mysql_store_chars', ColumnLimits::characters(...), 4);
         self::define($pdo, 'mysql_cut_text', static fn (?string $value, int $bytes): ?string => $value === null ? null : mb_strcut($value, 0, $bytes, 'UTF-8'), 2);
         self::aggregate($pdo, 'mysql_sum_double', self::addDouble(...), static fn (?array $total): ?float => $total[0] ?? null);
         self::aggregate($pdo, 'mysql_avg_double', self::addDouble(...), static fn (?array $total): ?float => $total === null ? null : $total[0] / $total[1]);
