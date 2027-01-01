@@ -3,15 +3,15 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 374 in another way than at least one of the two, in 72 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 362 in another way than at least one of the two, in 71 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
 | Reason | Scenarios | Told in `docs/known-differences.md` |
 | --- | ---: | --- |
-| <a id="unicode-equality"></a>`=`, `<>`, `IN`, `GROUP BY`, `DISTINCT`, `UNION` and unique keys take two texts for the same one only when they differ in the case of ASCII letters | 20 | Under "`LIKE` and `ORDER BY` ignore the case and the accents" |
+| <a id="unicode-equality"></a>`=`, `<>`, `IN`, `GROUP BY`, `DISTINCT`, `UNION` and unique keys take two texts for the same one only when they differ in the case of ASCII letters | 19 | Under "`LIKE` and `ORDER BY` ignore the case and the accents" |
 | <a id="letter-order"></a>`<`, `>`, `BETWEEN`, `MIN()` and `MAX()` put a letter with an accent, or one such as `ø`, after `z` | 1 | Under "With the option `mysql_collations`" |
-| <a id="trailing-spaces"></a>Spaces at the end of a text count in a comparison and in a unique key | 10 | Under "Trailing spaces count" |
+| <a id="trailing-spaces"></a>Spaces at the end of a text count in a comparison and in a unique key | 9 | Under "Trailing spaces count" |
 | <a id="column-limits"></a>A write can exceed the length of a `VARCHAR` after a NUL character | 1 | Under "A `CHAR` or `VARCHAR` is measured up to its first NUL character" |
 | <a id="copied-text"></a>MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine | 1 | Under "MySQL, and not MariaDB, answers 1265 and not 1406" |
 | <a id="cut-then-read"></a>When the mode is not strict and an `UPDATE` cuts a text to its column, the assignments after it read the whole text | 1 | Under "When the mode is not strict and an `UPDATE` cuts a text" |
@@ -36,7 +36,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="show-create-table"></a>`SHOW CREATE TABLE` leaves out the collation of a text column that has the one of its table | 1 | Under "`SHOW CREATE TABLE` leaves out the collation" |
 | <a id="decimal-digits"></a>A `DECIMAL` is a `REAL` of SQLite, which has 15 digits: a longer number is read, compared and added as the nearest one that fits | 1 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="letters-order"></a>`ORDER BY` puts a letter that is not another one with an accent, such as `ß`, `œ`, `æ`, `đ`, `ł` and `ø`, after the `z`, and `utf8mb4_unicode_ci` puts it with `ss`, `oe`, `ae`, `d`, `l` and `o` | 1 | Under "A letter that is not another one with an accent" |
-| <a id="accents-by-name"></a>`ORDER BY` minds the accents when its name is also an alias of the statement, or comes after an operator that is a word, such as `BINARY`; `LIKE` ignores them with any `COLLATE` but a `_bin` one, and shows `mysql_fold()` in the name of its column | 1 | Under "`ORDER BY` minds the accents when the name that it sorts by is also an alias" |
+| <a id="accents-by-name"></a>`ORDER BY` minds the accents when its name is also an alias of the statement, or comes after an operator that is a word, such as `BINARY`; `LIKE` ignores them with any `COLLATE` but a `_bin` one | 1 | Under "`ORDER BY` minds the accents when the name that it sorts by is also an alias" |
 | <a id="autocommit-transaction"></a>With `SET autocommit = 0` a transaction is open after the next statement, whatever it does. For the servers it opens with the first one that reads or writes a table | 1 | Under "`autocommit(false)` of the global `mysqli` class does nothing" |
 
 ## Where MySQL and MariaDB do not agree
@@ -357,7 +357,6 @@ Reasons: [accents-by-name](#accents-by-name).
 | 3 <code>SELECT GROUP&#95;CONCAT(name ORDER BY name) AS name FROM people</code> | rows | <code>&#91;&#91;"alba,Álvaro,Zoe"]]</code> | <code>&#91;&#91;"alba,Álvaro,Zoe"]]</code> | <code>&#91;&#91;"alba,Zoe,Álvaro"]]</code> |
 | 5 <code>SELECT id, BINARY name FROM people ORDER BY name</code> | rows | <code>&#91;&#91;"3","alba"],&#91;"2","Álvaro"],&#91;"1","Zoe"]]</code> | <code>&#91;&#91;"3","alba"],&#91;"2","Álvaro"],&#91;"1","Zoe"]]</code> | <code>&#91;&#91;"3","alba"],&#91;"1","Zoe"],&#91;"2","Álvaro"]]</code> |
 | 8 <code>SELECT id FROM people WHERE name LIKE 'zóe' COLLATE utf8mb4&#95;0900&#95;as&#95;ci</code> | rows | <code>&#91;]</code> | <code>&#91;]</code> | <code>&#91;&#91;"1"]]</code> |
-| 11 <code>SELECT 'José' LIKE 'jose'</code> | columns | <code>&#91;"'José' LIKE 'jose'"]</code> | <code>&#91;"'José' LIKE 'jose'"]</code> | <code>&#91;"mysql&#95;fold('José') LIKE 'jose'"]</code> |
 
 ### facturascripts: the reference of a product is unique whatever its case and its accents [unique]
 
@@ -707,7 +706,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 7 <code>SELECT id FROM people WHERE plain IN ('strasse', 'istanbul', 'coeur') ORDER BY id</code> | rows | <code>&#91;&#91;"8"],&#91;"9"],&#91;"10"],&#91;"12"]]</code> | <code>&#91;&#91;"8"],&#91;"9"],&#91;"10"],&#91;"12"]]</code> | <code>&#91;&#91;"8"],&#91;"10"],&#91;"12"]]</code> |
 | 9 <code>SELECT id FROM people WHERE spanish = 'jose' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"2"],&#91;"3"]]</code> |
 | 10 <code>SELECT id FROM people WHERE bytes = 'jose' ORDER BY id</code> | rows | <code>&#91;&#91;"4"]]</code> | <code>&#91;&#91;"4"]]</code> | <code>&#91;]</code> |
-| 12 <code>SELECT id FROM people WHERE name = 'jose' COLLATE utf8mb4&#95;bin ORDER BY id</code> | rows | <code>&#91;&#91;"4"]]</code> | <code>&#91;&#91;"4"]]</code> | <code>&#91;]</code> |
 | 14 <code>SELECT a.id, b.id FROM people a JOIN people b ON a.name = b.name AND a.id &lt; b.id ORDER BY a.id, b.id</code> | rows | <code>&#91;&#91;"1","2"],&#91;"1","3"],&#91;"1","4"],&#91;"2","3"],&#91;"2","4"],&#91;"3","4"],&#91;"5","6"],&#91;"7","8"],&#91;"9","10"],&#91;"11","12"]]</code> | <code>&#91;&#91;"1","2"],&#91;"1","3"],&#91;"1","4"],&#91;"2","3"],&#91;"2","4"],&#91;"3","4"],&#91;"5","6"],&#91;"7","8"],&#91;"9","10"],&#91;"11","12"]]</code> | <code>&#91;&#91;"2","3"]]</code> |
 | 15 <code>SELECT MIN(id) AS first, COUNT(&#42;) AS many FROM people GROUP BY name ORDER BY first</code> | rows | <code>&#91;&#91;"1","4"],&#91;"5","2"],&#91;"7","2"],&#91;"9","2"],&#91;"11","2"],&#91;"13","1"]]</code> | <code>&#91;&#91;"1","4"],&#91;"5","2"],&#91;"7","2"],&#91;"9","2"],&#91;"11","2"],&#91;"13","1"]]</code> | <code>&#91;&#91;"1","1"],&#91;"2","2"],&#91;"4","1"],&#91;"5","1"],&#91;"6","1"],&#91;"7","1"],&#91;"8","1"],&#91;"9","1"],&#91;"10","1"],&#91;"11","1"],&#91;"12","1"],&#91;"13","1"]]</code> |
 | 16 <code>SELECT COUNT(DISTINCT name) AS names, COUNT(DISTINCT plain) AS plains, COUNT(DISTINCT spanish) AS spanishes, C…</code> | rows | <code>&#91;&#91;"6","8","7","13"]]</code> | <code>&#91;&#91;"6","8","7","13"]]</code> | <code>&#91;&#91;"12","12","12","13"]]</code> |
@@ -731,7 +729,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 7 <code>SELECT id FROM people WHERE plain IN ('strasse', 'istanbul', 'coeur') ORDER BY id</code> | rows | <code>&#91;&#91;"8"],&#91;"9"],&#91;"10"],&#91;"12"]]</code> | <code>&#91;&#91;"8"],&#91;"9"],&#91;"10"],&#91;"12"]]</code> | <code>&#91;&#91;"8"],&#91;"10"],&#91;"12"]]</code> |
 | 9 <code>SELECT id FROM people WHERE spanish = 'jose' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"2"],&#91;"3"]]</code> |
 | 10 <code>SELECT id FROM people WHERE bytes = 'jose' ORDER BY id</code> | rows | <code>&#91;&#91;"4"]]</code> | <code>&#91;&#91;"4"]]</code> | <code>&#91;]</code> |
-| 12 <code>SELECT id FROM people WHERE name = 'jose' COLLATE utf8mb4&#95;bin ORDER BY id</code> | rows | <code>&#91;&#91;"4"]]</code> | <code>&#91;&#91;"4"]]</code> | <code>&#91;]</code> |
 | 14 <code>SELECT a.id, b.id FROM people a JOIN people b ON a.name = b.name AND a.id &lt; b.id ORDER BY a.id, b.id</code> | rows | <code>&#91;&#91;"1","2"],&#91;"1","3"],&#91;"1","4"],&#91;"2","3"],&#91;"2","4"],&#91;"3","4"],&#91;"5","6"],&#91;"7","8"],&#91;"9","10"],&#91;"11","12"]]</code> | <code>&#91;&#91;"1","2"],&#91;"1","3"],&#91;"1","4"],&#91;"2","3"],&#91;"2","4"],&#91;"3","4"],&#91;"5","6"],&#91;"7","8"],&#91;"9","10"],&#91;"11","12"]]</code> | <code>&#91;&#91;"2","3"]]</code> |
 | 15 <code>SELECT MIN(id) AS first, COUNT(&#42;) AS many FROM people GROUP BY name ORDER BY first</code> | rows | <code>&#91;&#91;"1","4"],&#91;"5","2"],&#91;"7","2"],&#91;"9","2"],&#91;"11","2"],&#91;"13","1"]]</code> | <code>&#91;&#91;"1","4"],&#91;"5","2"],&#91;"7","2"],&#91;"9","2"],&#91;"11","2"],&#91;"13","1"]]</code> | <code>&#91;&#91;"1","1"],&#91;"2","2"],&#91;"4","1"],&#91;"5","1"],&#91;"6","1"],&#91;"7","1"],&#91;"8","1"],&#91;"9","1"],&#91;"10","1"],&#91;"11","1"],&#91;"12","1"],&#91;"13","1"]]</code> |
 | 16 <code>SELECT COUNT(DISTINCT name) AS names, COUNT(DISTINCT plain) AS plains, COUNT(DISTINCT spanish) AS spanishes, C…</code> | rows | <code>&#91;&#91;"6","8","7","13"]]</code> | <code>&#91;&#91;"6","8","7","13"]]</code> | <code>&#91;&#91;"12","12","12","13"]]</code> |
@@ -762,7 +759,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 0 <code>SELECT 'José' = 'jose' AS accent, 'a' = 'A' AS letter&#95;case, 'ß' = 'ss' AS sharp&#95;s, 'œ' = 'oe' AS ligature, 'ı'…</code> | rows | <code>&#91;&#91;"1","1","0","0","1","1"]]</code> | <code>&#91;&#91;"1","1","1","1","0","1"]]</code> | <code>&#91;&#91;"0","1","0","0","0","0"]]</code> |
-| 1 <code>SELECT 'José' = 'jose' COLLATE utf8mb4&#95;unicode&#95;ci AS accent, 'ß' = 'ss' COLLATE utf8mb4&#95;unicode&#95;ci AS sharp&#95;s,…</code> | rows | <code>&#91;&#91;"1","1","1","0","1","0"]]</code> | <code>&#91;&#91;"1","1","1","0","1","0"]]</code> | <code>&#91;&#91;"1","0","0","0","0","0"]]</code> |
 | 2 <code>SELECT 'José' LIKE 'jose' AS accent, 'Straße' LIKE 'strasse' AS sharp&#95;s, STRCMP('José', 'jose') AS compared, F…</code> | rows | <code>&#91;&#91;"1","0","0","2"]]</code> | <code>&#91;&#91;"1","0","0","2"]]</code> | direct: <code>&#91;&#91;"0","0","1","0"]]</code><br>translated: <code>&#91;&#91;"1","0","1","0"]]</code> |
 
 ### shared: an id that a transaction took is not given again
@@ -1089,23 +1085,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 17 <code>SELECT MIN(id) AS first, COUNT(&#42;) AS many FROM words GROUP BY newer ORDER BY first</code> | rows | <code>&#91;&#91;"1","2"],&#91;"3","1"],&#91;"4","2"],&#91;"6","1"],&#91;"7","1"],&#91;"8","2"]]</code> | <code>&#91;&#91;"1","2"],&#91;"3","1"],&#91;"4","2"],&#91;"6","1"],&#91;"7","1"],&#91;"8","2"]]</code> | <code>&#91;&#91;"1","1"],&#91;"2","1"],&#91;"3","1"],&#91;"4","1"],&#91;"5","1"],&#91;"6","1"],&#91;"7","1"],&#91;"8","1"],&#91;"9","1"]]</code> |
 | 18 <code>SELECT a.id, b.id FROM words a JOIN words b ON a.spanish = b.spanish AND a.id &lt; b.id ORDER BY a.id, b.id</code> | rows | <code>&#91;&#91;"1","2"],&#91;"6","7"],&#91;"8","9"]]</code> | <code>&#91;&#91;"1","2"],&#91;"6","7"],&#91;"8","9"]]</code> | <code>&#91;]</code> |
 
-### unicode: a collation that the statement names
-
-Moodle 5.2, mysqli_native_moodle_database::sql_equal(), and Doctrine DBAL 2 in Omeka S, which name a collation for one comparison.
-
-Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spaces).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 2 <code>SELECT id FROM authors WHERE name COLLATE utf8mb4&#95;bin = 'jose' ORDER BY id</code> | rows | <code>&#91;&#91;"2"]]</code> | <code>&#91;&#91;"2"]]</code> | <code>&#91;]</code> |
-| 3 <code>SELECT id FROM authors WHERE name COLLATE utf8mb4&#95;general&#95;ci = 'JOSÉ' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"3"]]</code> |
-| 4 <code>SELECT id FROM authors WHERE LOWER(name) COLLATE utf8mb4&#95;bin = LOWER('JOSE') ORDER BY id</code> | rows | <code>&#91;&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> |
-| 5 <code>SELECT id FROM authors WHERE code COLLATE utf8mb4&#95;unicode&#95;ci = 'abc' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> |
-| 6 <code>SELECT id FROM authors WHERE code = 'ÁBC' COLLATE utf8mb4&#95;general&#95;ci ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> |
-| 7 <code>SELECT id FROM authors WHERE name COLLATE utf8mb4&#95;spanish&#95;ci IN ('pena', 'JOSÉ') ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"3"]]</code> |
-| 9 <code>SELECT MIN(id) AS first, COUNT(&#42;) AS many FROM authors GROUP BY code COLLATE utf8mb4&#95;unicode&#95;ci ORDER BY first</code> | rows | <code>&#91;&#91;"1","3"],&#91;"4","1"]]</code> | <code>&#91;&#91;"1","3"],&#91;"4","1"]]</code> | <code>&#91;&#91;"1","2"],&#91;"3","1"],&#91;"4","1"]]</code> |
-| 10 <code>SELECT COUNT(DISTINCT name COLLATE utf8mb4&#95;bin) AS names, COUNT(DISTINCT code COLLATE utf8mb4&#95;general&#95;ci) AS c…</code> | rows | <code>&#91;&#91;"4","2"]]</code> | <code>&#91;&#91;"4","2"]]</code> | <code>&#91;&#91;"4","3"]]</code> |
-
 ### unicode: a table that changes keeps the collation of its columns
 
 Moodle 5.2, xmldb and its temporary tables; Omeka S 4.2, the migrations of Doctrine; FacturaScripts 2026.85, DbUpdater.
@@ -1280,7 +1259,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 374 statements, it then answers 138 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 362 statements, it then answers 127 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1294,7 +1273,7 @@ the collation that it has in MySQL. Of the 374 statements, it then answers 138 l
 | audit: letters that are not another one with an accent, in the order of a list | 4 | 0 | 4 |
 | audit: a distance and a box on the globe, with the latitude first and the longitude first | 3 | 0 | 3 |
 | audit: a write that nobody commits with autocommit off | 1 | 0 | 1 |
-| audit: a name that is an alias too, and what comes after an operator that is a word | 4 | 2 | 2 |
+| audit: a name that is an alias too, and what comes after an operator that is a word | 3 | 2 | 1 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 10 | 10 | 0 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [scan] | 6 | 6 | 0 |
 | facturascripts: a reference that is longer than its column | 2 | 0 | 2 |
@@ -1322,10 +1301,10 @@ the collation that it has in MySQL. Of the 374 statements, it then answers 138 l
 | omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB | 5 | 0 | 5 |
 | omeka: a property that is exactly a text, or is not [scan] | 6 | 6 | 0 |
 | omeka: a property that is exactly a text, or is not [indexed] | 6 | 6 | 0 |
-| shared: texts are equal under the collation of their column [scan] | 15 | 15 | 0 |
-| shared: texts are equal under the collation of their column [indexed] | 15 | 15 | 0 |
+| shared: texts are equal under the collation of their column [scan] | 14 | 14 | 0 |
+| shared: texts are equal under the collation of their column [indexed] | 14 | 14 | 0 |
 | shared: a unique key refuses what its collation takes for the same text | 5 | 5 | 0 |
-| shared: two literals are equal under the collation of the connection | 3 | 1 | 2 |
+| shared: two literals are equal under the collation of the connection | 2 | 0 | 2 |
 | shared: an id that a transaction took is not given again | 4 | 0 | 4 |
 | shared: the database is the same after it is opened again | 5 | 1 | 4 |
 | shared: the names and the types of the columns of a result | 2 | 0 | 2 |
@@ -1344,7 +1323,6 @@ the collation that it has in MySQL. Of the 374 statements, it then answers 138 l
 | spatial: the groups of maps of Mapping, and what else measures, are refused | 5 | 0 | 5 |
 | unicode: each collation takes its own texts for the same one [scan] | 14 | 14 | 0 |
 | unicode: each collation takes its own texts for the same one [indexed] | 14 | 14 | 0 |
-| unicode: a collation that the statement names | 8 | 8 | 0 |
 | unicode: a table that changes keeps the collation of its columns | 13 | 12 | 1 |
 | unicode: a table without a text column gets one [a date] | 3 | 3 | 0 |
 | unicode: a table without a text column gets one [JSON] | 3 | 3 | 0 |

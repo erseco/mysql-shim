@@ -315,6 +315,8 @@ final class Engine
             if ($kind === null) {
                 $sql = $this->rewrite($original, $scan, false, $doubles, $isPlain, $scales);
                 if ($sql !== $original) {
+                    // A rewritten COLLATE must still make the original name available on the connection.
+                    Collations::learnNames($this->pdo, $scan, $this->collations);
                     $scan = SqlScanner::scan($sql);
                 }
                 $kind = $this->passthrough ? $this->directKind($scan, $special) : '';

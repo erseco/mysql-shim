@@ -7,8 +7,8 @@ declare(strict_types=1);
  * has a table of keys, a collation that the statement names, the statements that change a table, and what is
  * computed from a column.
  *
- * Without "mysql_collations" the engine compares them as release 0.3.0 does, which baseline.json tells. With it,
- * collations.json tells what is left.
+ * baseline.json covers the default columns. collations.json covers columns created with "mysql_collations".
+ * An explicit comparison in a SELECT can use the same keys with either setting.
  */
 
 $words = 'CREATE TABLE words (id INT PRIMARY KEY, general VARCHAR(20) COLLATE utf8mb4_general_ci, unicode VARCHAR(20) COLLATE utf8mb4_unicode_ci,'
@@ -55,7 +55,7 @@ return [
     ],
     'a collation that the statement names' => [
         'origin' => 'Moodle 5.2, mysqli_native_moodle_database::sql_equal(), and Doctrine DBAL 2 in Omeka S, which name a collation for one comparison',
-        'gaps' => ['unicode-equality', 'trailing-spaces'],
+        'gaps' => [],
         'steps' => [
             $authors,
             $insertAuthors,

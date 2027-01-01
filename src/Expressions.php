@@ -638,12 +638,12 @@ final class Expressions
                     return [$this->store(['text' => $text] + $value, $this->target, $this->targetColumn($index)) . $alias, $value];
                 }
                 $isRenamed = $text !== $written || ($isColumn && str_starts_with($written, '('));
-                if ($alias === '' && preg_match('~^[\x01-\x7f]+$~D', $name) !== 1) {
-                    // The translator only takes names in ASCII. A sum is called like it is written, so SQLite adds it.
-                    return [(string) preg_replace(['~\bMYSQL_(SUM|AVG)_DOUBLE\(\(((?:[^()]++|\((?2)\))*+)\) \* 1\.0\)~', '~\bMYSQL_(SUM|AVG)_DOUBLE\(~'], ['$1($2)', '$1('], $text), $value];
+                if ($alias === '' && $isRenamed) {
+                    // The translator accepts a non-ASCII alias as a string, but not as a quoted identifier.
+                    $alias = ' AS ' . (preg_match('~[\x00\x80-\xff]~', $name) === 0 ? self::quoted($name) : $this->add($name));
                 }
 
-                return [$text . ($alias === '' && $isRenamed ? ' AS ' . self::quoted($name) : $alias), $value];
+                return [$text . $alias, $value];
             case 'BY':
             case 'ORDER BY':
                 $value = $this->expression();
@@ -1337,7 +1337,11 @@ final class Expressions
             // A collation is for strings.
             $text = $term['text'] . $this->space() . $this->tokens[$this->at++] . $this->space();
             $name = $this->at < $this->count ? $this->tokens[$this->at++] : '';
-            $term = self::value($text . $name, self::TEXT) + ['collated' => true, 'named' => true, 'binary' => preg_match('~(?:_bin|^binary)$~Di', $name) === 1];
+            // Equality keys can put letters such as ñ out of order. Writes keep any comparator supplied by the caller.
+            $given = str_starts_with($name, "\0") ? $this->literals[self::index($name)] : trim($name, '`');
+            $comparison = $this->schema !== null && $this->clause !== 'ORDER BY' && $this->word($this->types[0] === 'space' ? 1 : 0) === 'SELECT'
+                ? Collations::expression($given) : null;
+            $term = self::value($text . ($comparison ?? $name), self::TEXT) + ['collated' => true, 'named' => true, 'binary' => preg_match('~(?:_bin|^binary)\z~i', $given) === 1];
         }
 
         return $term;

@@ -30,8 +30,7 @@
   `BINARY`, `LIKE`, `REGEXP`, `DIV`, `MOD` or `XOR` in the list, as in `SELECT id, BINARY name FROM people ORDER BY name`.
   Give the alias another name.
 - `LIKE` ignores the accents also with a `COLLATE` that minds them, such as `utf8mb4_0900_as_ci`, except one that ends in
-  `_bin`. A `LIKE` that is selected without an alias and has a letter outside of ASCII is called with a function of this
-  library in its name: `mysql_fold(name) LIKE 'zoe'`.
+  `_bin`.
 - With the option `mysql_collations`, the text columns of the tables that are created with it compare as in MySQL
   with `=`, `<>`, `IN`, joins, `GROUP BY`, `DISTINCT` and in a unique key: see
   [the collations of MySQL](how-it-works.md#the-collations-of-mysql). What this list says about `=` and about
@@ -77,9 +76,12 @@
   has the same name, and in a statement that reads from a subquery, or has `WITH` or `HAVING`.
   The other way round, a text column tells the accents apart in `LIKE` and `ORDER BY` when a column with a
   `_bin` collation of any table has its name, and in `ORDER BY` also when a number column has it.
-- `COLLATE x` counts, with the letters of their own that Spanish, Swedish and Danish have, such
-  as the ñ. Those of other languages sort like `utf8mb4_0900_ai_ci`. The collation of a column
-  only counts if it ends in `_bin`, or in a table that has the collations of MySQL.
+- In a `SELECT`, an explicit `COLLATE` can use the MySQL keys listed above for equality, grouping and
+  `DISTINCT` with either setting. For example, `name COLLATE utf8mb4_unicode_ci = 'strasse'` matches
+  `Straße`. For padded binary collations such as `utf8mb4_bin`, trailing spaces do not count.
+  A comparison with a different collation from the index can require a scan. Writes and constraints
+  keep the comparator registered on the connection. For sorting, Spanish, Swedish and Danish have
+  letters of their own such as ñ. Other languages sort like `utf8mb4_0900_ai_ci`.
 - What gives values of a `DATE` and a `DATETIME`, such as `UNION` or `COALESCE()`,
   shows the `DATE` without a time, and `DISTINCT` takes it for another value.
 - `EXTRACT()` with a compound unit reads a date written as text like a `DATE` column. For a time unit

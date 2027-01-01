@@ -228,6 +228,7 @@ final class AccentsTest extends TestCase
     /** @return iterable<string, array{string, list<string>, list<mixed>}> */
     public static function names(): iterable
     {
+        yield 'the original accented pattern' => ["SELECT name LIKE 'zóe' FROM p WHERE id = 1", ["name LIKE 'zóe'"], [1]];
         yield 'a search in small letters' => ["select max(name like 'alv%') from p", ["max(name like 'alv%')"], [1]];
         yield 'an order that starts like another one' => [
             "SELECT GROUP_CONCAT(id ORDER BY name SEPARATOR ';'), GROUP_CONCAT(id ORDER BY name, town SEPARATOR ';') FROM p",

@@ -89,8 +89,8 @@ has in MySQL:
 
 `=`, `<>`, `IN`, joins, `GROUP BY`, `DISTINCT` and the unique and primary keys of such a column follow
 that collation, with no change in the statement: `name = 'jose'` finds `José` and `jose `, and the unique key
-refuses them with error 1062. A collation that a statement names, as in `name COLLATE utf8mb4_bin = 'x'`, is
-compared as MySQL does on a connection with the option. `SHOW CREATE TABLE` and `information_schema` give the
+refuses them with error 1062. A `SELECT` can also request one of these comparisons explicitly, as in
+`name COLLATE utf8mb4_bin = 'x'`, even without the option. `SHOW CREATE TABLE` and `information_schema` give the
 names of MySQL, with and without it. [Known differences](known-differences.md) lists what the option does not
 change, and [decision record 6](adr/0006-give-text-columns-their-collation-on-request.md) says why it is not the
 default: every comparison of two texts of such a column is a call of PHP.

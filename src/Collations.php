@@ -155,8 +155,7 @@ final class Collations
      */
     public static function give(\PDO $pdo): bool
     {
-        self::$usable ??= array_filter(self::NEEDED, function_exists(...)) === self::NEEDED;
-        if (self::$usable && !self::areGiven($pdo)) {
+        if (self::usable() && !self::areGiven($pdo)) {
             self::$given ??= new \WeakMap();
             self::$given[$pdo] = true;
             foreach (self::FAMILIES as $family) {
@@ -164,7 +163,12 @@ final class Collations
             }
         }
 
-        return self::$usable;
+        return self::usable();
+    }
+
+    private static function usable(): bool
+    {
+        return self::$usable ??= array_filter(self::NEEDED, function_exists(...)) === self::NEEDED;
     }
 
     /** Whether a statement of this connection may compare with one of them. */
@@ -225,6 +229,17 @@ final class Collations
         }
 
         return $asked;
+    }
+
+    /** A COLLATE in an expression does not change the order of a stored index or an existing CHECK. */
+    public static function expression(string $name): ?string
+    {
+        $name = strtolower($name);
+        if (isset(self::FAMILIES[$name]) && self::usable()) {
+            return 'mysql_' . self::FAMILIES[$name];
+        }
+
+        return self::pads($name) && preg_match('~^' . self::NAME . '$~D', $name) === 1 ? 'RTRIM' : null;
     }
 
     /** Whether a "_bin" collation takes "a " for "a". The ones of MySQL do, but utf8mb4_0900_bin; MariaDB says "nopad". */
@@ -484,6 +499,10 @@ final class Collations
                 continue;
             }
             $name = strtolower($match[1] === '?' ? ($scan->literals[$literal++] ?? '') : trim($match[1], '`'));
+            if (str_starts_with($name, 'mysql_') && in_array(substr($name, 6), self::FAMILIES, true)) {
+                self::give($pdo);
+                continue;
+            }
             if (isset($known[$name]) || preg_match('~^' . self::NAME . '$~D', $name) !== 1) {
                 continue;
             }
