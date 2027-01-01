@@ -1662,10 +1662,10 @@ final class EngineTest extends TestCase
         $schema = (fn () => $this->schema)->call($db);
         $sql = "insert into t (label, detail, n, opt) values ('%s', '%s', -1, null)";
         $first = $db->query(sprintf($sql, 'one', '003'));
-        self::assertCount(1, $schema->inserts);
-        $statement = current($schema->inserts);
+        self::assertCount(1, $schema->prepared);
+        $statement = current($schema->prepared);
         $second = $db->query(sprintf($sql, "O''Neil", 'a\\nb?'));
-        self::assertSame($statement, current($schema->inserts));
+        self::assertSame($statement, current($schema->prepared));
         self::assertSame([1, 2, 1], [$first->insertId, $second->insertId, $second->affectedRows]);
         try {
             $db->query(sprintf($sql, 'one', 'duplicate'));
@@ -1673,15 +1673,15 @@ final class EngineTest extends TestCase
         } catch (QueryException $error) {
             self::assertSame(1062, $error->errno);
         }
-        self::assertSame([], $schema->inserts);
+        self::assertSame([], $schema->prepared);
         $db->query(sprintf($sql, 'three', ''));
-        self::assertNotSame($statement, current($schema->inserts));
+        self::assertNotSame($statement, current($schema->prepared));
         self::assertSame(
             [['one', '003', -1, null], ["O'Neil", "a\nb?", -1, null], ['three', '', -1, null]],
             $db->query('SELECT label, detail, n, opt FROM t ORDER BY id')->rows,
         );
         $db->query('ALTER TABLE t ADD flag INT');
-        self::assertSame([], $schema->inserts);
+        self::assertSame([], $schema->prepared);
     }
 
     public function testOnlySmallSingleRowsStayPrepared(): void
@@ -1695,16 +1695,43 @@ final class EngineTest extends TestCase
         $one = "INSERT INTO t (s) VALUES ('%s');";
         $max = 4096 - strlen(sprintf($one, ''));
         $db->query(sprintf($one, str_repeat('x', $max + 1)));
-        self::assertSame([], $schema->inserts);
+        self::assertSame([], $schema->prepared);
         $db->query(sprintf($one, str_repeat('y', $max)));
-        self::assertCount(1, $schema->inserts);
+        self::assertCount(1, $schema->prepared);
         for ($i = 1; $i <= 31; ++$i) {
             $db->query("INSERT INTO t (s, n) VALUES ('value', $i)");
         }
-        self::assertCount(32, $schema->inserts);
+        self::assertCount(32, $schema->prepared);
         $db->query("INSERT INTO t (s, n) VALUES ('new', 32)");
-        self::assertCount(1, $schema->inserts);
+        self::assertCount(1, $schema->prepared);
         self::assertSame([[38, 32]], $db->query('SELECT COUNT(*), MAX(n) FROM t')->rows);
+    }
+
+    public function testOnlyBufferedReadsReuseThePreparedStatement(): void
+    {
+        $db = self::engine();
+        $db->query('CREATE TABLE t (id INT PRIMARY KEY, label VARCHAR(32))');
+        $db->query("INSERT INTO t VALUES (1, 'a'), (2, 'b'), (3, 'a')");
+        $schema = (fn () => $this->schema)->call($db);
+        $query = "SELECT * FROM t WHERE label = '%s' ORDER BY id";
+        $a = sprintf($query, 'a');
+        self::assertSame([[1, 'a'], [3, 'a']], $db->query($a)->rows);
+        self::assertCount(1, $schema->prepared);
+        $statement = current($schema->prepared);
+        $cursor = $db->cursor($a);
+        self::assertSame([1, 'a'], $cursor->fetch());
+        self::assertSame([], $db->query(sprintf($query, 'missing'))->rows);
+        self::assertSame([[2, 'b']], $db->query(sprintf($query, 'b'))->rows);
+        self::assertSame($statement, current($schema->prepared));
+        self::assertSame([3, 'a'], $cursor->fetch());
+        $cursor->close();
+        $db->query("UPDATE t SET label = 'a' WHERE id = 2");
+        self::assertCount(3, $db->query($a)->rows);
+        $db->query('ALTER TABLE t ADD flag INT NULL');
+        self::assertSame([], $schema->prepared);
+        self::assertSame(['id', 'label', 'flag'], $db->query($a)->columns);
+        self::assertNotSame($statement, current($schema->prepared));
+        $db->query('DROP TABLE t');
     }
 
     public function testASortedQueryOnlyReusesTheOrder(): void

@@ -96,6 +96,22 @@ final class PassthroughPolicy
         return $kind;
     }
 
+    /** Bind only strings. An integer bound as text could change what SQLite stores or compares. */
+    public static function bindsStrings(string $kind, ScannedSql $scan): bool
+    {
+        $sql = $scan->skeleton;
+        if ($scan->literals === [] || substr_count($sql, '?') !== count($scan->literals)) {
+            return false;
+        }
+        if ($kind === self::INSERT) {
+            return preg_match('~\bVALUES\s*\(\s*(?:\?|NULL|-?\d+)(?:\s*,\s*(?:\?|NULL|-?\d+))*+\s*\)\s*;?\s*$~iD', $sql) === 1;
+        }
+
+        // A placeholder in the projection changes column names. A digit after it changes its index.
+        return $kind === self::SELECT && !str_contains($sql, '--') && preg_match('~\?\d~', $sql) === 0
+            && preg_match('~^\s*SELECT\s+(?:[\w*.,]++|\s++|`[^`]*`)+?\s+FROM\s+' . self::IDENTIFIER . '\s+WHERE\s~i', $sql) === 1;
+    }
+
     /** For a page of results, let SQLite sort ASCII. Comparing all rows with NOCASE costs more than folding them once. */
     public static function ordered(string $sqlite, Schema $schema): string
     {

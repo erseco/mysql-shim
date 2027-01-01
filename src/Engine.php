@@ -711,21 +711,15 @@ final class Engine
 
             return Result::done($this->ids->counted($rows, $this->foundRows), $this->ids->after($scan, $rows));
         }
+        $key = null;
         // A statement may also name a collation.
         if ($kind !== PassthroughPolicy::SELECT && (Collations::areGiven($this->pdo) || ($kind !== PassthroughPolicy::INSERT && stripos($scan->skeleton, 'COLLATE') !== false))) {
             $statement = $this->guarded($sqlite);
-        } elseif ($kind === PassthroughPolicy::INSERT && $scan->literals !== [] && $sqlite === $scan->sqlite && strlen($sqlite) <= 4096
-            && substr_count($scan->skeleton, '?') === count($scan->literals)
-            && preg_match('~\bVALUES\s*\(\s*(?:\?|NULL|-?\d+)(?:\s*,\s*(?:\?|NULL|-?\d+))*+\s*\)\s*;?\s*$~iD', $scan->skeleton) === 1) {
-            // Only strings are bound. An integer bound as text could change what SQLite stores.
+        } elseif ($sqlite === $scan->sqlite && strlen($sqlite) <= 4096 && PassthroughPolicy::bindsStrings($kind, $scan)) {
             $key = $scan->skeleton;
-            $statement = $this->schema->inserts[$key] ?? $this->pdo->prepare($key);
-            unset($this->schema->inserts[$key]);
+            $statement = $this->schema->prepared[$key] ?? $this->pdo->prepare($key);
+            unset($this->schema->prepared[$key]);
             $statement->execute($scan->literals);
-            if (count($this->schema->inserts) >= 32) {
-                $this->schema->inserts = [];
-            }
-            $this->schema->inserts[$key] = $statement;
         } else {
             $statement = $this->pdo->query($sqlite);
         }
@@ -734,11 +728,19 @@ final class Engine
                 return null;
             }
 
-            return Result::read($statement, $doubles, $names, false, $scales);
+            $result = Result::read($statement, $doubles, $names, false, $scales);
+        } else {
+            $rows = $statement->rowCount();
+            $result = Result::done($rows, $kind === PassthroughPolicy::INSERT ? $this->ids->after($scan, $rows) : $this->ids->given());
         }
-        $rows = $statement->rowCount();
+        if ($key !== null) {
+            if (count($this->schema->prepared) >= 32) {
+                $this->schema->prepared = [];
+            }
+            $this->schema->prepared[$key] = $statement;
+        }
 
-        return Result::done($rows, $kind === PassthroughPolicy::INSERT ? $this->ids->after($scan, $rows) : $this->ids->given());
+        return $result;
     }
 
     /**
