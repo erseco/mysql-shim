@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 353 in another way than at least one of the two, in 68 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 352 in another way than at least one of the two, in 67 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -26,7 +26,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="result-types"></a>A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables and trailing spaces in a `CHAR` | 1 | Under "Affected rows are the rows that changed" |
 | <a id="insert-id"></a>`LAST_INSERT_ID()` can keep its value after an `INSERT` whose first row brings an id that is an expression, and it may be the id of another row after an `INSERT IGNORE` of which some rows bring their own | 1 | Under "The id of an `INSERT` is the first one that it generated" |
-| <a id="unused-ids"></a>The servers can reserve extra ids after rows that bring their own id and keep ids when the connection closes during a transaction | 2 | Under "The id of an `INSERT` is the first one that it generated" |
+| <a id="unused-ids"></a>The servers keep the ids when the connection closes during a transaction | 1 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 27 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
@@ -1168,16 +1168,6 @@ Reasons: [affected-rows](#affected-rows).
 | 12 <code>UPDATE c SET ch = 'a ' WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
 | 14 <code>UPDATE c SET v = @one WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
 
-### writes: the ids that are taken and not used are not the same ones
-
-MySQL manual, AUTO_INCREMENT Handling in InnoDB, "lost" auto-increment values of "mixed-mode inserts": the number of the next id is another one, but it is the id of the right row.
-
-Reasons: [unused-ids](#unused-ids).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 3 <code>INSERT INTO m (k) VALUES ('l')</code> | id | <code>304</code> | <code>304</code> | <code>303</code> |
-
 ### writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers
 
 MySQL manual, LAST_INSERT_ID(): after a statement that fails its value is undefined; here it is left as it was.
@@ -1221,7 +1211,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 353 statements, it then answers 125 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 352 statements, it then answers 125 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1290,7 +1280,6 @@ the collation that it has in MySQL. Of the 353 statements, it then answers 125 l
 | unicode: a text column next to one of another collation | 8 | 3 | 6 |
 | unicode: which letter comes first | 6 | 1 | 5 |
 | writes: an UPDATE that may not give the same value twice counts the rows that it matches | 2 | 0 | 2 |
-| writes: the ids that are taken and not used are not the same ones | 1 | 0 | 1 |
 | writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers | 3 | 0 | 3 |
 | writes: what a DECIMAL still shows in another way | 12 | 0 | 12 |
 

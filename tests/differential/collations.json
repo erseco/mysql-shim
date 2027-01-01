@@ -314,9 +314,6 @@
         "12": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "14": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
-    "writes: the ids that are taken and not used are not the same ones": {
-        "3": {"id":{"both":{"is":303,"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers": {
         "7": {"rows":{"both":{"is":[["102"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "10": {"id":{"both":{"is":5,"unlike":["mysql-8.4","mariadb-11.8"]}}},
