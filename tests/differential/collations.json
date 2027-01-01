@@ -77,10 +77,6 @@
     "fulltext: a boolean search with a limit and without an order": {
         "9": {"rows":{"both":{"is":[["8"]],"unlike":["mysql-8.4"]}}}
     },
-    "fulltext: what a search cannot do yet": {
-        "15": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "16": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "limits: a text that is copied from a column into a shorter one": {
         "2": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4"]}}},
         "3": {"error":{"both":{"is":1406,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"22001","unlike":["mysql-8.4"]}}},

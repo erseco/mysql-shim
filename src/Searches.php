@@ -131,11 +131,11 @@ final class Searches
         $run = ++self::$runs;
         foreach ($this->matches as [$match, $with, $queries]) {
             $options = $match->get_first_child_node('fulltextOptions');
-            if ($options?->get_first_descendant_token(\WP_MySQL_Lexer::EXPANSION_SYMBOL) !== null) {
-                // It searches again for the words of the rows it found: answering without them would be another search.
-                throw new QueryException("This version of MySQL on SQLite doesn't yet support 'WITH QUERY EXPANSION'", '42000', 1235);
-            }
-            $mode = $options?->get_first_descendant_token(\WP_MySQL_Lexer::BOOLEAN_SYMBOL) !== null ? 'BOOLEAN' : 'NATURAL';
+            $mode = match (true) {
+                $options?->get_first_descendant_token(\WP_MySQL_Lexer::EXPANSION_SYMBOL) !== null => 'EXPAND',
+                $options?->get_first_descendant_token(\WP_MySQL_Lexer::BOOLEAN_SYMBOL) !== null => 'BOOLEAN',
+                default => 'NATURAL',
+            };
             $expression = $match->get_first_child_node('bitExpr');
             [$words, $search, $corpus] = ['NULL', '', 'NULL'];
             $searched = $this->searched($match, $queries);
@@ -148,7 +148,7 @@ final class Searches
                     // The servers tell a mistake in the words even when no row is searched.
                     FullText::parse($text, $mode);
                 }
-                // The same search twice, as in a column and in the ORDER BY, is one: the table is read once for both.
+                // A column and its ORDER BY share one search, including any query expansion.
                 $search = ($searches[$mode . ' ' . $read . "\0" . $text] ??= count($searches)) . ' ' . $run;
                 $this->schema->searches[$search] = $writes && $text !== null ? [$mode, $read, $text] : null;
                 [$words, $corpus] = [$text === null ? 'NULL' : $this->literal($text), $this->literal($read)];

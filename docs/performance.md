@@ -119,8 +119,9 @@ explains where results can still be buffered and what recovery tests covered.
 ## Full-text search
 
 SQLite has no index for `MATCH … AGAINST` here. Each search of a statement reads the columns of the index
-from every row of the table, once, and keeps the relevance of each row until the statement ends, or until a
-cursor gives its last row, is closed or is gone. A statement that writes reads them before it changes a row.
+from every row of the table and keeps the relevance of each row until the statement ends, or until a
+cursor gives its last row, is closed or is gone. `WITH QUERY EXPANSION` makes an extra pass to collect the
+indexed words of the first matching documents. A statement that writes reads them before it changes a row.
 Words that are not a literal, such as a variable or `CONCAT()`, are asked with a `SELECT` of their own before
 that, so no statement holds the text of the table. The time grows with the table, and so does the memory.
 

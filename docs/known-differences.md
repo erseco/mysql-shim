@@ -508,6 +508,9 @@
   - A positive distance after a boolean phrase such as `"apple banana" @4` looks for the indexed words
     in any order within four words. Short words and stop words occupy positions. The distance may span
     columns. A distance of zero searches for the phrase itself.
-  - `WITH QUERY EXPANSION` is error 1235. So is a phrase with thousands of words that the index does not have
-    between two that it has (the servers find nothing).
+  - `WITH QUERY EXPANSION` adds the indexed words of matching documents to a second natural-language
+    search. It reads the table twice and uses the words that are in it now, including uncommitted changes
+    on this connection. The number of words in the matching documents affects memory use.
+  - A phrase with thousands of words that the index does not have between two that it has gives error
+    1235 (the servers find nothing).
   - `ß` is not `ss`, nor `œ` the same as `oe`.

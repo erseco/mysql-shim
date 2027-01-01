@@ -7,11 +7,11 @@ namespace MysqlSqliteBridge;
 /**
  * MATCH (columns) AGAINST (words), as InnoDB answers it with its default settings.
  *
- * InnoDB keeps an index of the words of each row. Here the rows of the table are read once for each search of a
+ * InnoDB keeps an index of the words of each row. Here the rows are read once per pass of each search of a
  * statement, and the search runs on what they have as InnoDB runs it on its index: the same grammar, the same three
  * passes over the terms with "+" and "-", and the same sum for the relevance, in single precision.
  *
- * @phpstan-type Search array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool, near?: array<int, array{array<string|int, int>, int}>}
+ * @phpstan-type Search array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool, near?: array<int, array{array<string|int, int>, int}>, expanded?: array<string|int, int>}
  */
 final class FullText
 {
@@ -156,11 +156,52 @@ final class FullText
      */
     private static function find(\PDO $pdo, string $site, string $corpus, string $query, string $mode): array
     {
-        $found = self::search($pdo->query($corpus, \PDO::FETCH_NUM), self::parse($query, $mode));
+        $parsed = self::parse($query, $mode);
+        if (str_starts_with($mode, 'EXPAND')) {
+            $parsed = self::expand($pdo->query($corpus, \PDO::FETCH_NUM), $parsed);
+        }
+        $found = self::search($pdo->query($corpus, \PDO::FETCH_NUM), $parsed);
         self::$found ??= new \WeakMap();
         self::$found[$pdo] = [$site => $found] + (self::$found[$pdo] ?? []);
 
         return $found;
+    }
+
+    /**
+     * InnoDB adds the indexed words of matching documents once. Keep them out of the parsed-query cache.
+     *
+     * @param iterable<list<mixed>> $table
+     * @param Search $parsed
+     *
+     * @return Search
+     */
+    private static function expand(iterable $table, array $parsed): array
+    {
+        $words = [];
+        foreach ($table as $row) {
+            $text = implode("\0", $row);
+            if (!isset(self::inRow($parsed, $text)->rank[0])) {
+                continue;
+            }
+            preg_match_all('~' . self::WORD . '+~u', mb_scrub($text, 'UTF-8'), $tokens);
+            foreach ($tokens[0] as $word) {
+                if (self::isIndexed($word)) {
+                    $words[self::fold($word, $parsed['exact'])] = true;
+                }
+            }
+        }
+        foreach ($parsed['patterns'] as [, , , $needle]) {
+            unset($words[$needle]);
+        }
+        ksort($words, SORT_STRING);
+        $pattern = count($parsed['patterns']);
+        foreach ($words as $word => $_) {
+            $parsed['expanded'][$word] = $pattern;
+            $parsed['root'][] = self::node($parsed, ['kind' => 'term', 'word' => (string) $word, 'pattern' => $pattern++]);
+            $parsed['marks'] = $parsed['marks'] || in_array($word, self::STOP_WORDS, true);
+        }
+
+        return $parsed;
     }
 
     /**
@@ -230,15 +271,23 @@ final class FullText
      */
     private static function rankOf(array $found, string $text): float
     {
-        $rows = [];
-        foreach (self::patterns($found['parsed'], $text) as $pattern => $times) {
-            $rows[$pattern][0] = $times;
-        }
-        $run = new self($found['parsed']['nodes'], $rows);
-        $ignored = false;
-        $run->visit('', $found['parsed']['root'], $ignored);
+        $run = self::inRow($found['parsed'], $text);
 
         return isset($run->rank[0]) ? $run->relevance(0, $found['order'], $found['weights']) : 0.0;
+    }
+
+    /** @param Search $parsed */
+    private static function inRow(array $parsed, string $text): self
+    {
+        $rows = [];
+        foreach (self::patterns($parsed, $text) as $pattern => $times) {
+            $rows[$pattern][0] = $times;
+        }
+        $run = new self($parsed['nodes'], $rows);
+        $ignored = false;
+        $run->visit('', $parsed['root'], $ignored);
+
+        return $run;
     }
 
     /**
@@ -321,6 +370,16 @@ final class FullText
                 $found[$n] = $times;
             }
         }
+        if (isset($parsed['expanded'])) {
+            // Read the words once, even when many documents contributed terms.
+            preg_match_all('~' . ($parsed['marks'] ? '\x01?' : '') . self::WORD . '+~u', $text, $tokens);
+            foreach ($tokens[0] as $word) {
+                if (isset($parsed['expanded'][$word])) {
+                    $n = $parsed['expanded'][$word];
+                    $found[$n] = ($found[$n] ?? 0) + 1;
+                }
+            }
+        }
         foreach ($parsed['near'] ?? [] as $n => [$wanted, $distance]) {
             if (array_diff($wanted, array_keys($found)) !== []) {
                 continue;
@@ -347,7 +406,7 @@ final class FullText
     /**
      * A search as InnoDB parses it, or the error that it gives.
      *
-     * @param string $mode BOOLEAN or NATURAL, and then EXACT for an index that tells "a" from "A".
+     * @param string $mode BOOLEAN, NATURAL or EXPAND, and then EXACT for an index that tells "a" from "A".
      *
      * @return Search
      */
