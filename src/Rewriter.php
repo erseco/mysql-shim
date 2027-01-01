@@ -268,12 +268,17 @@ final class Rewriter
         if ($schema !== null && !$writes && preg_match('~(?:(?<!<)[<>]=?|\bBETWEEN\b)\s*\?|\b(?:MIN|MAX)\s*\(~i', $skeleton) === 1 && $schema->has('text', $names)) {
             return true;
         }
-        if ($schema !== null && !$writes && preg_match('~\b(?:GROUP\s+BY|DISTINCT(?:ROW)?)\b~i', $skeleton) === 1 && $schema->has('collated', $names)) {
-            return true;
+        if ($schema !== null && !$writes && ($groups = preg_match_all('~\b(?:GROUP\s+BY|DISTINCT(?:ROW)?)\b~i', $skeleton)) > 0 && $schema->has('collated', $names)) {
+            // A qualified key cannot be a position or an alias of a computed value.
+            if ($groups > 1 || preg_match('~\bGROUP\s+BY\s+\w+\s*\.\s*(\w+)(?=\s*(?:$|;|ORDER\b|LIMIT\b))~i', $skeleton, $key) !== 1
+                || $schema->needsCollation($names, [strtolower($key[1])], false)) {
+                return true;
+            }
         }
         if ($schema !== null && !$writes && preg_match('~(?:=|<>)\s*[a-z_$`\x80-\xff]|\bIN\s*\(\s*SELECT\b~i', $skeleton) === 1
             && preg_match_all('~(' . self::NAME . ')\s*(?:!?=|<>|(?:NOT\s+)?IN\s*\(\s*SELECT\s+)\s*(' . self::NAME . ')~i', $skeleton, $columns) > 0
-            && $schema->has('text', self::names(implode(' ', $columns[1]))) && $schema->has('text', self::names(implode(' ', $columns[2])))) {
+            && $schema->has('text', $left = self::names(implode(' ', $columns[1]))) && $schema->has('text', $right = self::names(implode(' ', $columns[2])))
+            && $schema->needsCollation($names, [...$left, ...$right], true)) {
             return true;
         }
         if ($schema !== null && $writes && stripos($skeleton, 'SET') !== false && $schema->has('text', $names)

@@ -187,9 +187,32 @@ final class Schema
     }
 
     /**
+     * A common name like id can be a text key in an unrelated table. For joins only a binary
+     * column or a change of character set can give one side priority.
+     *
+     * @param list<string> $tables
+     * @param list<string> $keys
+     */
+    public function needsCollation(array $tables, array $keys, bool $join): bool
+    {
+        if ($this->names === null) {
+            return true;
+        }
+        $prefix = $join ? 'mixed:' : 'group:';
+        foreach ($keys as $key) {
+            $possible = $this->names[$prefix . $key] ?? [];
+            if ($possible !== [] && array_intersect_key($possible, array_flip($tables)) !== []) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * There may be thousands of columns, and each request reads them. LOWER() and LIKE are functions in PHP, which take
      * most of the time when SQLite calls them for each one, so the work is done here. Many tables have the same
-     * columns, and each one is looked at once; only the ones that are a DECIMAL need the name of their table.
+     * columns, and each one is looked at once; only DECIMAL and text columns need the table name.
      *
      * @return array<string, array<string, true>>
      */
@@ -198,7 +221,7 @@ final class Schema
         $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'decimal' => [], 'list' => [], 'priced' => [], 'collated' => []];
         foreach ([self::SAVED, ...($this->isTemporary(substr(self::SAVED_TEMPORARY, 5) . 'columns') ? [self::SAVED_TEMPORARY] : [])] as $from) {
             // One text for each column: SQLite gives it to PHP in less time than four values, and the equal ones are one key.
-            $columns = $this->pdo->query("SELECT data_type || '\x01' || COALESCE(SUBSTR(collation_name, -4), '') || '\x01' || CASE data_type WHEN 'decimal' THEN table_name ELSE '' END || '\x01' || column_name FROM {$from}columns");
+            $columns = $this->pdo->query("SELECT data_type || '\x01' || COALESCE(collation_name, '') || '\x01' || CASE WHEN data_type = 'decimal' OR collation_name IS NOT NULL THEN table_name ELSE '' END || '\x01' || column_name FROM {$from}columns");
             foreach (array_flip($columns->fetchAll(\PDO::FETCH_COLUMN)) as $column => $_) {
                 [$type, $collation, $table, $name] = explode("\x01", strtolower($column), 4);
                 $found[self::KINDS[$type] ?? 'text'][$name] = true;
@@ -211,10 +234,13 @@ final class Schema
                 if ($type === 'enum' || $type === 'set') {
                     $found['list'][$name] = true;
                 } elseif ($collation !== '') {
-                    $found['collated'][$name] = true;
+                    $found['collated'][$name] = $found['group:' . $name][$table] = true;
                 }
-                if ($collation === '_bin') {
+                if (str_ends_with($collation, '_bin')) {
                     $found['binary'][$name] = true;
+                    $found['mixed:' . $name][$table] = true;
+                } elseif ($collation !== '' && !str_starts_with($collation, 'utf8mb4_')) {
+                    $found['mixed:' . $name][$table] = true;
                 }
             }
         }
