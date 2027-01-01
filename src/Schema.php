@@ -323,7 +323,7 @@ final class Schema
             : self::byName(($this->describe)($table));
     }
 
-    private function isTemporary(string $table): bool
+    public function isTemporary(string $table): bool
     {
         return $this->pdo->query("SELECT 1 FROM sqlite_temp_master WHERE type = 'table' AND name = " . $this->pdo->quote($table) . ' COLLATE NOCASE')->fetchColumn() !== false;
     }

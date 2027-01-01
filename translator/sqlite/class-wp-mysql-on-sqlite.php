@@ -1,5 +1,5 @@
 <?php
-// Changed by the authors of MySQL SQLite Bridge on 2026-12-31. See README.txt.
+// Changed by the authors of MySQL SQLite Bridge on 2027-01-01. See README.txt.
 
 /*
  * The SQLite driver uses PDO. Enable PDO function calls:
@@ -648,6 +648,9 @@ class WP_MySQL_On_SQLite extends PDO {
 
 	/** @var (Closure(string, Closure): PDOStatement)|null Count the rows that REPLACE deletes. */
 	public $shim_replace = null;
+
+	/** @var (Closure(string): string)|null Reserve generated ids in the transaction of an INSERT. */
+	public $shim_insert = null;
 
 	/** The same UTC instant as explicit calls to NOW(p) in this statement. */
 	public ?string $shim_now = null;
@@ -2700,6 +2703,9 @@ class WP_MySQL_On_SQLite extends PDO {
 		if ( 'replaceStatement' === $node->rule_name && null !== $this->shim_replace ) {
 			$this->last_result_statement = ( $this->shim_replace )( $table_name, fn () => $this->execute_sqlite_query( $query ) );
 		} else {
+			if ( null !== $this->shim_insert ) {
+				$query = ( $this->shim_insert )( $query );
+			}
 			$this->last_result_statement = $this->execute_sqlite_query( $query );
 		}
 		$this->last_insert_id = $this->connection->get_last_insert_id();

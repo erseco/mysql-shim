@@ -292,8 +292,14 @@ final class Engine
             stripos($scan->skeleton, '_LOCK') !== false && preg_match('~\b(?:GET_LOCK|RELEASE_LOCK|RELEASE_ALL_LOCKS)\s*\(~i', $scan->skeleton) === 1 => ColumnLimits::SPACES,
             default => null,
         };
+        $before = $this->lexical && preg_match('~^\s*INSERT\b~i', $scan->skeleton) === 1 ? (int) $this->pdo->lastInsertId() : null;
         try {
             return $this->run($sql, $scan);
+        } catch (QueryException $error) {
+            if ($before !== null && ($error->errno === 1062 || $error->errno === 1406)) {
+                $this->ids->refused($scan, $before, $error->errno);
+            }
+            throw $error;
         } finally {
             ColumnLimits::$forgiven = $previous;
         }
@@ -815,6 +821,8 @@ final class Engine
             // The rows that change, for the count and the id.
             if ($verb === 'REPLACE') {
                 $translator->shim_replace = $this->ids->replace(...);
+            } elseif ($verb === 'INSERT' && $this->lexical) {
+                $translator->shim_insert = $this->ids->batch($scan);
             }
             $translator->shim_condition = match ($verb) {
                 'INSERT' => $this->ids->track($scan),
@@ -827,6 +835,7 @@ final class Engine
         } finally {
             $translator->shim_condition = null;
             $translator->shim_replace = null;
+            $translator->shim_insert = null;
             $this->writing = false;
             if (SchemaChanges::handles($verb) || $verb === 'ROLLBACK') {
                 // SQLite undoes a temporary table too.

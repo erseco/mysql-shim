@@ -78,17 +78,12 @@ return [
         'documented' => 'Affected rows are the rows that changed',
     ],
     'insert-id' => [
-        'title' => '`LAST_INSERT_ID()` keeps its value after an `INSERT` of several rows that fails, or whose first row brings an id that is not a plain number, and it may be'
+        'title' => '`LAST_INSERT_ID()` can keep its value after an `INSERT` whose first row brings an id that is an expression, and it may be'
             . ' the id of another row after an `INSERT IGNORE` of which some rows bring their own',
         'documented' => 'The id of an `INSERT` is the first one that it generated',
     ],
-    'refused-row-id' => [
-        'title' => 'A row that a unique key refuses takes no `AUTO_INCREMENT` id, and the next row gets the one that the servers skip',
-        'documented' => 'A row that a unique key refuses',
-    ],
     'unused-ids' => [
-        'title' => 'The ids that are taken and not used are not the same ones, so the next id may be another number: the servers lose some after rows that bring their own id'
-            . ' and keep the ones of a `ROLLBACK`, and the engine loses the one of a row that is ignored or updated',
+        'title' => 'The servers can reserve extra ids after rows that bring their own id and keep the ids of a `ROLLBACK`',
         'documented' => 'The id of an `INSERT` is the first one that it generated',
     ],
     'text-functions' => [

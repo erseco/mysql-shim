@@ -72,7 +72,7 @@ return [
     ],
     'a table that changes keeps the collation of its columns' => [
         'origin' => 'Moodle 5.2, xmldb and its temporary tables; Omeka S 4.2, the migrations of Doctrine; FacturaScripts 2026.85, DbUpdater',
-        'gaps' => ['unicode-equality', 'trailing-spaces', 'servers-disagree', 'refused-row-id'],
+        'gaps' => ['unicode-equality', 'trailing-spaces', 'servers-disagree'],
         'steps' => [
             'CREATE TABLE notes (id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(40) NOT NULL, slug VARCHAR(40) COLLATE utf8mb4_bin NOT NULL, UNIQUE KEY title_uix (title)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
             "INSERT INTO notes (title, slug) VALUES ('Café', 'cafe'), ('Té', 'te ')",
@@ -101,7 +101,7 @@ return [
     ],
     'a table without a text column gets one' => [
         'origin' => 'Shared: a table of ids, dates or JSON that a later version of the application adds a name to, as the upgrades of the three do',
-        'gaps' => ['unicode-equality', 'refused-row-id'],
+        'gaps' => ['unicode-equality'],
         'variants' => [
             'a date' => ['{columns}' => 'made DATETIME'],
             'JSON' => ['{columns}' => 'doc JSON'],
@@ -176,7 +176,7 @@ return [
     ],
     'a row that a unique key refuses takes an id' => [
         'origin' => 'Shared: a row that is inserted after a unique key refused another one, which with the collations of MySQL happens where it did not',
-        'gaps' => ['refused-row-id'],
+        'gaps' => [],
         'steps' => [
             'CREATE TABLE codes (id INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(20) NOT NULL, UNIQUE KEY code_uix (code)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
             "INSERT INTO codes (code) VALUES ('a')",

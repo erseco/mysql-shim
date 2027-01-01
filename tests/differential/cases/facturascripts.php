@@ -16,7 +16,7 @@ $lines = 'CREATE TABLE lineasfacturascli (`cantidad` double precision NOT NULL D
 return [
     'the reference of a product is unique whatever its case and its accents' => [
         'origin' => 'FacturaScripts 2026.85, Core/Table/variantes.xml (uniq_variantes_referencia) and Variante::test(), with the collation of the installer',
-        'gaps' => ['unicode-equality', 'refused-row-id'],
+        'gaps' => ['unicode-equality'],
         'variants' => ['unique' => ['{key}' => ', CONSTRAINT uniq_variantes_referencia UNIQUE (referencia)'], 'scan' => ['{key}' => '']],
         'steps' => [
             $variants,
@@ -39,7 +39,7 @@ return [
     ],
     'a reference that is longer than its column' => [
         'origin' => 'FacturaScripts 2026.85, Core/Table/variantes.xml: referencia is character varying(30) and codbarras character varying(20)',
-        'gaps' => ['warnings', 'insert-id'],
+        'gaps' => ['warnings'],
         'steps' => [
             strtr($variants, ['{key}' => ', CONSTRAINT uniq_variantes_referencia UNIQUE (referencia)']),
             $variant('REF-0001'),

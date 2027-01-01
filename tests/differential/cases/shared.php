@@ -46,7 +46,7 @@ return [
     ],
     'a unique key refuses what its collation takes for the same text' => [
         'origin' => 'Shared: mdl_user.username, the titles of Omeka S vocabularies and the references of FacturaScripts are all unique texts',
-        'gaps' => ['unicode-equality', 'trailing-spaces', 'refused-row-id'],
+        'gaps' => ['unicode-equality', 'trailing-spaces'],
         'steps' => [
             'CREATE TABLE tags (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(40) NOT NULL, code VARCHAR(40) COLLATE utf8mb4_bin NOT NULL, UNIQUE KEY name_uix (name), UNIQUE KEY code_uix (code))'
                 . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
@@ -75,7 +75,7 @@ return [
     ],
     'what a write tells its caller' => [
         'origin' => 'Shared: mysqli::$affected_rows and $insert_id, PDOStatement::rowCount() and LAST_INSERT_ID() after each kind of write',
-        'gaps' => ['unused-ids'],
+        'gaps' => [],
         'steps' => [
             $counters,
             "INSERT INTO counters (k, v) VALUES ('a', 1)",
@@ -104,7 +104,7 @@ return [
     ],
     'an upsert tells whether it inserted, changed or left the row' => [
         'origin' => 'Shared: INSERT … ON DUPLICATE KEY UPDATE, REPLACE and INSERT IGNORE, as the caches and the settings of the three applications write',
-        'gaps' => ['unused-ids'],
+        'gaps' => [],
         'steps' => [
             $counters,
             "INSERT INTO counters (k, v) VALUES ('a', 1), ('b', 1)",
@@ -159,7 +159,7 @@ return [
     ],
     'the database is the same after it is opened again' => [
         'origin' => 'Shared: a Playground keeps the SQLite file of a site in the browser, and reads it again at the next visit',
-        'gaps' => ['unicode-equality', 'refused-row-id'],
+        'gaps' => ['unicode-equality', 'unused-ids'],
         'steps' => [
             'CREATE TABLE kept (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(10) COLLATE utf8mb4_unicode_ci NOT NULL, code VARCHAR(10) COLLATE utf8mb4_bin, amount DECIMAL(10,2) NOT NULL DEFAULT 0,'
                 . ' raw VARBINARY(8), shape GEOMETRY, UNIQUE KEY name_uix (name)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',

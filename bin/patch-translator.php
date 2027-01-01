@@ -16,7 +16,7 @@ declare(strict_types=1);
 const TRANSLATOR_VERSION = '3.2.1';
 
 /** Section 2a of the GPL asks for a notice, with the date, in every file that changes. Move the date when a fix does. */
-const TRANSLATOR_NOTICE = "<?php\n// Changed by the authors of MySQL SQLite Bridge on 2026-12-31. See README.txt.\n";
+const TRANSLATOR_NOTICE = "<?php\n// Changed by the authors of MySQL SQLite Bridge on 2027-01-01. See README.txt.\n";
 
 // The other copy of the index query builds SQLite tables. Match only the one that prints MySQL DDL.
 const SHOW_CREATE_INDEXES = "\t\t\t\t\tORDER BY ordinal_position\n"
@@ -434,6 +434,8 @@ const TRANSLATOR_PATCHES = [
             . "\tpublic \$shim_condition = null;\n\n"
             . "\t/** @var (Closure(string, Closure): PDOStatement)|null Count the rows that REPLACE deletes. */\n"
             . "\tpublic \$shim_replace = null;\n\n"
+            . "\t/** @var (Closure(string): string)|null Reserve generated ids in the transaction of an INSERT. */\n"
+            . "\tpublic \$shim_insert = null;\n\n"
             . "\t/** The same UTC instant as explicit calls to NOW(p) in this statement. */\n"
             . "\tpublic ?string \$shim_now = null;\n\n"
             . "\tprivate function shim_timestamp( int \$precision ): string {\n"
@@ -479,6 +481,9 @@ const TRANSLATOR_PATCHES = [
             . "\t\tif ( 'replaceStatement' === \$node->rule_name && null !== \$this->shim_replace ) {\n"
             . "\t\t\t\$this->last_result_statement = ( \$this->shim_replace )( \$table_name, fn () => \$this->execute_sqlite_query( \$query ) );\n"
             . "\t\t} else {\n"
+            . "\t\t\tif ( null !== \$this->shim_insert ) {\n"
+            . "\t\t\t\t\$query = ( \$this->shim_insert )( \$query );\n"
+            . "\t\t\t}\n"
             . "\t\t\t\$this->last_result_statement = \$this->execute_sqlite_query( \$query );\n"
             . "\t\t}\n"
             . "\t\t\$this->last_insert_id = \$this->connection->get_last_insert_id();\n",
