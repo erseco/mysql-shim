@@ -36,8 +36,6 @@
         "5": {"types":{"both":{"is":["float","int"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["9007199254740992","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "audit: a distance and a box on the globe, with the latitude first and the longitude first": {
-        "4": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "5": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "6": {"error":{"both":{"is":3618,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22S00","unlike":["mariadb-11.8"]}}}
     },
     "facturascripts: the totals of an invoice": {
@@ -224,7 +222,7 @@
         "5": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
         "7": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
         "9": {"rows":{"both":{"is":[],"unlike":["mariadb-11.8"]}}},
-        "10": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "10": {"rows":{"both":{"is":[],"unlike":["mariadb-11.8"]}}},
         "11": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "14": {"answer":{"both":{"is":{"error":3618,"state":"22S00","tx":false},"unlike":["mariadb-11.8"]}}},
         "15": {"rows":{"both":{"is":[["5"]],"unlike":["mariadb-11.8"]}}}

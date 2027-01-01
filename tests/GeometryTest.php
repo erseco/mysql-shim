@@ -535,6 +535,44 @@ final class GeometryTest extends TestCase
             MBRWithin($a,$empty), ST_Intersects($empty,$a)")->rows);
     }
 
+    #[DataProvider('bothPaths')]
+    public function testGeographicBounds(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        $box = "ST_GeomFromText('POLYGON((28 -17,28 -16,29 -16,29 -17,28 -17))',4326)";
+        foreach ([
+            ['28.5 -16.5', 1, 1], ['29.0009298673 -16.5', 1, 1], ['29.0009298675 -16.5', 0, 0],
+            ['28 -16.5', 0, 1], ['27.9999 -16.5', 0, 0], ['28.5 -17', 0, 1], ['29 -16', 0, 1],
+            ['28.5 -17.001', 0, 0], ['28.5 -15.999', 0, 0],
+        ] as [$coordinates, $inside, $meet]) {
+            $point = "ST_GeomFromText('POINT($coordinates)',4326)";
+            self::assertSame([[$inside, $inside, $meet, 1 - $meet]], $db->query("SELECT
+                MBRContains($box,$point), MBRWithin($point,$box),
+                MBRIntersects($point,$box), MBRDisjoint($box,$point)")->rows, $coordinates);
+        }
+        // This southern edge spans 90 degrees. Both orientations have the same extreme latitude.
+        foreach (['-65 -45,-65 45,-64 45,-64 -45,-65 -45', '-65 45,-64 45,-64 -45,-65 -45,-65 45'] as $ring) {
+            $south = "ST_GeomFromText('POLYGON(($ring))',4326)";
+            self::assertSame([[1, 0, 0, 1]], $db->query("SELECT
+                MBRContains($south,ST_GeomFromText('POINT(-71.7565505144 0)',4326)),
+                MBRContains($south,ST_GeomFromText('POINT(-71.7565505146 0)',4326)),
+                MBRContains($south,ST_GeomFromText('POINT(-63.9 0)',4326)),
+                MBRDisjoint($box,$south)")->rows);
+        }
+        foreach ([
+            'LINESTRING(0 0,1 0,1 1,0 1,0 0)', 'POLYGON((0 0,1 0,1 1,0 0))',
+            'POLYGON((0 0,2 0,2 2,0 2,0 0),(0.5 0.5,1 0.5,1 1,0.5 1,0.5 0.5))',
+            'MULTIPOLYGON(((0 0,1 0,1 1,0 1,0 0)),((2 2,3 2,3 3,2 3,2 2)))',
+            'POLYGON((0 0,1 0,1 1,0 2,0 0))', 'POLYGON((0 0,1 0,1 1,-1 1,0 0))',
+            'POLYGON((0 0,1 0,2 1,0 1,0 0))', 'POLYGON((0 0,1 -1,1 1,0 1,0 0))',
+            'POLYGON((0 0,1 0,1 0,0 0,0 0))', 'POLYGON((0 0,0 0,0 1,0 1,0 0))',
+            'POLYGON((0 170,1 170,1 -170,0 -170,0 170))', 'POLYGON((0 0,1 0,1 180,0 180,0 0))',
+            'POLYGON((89 0,90 0,90 1,89 1,89 0))', 'POLYGON((-90 0,-89 0,-89 1,-90 1,-90 0))',
+        ] as $other) {
+            $this->assertRefused("SELECT MBRWithin(ST_GeomFromText('$other',4326),$box)", 1235, '42000', $passthrough);
+        }
+    }
+
     /** What a dump of MySQL has, and what is not a geometry. */
     public function testTheBytesOfAnotherServer(): void
     {

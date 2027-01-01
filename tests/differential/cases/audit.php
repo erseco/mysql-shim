@@ -278,7 +278,7 @@ return [
     'a distance and a box on the globe, with the latitude first and the longitude first' => [
         'origin' => 'Omeka S 4.3.0 with DataTypeGeometry 3.4.10, which asks longitude first for places that are of the reference system 4326, and finds nothing on MySQL. With the latitude'
             . ' first the servers find them. Neither measures the distance to a polygon',
-        'gaps' => ['spatial-functions'],
+        'gaps' => ['servers-disagree'],
         'steps' => [
             'CREATE TABLE places (id INT PRIMARY KEY, g GEOMETRY NOT NULL)',
             "INSERT INTO places VALUES (1, ST_GeomFromText('POINT(28.5 -16.2)', 4326)), (2, ST_GeomFromText('POINT(28.6 -16.3)', 4326)), (3, ST_GeomFromText('POINT(40.4 -3.7)', 4326))",

@@ -26,6 +26,8 @@ final class Geometry
 
     private const CARTESIAN = [0, 3857];
 
+    private const FLATTENING = 1 / 298.257223563;
+
     /** A degree of 4326 in radians, with the digits that MySQL has for it. */
     private const DEGREE = 0.017453292519943278;
 
@@ -550,16 +552,9 @@ final class Geometry
         if ($shapes === [] || $otherShapes === []) {
             return null;
         }
-        if ($srid === self::LATITUDE_FIRST) {
-            $shapes = self::geographicPoint($shapes, $function);
-            $otherShapes = self::geographicPoint($otherShapes, $function);
-        }
-        if ($function === 'ST_Contains' || $function === 'ST_Within') {
-            return (int) ($function === 'ST_Contains' ? self::contains($shapes, $otherShapes) : self::contains($otherShapes, $shapes));
-        }
         if (str_starts_with($function, 'MBR')) {
-            $a = self::bounds($shapes);
-            $b = self::bounds($otherShapes);
+            $a = $srid === self::LATITUDE_FIRST ? self::geographicBounds($shapes, $function) : self::bounds($shapes);
+            $b = $srid === self::LATITUDE_FIRST ? self::geographicBounds($otherShapes, $function) : self::bounds($otherShapes);
             if ($function === 'MBRIntersects' || $function === 'MBRDisjoint') {
                 $meet = $a[0] <= $b[2] && $a[1] <= $b[3] && $b[0] <= $a[2] && $b[1] <= $a[3];
 
@@ -579,6 +574,13 @@ final class Geometry
             }
 
             return 1;
+        }
+        if ($srid === self::LATITUDE_FIRST) {
+            $shapes = self::geographicPoint($shapes, $function);
+            $otherShapes = self::geographicPoint($otherShapes, $function);
+        }
+        if ($function === 'ST_Contains' || $function === 'ST_Within') {
+            return (int) ($function === 'ST_Contains' ? self::contains($shapes, $otherShapes) : self::contains($otherShapes, $shapes));
         }
         foreach ($shapes as $shape) {
             foreach ($otherShapes as $otherShape) {
@@ -606,6 +608,53 @@ final class Geometry
         self::geographic($point, strtolower($function));
 
         return [self::shape(0, [[[$point[0] * self::DEGREE, $point[1] * self::DEGREE]]])];
+    }
+
+    /** The meridians bound the longitude. The geodesic between equal latitudes bends towards the pole. */
+    private static function geographicBounds(array $shapes, string $function): array
+    {
+        if ($shapes[0][0] === 0) {
+            return self::geographicPoint($shapes, $function)[0][2];
+        }
+        [[$dimension, $parts, [$west, $south, $east, $north]]] = $shapes;
+        if (count($shapes) !== 1 || $dimension !== 2 || count($parts) !== 1 || !self::rectangle($parts[0])
+            || $east - $west >= 180 || $east === $west || $south === $north || $south <= -90 || $north >= 90) {
+            throw self::unsupported("$function() in the reference system " . self::LATITUDE_FIRST);
+        }
+        self::geographic($parts, strtolower($function));
+        $span = ($east - $west) * self::DEGREE;
+        $south *= self::DEGREE;
+        $north *= self::DEGREE;
+
+        return [$west * self::DEGREE, $south < 0 ? -self::vertexLatitude(-$south, $span) : $south,
+            $east * self::DEGREE, $north > 0 ? self::vertexLatitude($north, $span) : $north];
+    }
+
+    private static function rectangle(array $ring): bool
+    {
+        if (count($ring) !== 5) {
+            return false;
+        }
+        [$a, $b, $c, $d] = $ring;
+        if ($a[0] === $b[0]) {
+            [$b, $d] = [$d, $b];
+        }
+
+        return $a[1] === $b[1] && $b[0] === $c[0] && $c[1] === $d[1] && $d[0] === $a[0];
+    }
+
+    /** Andoyer's first-order azimuth for equal latitudes, then Clairaut's relation on WGS 84. */
+    private static function vertexLatitude(float $latitude, float $span): float
+    {
+        $cos = cos($latitude);
+        $sin = sin($latitude);
+        $arc = 2 * asin($cos * sin($span / 2));
+        $azimuth = atan2(1, $sin * tan($span / 2));
+        $azimuth += self::FLATTENING * $sin * $cos * sin($azimuth) * (sin($arc) - $arc) / (1 + cos($arc));
+        $ratio = 1 - self::FLATTENING;
+        $vertex = sin($azimuth) * cos(atan($ratio * tan($latitude)));
+
+        return max($latitude, atan2(sqrt(1 - $vertex * $vertex), $ratio * $vertex));
     }
 
     /** All of the inner geometry must be covered, and some of its interior must be inside. */
