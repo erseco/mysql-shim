@@ -112,6 +112,21 @@ final class PassthroughPolicy
             && preg_match('~^\s*SELECT\s+(?:[\w*.,]++|\s++|`[^`]*`)+?\s+FROM\s+' . self::IDENTIFIER . '\s+WHERE\s~i', $sql) === 1;
     }
 
+    /** @return array{string, int}|null A filter that can use one integer parameter, including on 32-bit PHP. */
+    public static function integerFilter(string $kind, ScannedSql $scan): ?array
+    {
+        if (($kind !== self::SELECT && $kind !== self::DELETE) || $scan->sqlite !== $scan->skeleton || str_contains($scan->skeleton, '?')) {
+            return null;
+        }
+        // Only a whole comparison at the end. Nothing in the result list can change its name.
+        if (preg_match('~\bWHERE\s+(?:\w+\.)?\w+\s*=\s*(-?\d{1,9})(?:\s+ORDER\s+BY\s+[\w.,\s]++)?\s*;?\s*$~iD', $scan->skeleton, $matches, PREG_OFFSET_CAPTURE) !== 1) {
+            return null;
+        }
+        [$number, $offset] = $matches[1];
+
+        return [substr_replace($scan->skeleton, '?', $offset, strlen($number)), (int) $number];
+    }
+
     /** For a page of results, let SQLite sort ASCII. Comparing all rows with NOCASE costs more than folding them once. */
     public static function ordered(string $sqlite, Schema $schema): string
     {

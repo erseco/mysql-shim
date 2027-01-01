@@ -62,7 +62,7 @@ final class Profile
         }
     }
 
-    public static function execute(\PDOStatement $statement, array $params): \PDOStatement
+    public static function execute(\PDOStatement $statement, ?array $params): \PDOStatement
     {
         $before = self::$accounted;
         $start = hrtime(true);

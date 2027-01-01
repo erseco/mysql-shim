@@ -196,6 +196,27 @@ final class PassthroughPolicyTest extends TestCase
         self::assertNull(PassthroughPolicy::directKind(SqlScanner::scan($sql)));
     }
 
+    public function testIntegerBindingIsLimitedToOneSimpleFilter(): void
+    {
+        foreach ([
+            'SELECT 42 FROM t WHERE id = 0' => ['SELECT 42 FROM t WHERE id = ?', 0],
+            'SELECT t.a FROM t JOIN u ON t.a = u.a WHERE t.n=-999999999 ORDER BY u.id, t.n DESC;' => ['SELECT t.a FROM t JOIN u ON t.a = u.a WHERE t.n=? ORDER BY u.id, t.n DESC;', -999999999],
+            'delete from t where id = 999999999;' => ['delete from t where id = ?;', 999999999],
+            'SELECT n FROM t WHERE n = 1000000000' => null,
+            'SELECT n FROM t WHERE n = 2.0' => null,
+            'SELECT n FROM t WHERE n = 1e1' => null,
+            'SELECT n FROM t WHERE n = 1 + 1' => null,
+            'SELECT n FROM t WHERE n = 2 AND id = 1' => null,
+            'SELECT ? FROM t WHERE id = 1' => null,
+            "SELECT 'label' FROM t WHERE id = 1" => null,
+            'SELECT `WHERE n=2` FROM t' => null,
+            'SELECT n FROM t WHERE n = 3--2' => null,
+            'UPDATE t SET n = 1 WHERE id = 1' => null,
+        ] as $sql => $expected) {
+            self::assertSame($expected, PassthroughPolicy::integerFilter(strtoupper(explode(' ', $sql)[0]), SqlScanner::scan($sql)), $sql);
+        }
+    }
+
     public function testBindingDoesNotMoveMarkersOrRenameResultColumns(): void
     {
         foreach ([

@@ -715,15 +715,19 @@ final class Engine
 
             return Result::done($this->ids->counted($rows, $this->foundRows), $this->ids->after($scan, $rows));
         }
-        $key = null;
+        $key = $integer = null;
         // A statement may also name a collation.
         if ($kind !== PassthroughPolicy::SELECT && (Collations::areGiven($this->pdo) || ($kind !== PassthroughPolicy::INSERT && stripos($scan->skeleton, 'COLLATE') !== false))) {
             $statement = $this->guarded($sqlite);
-        } elseif ($sqlite === $scan->sqlite && strlen($sqlite) <= 4096 && PassthroughPolicy::bindsStrings($kind, $scan)) {
-            $key = $scan->skeleton;
+        } elseif ($sqlite === $scan->sqlite && strlen($sqlite) <= 4096
+            && (PassthroughPolicy::bindsStrings($kind, $scan) || ($integer = PassthroughPolicy::integerFilter($kind, $scan)) !== null)) {
+            $key = $integer[0] ?? $scan->skeleton;
             $statement = $this->schema->prepared[$key] ?? $this->pdo->prepare($key);
             unset($this->schema->prepared[$key]);
-            $statement->execute($scan->literals);
+            if ($integer !== null) {
+                $statement->bindValue(1, $integer[1], \PDO::PARAM_INT);
+            }
+            $statement->execute($integer === null ? $scan->literals : null);
         } else {
             $statement = $this->pdo->query($sqlite);
         }
