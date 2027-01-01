@@ -209,9 +209,9 @@
   `IF()` and `CASE` whose values
   have different scales show the longest one in every row, as MariaDB does, so
   `IF(price > 0, price, 0)` gives `0.00` where MySQL gives `0`; `ROUND(price, 4)` of a
-  `DECIMAL(10,2)` gives `53.97`, as MySQL does, and MariaDB gives `53.9700`; next to a text it is a
-  number, as in `IFNULL(price, 'n/a')`, in an `IF()` or a `CASE` with a text in a branch and in a
-  `UNION` with a text. With `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode`, or
+  `DECIMAL(10,2)` gives `53.97`, as MySQL does, and MariaDB gives `53.9700`. A text alternative
+  keeps each decimal's own scale in `IFNULL(price, 'n/a')`, `IF()`, `COALESCE()`, `CASE` and
+  explicit values of a `UNION`. With `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode`, or
   with an executable comment `/*! … */` in the statement, no scale is shown, and it is the number
   `1.5`.
 - JSON is written without white space, and `->` compares its result as JSON text.

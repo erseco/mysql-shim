@@ -4190,12 +4190,23 @@ final class EngineTest extends TestCase
             'SELECT big FROM amounts ORDER BY id' => [['1.5000000000'], [1.2345678901234567e19], ['123456.5000000000']],
             // MySQL: "-843.75000000000000000" and "0.00100000000000000". The second product is 0.0010000000000000002 for SQLite.
             'SELECT price * rate * rate * 1.000 FROM amounts WHERE id > 1 ORDER BY id' => [['-843.75000000000000000'], [0.0010000000000000002]],
-            // MySQL keeps the scale even with a text alternative.
-            "SELECT IFNULL(price, 'n/a'), IF(id = 1, price, 'x'), CASE WHEN id = 1 THEN price ELSE 'none' END FROM amounts WHERE id = 1" => [[53.97, 53.97, 53.97]],
+            "SELECT IFNULL(price, 'n/a'), IF(id = 1, price, 'x'), CASE WHEN id = 1 THEN price ELSE 'none' END FROM amounts ORDER BY id" => [
+                ['53.97', '53.97', '53.97'], ['-15.00', 'x', 'none'], ['0.10', 'x', 'none'],
+            ],
+            "SELECT CASE id + 1 WHEN '2' THEN price WHEN '3' THEN rate ELSE '1.20' END, COALESCE(NULL, rate, price, 'n/a') FROM amounts ORDER BY id" => [
+                ['53.97', '1.000000'], ['7.500000', '7.500000'], ['1.20', '0.100000'],
+            ],
+            "SELECT CONCAT('USD ', IFNULL(price, 'n/a')), IFNULL(price, '0') + 1, IF(id = 2, '0.01', rate), IF(id = 1, whole, 'x') FROM amounts WHERE id = 2" => [['USD -15.00', -14.0, '0.01', 'x']],
+            "SELECT IFNULL(whole, 'x'), CASE id WHEN 1 THEN rate ELSE 'none' END FROM amounts WHERE id = 1" => [['7', '1.000000']],
             'SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT NULL' => [['-15.00'], [null]],
             'SELECT NULL UNION ALL SELECT price FROM amounts WHERE id = 2' => [[null], ['-15.00']],
             'SELECT sub.p + 1 FROM (SELECT NULL AS p UNION ALL SELECT price FROM amounts WHERE id = 2) sub' => [[null], ['-14.00']],
-            "SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT 'x'" => [[-15.0], ['x']],
+            "SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT 'x'" => [['-15.00'], ['x']],
+            "SELECT price FROM amounts WHERE id = 2 UNION SELECT '-15.00'" => [['-15.00']],
+            "SELECT '1.20' UNION ALL SELECT price FROM amounts WHERE id = 2" => [['1.20'], ['-15.00']],
+            "SELECT 1.50 UNION ALL SELECT 'n/a' UNION ALL SELECT 2.350" => [['1.50'], ['n/a'], ['2.350']],
+            "SELECT (SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT 'none' LIMIT 1)" => [['-15.00']],
+            "SELECT price, id FROM amounts WHERE id = 3 UNION ALL SELECT 'n/a', 4" => [['0.10', 3], ['n/a', 4]],
             'SELECT (SELECT MAX(price) FROM amounts) + 1, (SELECT rate FROM amounts WHERE id = 1) * 2' => [['54.97', '2.000000']],
             'SELECT (SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT NULL LIMIT 1) / 3, (SELECT NULL) + 3.14' => [['-5.000000', null]],
             'SELECT a.id, (SELECT b.price FROM amounts b WHERE b.id = a.id) * a.rate FROM amounts a WHERE a.id < 3 ORDER BY a.id' => [[1, '53.97000000'], [2, '-112.50000000']],

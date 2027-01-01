@@ -209,7 +209,7 @@ final class Expressions
     private array $assigned = [];
     /** Whether the rows of the query being read are compared with each other: DISTINCT or UNION. */
     private bool $unique = false;
-    /** Where the UNION that removes repeated rows starts, whose queries are in $queries, or null outside one. */
+    /** Where the UNION starts, whose queries are in $queries, or null outside one. */
     private ?int $union = null;
     /** @var array<int, string> The collations that the values it selects need. */
     private array $selected = [];
@@ -361,7 +361,7 @@ final class Expressions
     /**
      * Everything up to the parenthesis that closes this one, or to the end.
      *
-     * @param bool $union  Whether it is a query of a UNION.
+     * @param bool $union  True for a UNION that removes duplicates, false for UNION ALL, null for a new level.
      * @param bool $writes Whether an INSERT writes the rows of this query.
      * @param bool $window Whether it is what follows OVER.
      *
@@ -369,7 +369,7 @@ final class Expressions
      *         "items" are the values it lists, null for one that is not a plain value; "selects" are the queries of a UNION, or the only one;
      *         "tail" says that the query cannot be a part of a UNION as it is; "binary" says that some value is compared byte by byte.
      */
-    private function level(bool $top = false, bool $union = false, bool $writes = false, bool $window = false, ?string $clause = null, bool $asText = false): array
+    private function level(bool $top = false, ?bool $union = null, bool $writes = false, bool $window = false, ?string $clause = null, bool $asText = false): array
     {
         $clause ??= $this->clause;
         $outer = [$this->clause, $this->target, $this->targetColumns, $this->unique, $this->selected, $this->named, $this->items, $this->scope, $this->with, $this->union];
@@ -377,9 +377,9 @@ final class Expressions
         $tail = false;
         $binary = false;
         $start = $this->at;
-        if (!$union) {
-            $union = $this->isUnion();
-            $this->union = $union ? $start : null;
+        if ($union === null) {
+            $union = $this->unionDistinct();
+            $this->union = $union === null ? null : $start;
         }
         $kinds = [];
         $items = [];
@@ -440,7 +440,7 @@ final class Expressions
                 }
                 $text .= $this->clause($word);
                 if ($word === 'SELECT') {
-                    [$this->unique, $this->named, $this->items] = [$union, [], []];
+                    [$this->unique, $this->named, $this->items] = [$union ?? false, [], []];
                     $selects[] = $this->scope = $this->at;
                     $this->joins[$this->scope] = [];
                     $this->scopes[$this->scope] ??= ['outer' => $outer[7], 'aliases' => self::aliases($clause), 'items' => [], 'from' => []];
@@ -501,18 +501,22 @@ final class Expressions
         ];
     }
 
-    /** Whether the queries from here to the end of this level are joined by a UNION that removes repeated rows. */
-    private function isUnion(): bool
+    /** Does this UNION remove repeated rows? Null outside a UNION. */
+    private function unionDistinct(): ?bool
     {
+        $distinct = null;
         for ($i = $this->at; $this->hasUnion && $i < $this->count && $this->tokens[$i] !== ')'; ++$i) {
             $i = $this->closing[$i] ?? $i;
             $word = $this->word($i);
             if ($word === 'EXCEPT' || $word === 'INTERSECT' || ($word === 'UNION' && $this->word($i + 2) !== 'ALL')) {
                 return true;
             }
+            if ($word === 'UNION') {
+                $distinct = false;
+            }
         }
 
-        return false;
+        return $distinct;
     }
 
     /** DISTINCT and the other words that go before what a query selects. */
@@ -619,7 +623,10 @@ final class Expressions
                 $start = $this->at;
                 $value = $this->expression();
                 $written = strtr(implode('', array_slice($this->tokens, $start, $this->at - $start)), $this->names);
-                $comparison = $this->unionCollation($value['operand'], $index);
+                if ($this->union !== null && isset($value['operand']) && !str_ends_with($written, '*')) {
+                    $value['text'] = $this->unionText($value['operand'], $index) ?? $value['text'];
+                }
+                $comparison = $this->unique ? $this->unionCollation($value['operand'], $index) : null;
                 $this->selected[$index] ??= $comparison !== null ? '' : $this->collation($value['operand']);
                 $text = $comparison !== null ? $value['text'] . $comparison : ($this->unique ? $this->collate($value) : $value['text']);
                 // MySQL calls it what the statement says, and not what it has become. A column has its own name, also in parentheses.
@@ -994,6 +1001,23 @@ final class Expressions
         }
     }
 
+    /** Next to text, each branch shows its own scale before UNION compares the rows. */
+    private function unionText(array $value, int $index): ?string
+    {
+        if (!isset($this->queries[$this->union])) {
+            $this->early = true;
+
+            return null;
+        }
+        $text = $this->decimalText($value);
+        if ($text === null) {
+            return null;
+        }
+        $values = $this->columnsOf($this->union)[count($this->items($this->scope, $index))][1] ?? [];
+
+        return self::common(array_map($this->resolved(...), $values)) === self::MIXED ? $text : null;
+    }
+
     /** SQLite takes the comparison of the first query, even when only a later query reads a column. */
     private function unionCollation(?array $value, int $index): ?string
     {
@@ -1072,7 +1096,7 @@ final class Expressions
         ++$this->at;
         // What it is joined with comes after its parenthesis, or before.
         $outer = $this->at--;
-        $isUnion = $this->unique || $this->isUnion();
+        $isUnion = $this->unique ? true : $this->unionDistinct();
         $this->at = $outer;
         $query = $this->level(false, $isUnion, $writes, clause: $clause);
         ++$this->at;
@@ -1554,6 +1578,15 @@ final class Expressions
                 $inner = implode(', ', $values);
             }
         }
+        if (in_array($word, ['IF', 'IFNULL', 'COALESCE'], true) && self::common(self::chosen($word, $arguments['kinds'])) === self::MIXED && !in_array(null, $arguments['items'], true)) {
+            $values = $original = array_column($arguments['items'], 'text');
+            foreach (self::chosen($word, $arguments['items']) as $i => $value) {
+                $values[$i + self::CHOOSERS[$word]] = $this->decimalText($value) ?? $value['text'];
+            }
+            if ($values !== $original) {
+                $inner = implode(', ', $values);
+            }
+        }
         $text .= $inner . $this->tokens[$this->at++];
         if ($word === 'FIND_IN_SET' && count($arguments['items']) === 2 && !in_array(null, $arguments['items'], true)) {
             $items = $arguments['items'];
@@ -1851,7 +1884,7 @@ final class Expressions
         $subject = null;
         $differs = false;
         $binary = false;
-        $kinds = $chosen = [];
+        $kinds = $chosen = $parts = [];
         $word = '';
         while (true) {
             $value = $this->expression();
@@ -1864,14 +1897,16 @@ final class Expressions
                 $differs = $differs || $comparison !== $subject['text'] . ' = ' . $text;
                 $simple .= $text;
                 $searched .= $comparison;
-            } else {
-                if ($word !== 'WHEN') {
-                    $kinds[] = $this->resolved($value);
-                    $chosen[] = $value['operand'];
-                    $binary = $binary || $this->isBinary($value['operand']);
-                }
+            } elseif ($word === 'WHEN') {
                 $simple .= $text;
                 $searched .= $text;
+            } else {
+                $kinds[] = $this->resolved($value);
+                $chosen[] = $value['operand'];
+                $binary = $binary || $this->isBinary($value['operand']);
+                // Only the last alternative may tell us that a decimal needs to be text.
+                $parts[] = [$simple, $searched, $text];
+                $simple = $searched = '';
             }
 
             $gap = $word === '' && $text === '' ? $gap : $this->space();
@@ -1889,8 +1924,16 @@ final class Expressions
             $searched .= $gap;
             if ($word === 'END') {
                 $date = $this->commonDate($chosen);
+                $kind = self::common($kinds);
+                $case = '';
+                foreach ($parts as $i => [$plain, $comparison, $result]) {
+                    if ($kind === self::MIXED && isset($chosen[$i])) {
+                        $result = $this->decimalText($chosen[$i]) ?? $result;
+                    }
+                    $case .= ($differs ? $comparison : $plain) . $result;
+                }
 
-                return self::value($differs ? $searched : $simple, self::common($kinds)) + ($date === null ? ['binary' => $binary, 'scale' => $this->scaleOf('COALESCE', $chosen)] : ['date' => $date, 'collated' => true]);
+                return self::value($case . $simple, $kind) + ($date === null ? ['binary' => $binary, 'scale' => $this->scaleOf('COALESCE', $chosen)] : ['date' => $date, 'collated' => true]);
             }
         }
     }

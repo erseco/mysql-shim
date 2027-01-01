@@ -658,6 +658,14 @@ final class ExpressionsTest extends TestCase
             "SELECT CASE n WHEN 1 THEN 'a' WHEN 2 THEN 'b' END, CASE x WHEN 'a' THEN 1 END > '5', CASE x WHEN 'a' THEN 'b' ELSE n END > '5' FROM a",
             "SELECT CASE n WHEN 1 THEN 'a' WHEN 2 THEN 'b' END, CASE x WHEN 'a' THEN 1 END > 5 AS `CASE x WHEN 'a' THEN 1 END > '5'`, CAST(CASE x WHEN 'a' THEN 'b' ELSE n END AS CHAR) > '5' AS `CASE x WHEN 'a' THEN 'b' ELSE n END > '5'` FROM a",
         ];
+        yield 'a numeric case must still compare as a number' => [
+            'SELECT CASE WHEN x THEN 1.50 ELSE 2.350 END FROM a',
+            'SELECT CASE WHEN x THEN 1.50 ELSE 2.350 END FROM a',
+        ];
+        yield 'a text choice without decimals keeps its spacing' => [
+            "SELECT IFNULL(  n,  'n/a'  ) FROM a",
+            "SELECT IFNULL(  n,  'n/a'  ) FROM a",
+        ];
         yield 'case with spaces' => [
             "SELECT CASE  n + 1  WHEN  '5'  THEN  1  ELSE  2  END FROM a",
             "SELECT CASE  WHEN  n + 1 = 5  THEN  1  ELSE  2  END AS `CASE  n + 1  WHEN  '5'  THEN  1  ELSE  2  END` FROM a",
