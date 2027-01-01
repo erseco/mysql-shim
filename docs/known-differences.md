@@ -12,9 +12,8 @@
   `GROUP BY`, `DISTINCT` and unique keys only ignore the case of ASCII letters:
   `name = 'Jose'` does not find `José`. So does an `ORDER BY` in a `UNION`, by a
   name that a subquery gives, or by a position after a `*`. Columns with bytes or a `_bin` collation, and what is
-  computed from them, are case-sensitive. When such a column is compared with an
-  ordinary one with `=` or `IN`, and nothing is computed, the one on the left
-  decides. Rows of constants or of what is computed, as in `(1, 'x') = (1, 'X')` or
+  computed from them, are case-sensitive. In a `SELECT` comparing two text columns of the same character set,
+  the `_bin` collation takes precedence on either side. Rows of constants or of what is computed, as in `(1, 'x') = (1, 'X')` or
   `(id, LOWER(name)) = (2, 'JOSE')`, are compared byte by byte. A text is not equal to bytes that come from a
   subquery or from the other query of a `UNION`: `name IN (SELECT raw …)` finds nothing. A `UNION`
   whose first query has `DISTINCT`, `GROUP BY`, `HAVING` or `LIMIT` compares the
@@ -46,16 +45,11 @@
     `SELECT 'José' = 'jose'` uses the connection collation. The bridge starts with `utf8mb4_general_ci`,
     as PDO with `charset=utf8mb4` does on MySQL 8.4. Use `SET NAMES utf8mb4 COLLATE utf8mb4_0900_ai_ci`
     to match the collation that `mysqli::set_charset()` selects.
-  - A column with a `_bin` collation and one without, compared with each other: the one on the left decides, and
-    MySQL compares both as the `_bin` one. With `name` in `utf8mb4_unicode_ci` and `code` in `utf8mb4_bin`,
-    `code = name` finds the rows of MySQL, where the two only differ in spaces at the end. `name = code` also finds
-    the ones with `José` and `jose`, which are two texts for MySQL, and which it does not find without the option;
-    and so does `name IN (SELECT code …)`. Write the `_bin` column on the left. A `UNION` of the two compares byte by
-    byte when `name` is in its first query.
-  - Two columns of different collations without `_bin`, which are compared as the one on the left. When both are
-    `utf8mb4`, MySQL refuses it with error 1267. When only one is, as in `old = name` with `old` in `latin1`, MySQL
-    compares with the collation of the `utf8mb4` one: here that is only so when it is on the left, and else fewer
-    rows are found.
+  - A `UNION` of a text column and a `_bin` column can still compare byte by byte, including trailing spaces.
+    For comparisons, joins and `IN (SELECT …)` with two columns, the bridge uses the binary collation of their
+    character set. Between `utf8mb4` and `latin1` or `ascii` it uses the supported `utf8mb4` collation.
+    Incompatible nonbinary collations of the same character set still use the one on the left where MySQL
+    would return error 1267.
   - A `CHECK` that names a collation, as in `CHECK (name COLLATE utf8mb4_unicode_ci <> 'x')`. It compares as MySQL
     for a connection with the option, and as the release for one without it, which can write a row that the other
     refuses, as `'x '`. With such a row, a connection with the option cannot write the table again.

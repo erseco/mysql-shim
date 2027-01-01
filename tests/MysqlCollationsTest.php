@@ -167,6 +167,28 @@ final class MysqlCollationsTest extends TestCase
     }
 
     #[DataProvider('paths')]
+    public function testComparingTwoColumnsIsIndependentOfTheirOrder(bool $passthrough): void
+    {
+        foreach ([false, true] as $mysql) {
+            $db = $this->open($passthrough, $mysql, true);
+            $db->query('CREATE TABLE labels (id INT PRIMARY KEY, label VARCHAR(8), code VARCHAR(8) COLLATE utf8mb4_bin, legacy VARCHAR(8) CHARACTER SET latin1,'
+                . ' exact_code VARCHAR(8) COLLATE utf8mb4_0900_bin) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+            $db->query("INSERT INTO labels VALUES (1,'José','jose','jose','jose'),(2,'jose ','jose','José','jose'),(3,'JOSE','JOSE','JOSE','JOSE'),(4,'jose','José','x','José')");
+            $ids = static fn (string $where): array => array_column($db->query("SELECT id FROM labels WHERE $where ORDER BY id")->rows, 0);
+            foreach (['label = code', 'code = label', 'labels.label = labels.code'] as $comparison) {
+                self::assertSame([2, 3], $ids($comparison), $comparison);
+            }
+            self::assertSame([1, 4], $ids('code <> label'));
+            self::assertSame([3], $ids('label = exact_code'));
+            self::assertSame([1, 2, 3], $ids('label = legacy'));
+            self::assertSame([1, 2, 3], $ids('legacy = label'));
+            self::assertSame([3], $ids('label IN (SELECT code FROM labels WHERE id = 3)'));
+            self::assertSame([[1, 4], [2, 1], [2, 2], [3, 3], [4, 1], [4, 2]], self::rows($db, 'select a.id, b.id from labels a join labels b on a.label = b.code order by a.id, b.id'));
+            self::assertSame([1, 2, 3, 4], $ids('label = code COLLATE utf8mb4_unicode_ci'));
+        }
+    }
+
+    #[DataProvider('paths')]
     public function testTextBoundsKeepOnlySignificantSpaces(bool $passthrough): void
     {
         $db = $this->open($passthrough, false, true);

@@ -402,12 +402,7 @@
         "8": {"rows":{"both":{"is":[["1","other"],["2","other"],["3","same"],["4","other"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "unicode: a text column next to one of another collation": {
-        "4": {"rows":{"both":{"is":[["1","4"],["2","2"],["3","1"],["3","3"],["4","1"],["4","3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "5": {"rows":{"both":{"is":[["1","4"],["2","2"],["3","3"],["4","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "6": {"rows":{"both":{"is":[["3"],["4"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "7": {"rows":{"both":{"is":[["4"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "8": {"rows":{"both":{"is":[["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "9": {"rows":{"both":{"is":[["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "10": {"rows":{"both":{"is":[["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "11": {"rows":{"both":{"is":[["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },

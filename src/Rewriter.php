@@ -268,6 +268,11 @@ final class Rewriter
         if ($schema !== null && !$writes && preg_match('~(?:(?<!<)[<>]=?|\bBETWEEN\b)\s*\?|\b(?:MIN|MAX)\s*\(~i', $skeleton) === 1 && $schema->has('text', $names)) {
             return true;
         }
+        if ($schema !== null && !$writes && preg_match('~(?:=|<>)\s*[a-z_$`\x80-\xff]|\bIN\s*\(\s*SELECT\b~i', $skeleton) === 1
+            && preg_match_all('~(' . self::NAME . ')\s*(?:!?=|<>|(?:NOT\s+)?IN\s*\(\s*SELECT\s+)\s*(' . self::NAME . ')~i', $skeleton, $columns) > 0
+            && $schema->has('text', self::names(implode(' ', $columns[1]))) && $schema->has('text', self::names(implode(' ', $columns[2])))) {
+            return true;
+        }
         if ($schema !== null && $writes && stripos($skeleton, 'SET') !== false && $schema->has('text', $names)
             && ($schema->has('decimal', $names) || $schema->has('double', $names))
             && preg_match('~\bSET\s+' . self::NAME . '\s*=\s*+(?!NULL\b|\?|\d+\s*(?:,|WHERE\b|;|$))~i', $skeleton) === 1) {

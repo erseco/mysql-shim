@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 313 in another way than at least one of the two, in 58 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 308 in another way than at least one of the two, in 58 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -1032,12 +1032,7 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 4 <code>SELECT a.id, b.id FROM people a JOIN people b ON a.name = b.code ORDER BY a.id, b.id</code> | rows | <code>&#91;&#91;"1","4"],&#91;"2","1"],&#91;"2","2"],&#91;"3","3"],&#91;"4","1"],&#91;"4","2"]]</code> | <code>&#91;&#91;"1","4"],&#91;"2","1"],&#91;"2","2"],&#91;"3","3"],&#91;"4","1"],&#91;"4","2"]]</code> | <code>&#91;&#91;"1","4"],&#91;"2","2"],&#91;"3","1"],&#91;"3","3"],&#91;"4","1"],&#91;"4","3"]]</code> |
-| 5 <code>SELECT a.id, b.id FROM people a JOIN people b ON a.code = b.name ORDER BY a.id, b.id</code> | rows | <code>&#91;&#91;"1","2"],&#91;"1","4"],&#91;"2","2"],&#91;"2","4"],&#91;"3","3"],&#91;"4","1"]]</code> | <code>&#91;&#91;"1","2"],&#91;"1","4"],&#91;"2","2"],&#91;"2","4"],&#91;"3","3"],&#91;"4","1"]]</code> | <code>&#91;&#91;"1","4"],&#91;"2","2"],&#91;"3","3"],&#91;"4","1"]]</code> |
-| 6 <code>SELECT id FROM people WHERE name IN (SELECT code FROM people WHERE id = 3) ORDER BY id</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"],&#91;"4"]]</code> |
 | 7 <code>SELECT COUNT(&#42;) AS texts FROM (SELECT name FROM people UNION SELECT code FROM people) AS u</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"4"]]</code> |
-| 8 <code>SELECT id FROM people WHERE name = old ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> |
-| 9 <code>SELECT id FROM people WHERE old = name ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> |
 | 10 <code>SELECT COUNT(&#42;) AS texts FROM (SELECT name FROM people UNION SELECT 'JOSE') AS u</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"3"]]</code> |
 | 11 <code>SELECT COUNT(&#42;) AS texts FROM (SELECT 'JOSE' AS name UNION SELECT name FROM people) AS u</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"3"]]</code> |
 
@@ -1082,7 +1077,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 313 statements, it then answers 122 like both servers, and 3 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 308 statements, it then answers 120 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1141,7 +1136,7 @@ the collation that it has in MySQL. Of the 313 statements, it then answers 122 l
 | unicode: a table without a text column gets one [JSON] | 3 | 3 | 0 |
 | unicode: a table without a text column gets one [dates and a number] | 3 | 3 | 0 |
 | unicode: what is computed from a text column | 3 | 3 | 0 |
-| unicode: a text column next to one of another collation | 8 | 3 | 6 |
+| unicode: a text column next to one of another collation | 3 | 1 | 2 |
 | writes: an UPDATE that may not give the same value twice counts the rows that it matches | 1 | 0 | 1 |
 | writes: what a DECIMAL still shows in another way | 12 | 0 | 12 |
 
@@ -1150,6 +1145,3 @@ The statements that the option answers in another way, and still not like the se
 | Scenario | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine | Engine with the option |
 | --- | --- | --- | --- | --- | --- | --- |
 | unicode: a table that changes keeps the collation of its columns | 18 <code>ALTER TABLE pages MODIFY title VARCHAR(40) COLLATE utf8mb4&#95;bin NOT NUL…</code> | affected | <code>2</code> | <code>0</code> | <code>3</code> | <code>2</code> (as MySQL 8.4) |
-| unicode: a text column next to one of another collation | 2 <code>SELECT id FROM people WHERE name = code ORDER BY id</code> | rows | <code>&#91;&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"2"],&#91;"3"]]</code> | As the servers | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> |
-| unicode: a text column next to one of another collation | 4 <code>SELECT a.id, b.id FROM people a JOIN people b ON a.name = b.code ORDER…</code> | rows | <code>&#91;&#91;"1","4"],&#91;"2","1"],&#91;"2","2"],&#91;"3","3"],&#91;"4","1"],&#91;"4","2"]]</code> | <code>&#91;&#91;"1","4"],&#91;"2","1"],&#91;"2","2"],&#91;"3","3"],&#91;"4","1"],&#91;"4","2"]]</code> | <code>&#91;&#91;"1","4"],&#91;"2","2"],&#91;"3","1"],&#91;"3","3"],&#91;"4","1"],&#91;"4","3"]]</code> | <code>&#91;&#91;"1","1"],&#91;"1","2"],&#91;"1","3"],&#91;"1","4"],&#91;"2","1"],&#91;"2","2"],&#91;"2","3"],&#91;"2","4"],&#91;"3","1"],&#91;"3","2"],&#91;"3","3"],&#91;"3","4"],&#91;"4","1"],&#91;"4","2"],&#91;"4","3"]…</code> |
-| unicode: a text column next to one of another collation | 6 <code>SELECT id FROM people WHERE name IN (SELECT code FROM people WHERE id …</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> |
