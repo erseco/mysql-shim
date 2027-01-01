@@ -254,8 +254,8 @@ final class Expressions
      *                                    SQLite only complains when the value has decimals.
      * @param list<bool>   $doubles       Gets whether each column of the result is a DOUBLE, up to the first star.
      * @param list<int|string|null> $scales Gets the digits after the point of each column that the statement gives when MySQL
-     *                                    works it out as a DECIMAL, null when it is not known, and "*" for a star whose
-     *                                    columns are not known.
+     *                                    works it out as a DECIMAL, "0" for a whole DECIMAL, 0 for an integer, null when
+     *                                    it is not known, and "*" for a star whose columns are not known.
      */
     public static function rewrite(string $sql, array &$literals, ?Schema $schema = null, bool $roundIntegers = false, array $names = [], array &$doubles = [], array &$scales = []): string
     {
@@ -1259,7 +1259,7 @@ final class Expressions
             $scales = [$this->scale($left), $this->scale($right)];
             $result = self::value($this->arithmetic($left, $gap, $operator, $after, $right), self::NUMERIC) + ['precedence' => $precedence, 'scale' => match ($operator) {
                 '+', '-', '%', 'MOD' => self::commonScale($scales),
-                '*' => in_array(null, $scales, true) || min($scales) < 0 ? self::commonScale($scales) : array_sum($scales),
+                '*' => ($scale = self::commonScale($scales)) !== null && $scale > 0 ? array_sum($scales) : $scale,
                 '/' => ($scale = self::commonScale($scales)) === null || $scale < 0 ? $scale : $scales[0] + Numbers::DIVISION,
                 default => null,
             }];
@@ -1753,7 +1753,7 @@ final class Expressions
             case 'DEC':
             case 'DECIMAL':
             case 'NUMERIC':
-                return self::value('ROUND(' . $this->asNumber($source)['text'] . ', ' . ($type[3] ?? '0') . ')', self::NUMERIC) + ['scale' => (int) ($type[3] ?? 0)];
+                return self::value('ROUND(' . $this->asNumber($source)['text'] . ', ' . ($type[3] ?? '0') . ')', self::NUMERIC) + ['scale' => (int) ($type[3] ?? 0) ?: Result::WHOLE_DECIMAL];
             case 'DOUBLE':
             case 'FLOAT':
             case 'REAL':
@@ -2908,7 +2908,7 @@ final class Expressions
         }
         if (isset($value['quotient'])) {
             [$left, $right, $a, $b] = $value['quotient'];
-            if (is_numeric($left) && is_numeric($right) && ($answer = Numbers::quotient($left, $right, $a, $b)) !== null) {
+            if (is_numeric($left) && is_numeric($right) && ($answer = Numbers::quotient($left, $right, (int) $a, (int) $b)) !== null) {
                 return $this->add($answer);
             }
         }
@@ -2948,7 +2948,7 @@ final class Expressions
     private function decimalText(array $value): ?string
     {
         $scale = $this->scale($value);
-        if ($scale === null || $scale < 0 || ($scale === 0 && (!isset($value['name']) || $this->storages($value) !== ['REAL']))) {
+        if ($scale === null || $scale < 0 || $scale === 0) {
             return null;
         }
 
@@ -2959,18 +2959,26 @@ final class Expressions
      * How many digits a number has after the point when MySQL works it out exactly: an integer, a DECIMAL and what is
      * computed from them. It is -1 for a DOUBLE, which it rounds in binary, -2 for one that MySQL shows with a number
      * of decimals, as a DOUBLE(10,2) or in MariaDB after ROUND(x, 2), and null when it is not known.
+     * Result::WHOLE_DECIMAL distinguishes a DECIMAL without a fractional part from an integer.
      */
-    private function scale(?array $value): ?int
+    private function scale(?array $value): int|string|null
     {
         if ($value === null || array_key_exists('scale', $value)) {
             return $value['scale'] ?? null;
         }
         if ($value['kind'] === self::NUMBER && isset($value['text'])) {
             // The digits: it may be in parentheses.
-            return stripos($value['text'], 'e') !== false ? -1 : strspn(substr((string) strrchr($value['text'], '.'), 1), '0123456789');
+            if (stripos($value['text'], 'e') !== false) {
+                return -1;
+            }
+            $fraction = strrchr($value['text'], '.');
+
+            return $fraction === false ? 0 : (strspn($fraction, '0123456789', 1) ?: Result::WHOLE_DECIMAL);
         }
         if (isset($value['table'])) {
-            return $this->schema?->scale($value['table'], $value['column']);
+            $scale = $this->schema?->scale($value['table'], $value['column']);
+
+            return $scale === 0 && $this->schema->type($value['table'], $value['column']) === 'decimal' ? Result::WHOLE_DECIMAL : $scale;
         }
 
         return isset($value['name']) && $this->schema !== null ? $this->valueScale($this->sources($value)) : null;
@@ -2981,7 +2989,7 @@ final class Expressions
      *
      * @param list<array|null> $values
      */
-    private function valueScale(array $values): ?int
+    private function valueScale(array $values): int|string|null
     {
         $scales = [];
         foreach ($values as $value) {
@@ -2993,19 +3001,20 @@ final class Expressions
         return self::commonScale($scales);
     }
 
-    /** @param list<int|null> $scales */
-    private static function commonScale(array $scales): ?int
+    /** @param list<int|string|null> $scales */
+    private static function commonScale(array $scales): int|string|null
     {
         if ($scales === [] || in_array(null, $scales, true)) {
             return null;
         }
-        $doubles = array_filter($scales, static fn (int $scale): bool => $scale < 0);
+        $doubles = array_filter($scales, static fn (int|string $scale): bool => $scale < 0);
+        $scale = max($doubles === [] ? $scales : $doubles);
 
-        return max($doubles === [] ? $scales : $doubles);
+        return $scale === 0 && in_array(Result::WHOLE_DECIMAL, $scales, true) ? Result::WHOLE_DECIMAL : $scale;
     }
 
     /** @param list<array|null> $arguments */
-    private function scaleOf(string $function, array $arguments): ?int
+    private function scaleOf(string $function, array $arguments): int|string|null
     {
         if ($function === 'COUNT') {
             return 0;
@@ -3026,11 +3035,14 @@ final class Expressions
         }
         $scale = $this->valueScale($arguments);
 
+        if ($function === 'SUM' && $scale === 0) {
+            return Result::WHOLE_DECIMAL;
+        }
         if ($function === 'ROUND' && $scale === -1) {
             return -2;
         }
         if ($digits !== null && $scale !== null && $scale > 0 && preg_match('~^\s*(-?)\s*(\d+)\s*$~D', $digits, $asked) === 1) {
-            return $asked[1] === '-' ? 0 : min($scale, (int) $asked[2]);
+            return $asked[1] === '-' || (int) $asked[2] === 0 ? Result::WHOLE_DECIMAL : min($scale, (int) $asked[2]);
         }
 
         return $function === 'AVG' && $scale !== null && $scale >= 0 ? $scale + Numbers::DIVISION : $scale;

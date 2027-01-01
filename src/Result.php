@@ -9,6 +9,9 @@ namespace MysqlSqliteBridge;
  */
 final class Result
 {
+    /** A zero scale on a DECIMAL gives a string. An integer has scale 0 and stays an integer. */
+    public const WHOLE_DECIMAL = '0';
+
     /**
      * @param list<string>      $columns
      * @param list<list<mixed>> $rows
@@ -65,8 +68,8 @@ final class Result
         for ($i = 0; $i < $count; ++$i) {
             $meta = $statement->getColumnMeta($i);
             $scale = $i < $head ? $scales[$i] : ($i >= $count - $tail ? $scales[$i - $count + count($scales)] : null);
-            if ($scale > 0) {
-                $decimals[$i] = $scale;
+            if ($scale > 0 || $scale === self::WHOLE_DECIMAL) {
+                $decimals[$i] = (int) $scale;
             }
             // SQLite names a string without an alias as it is written. MySQL leaves out the quotes.
             $columns[] = preg_match('~^\'((?:[^\']|\'\')*)\'$~D', (string) $meta['name'], $literal) === 1
@@ -102,7 +105,10 @@ final class Result
     public static function withDecimals(array $row, array $decimals): array
     {
         foreach ($decimals as $i => $scale) {
-            if (is_float($row[$i]) || is_int($row[$i])) {
+            if ($scale === 0 && is_int($row[$i])) {
+                // SUM of integers can be exact beyond the precision of a REAL.
+                $row[$i] = (string) $row[$i];
+            } elseif (is_float($row[$i]) || is_int($row[$i])) {
                 $row[$i] = Numbers::decimal($row[$i], $scale) ?? $row[$i];
             }
         }

@@ -62,9 +62,7 @@
         "10": {"rows":{"both":{"is":[["11.33","53.973"],["0.12","1.23457"],["-0.6","-15"],["0.02","0.1"],["0.04","0.2"]],"unlike":["mariadb-11.8"]}}}
     },
     "facturascripts: amounts in DECIMAL columns keep their scale": {
-        "5": {"types":{"both":{"is":["string","string","int","string"],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "7": {"rows":{"both":{"is":[["53.97 EUR","53.97","0.00","53.97"],["1.23 EUR","1.23","0.00","1.23"],["-15.00 EUR","-15.00","2.50","0.00"],["0.10 EUR","0.10","0.10","0.10"],["100.00 EUR","100.00","10.00","100.00"]],"unlike":["mysql-8.4"]}}},
-        "9": {"types":{"both":{"is":["int","int","string","string","string","string","string","string","string"],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "7": {"rows":{"both":{"is":[["53.97 EUR","53.97","0.00","53.97"],["1.23 EUR","1.23","0.00","1.23"],["-15.00 EUR","-15.00","2.50","0.00"],["0.10 EUR","0.10","0.10","0.10"],["100.00 EUR","100.00","10.00","100.00"]],"unlike":["mysql-8.4"]}}}
     },
     "fulltext: a boolean search and its operators": {
         "57": {"rows":{"both":{"is":[["1","1.295"],["3","0.9998"],["2","0.3999"],["7","0.3999"],["8","0.2"]],"unlike":["mariadb-11.8"]}}}
@@ -178,7 +176,6 @@
         "14": {"rows":{"both":{"is":[["1","José","12.50"],["2","Pena","0.10"],["4","jose","0.00"],["5","Zoë","0.00"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "shared: the names and the types of the columns of a result": {
-        "3": {"types":{"both":{"is":["int","int","int","string","float","string","string","int","int","string","string","string","null","int","int"],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "4": {"types":{"both":{"is":["int","string","string","int","string","string","string","int"],"unlike":["mysql-8.4"]}}}
     },
     "spatial: the polygon around a point has 32 corners in MySQL": [
@@ -377,7 +374,6 @@
         "14": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "writes: what a DECIMAL still shows in another way": {
-        "4": {"types":{"both":{"is":["float","int","int","int","float","int"],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "5": {"rows":{"both":{"is":[["1.5000000000"],["12345678901234567000"],["123456.5000000000"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "6": {"rows":{"both":{"is":[["53.97000000000000000"],["-843.75000000000000000"],["0.001"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "7": {"types":{"both":{"is":["float","float","float"],"unlike":["mysql-8.4","mariadb-11.8"]}},"rows":{"both":{"is":[["53.97","53.97","53.97"],["-15","x","none"],["0.1","x","none"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},

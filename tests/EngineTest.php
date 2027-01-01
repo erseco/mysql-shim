@@ -4163,6 +4163,7 @@ final class EngineTest extends TestCase
     {
         $engine = self::engine($options);
         self::assertSame([['2.5000']], $engine->query('SELECT CONCAT(5 / 2)')->rows);
+        self::assertSame([[(string) PHP_INT_MAX]], $engine->query('SELECT SUM(' . PHP_INT_MAX . ')')->rows);
         $engine->query('CREATE TABLE amounts (id INT AUTO_INCREMENT PRIMARY KEY, price DECIMAL(10,2), rate DECIMAL(15,6), units INT, whole DECIMAL(10,0), big DECIMAL(30,10))');
         $engine->query('INSERT INTO amounts (price, rate, units, whole, big) VALUES (53.97, 1, 3, 7, 1.5), (-15, 7.5, 5, -9, 12345678901234567890.1234567891), (0.10, 0.1, 6, 0, 123456.5)');
         self::assertAnswers($engine, [
@@ -4177,8 +4178,14 @@ final class EngineTest extends TestCase
             'SELECT CONCAT(SUM(price)), CAST(AVG(price) AS CHAR), LENGTH(MAX(price)) FROM amounts WHERE id = 0' => [[null, null, null]],
         ]);
         self::assertAnswers($engine, [
-            // MySQL gives a text for each one.
-            'SELECT whole, ROUND(price), ROUND(price, -1), SUM(units), SUM(whole), TRUNCATE(price, 0) FROM amounts WHERE id = 1 GROUP BY id' => [[7.0, 54, 50, 3, 7.0, 53]],
+            'SELECT whole, ROUND(price), ROUND(price, -1), SUM(units), SUM(whole), TRUNCATE(price, 0) FROM amounts WHERE id = 1 GROUP BY id' => [['7', '54', '50', '3', '7', '53']],
+            'SELECT MIN(whole), SUM(units), SUM(whole), COUNT(whole), MAX(units), AVG(units), SUM(units) + 1, SUM(units) * 2, SUM(1) FROM amounts' => [['-9', '14', '-2', 3, 6, '4.6667', '15', '28', '3']],
+            'SELECT id, whole, whole * 2, id + whole, ABS(whole), ROUND(units), MOD(whole, 2) FROM amounts WHERE id = 1' => [[1, '7', '14', '8', '7', 3, '1']],
+            'SELECT 1., ROUND(1.), 1.+1, 1.*3, 5./2, CAST(1 AS DECIMAL), CAST(1.50 AS DECIMAL(8,0)), CAST(1.50 AS SIGNED)' => [['1', '1', '2', '3', '2.5000', '1', '2', 2]],
+            'SELECT SUM(DISTINCT id), AVG(id), COUNT(*), ROUND(1) FROM amounts' => [['6', '2.0000', 3, 1]],
+            'SELECT 1 UNION ALL SELECT ROUND(1.5)' => [['1'], ['2']],
+            'SELECT ROUND(1.5) UNION ALL SELECT 1' => [['2'], ['1']],
+            'SELECT SUM(units), MIN(whole) FROM amounts WHERE id < 0' => [[null, null]],
             // MySQL: "12345678901234567890.1234567891" in the second row, which is more than the 15 digits of a REAL.
             'SELECT big FROM amounts ORDER BY id' => [['1.5000000000'], [1.2345678901234567e19], ['123456.5000000000']],
             // MySQL: "-843.75000000000000000" and "0.00100000000000000". The second product is 0.0010000000000000002 for SQLite.
@@ -4202,7 +4209,7 @@ final class EngineTest extends TestCase
         // A value that was written behind the engine with more digits is rounded wherever it is read.
         $engine->pdo()->exec('UPDATE amounts SET price = 1.239 WHERE id = 3');
         self::assertAnswers($engine, [
-            'SELECT * FROM amounts WHERE id = 3' => [[3, '1.24', '0.100000', 6, 0.0, '123456.5000000000']],
+            'SELECT * FROM amounts WHERE id = 3' => [[3, '1.24', '0.100000', 6, '0', '123456.5000000000']],
             'SELECT price, id FROM amounts WHERE id = 3' => [['1.24', 3]],
         ]);
 

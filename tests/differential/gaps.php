@@ -50,8 +50,8 @@ return [
         'documented' => 'A `DECIMAL` is read with the digits of its scale',
     ],
     'result-types' => [
-        'title' => 'A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text',
-        'documented' => 'A `DECIMAL` is read with the digits of its scale',
+        'title' => 'The reference classifies the MySQL `YEAR` result type as text. The engine and MariaDB report an integer',
+        'documented' => '`YEAR()` returns an integer',
     ],
     'affected-rows' => [
         'title' => 'An `UPDATE` can count unchanged rows for variables',

@@ -51,8 +51,8 @@ final class Rewriter
     /** How many rows a query has: nothing uses its columns. */
     private const COUNTED = '~^\s*SELECT\s+COUNT\s*\(\s*\*\s*\)(?:\s+(?:AS\s+)?[\w`]+)?\s+FROM\s*(\((?:[^()]++|(?1))*+\))\s*(?:AS\s+)?[\w`]+\s*;?\s*$~iD';
 
-    /** A number with decimals. */
-    private const FRACTION = '~(?<![\w.])\d*\.\d~';
+    /** A number written with decimals or an aggregate that gives a DECIMAL for integer inputs. */
+    private const FRACTION = '~(?<![\w.])(?:\d+\.(?![a-z_$])|\.\d)|\b(?:SUM|AVG)\s*\(~i';
 
     /** What a SELECT gives, up to its FROM: the subqueries that it has in parentheses are a part of it. */
     private const SELECTED = '~\bSELECT\b((?:(?!\bFROM\b)[^()]|(\((?:[^()]++|(?2))*+\)))*+)~i';

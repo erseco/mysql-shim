@@ -104,6 +104,8 @@
   expression rewriting, which is off in ANSI mode. With string inputs, `TIMEDIFF()`,
   two-argument `TIMESTAMP()` and `TIMESTAMPDIFF()` can use all six digits.
   `TIMESTAMPDIFF(MICROSECOND, a, b)` gives a signed integer, and larger units count only whole intervals.
+- `YEAR()` returns an integer, as it does with PDO on MySQL and MariaDB. The comparison with
+  MySQL records a type difference because it classifies MySQL's `YEAR` metadata as text.
 - `TO_DAYS()`, `TO_SECONDS()` and `WEEK()` accept dates with hyphens and compact dates with six or eight
   digits. They reject some relaxed spellings that MySQL accepts, such as a date with slashes. `FROM_DAYS()`
   returns the zero date for a day in year zero. No warning is recorded for an invalid date.
@@ -190,7 +192,8 @@
   `LAG()`, `LEAD()`, `FIRST_VALUE()`, `LAST_VALUE()`, `NTH_VALUE()` and `CAST(… AS DECIMAL(p,s))`,
   through a subquery, a `UNION`, a star and another name. A branch that gives `NULL` leaves
   the scale alone. With a `DECIMAL(10,2)` price of 1.50, `(SELECT MAX(price) FROM items) + 1`
-  gives `2.50`. Half is rounded away from zero.
+  gives `2.50`. Half is rounded away from zero. As of 0.4.2 a scale of zero also gives a string,
+  including `DECIMAL(10,0)`, `ROUND(price)` and the `SUM()` of integers. `COUNT(*)` stays an integer.
   `CONCAT`, `CONCAT_WS`, `GROUP_CONCAT(price)`, `CAST(price AS CHAR)`, `CONVERT(price, CHAR)`
   and the length functions also keep the scale. For a `DECIMAL(10,2)` with a value of −15,
   `CONCAT(price, ' EUR')` gives `-15.00 EUR` and `LENGTH(price)` gives 6. What is not the same:
@@ -202,9 +205,8 @@
   that SQLite keeps, so `value = 9007199254740993` does not find the row that was stored with it, and a product that SQLite
   does not work out exactly stays as it gives it, `0.0010000000000000002` where MySQL has
   `0.00100000000000000`. One that SQLite rounded to a short number when it stored it looks exact and is not:
-  `99999999999999.999999` in a `DECIMAL(20,6)` is read as `100000000000000.000000`;
-  without digits after the point it is a number in PHP and not a string, as a
-  `DECIMAL(10,0)`, `ROUND(price)` and the `SUM()` of integers; `IF()` and `CASE` whose values
+  `99999999999999.999999` in a `DECIMAL(20,6)` is read as `100000000000000.000000`.
+  `IF()` and `CASE` whose values
   have different scales show the longest one in every row, as MariaDB does, so
   `IF(price > 0, price, 0)` gives `0.00` where MySQL gives `0`; `ROUND(price, 4)` of a
   `DECIMAL(10,2)` gives `53.97`, as MySQL does, and MariaDB gives `53.9700`; next to a text it is a
