@@ -169,7 +169,7 @@ final class SearchesTest extends TestCase
         yield 'a mistake in the words' => ["SELECT MATCH (t) AGAINST ('+' IN BOOLEAN MODE) FROM f", 1064, '42000', 'syntax error, unexpected $end'];
         yield 'a mistake in words between spaces' => ["SELECT MATCH (t) AGAINST (\n '(a' IN BOOLEAN MODE ) FROM f", 1064, '42000', 'syntax error, unexpected $end'];
         yield 'a mistake in words that are asked' => ["SELECT MATCH (t) AGAINST (CONCAT('+', '') IN BOOLEAN MODE) FROM f", 1064, '42000', 'syntax error, unexpected $end'];
-        yield 'a distance' => ["SELECT MATCH (t) AGAINST ('\"a b\"@2' IN BOOLEAN MODE) FROM f", 1235, '42000', "This version of MySQL on SQLite doesn't yet support 'a distance after a phrase of MATCH'"];
+        yield 'a distance without a number' => ["SELECT MATCH (t) AGAINST ('\"a b\"@' IN BOOLEAN MODE) FROM f", 1064, '42000', 'syntax error, unexpected $end, expecting FTS_NUMB'];
         // The words are the same for every row, also where only one is read.
         $words = 'Incorrect arguments to AGAINST';
         yield 'a column in the words' => ['SELECT id FROM f WHERE id = 1 AND MATCH (t) AGAINST (title)', 1210, 'HY000', $words];

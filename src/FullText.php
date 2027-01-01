@@ -10,6 +10,8 @@ namespace MysqlSqliteBridge;
  * InnoDB keeps an index of the words of each row. Here the rows of the table are read once for each search of a
  * statement, and the search runs on what they have as InnoDB runs it on its index: the same grammar, the same three
  * passes over the terms with "+" and "-", and the same sum for the relevance, in single precision.
+ *
+ * @phpstan-type Search array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool, near?: array<int, array{array<string|int, int>, int}>}
  */
 final class FullText
 {
@@ -56,7 +58,7 @@ final class FullText
     /** MAX_PROXIMITY_ITEM of InnoDB: the words of a phrase that the index has. */
     private const PHRASE = 128;
 
-    /** @var array<string, array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool}> The last searches, parsed: a statement has few of them. */
+    /** @var array<string, Search> The last searches, parsed: a statement has few of them. */
     private static array $parsed = [];
 
     /** @var \WeakMap<\PDO, array<string, array<string, mixed>>>|null What each MATCH found, by the number that the rewriter gave it, until its statement or its cursor ends. */
@@ -179,7 +181,7 @@ final class FullText
      * Reads the rows once and ranks them all.
      *
      * @param iterable<list<mixed>> $table
-     * @param array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool} $parsed
+     * @param Search $parsed
      *
      * @return array<string, mixed>
      */
@@ -276,7 +278,7 @@ final class FullText
      * What each pattern of a search finds in a row: how many times, and for the start of a word, how many times the first
      * of the words with it in alphabetical order, and how many of them there are.
      *
-     * @param array{patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool} $parsed
+     * @param Search $parsed
      *
      * @return array<int, int|array{int, int}>
      */
@@ -319,6 +321,25 @@ final class FullText
                 $found[$n] = $times;
             }
         }
+        foreach ($parsed['near'] ?? [] as $n => [$wanted, $distance]) {
+            if (array_diff($wanted, array_keys($found)) !== []) {
+                continue;
+            }
+            // Count every word, including stop words and words in the next column. Only the last position of each wanted word matters.
+            if (!isset($wordsInRow)) {
+                preg_match_all('~' . self::WORD . '+~u', $text, $wordsInRow);
+            }
+            $last = [];
+            foreach ($wordsInRow[0] as $at => $word) {
+                if (isset($wanted[$word])) {
+                    $last[$word] = $at;
+                    if (count($last) === count($wanted) && $at - min($last) < $distance) {
+                        $found[$n] = 1;
+                        break;
+                    }
+                }
+            }
+        }
 
         return $found;
     }
@@ -328,7 +349,7 @@ final class FullText
      *
      * @param string $mode BOOLEAN or NATURAL, and then EXACT for an index that tells "a" from "A".
      *
-     * @return array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool}
+     * @return Search
      */
     public static function parse(string $query, string $mode): array
     {
@@ -345,7 +366,7 @@ final class FullText
                 }
             }
         }
-        $parsed = ['nodes' => [], 'root' => [], 'patterns' => [], 'marks' => false, 'exact' => str_ends_with($mode, 'EXACT'), 'distance' => false];
+        $parsed = ['nodes' => [], 'root' => [], 'patterns' => [], 'marks' => false, 'exact' => str_ends_with($mode, 'EXACT')];
         $i = $groups = 0;
         $parsed['root'] = self::items($tokens, $i, $groups, $parsed);
         if (isset($tokens[$i])) {
@@ -354,11 +375,6 @@ final class FullText
         if ($groups > self::GROUPS) {
             throw new QueryException('Too many nested sub-expressions in a full-text search', 'HY000', 209);
         }
-        if ($parsed['distance']) {
-            // "words"@8 finds the words that are that near, in any order. It is not the phrase.
-            throw new QueryException("This version of MySQL on SQLite doesn't yet support 'a distance after a phrase of MATCH'", '42000', 1235);
-        }
-        unset($parsed['distance']);
         foreach ($parsed['patterns'] as $pattern => $is) {
             if (@preg_match($pattern, '') === false) {
                 // A phrase with thousands of stop words between its words: PCRE cannot hold its pattern, and would only warn.
@@ -403,14 +419,15 @@ final class FullText
                 }
             } elseif (($tokens[$i][0] ?? null) === 'text') {
                 $text = substr($tokens[$i++][1], 1, -1);
+                $distance = 0;
                 if (($tokens[$i] ?? null) === ['oper', '@']) {
                     if (($tokens[$i + 1][0] ?? null) !== 'numb') {
                         throw self::unexpected($tokens[$i + 1] ?? null, ', expecting FTS_NUMB');
                     }
+                    $distance = (int) $tokens[$i + 1][1];
                     $i += 2;
-                    $parsed['distance'] = true;
                 }
-                $node = $text === '' ? null : self::phrase($parsed, $text);
+                $node = $text === '' ? null : self::phrase($parsed, $text, $distance);
             } else {
                 $stars = $i;
                 while (($tokens[$i] ?? null) === ['oper', '*']) {
@@ -506,7 +523,7 @@ final class FullText
      *
      * @param array<string, mixed> $parsed
      */
-    private static function phrase(array &$parsed, string $text): int
+    private static function phrase(array &$parsed, string $text, int $distance): int
     {
         preg_match_all('~' . self::WORD . '+~u', $text, $match);
         $words = $match[0];
@@ -519,6 +536,17 @@ final class FullText
         }
         if (count($counted) > self::PHRASE) {
             throw new QueryException('Too many words in a FTS phrase or proximity search', 'HY000', 191);
+        }
+        if ($distance !== 0) {
+            // "@0" is the original phrase. A positive distance needs the indexed words in any order.
+            $pattern = null;
+            if (count($counted) > 1) {
+                // Regular patterns start at zero. An empty phrase has -1 in text().
+                $pattern = -2 - count($parsed['near'] ?? []);
+                $parsed['near'][$pattern] = [array_column($counted, 1, 0), $distance];
+            }
+
+            return self::node($parsed, ['kind' => 'text', 'words' => $counted, 'pattern' => $pattern]);
         }
         $isStopWord = static fn (string $word): bool => in_array(strtolower($word), self::STOP_WORDS, true);
         $parts = array_map(static fn (string $word): string => (!$isStopWord($word) && self::isLikeStopWord(self::fold($word, $parsed['exact']), false) ? self::NOT_STOP : '')

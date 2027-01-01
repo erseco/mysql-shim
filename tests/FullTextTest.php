@@ -357,12 +357,9 @@ final class FullTextTest extends TestCase
             ['B', '+"apple banana"@', [1064, '42000']],
             ['B', '"apple banana"@x', [1064, '42000']],
             ['B', '"apple banana"@2x', [1064, '42000']],
-            // MySQL: [1 => 2.1367855072021484]
-            ['B', '"apple banana"@2', [1235, '42000']],
-            // MySQL: [1 => 2.1367855072021484]
-            ['B', '"apple banana" @ 3', [1235, '42000']],
-            // MySQL: [1 => 2.1367855072021484]
-            ['B', '+"apple banana"@0', [1235, '42000']],
+            ['B', '"apple banana"@2', [1 => 2.1367855072021484]],
+            ['B', '"apple banana" @ 3', [1 => 2.1367855072021484]],
+            ['B', '+"apple banana"@0', [1 => 2.1367855072021484]],
             ['B', '"apple banana"@+', [1064, '42000']],
         ];
     }
@@ -588,9 +585,8 @@ final class FullTextTest extends TestCase
         $groups = 'Too many nested sub-expressions in a full-text search';
         yield 'more groups than InnoDB takes' => ['BOOLEAN', implode(' ', array_fill(0, 33, '(a)')), 209, 'HY000', $groups];
         yield 'more groups than InnoDB takes, one inside another' => ['BOOLEAN', str_repeat('(', 33) . 'a' . str_repeat(')', 33), 209, 'HY000', $groups];
-        $distance = "This version of MySQL on SQLite doesn't yet support 'a distance after a phrase of MATCH'";
-        yield 'a distance' => ['BOOLEAN', '"apple banana"@2', 1235, '42000', $distance];
-        yield 'a distance after spaces, with a word after it' => ['BOOLEAN EXACT', '+"apple banana" @ 3 pie', 1235, '42000', $distance];
+        yield 'a negative distance' => $syntax('BOOLEAN', '"apple banana" @ -2', "'-', expecting FTS_NUMB");
+        yield 'a distance after spaces with a missing number' => $syntax('BOOLEAN EXACT', '+"apple banana" @ pie', 'FTS_TERM, expecting FTS_NUMB');
         $phrase = static fn (int $words, string $word = 'apple'): string => '"' . implode(' ', array_fill(0, $words, $word)) . '"';
         $words = 'Too many words in a FTS phrase or proximity search';
         yield 'a phrase with more words than InnoDB takes' => ['BOOLEAN', $phrase(129), 191, 'HY000', $words];
@@ -624,6 +620,37 @@ final class FullTextTest extends TestCase
         $searches[key($searches)]['weights'] = ['apple' => 0.0];
         $found[$engine->pdo()] = $searches;
         self::assertSame(array_fill(0, 2999, 0.22764469683170319), array_column(iterator_to_array($cursor), 1));
+    }
+
+    public function testAProximitySearchCountsPositionsAcrossColumns(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = self::engine($passthrough, [
+                [1, 'apple banana', ''], [2, 'banana apple', ''], [3, 'apple X banana', ''], [4, 'apple the banana', ''],
+                [5, 'apple cherry banana', ''], [6, 'apple', 'banana'], [7, 'banana', 'apple'], [8, 'apple pear peach banana', ''],
+                [9, 'apple', ''], [10, 'banana', ''], [11, 'apple apple', ''], [12, 'apple x x banana apple', ''],
+                [13, 'cherry banana apple', ''], [14, 'the banana apple thé', ''], [15, 'apple thé', ''],
+            ]);
+            $sql = 'SELECT id FROM ft WHERE MATCH(title, body) AGAINST (? IN BOOLEAN MODE) ORDER BY id';
+            foreach ([
+                '"apple banana"@0' => [1],
+                '"apple banana"@1' => [],
+                '"apple banana"@2' => [1, 2, 6, 7, 12, 13, 14],
+                '"apple banana" @ 3' => [1, 2, 3, 4, 5, 6, 7, 12, 13, 14],
+                '"apple the banana"@2' => [1, 2, 6, 7, 12, 13, 14],
+                '"banana apple cherry"@3' => [5, 13],
+                '"apple cherry"@2 "apple banana"@2' => [1, 2, 5, 6, 7, 12, 13, 14],
+                '+"apple banana"@2 +"banana cherry"@2' => [13],
+                '"apple apple"@1' => [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15],
+                '"the apple is"@2' => [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15],
+                '"apple thé"@2' => [15],
+                '"an it"@2' => [],
+            ] as $query => $ids) {
+                self::assertSame($ids, array_column(self::answer($engine, ParameterBinder::bind($sql, [$query])), 0), $query);
+            }
+            $engine->query("UPDATE ft SET body = 'found' WHERE MATCH(title, body) AGAINST (CONCAT('\"banana apple cherry\"', ' @3') IN BOOLEAN MODE)");
+            self::assertSame([[5], [13]], self::answer($engine, "SELECT id FROM ft WHERE body = 'found' ORDER BY id"));
+        }
     }
 
     public function testAPhraseTakesTheWordsThatInnodbTakes(): void
@@ -703,6 +730,12 @@ final class FullTextTest extends TestCase
         self::assertTrue(FullText::parse('"apple fór"', 'BOOLEAN')['marks']);
         self::assertFalse(FullText::parse('"apple for"', 'BOOLEAN')['marks']);
         self::assertFalse(FullText::parse('then', 'NATURAL')['marks']);
+
+        // Distances share the ordinary word patterns. One indexed word needs no position check.
+        self::assertArrayNotHasKey('near', FullText::parse('"the apple"@2', 'BOOLEAN'));
+        $near = FullText::parse('"apple pie"@2 "pie banana" @ 5', 'BOOLEAN');
+        self::assertSame([-2 => [['apple' => 0, 'pie' => 1], 2], -3 => [['pie' => 1, 'banana' => 2], 5]], $near['near']);
+        self::assertSame([-2, -3], array_column($near['nodes'], 'pattern'));
     }
 
     public function testTheRowsWithTheSameWordsShareOneSetOfThem(): void
@@ -1029,7 +1062,7 @@ final class FullTextTest extends TestCase
                 // Words that are only known when the rows are read: a variable, and what a function gives.
                 'MATCH (body) AGAINST (@q IN BOOLEAN MODE)' => [209, 'HY000', 'Too many nested sub-expressions in a full-text search'],
                 "MATCH (body) AGAINST (CONCAT('" . $groups . "', '') IN BOOLEAN MODE)" => [209, 'HY000', 'Too many nested sub-expressions in a full-text search'],
-                "MATCH (body) AGAINST (CONCAT('\"apple pie\"', ' @3') IN BOOLEAN MODE)" => [1235, '42000', "This version of MySQL on SQLite doesn't yet support 'a distance after a phrase of MATCH'"],
+                "MATCH (body) AGAINST (CONCAT('\"apple pie\"', ' @') IN BOOLEAN MODE)" => [1064, '42000', 'syntax error, unexpected $end, expecting FTS_NUMB'],
                 "MATCH (body) AGAINST (CONCAT('+', '') IN BOOLEAN MODE)" => [1064, '42000', 'syntax error, unexpected $end'],
                 "MATCH (body) AGAINST (CONCAT('\"', REPEAT('apple ', 129), '\"') IN BOOLEAN MODE)" => [191, 'HY000', 'Too many words in a FTS phrase or proximity search'],
             ] as $search => $error) {
@@ -1070,7 +1103,7 @@ final class FullTextTest extends TestCase
             self::assertSame($expansion, self::answer($engine, "SELECT id FROM ft WHERE MATCH (title, body) AGAINST ('kiwi' WITH QUERY EXPANSION)"));
             self::assertSame($expansion, self::answer($engine, "SELECT id FROM ft WHERE MATCH (title, body) AGAINST ('kiwi' IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION)"));
             self::assertSame(
-                [1235, '42000', "This version of MySQL on SQLite doesn't yet support 'a distance after a phrase of MATCH'"],
+                [[1]],
                 self::answer($engine, "SELECT id FROM ft WHERE MATCH (title, body) AGAINST ('\"apple kiwi\"@4' IN BOOLEAN MODE)"),
             );
             // The words of a text are not what follows them.

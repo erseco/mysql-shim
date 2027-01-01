@@ -505,6 +505,9 @@
     leaves out a word that half of the rows have.
   - The same column twice in a `MATCH` is error 1191; the servers take it. A `MATCH` in `HAVING` on columns
     that the query does not select is answered; the servers give error 1054.
-  - `WITH QUERY EXPANSION`, and a distance after a phrase (`"some words" @4`), are error 1235. So is a phrase
-    with thousands of words that the index does not have between two that it has (the servers find nothing).
+  - A positive distance after a boolean phrase such as `"apple banana" @4` looks for the indexed words
+    in any order within four words. Short words and stop words occupy positions. The distance may span
+    columns. A distance of zero searches for the phrase itself.
+  - `WITH QUERY EXPANSION` is error 1235. So is a phrase with thousands of words that the index does not have
+    between two that it has (the servers find nothing).
   - `ß` is not `ss`, nor `œ` the same as `oe`.
