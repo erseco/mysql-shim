@@ -131,10 +131,10 @@
   count the full value, including embedded NULs. `CHAR_LENGTH()` and `CHARACTER_LENGTH()` stop at
   the first NUL in text. Writes to `CHAR` and `VARCHAR` through the bridge count characters on both sides
   of a NUL. The SQLite constraint alone, including in an older file or a direct PDO write, stops at that
-  character. A number with decimals or an exponent is measured as
-  the text that SQLite writes for it, which is not always the one of MySQL: `1e3` is `1000.0` here and `1000`
-  there, and `100 / 4` is `25.0` and `25.0000`. A `VARCHAR(5)` refuses the first and takes the second, and in
-  MySQL it is the other way.
+  character. A numeric literal is formatted before measuring the text. A `VARCHAR(5)` accepts
+  `1e3` as `1000` and refuses `100 / 4`, which MySQL 8.4 writes as `25.000000000`. The extra digits
+  of a quotient are kept for decimal literals when the divisor without its point fits in a PHP integer
+  multiplied by ten. Calculated operands still use the scale of a `SELECT` and SQLite precision.
 - `TINYTEXT`, `TEXT` and `MEDIUMTEXT` and their `BLOB` counterparts have limits of 255, 65,535 and
   16,777,215 bytes, including embedded NULs. Strict writes refuse oversized values with error 1406
   unless only trailing spaces overflow a text column. With `IGNORE` or in permissive mode, binary

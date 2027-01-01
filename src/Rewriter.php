@@ -94,7 +94,7 @@ final class Rewriter
     private const LONGEST = 2000;
 
     /** What a statement that writes has when a value may need rounding: decimals or an expression. */
-    private const ROUNDED = '~\d\.\d|\.\d|\bSELECT\b|[=,(]\s*(?!VALUES\b)[A-Za-z_]\w*\s*\(|=\s*\(~i';
+    private const ROUNDED = '~\de[+-]?\d|\.\d|\bSELECT\b|[=,(]\s*(?!VALUES\b)[A-Za-z_]\w*\s*\(|=\s*\(~i';
 
     /** An assignment after another one, whose value may have a column that the first one changed. */
     private const ASSIGNED = '~,\s*' . self::NAME . '\s*=\s*+(?!NULL\b|\?|\d+\s*(?:,|WHERE\b|$))~i';
@@ -265,6 +265,11 @@ final class Rewriter
             }
         }
         $names = $schema === null ? [] : self::names($skeleton);
+        if ($schema !== null && $writes && stripos($skeleton, 'SET') !== false && $schema->has('text', $names)
+            && ($schema->has('decimal', $names) || $schema->has('double', $names))
+            && preg_match('~\bSET\s+' . self::NAME . '\s*=\s*+(?!NULL\b|\?|\d+\s*(?:,|WHERE\b|;|$))~i', $skeleton) === 1) {
+            return true;
+        }
         if ($schema !== null && $schema->has('list', $names) && self::usesPositions($skeleton, $schema)) {
             return true;
         }

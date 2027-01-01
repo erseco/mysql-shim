@@ -10,6 +10,40 @@ use PHPUnit\Framework\TestCase;
 
 final class NumbersTest extends TestCase
 {
+    public function testFloatingPointTextSwitchesAtTheMysqlExponentBoundaries(): void
+    {
+        foreach ([
+            [null, null], [0.0, '0'], [-0.0, '0'], [1e-15, '0.000000000000001'], [1e-16, '1e-16'], [-1.23e-20, '-1.23e-20'],
+            [999999999999999.0, '999999999999999'], [1e15, '1e15'], [1.234567890123456e15, '1.234567890123456e15'],
+            [-1.5e16, '-1.5e16'], [1e99, '1e99'], [INF, 'INF'],
+        ] as [$number, $text]) {
+            self::assertSame($text, Numbers::floating($number));
+        }
+    }
+
+    public function testQuotientsTruncateAtAGroupOfNineDigits(): void
+    {
+        self::assertSame('0.000000000', Numbers::quotient('-0', '7', 0, 0));
+        self::assertSame('0.500000000000000000', Numbers::quotient('1.000000', '2', 6, 0));
+        self::assertSame('3.333333333', Numbers::quotient('-10', '-3', 0, 0));
+        self::assertSame('-6.666666666', Numbers::quotient('20.00', '-3', 2, 0));
+        self::assertSame('0.400000000', Numbers::quotient('1', '2.50', 0, 2));
+        self::assertSame('0.333333333666666666', Numbers::quotient('1.000000001', '3', 9, 0));
+        self::assertSame('0.333333333', Numbers::quotient('1.00000', '3', 5, 0));
+        self::assertSame('0.333333333', Numbers::quotient('1', '3.00000', 0, 5));
+        self::assertSame('0.500000000000000000', Numbers::quotient('1.000000000', '2.0', 9, 1));
+        self::assertSame('0.500000000000000000', Numbers::quotient('1.0', '2.000000000', 1, 9));
+        self::assertSame('0.500000000000000000000000000', Numbers::quotient('1.0000000000', '2.0', 10, 1));
+        self::assertSame('0.500000000000000000000000000', Numbers::quotient('1.0', '2.0000000000', 1, 10));
+        self::assertSame('1.000000000', Numbers::quotient('10', '10', 0, 0));
+        $last = intdiv(PHP_INT_MAX, 10);
+        self::assertSame('1.000000000', Numbers::quotient((string) $last, (string) $last, 0, 0));
+        self::assertNull(Numbers::quotient('1', (string) ($last + 1), 0, 0));
+        self::assertSame('15000000000000000000.000000000', Numbers::quotient('30000000000000000000', '2', 0, 0));
+        self::assertNull(Numbers::quotient('1', '0', 0, 0));
+        self::assertNull(Numbers::quotient('1', (string) PHP_INT_MAX, 0, 0));
+    }
+
     /** @return iterable<string, array{int|float, int, string|null, string|null}> The number, the scale, and what it is with and without rounding. */
     public static function decimalProvider(): iterable
     {

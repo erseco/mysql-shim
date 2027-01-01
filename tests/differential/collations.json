@@ -110,11 +110,6 @@
         "13": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
         "14": {"answer":{"both":{"is":{"columns":["name"],"types":["string"],"rows":[["[abc]"]],"tx":false},"unlike":["mariadb-11.8"]}}}
     },
-    "limits: a number that is written into a text column": {
-        "1": {"answer":{"both":{"is":{"error":1406,"state":"22001","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "2": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "5": {"rows":{"both":{"is":[["3","25.0"],["4","1.5"],["5","12345"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB": [
         {"rows":{"both":{"is":[["POLYGON","33"]],"unlike":["mariadb-11.8"]}}},
         {"rows":{"both":{"is":[["0","1","0"]],"unlike":["mariadb-11.8"]}}},

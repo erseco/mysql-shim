@@ -17,7 +17,8 @@ final class ChangedRows
     /** Functions that give the same for the same arguments, here and in the translator. VALUES() is the row of an upsert. */
     private const PURE = [
         'ABS' => true, 'CAST' => true, 'COALESCE' => true, 'CONCAT' => true, 'GREATEST' => true, 'IF' => true, 'IFNULL' => true, 'LEAST' => true,
-        'LOWER' => true, 'NULLIF' => true, 'ROUND' => true, 'TRIM' => true, 'UPPER' => true, 'VALUES' => true,
+        'LOWER' => true, 'MYSQL_DECIMAL_TEXT' => true, 'MYSQL_DOUBLE_TEXT' => true, 'NULLIF' => true,
+        'ROUND' => true, 'TRIM' => true, 'UPPER' => true, 'VALUES' => true,
     ];
 
     /** The types whose value the translator converts to store it: see cast_value_for_saving(). */

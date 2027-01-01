@@ -349,7 +349,7 @@ return [
     ],
     'a number that is written into a text column' => [
         'origin' => 'Limits: SQLite and MySQL do not write the same text for a number with decimals or an exponent, and the text is what is measured',
-        'gaps' => ['number-as-text'],
+        'gaps' => [],
         'steps' => [
             'CREATE TABLE amounts (id INT PRIMARY KEY, shown VARCHAR(5))',
             'INSERT INTO amounts VALUES (1, 1e3)',

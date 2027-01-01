@@ -9,6 +9,53 @@ namespace MysqlSqliteBridge;
  */
 final class Numbers
 {
+    /** How many fractional digits division adds to the dividend's scale. */
+    public const DIVISION = 4;
+
+    /** A DOUBLE written to a text column uses a short exponent outside the fixed-point range. */
+    public static function floating(?float $number): ?string
+    {
+        if ($number === null) {
+            return null;
+        }
+        $absolute = abs($number);
+        if ($absolute === 0.0 || ($absolute >= 1e-15 && $absolute < 1e15) || !is_finite($number)) {
+            return self::text($number);
+        }
+        $parts = explode('E', sprintf('%.*H', -1, $absolute));
+        $digits = rtrim(str_replace('.', '', $parts[0]), '0');
+        $exponent = isset($parts[1]) ? (int) $parts[1] : strlen(explode('.', $parts[0])[0]) - 1;
+
+        return ($number < 0 ? '-' : '') . $digits[0] . (strlen($digits) > 1 ? '.' . substr($digits, 1) : '') . 'e' . $exponent;
+    }
+
+    /** On assignment MySQL keeps whole groups of nine digits of a decimal quotient, before SELECT rounding. */
+    public static function quotient(string $left, string $right, int $a, int $b): ?string
+    {
+        // Trailing fractional zeros affect the scale, but need not enlarge the divisor.
+        $short = $b > 0 ? rtrim($right, '0') : $right;
+        $divisor = (int) str_replace('.', '', ltrim($short, '-+'));
+        // The remainder times ten must fit even on 32-bit PHP.
+        if ($divisor === 0 || $divisor > intdiv(PHP_INT_MAX, 10)) {
+            return null;
+        }
+        $groups = max(ceil($a / 9) + ceil($b / 9), ceil(($a + $b + self::DIVISION) / 9));
+        $places = (int) $groups * 9;
+        $zeros = $places + $b - $a - (strlen($right) - strlen($short));
+        $digits = str_replace('.', '', ltrim($left, '-+')) . str_repeat('0', $zeros);
+        $answer = '';
+        $remainder = 0;
+        for ($i = 0; $i < strlen($digits); ++$i) {
+            $remainder = $remainder * 10 + (int) $digits[$i];
+            $answer .= intdiv($remainder, $divisor);
+            $remainder %= $divisor;
+        }
+        $answer = str_pad(ltrim($answer, '0'), $places + 1, '0', STR_PAD_LEFT);
+        $negative = str_starts_with($left, '-') !== str_starts_with($right, '-');
+
+        return ($negative && trim($answer, '0') !== '' ? '-' : '') . substr($answer, 0, -$places) . '.' . substr($answer, -$places);
+    }
+
     /**
      * @param bool $exact Every digit it takes to read the same number again. Without them, 0.1 + 0.2 is
      *                    0.3, as it is for the decimals of MySQL, and not 0.30000000000000004.

@@ -130,11 +130,6 @@
         "13": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
         "14": {"answer":{"both":{"is":{"columns":["name"],"types":["string"],"rows":[["[abc]"]],"tx":false},"unlike":["mariadb-11.8"]}}}
     },
-    "limits: a number that is written into a text column": {
-        "1": {"answer":{"both":{"is":{"error":1406,"state":"22001","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "2": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "5": {"rows":{"both":{"is":[["3","25.0"],["4","1.5"],["5","12345"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "moodle: sql_equal() with and without the case and the accents [scan]": {
         "12": {"rows":{"both":{"is":[["1","one","one"],["2","ONE","ONE"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "13": {"rows":{"both":{"is":[["3","two","TWO"],["4","öne","one"],["5","öne","ÖNE"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
