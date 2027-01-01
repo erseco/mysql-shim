@@ -47,7 +47,7 @@ final class Functions
         self::define($pdo, 'mysql_compare', [self::class, 'compare'], 3);
         // A text to search and to sort without its accents: see Accents.
         self::define($pdo, 'mysql_position', [self::class, 'position'], 2);
-        self::define($pdo, 'mysql_fold', [Accents::class, 'fold'], 1);
+        self::define($pdo, 'mysql_fold', static fn (mixed $value): mixed => Accents::fold($value), 1);
         self::define($pdo, 'mysql_fold', Collations::sortKey(...), 2);
         $order = static function (mixed $value, ?int $id = null): mixed {
             // NOCASE compares only up to the first zero. Escape both bytes without changing their order.
@@ -75,7 +75,7 @@ final class Functions
         // As a number: a text would not have all its digits.
         self::define($pdo, 'mysql_round_double', self::roundDouble(...), 2);
         self::define($pdo, 'mysql_exact', self::exact(...), 1);
-        self::define($pdo, 'mysql_double_text', Numbers::floating(...), 1);
+        self::define($pdo, 'mysql_double_text', static fn (?float $number): ?string => Numbers::floating($number), 1);
         self::define($pdo, 'mysql_decimal_text', static fn (?float $number, int $scale): ?string => $number === null ? null : Numbers::decimal($number, min(30, max(0, $scale))) ?? Numbers::text($number), 2);
         self::define($pdo, 'mysql_store_time', self::storeTime(...), 4);
         self::define($pdo, 'mysql_store_datetime', self::storeDateTime(...), 8);

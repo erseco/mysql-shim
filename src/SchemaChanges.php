@@ -17,11 +17,6 @@ namespace MysqlSqliteBridge;
  */
 final class SchemaChanges
 {
-    private const VERBS = [
-        'CREATE' => true, 'ALTER' => true, 'DROP' => true, 'TRUNCATE' => true, 'RENAME' => true,
-        'OPTIMIZE' => true, 'REPAIR' => true, 'ANALYZE' => true, 'CHECK' => true,
-    ];
-
     private const NAME = '(?:(?:`(?:[^`]|``)+`|[A-Za-z0-9_$]+)\s*\.\s*)?(?:`(?:[^`]|``)+`|[A-Za-z0-9_$]+)';
 
     /** The two ways MySQL renames a table. The translator rejects the first and ignores the second. */
@@ -53,7 +48,7 @@ final class SchemaChanges
 
     public static function handles(string $verb): bool
     {
-        return isset(self::VERBS[$verb]);
+        return isset(Schema::CHANGES[$verb]);
     }
 
     /** Whether the statement ends the open transaction first. Only the ones about temporary tables do not. */
