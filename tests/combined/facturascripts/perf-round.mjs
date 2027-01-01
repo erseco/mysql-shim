@@ -304,15 +304,12 @@ async function round() {
     await answered;
     await until(frame, ([was, wanted]) => performance.timeOrigin !== was && document.readyState === "complete" && document.querySelector(wanted) !== null, [old, selector]);
   };
-  // Something that saves: its request, and then the new document, whole, with the text of
-  // the confirmation.
+  // Firefox may expose only the final GET when the Service Worker redirects a form.
+  // Wait for the new document and its confirmation in every browser.
   const saved = async (action, text) => {
     const old = await frame.evaluate(() => performance.timeOrigin);
-    const posted = page.waitForResponse((response) => response.request().method() === "POST" && /\/playground\//u.test(response.url()) && !response.url().includes("probe.php"), { timeout: FLOW_WAIT });
     await action();
-    const response = await posted;
     await until(frame, ([was, source]) => performance.timeOrigin !== was && document.readyState === "complete" && new RegExp(source, "u").test(document.body?.innerText ?? ""), [old, text.source]);
-    return response;
   };
 
   const tracing = { on: false, parts: [] };
@@ -379,9 +376,9 @@ async function round() {
         await product.locator('textarea[name="descripcion"]').fill(description);
         await product.locator('select[name="codimpuesto"]').selectOption(tax);
         await product.locator('input[name="ventasinstock"]').check();
-        const created = await saved(() => product.locator('input[name="referencia"]').press("Enter"), /Registro actualizado correctamente/u);
-        const code = /code=(\d+)/u.exec(created.headers().refresh ?? "")?.[1];
-        if (!code) throw new Error(`the answer to the new product ${reference} does not say its code`);
+        await saved(() => product.locator('input[name="referencia"]').press("Enter"), /Registro actualizado correctamente/u);
+        const code = new URL(frame.url()).searchParams.get("code");
+        if (!code || !/^\d+$/u.test(code)) throw new Error(`the saved product ${reference} has no numeric code in its URL`);
         // The price belongs to the variant, on the second tab of the same page.
         await go(`/EditProducto?code=${code}&activetab=EditVariante`, '#formEditVariante0 input[name="precio"]');
         const variant = form("#formEditVariante0");

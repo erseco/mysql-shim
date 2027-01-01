@@ -21,9 +21,9 @@ is fixed text in the script (`INVOICE` in `lib.mjs`): the same in every round an
 | flow | from | until |
 | --- | --- | --- |
 | `cold-start` | the navigation to `/?blueprint=…` | the shell has a runtime and an enabled address bar, and the application's frame shows a whole page with its menu |
-| `customer` | the address bar opens `/EditCliente` | the form is there; name and tax number are typed; Enter; the answer to the POST came and the new page says `Registro actualizado correctamente` |
+| `customer` | the address bar opens `/EditCliente` | the form is there; name and tax number are typed; Enter; the new page confirms the save with `Registro actualizado correctamente` |
 | `product` | the address bar opens `/EditProducto` | three products, each: the form, reference, description, tax and "sell without stock", Enter, the confirmation; then the tab of its variant, the price, the button, the confirmation (six pages and six saves) |
-| `invoice` | the address bar opens `/EditFacturaCliente?codcliente=1` | three lines added by bar code, each awaited by the number of lines; the quantities 3, 7 and 2 and a 10 % discount, each awaited by the amount of its line (72.56, 9.83, 27.94, 25.15); "Guardar"; the answer to the POST came and the new page shows the code of the invoice |
+| `invoice` | the address bar opens `/EditFacturaCliente?codcliente=1` | three lines added by bar code, each awaited by the number of lines; the quantities 3, 7 and 2 and a 10 % discount, each awaited by the amount of its line (72.56, 9.83, 27.94, 25.15); "Guardar"; the new page shows the code of the invoice |
 | `reload` | `page.reload()` | the same state as `cold-start`, now from the database that the browser kept |
 
 `cold-start` holds everything a first visit does: the PHP runtime and the application's archive come from
@@ -32,6 +32,9 @@ the arm's server, the archive is unpacked, FacturaScripts creates its database, 
 A time is `performance.now()` around the Playwright calls of a flow. An awaited state is looked for every
 16 ms inside the page, so a time is some milliseconds longer than what happened. The script has no fixed
 pauses.
+
+Firefox can expose only the GET that follows a form submission. The timer waits for the new document
+to finish loading and show the confirmation. The product code comes from that document's URL.
 
 Outside the times:
 
