@@ -350,6 +350,22 @@ final class FunctionsTest extends TestCase
         }
     }
 
+    public function testMalformedCharactersKeepTheirBytesWhenSliced(): void
+    {
+        $text = "é\xFFa\0\x80👍は";
+        self::assertSame('É', Functions::upper($text));
+        self::assertSame("a\0é👍は", Functions::lower("A\0É👍は\xC0B"));
+        self::assertSame("\x80👍", Functions::substring($text, '-3', '2'));
+        self::assertSame('', Functions::substring($text, '-8'));
+        self::assertSame("\xC3A", Functions::substring("\xC3Aé\xFF", '1', '2'));
+        self::assertSame("\x80", Functions::substring("\x80é", '1', '1'));
+        self::assertSame('अ', Functions::upper("अ\xFFb"));
+        self::assertSame('é', Functions::substring("\xE0\x80\x80é", '4', '1'));
+        self::assertSame(7, self::value("mysql_char_length(x'FFEDB08000C3A961')"));
+        self::assertSame('80C3A9', self::value("hex(mysql_right(x'F0808080C3A9', 2))"));
+        self::assertSame('F4908040', self::value("hex(mysql_right(x'F4908040', 8))"));
+    }
+
     public function testSubstring(): void
     {
         foreach ([

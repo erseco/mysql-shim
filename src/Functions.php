@@ -52,7 +52,7 @@ final class Functions
         self::define($pdo, 'mysql_fold', Collations::sortKey(...), 2);
         self::define($pdo, 'mysql_sort', Collations::sortKey(...), 1);
         self::define($pdo, 'mysql_pattern', Collations::patternKey(...), 2);
-        self::define($pdo, 'mysql_char_length', static fn (?string $value): ?int => $value === null ? null : mb_strlen($value, 'UTF-8'), 1);
+        self::define($pdo, 'mysql_char_length', static fn (?string $value): ?int => $value === null ? null : mb_strlen(self::characters($value), 'UTF-8'), 1);
         $order = static function (mixed $value, ?int $id = null): mixed {
             // NOCASE compares only up to the first zero. Escape both bytes without changing their order.
             return is_string($value) ? str_replace(["\1", "\0"], ["\1\2", "\1\1"], $id === null ? Accents::fold($value) : Collations::sortKey($value, $id)) : $value;
@@ -257,12 +257,12 @@ final class Functions
 
     public static function lower(mixed $value): ?string
     {
-        return $value === null ? null : mb_convert_case((string) $value, MB_CASE_LOWER_SIMPLE, 'UTF-8');
+        return $value === null ? null : mb_convert_case(self::characters((string) $value, true), MB_CASE_LOWER_SIMPLE, 'UTF-8');
     }
 
     public static function upper(mixed $value): ?string
     {
-        return $value === null ? null : mb_convert_case((string) $value, MB_CASE_UPPER_SIMPLE, 'UTF-8');
+        return $value === null ? null : mb_convert_case(self::characters((string) $value, true), MB_CASE_UPPER_SIMPLE, 'UTF-8');
     }
 
     /**
@@ -473,7 +473,7 @@ final class Functions
 
     private static function right(string $value, string $length): string
     {
-        return (int) $length > 0 ? mb_substr($value, -(int) $length, null, 'UTF-8') : '';
+        return (int) $length > 0 ? self::textPart($value, self::characters($value), -(int) $length, null) : '';
     }
 
     private static function repeat(string $value, string $times): string
@@ -997,13 +997,46 @@ final class Functions
     public static function substring(string $text, string $position, ?string $length = null, bool $bytes = false): string
     {
         $start = round((float) $position);
-        if ($start === 0.0 || abs($start) > strlen($text) || (!$bytes && $start < 0 && -$start > mb_strlen($text, 'UTF-8'))) {
+        $characters = $bytes ? $text : self::characters($text);
+        if ($start === 0.0 || abs($start) > strlen($text) || (!$bytes && $start < 0 && -$start > mb_strlen($characters, 'UTF-8'))) {
             return '';
         }
         $offset = (int) ($start > 0 ? $start - 1 : $start);
         $length = $length === null ? null : (int) max(0, min(strlen($text), round((float) $length)));
 
-        return $bytes ? substr($text, $offset, $length) : mb_substr($text, $offset, $length, 'UTF-8');
+        return $bytes ? substr($text, $offset, $length) : self::textPart($text, $characters, $offset, $length);
+    }
+
+    /** MySQL counts each malformed byte as one character, but changes case only up to the first one. */
+    private static function characters(string $text, bool $prefix = false): string
+    {
+        if (mb_check_encoding($text, 'UTF-8')) {
+            return $text;
+        }
+        for ($i = 0, $n = strlen($text); $i < $n; ++$i) {
+            $lead = ord($text[$i]);
+            if ($lead < 0x80) {
+                continue;
+            }
+            $size = $lead < 0xE0 ? 2 : ($lead < 0xF0 ? 3 : 4);
+            if (mb_check_encoding(substr($text, $i, $size), 'UTF-8')) {
+                $i += $size - 1;
+            } elseif ($prefix) {
+                return substr($text, 0, $i);
+            } else {
+                $text[$i] = "\0";
+            }
+        }
+
+        return $text;
+    }
+
+    /** Find the byte offsets on valid UTF-8, then keep the original bytes instead of a substitution character. */
+    private static function textPart(string $text, string $characters, int $offset, ?int $length): string
+    {
+        $part = mb_substr($characters, $offset, $length, 'UTF-8');
+
+        return $text === $characters ? $part : substr($text, strlen(mb_substr($characters, 0, $offset, 'UTF-8')), strlen($part));
     }
 
     /** Null when one is a time and the other has a date too. */

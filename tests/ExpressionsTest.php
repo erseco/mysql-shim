@@ -853,6 +853,14 @@ final class ExpressionsTest extends TestCase
             'SELECT DISTINCT BINARY t AS b, CAST(t AS BINARY) AS c, CHAR_LENGTH(t COLLATE utf8mb4_bin) AS n, CHARACTER_LENGTH(CAST(t AS BINARY)) AS m, STRCMP(t, CAST(t AS BINARY)) AS k FROM c WHERE t = BINARY bin OR t = CAST(bin AS BINARY)',
             'SELECT DISTINCT BINARY t AS b, CAST(t AS BINARY) AS c, mysql_char_length(t COLLATE RTRIM) AS n, OCTET_LENGTH(CAST(t AS BINARY)) AS m, STRCMP(t COLLATE `BINARY`, CAST(t AS BINARY)) AS k FROM c WHERE t = BINARY bin OR t = CAST(bin AS BINARY)',
         ];
+        yield 'a calculated slice length is evaluated once' => [
+            "SELECT LEFT(COALESCE(name,raw),GET_LOCK('slice',0)) AS b FROM b",
+            "SELECT mysql_substring_bytes(CAST(COALESCE(name,raw) AS CHAR), 1, GET_LOCK('slice',0)) AS b FROM b",
+        ];
+        yield 'format the decimal before slicing its text' => [
+            'SELECT CAST(d AS CHAR(4)) k FROM a',
+            'SELECT mysql_substring(MYSQL_DECIMAL_TEXT((d) * 1.0, 3), 1, 4) k FROM a',
+        ];
         yield 'numeric casts retain the scale used to count digits' => [
             'SELECT CHAR_LENGTH(CAST(d AS DEC(6,2))) AS a, CHAR_LENGTH(CAST(d AS NUMERIC(8,3))) AS b, ROUND(CAST(d AS FLOAT)) AS c, ROUND(CAST(d AS REAL)) AS d FROM a',
             'SELECT CHAR_LENGTH(MYSQL_DECIMAL_TEXT((ROUND(d, 2)) * 1.0, 2)) AS a, CHAR_LENGTH(MYSQL_DECIMAL_TEXT((ROUND(d, 3)) * 1.0, 3)) AS b, MYSQL_ROUND_DOUBLE(CAST(d AS FLOAT), 0) AS c, MYSQL_ROUND_DOUBLE(CAST(d AS REAL), 0) AS d FROM a',
