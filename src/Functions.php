@@ -17,6 +17,7 @@ final class Functions
 
     /** The PHP functions Calls may use: they get text, and never a NULL. */
     private const TEXT_FUNCTIONS = [
+        'unhex' => 'unhex', 'from_base64' => 'fromBase64', 'to_base64' => 'toBase64',
         'md5' => 'md5', 'sha' => 'sha1', 'sha1' => 'sha1', 'sha2' => 'sha2', 'crc32' => 'crc32',
         'substring_index' => 'substringIndex', 'lpad' => 'lpad', 'rpad' => 'rpad', 'right' => 'right',
         'insert' => 'insert', 'repeat' => 'repeat', 'reverse' => 'reverse', 'locate' => 'locate', 'find_in_set' => 'findInSet',
@@ -954,6 +955,32 @@ final class Functions
         }
 
         return self::round($quoted);
+    }
+
+    private static function unhex(string $value): ?string
+    {
+        if ($value !== '' && !ctype_xdigit($value)) {
+            return null;
+        }
+
+        return pack('H*', strlen($value) % 2 ? '0' . $value : $value);
+    }
+
+    private static function fromBase64(string $value): ?string
+    {
+        // MySQL also skips vertical tabs, form feeds and non-breaking spaces.
+        $value = str_replace([' ', "\t", "\n", "\r", "\v", "\f", "\xA0"], '', $value);
+        if (strlen($value) % 4 !== 0) {
+            return null;
+        }
+        $decoded = base64_decode($value, true);
+
+        return $decoded === false ? null : $decoded;
+    }
+
+    private static function toBase64(string $value): string
+    {
+        return wordwrap(base64_encode($value), 76, "\n", true);
     }
 
     private static function rightBytes(string $value, string $length): string

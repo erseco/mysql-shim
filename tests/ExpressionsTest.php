@@ -628,6 +628,10 @@ final class ExpressionsTest extends TestCase
             "SELECT SUBSTRING(x FROM 2 FOR 3) AS a, LEFT(x,n) AS b, MID(x,1,'2x') AS c, SUBSTRING(x,2,2.5e0) AS d FROM a",
             "SELECT mysql_substring(x, 2, 3) AS a, mysql_substring(x, 1, (n) * 1.0) AS b, mysql_substring(x, 1, mysql_signed(quote('2x'))) AS c, mysql_substring(x, 2, (MYSQL_ROUND_DOUBLE(2.5e0)) * 1.0) AS d FROM a",
         ];
+        yield 'only a binary expression with a possible numeric fallback needs a cast' => [
+            'SELECT LEFT(raw,1) AS b, RIGHT(IFNULL(BINARY name,123456789012),2) AS d FROM b',
+            'SELECT mysql_substring_bytes(raw, 1, 1) AS b, mysql_right_bytes(CAST(IFNULL(BINARY name,123456789012) AS CHAR), 2) AS d FROM b',
+        ];
         yield 'invalid slices stay for the parser' => [
             'SELECT SUBSTRING(x, 2 FROM 3),LEFT(x),SUBSTR(x,1,2,3) FROM a',
             'SELECT SUBSTRING(x, 2 FROM 3),LEFT(x),SUBSTR(x,1,2,3) FROM a',

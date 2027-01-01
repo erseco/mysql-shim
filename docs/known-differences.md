@@ -133,9 +133,13 @@
   literals and columns, and bytes in binary columns and binary casts. For those inputs,
   `LEFT`, `RIGHT`, `SUBSTR`, `SUBSTRING` and `MID` also count characters or bytes as appropriate.
   For example, `LEFT('é\0海', 2)` returns `é` followed by a NUL and `LEFT(BINARY 'é', 1)`
-  returns just the first byte (`C3`). An expression that mixes bytes and text can still give a
-  different length. Writes to `CHAR` and `VARCHAR` through the
-  bridge also count past a NUL. SQLite constraints on their own, including a `CHECK` that uses
+  returns just the first byte (`C3`). Binary strings keep their bytes through case conversion,
+  concatenation and trimming. `UNHEX` accepts odd numbers of digits and returns `NULL` for invalid
+  digits. `TO_BASE64` wraps at 76 characters. `FROM_BASE64` rejects incomplete groups.
+  Mixed expressions can still differ. For example, `CHAR_LENGTH(COALESCE(title, raw))` with
+  a text column and a binary column may count bytes even on a row that uses the text.
+  Writes to `CHAR` and `VARCHAR` through the bridge also count past a NUL. SQLite constraints
+  on their own, including a `CHECK` that uses
   `CHAR_LENGTH()`, stop at that character.
   A numeric literal is formatted before measuring the text. A `VARCHAR(5)` accepts
   `1e3` as `1000` and refuses `100 / 4`, which MySQL 8.4 writes as `25.000000000`. The extra digits

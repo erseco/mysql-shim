@@ -1554,12 +1554,16 @@ final class Expressions
         $inner = $arguments['text'];
         $only = count($arguments['items']) === 1 ? $arguments['items'][0] : null;
         $extreme = $word === 'MIN' || $word === 'MAX';
+        $binaryString = false;
         if (($word === 'CHAR_LENGTH' || $word === 'CHARACTER_LENGTH') && $only !== null) {
             // SQLite LENGTH stops at a NUL in text. A binary string counts every byte.
             if ($only['binaryCast'] ?? false) {
                 $text = 'OCTET_LENGTH(';
-            } elseif (!isset($only['bytes']) && in_array($arguments['kinds'][0], [self::LITERAL, self::TEXT], true)) {
+            } elseif (!isset($only['bytes']) && self::isText($arguments['kinds'][0])) {
                 $text = 'mysql_char_length(';
+                if ($arguments['kinds'][0] === self::MIXED) {
+                    $inner = 'CAST(' . $inner . ' AS CHAR)';
+                }
             }
         } elseif ($isDistinct && $word === 'COUNT' && ($key = $this->groupKey($only)) !== null) {
             $inner = $key;
@@ -1570,7 +1574,8 @@ final class Expressions
             $values = array_column($arguments['items'], 'text');
             $inner = 'CASE WHEN ' . implode(' IS NOT NULL AND ', $values) . ' IS NOT NULL THEN CONCAT('
                 . implode(", ',', ", array_map($this->distinctPart(...), $arguments['items'])) . ') END COLLATE NOCASE';
-        } elseif (in_array($word, ['LOWER', 'UPPER', 'LCASE', 'UCASE'], true) && $only !== null && $this->isBytes($only)) {
+        } elseif (in_array($word, ['LOWER', 'UPPER', 'LCASE', 'UCASE'], true) && $only !== null && $this->binaryString($only)) {
+            $binaryString = true;
             // Bytes are not letters: the servers do not change them.
             $text = 'CAST(';
             $inner .= ' AS CHAR';
@@ -1580,7 +1585,6 @@ final class Expressions
         }
         // A decimal argument rounds away from zero at a tie, a DOUBLE to even. Strings are truncated.
         $slice = $substring || $word === 'LEFT' || $word === 'RIGHT';
-        $byteSlice = false;
         if (($slice || in_array($word, ['LPAD', 'RPAD', 'REPEAT', 'SPACE', 'INSERT', 'FROM_DAYS'], true)) && !in_array(null, $arguments['items'], true)) {
             $values = array_column($arguments['items'], 'text');
             foreach (match ($word) {
@@ -1603,13 +1607,17 @@ final class Expressions
             }
             if ($slice && isset($values[1]) && count($values) <= ($substring ? 3 : 2)) {
                 $first = $arguments['items'][0];
-                $byteSlice = ($first['binaryCast'] ?? false) || $this->isBytes($first);
-                if ($word === 'RIGHT' && $byteSlice) {
+                $binaryString = $this->binaryString($first);
+                // A fallback such as IFNULL(blob, 123456789012) can still produce an integer.
+                if (!isset($first['name']) && in_array($arguments['kinds'][0], [self::UNKNOWN, self::MIXED], true)) {
+                    $values[0] = 'CAST(' . $values[0] . ' AS CHAR)';
+                }
+                if ($word === 'RIGHT' && $binaryString) {
                     $text = 'mysql_right_bytes(';
                     $inner = implode(', ', $values);
-                } elseif ($word !== 'RIGHT' && ($byteSlice || in_array($arguments['kinds'][0], [self::LITERAL, self::TEXT], true))) {
+                } elseif ($word !== 'RIGHT' && ($binaryString || self::isText($arguments['kinds'][0]))) {
                     // SQLite SUBSTR stops at the first NUL in a text.
-                    $text = $byteSlice ? 'mysql_substring_bytes(' : 'mysql_substring(';
+                    $text = $binaryString ? 'mysql_substring_bytes(' : 'mysql_substring(';
                     $inner = $word === 'LEFT' ? $values[0] . ', 1, ' . $values[1] : implode(', ', $values);
                 }
             }
@@ -1693,7 +1701,18 @@ final class Expressions
             default => self::UNKNOWN,
         };
         $value = self::value($text, $kind);
-        if ($byteSlice) {
+        if ($word === 'UNHEX' || $word === 'FROM_BASE64') {
+            return $value + ['binary' => true, 'binaryCast' => true, 'coercible' => true];
+        }
+        if ($arguments['binary']) {
+            $binaryString = match ($word) {
+                'CONCAT', 'CONCAT_WS', 'TRIM', 'LTRIM', 'RTRIM' => $this->binaryResult($arguments['items']),
+                'IF', 'IFNULL', 'COALESCE', 'NULLIF' => $this->binaryResult(self::chosen($word, $arguments['items'])),
+                'REPLACE' => isset($arguments['items'][0]) && $this->binaryString($arguments['items'][0]),
+                default => $binaryString,
+            };
+        }
+        if ($binaryString) {
             return $value + ['binary' => true, 'binaryCast' => true];
         }
         if ($slice && $this->schema !== null) {
@@ -1828,7 +1847,7 @@ final class Expressions
         $this->at = $close + 1;
         $asWritten = $text . $gap . $value['text'] . $rest . ')';
         if (preg_match('~^\s*(?:AS\b|,)\s*([a-z]+)\s*(?:\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\))?\s*(?:INTEGER\s*|INT\s*)?$~Di', $rest, $type) !== 1) {
-            return self::value($asWritten, self::TEXT);
+            return self::value($asWritten, self::TEXT) + (preg_match('~^\s*USING\s+binary\s*$~iD', $rest) === 1 ? ['binary' => true, 'binaryCast' => true] : []);
         }
         $source = $this->plain($value['operand'] ?? self::value('(' . $value['text'] . ')', $value['kind']));
         $kind = $this->resolved($source);
@@ -2004,6 +2023,10 @@ final class Expressions
                         $result = $this->decimalText($chosen[$i]) ?? $result;
                     }
                     $case .= ($differs ? $comparison : $plain) . $result;
+                }
+
+                if ($binary && $this->binaryResult($chosen)) {
+                    return self::value($case . $simple, $kind) + ['binary' => true, 'binaryCast' => true];
                 }
 
                 return self::value($case . $simple, $kind) + ($date === null ? ['binary' => $binary, 'scale' => $this->scaleOf('COALESCE', $chosen)] : ['date' => $date, 'collated' => true]);
@@ -2326,6 +2349,33 @@ final class Expressions
         }
 
         return [$left, $right];
+    }
+
+    /** A binary column or cast wins over text, but a binary literal yields to a text column. */
+    private function binaryResult(array $items): bool
+    {
+        $binary = $text = false;
+        foreach ($items as $item) {
+            if ($item === null) {
+                continue;
+            }
+            if ($this->binaryString($item)) {
+                if (!isset($item['bytes']) && !isset($item['coercible'])) {
+                    return true;
+                }
+                $binary = true;
+            } elseif (isset($item['name']) && $this->resolved($item) === self::TEXT) {
+                $text = true;
+            }
+        }
+
+        return $binary && !$text;
+    }
+
+    /** A binary string in MySQL can still have SQLite storage class TEXT. */
+    private function binaryString(array $value): bool
+    {
+        return ($value['binaryCast'] ?? false) || $this->isBytes($value);
     }
 
     /** Whether SQLite has a value as a BLOB, which is never equal to a text for it. */

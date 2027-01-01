@@ -118,6 +118,12 @@ final class FunctionsTest extends TestCase
     public static function textFunctionProvider(): iterable
     {
         yield 'null in any argument' => ["mysql_lpad('a', NULL, '0')", null];
+        yield 'odd number of hex digits' => ["mysql_unhex('0F1')", "\x00\xF1"];
+        yield 'invalid hex digit' => ["mysql_unhex('0g')", null];
+        yield 'base64 whitespace' => ["mysql_from_base64(CAST(x'59090a0b0c0d20a0513d3d' AS TEXT))", 'a'];
+        yield 'incomplete base64' => ["mysql_from_base64('YQ')", null];
+        yield 'invalid base64' => ["mysql_from_base64('YQ##')", null];
+        yield 'base64 zero byte' => ["mysql_to_base64(x'00')", 'AA=='];
         yield 'sha2 default length' => ["mysql_sha2('a', '0')", hash('sha256', 'a')];
         yield 'sha2 224' => ["mysql_sha2('a', '224')", hash('sha224', 'a')];
         yield 'sha2 384' => ["mysql_sha2('a', '384')", hash('sha384', 'a')];

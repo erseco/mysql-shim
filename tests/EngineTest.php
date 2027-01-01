@@ -257,6 +257,75 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testNestedFunctionsKeepBinaryStringResults(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE pages (id INT PRIMARY KEY, title VARCHAR(40), raw VARBINARY(40), note VARCHAR(40) COLLATE utf8mb4_bin)');
+            $db->query("INSERT INTO pages VALUES (1,'é\\0海x','é\\0海x','é\\0海x'),(2,'a\\0漢','a\\0漢','a\\0漢'),(3,NULL,NULL,NULL)");
+            self::assertSame([
+                [3, 'B5B778', 9, 4, 'C38900E6B5B758', 'C3A900E6B5B778', 'C3A900E6B5B778', 7],
+                [3, 'E6BCA2', 7, 3, '4100E6BCA2', '6100E6BCA2', '6100E6BCA2', 5],
+                [null, null, null, null, null, null, null, null],
+            ], $db->query("SELECT CHAR_LENGTH(LOWER(LEFT(raw,3))), HEX(UPPER(RIGHT(raw,3))), CHAR_LENGTH(CONCAT(raw,'ñ')),"
+                . ' CHAR_LENGTH(LOWER(note)), HEX(UPPER(note)), HEX(LOWER(UNHEX(HEX(raw)))), HEX(UPPER(CONVERT(title USING binary))),'
+                . ' CHAR_LENGTH(FROM_BASE64(TO_BASE64(raw))) FROM pages ORDER BY id')->rows);
+            self::assertSame([
+                ['C3A900E6B5B778', 'C3', 'B778', 9, 7, 7, 7, 7],
+                ['6100E6BCA2', 'C3', 'BCA2', 7, 5, 5, 5, 5],
+                [null, 'C3', null, 1, null, 0, null, null],
+            ], $db->query("SELECT HEX(LOWER(UPPER(raw))), HEX(LEFT(UNHEX('C3A961'),1)), HEX(RIGHT(LOWER(CAST(title AS BINARY)),2)),"
+                . " CHAR_LENGTH(CONCAT_WS('x',raw,'2')), CHAR_LENGTH(TRIM(raw)), CHAR_LENGTH(IFNULL(raw,'')),"
+                . " CHAR_LENGTH(COALESCE(raw,title)), CHAR_LENGTH(REPLACE(raw,'x','X')) FROM pages ORDER BY id")->rows);
+            self::assertSame([[7, 7, 5, 5, 14, 4, "é\0"], [5, 5, 4, 4, 10, 3, "a\0"], [null, null, null, null, null, 12, '12']], $db->query(
+                'SELECT CHAR_LENGTH(IF(id=1,title,raw)), CHAR_LENGTH(CASE WHEN id=1 THEN title ELSE raw END),'
+                . " CHAR_LENGTH(CONCAT(UNHEX('C3A9'),title)), CHAR_LENGTH(CONCAT(title,x'C3A9')), CHAR_LENGTH(CONCAT(title,raw)),"
+                . ' CHAR_LENGTH(IFNULL(title,123456789012)), LEFT(IFNULL(title,123456789012),2) FROM pages ORDER BY id',
+            )->rows);
+            self::assertSame([[7, 7, 7, 'C3A900E6B5B778', 'C3A900E6B5B778', 'C38900E6B5B758C389']], $db->query(
+                "SELECT CHAR_LENGTH(LTRIM(raw)), CHAR_LENGTH(RTRIM(raw)), CHAR_LENGTH(NULLIF(raw,'x')),"
+                . " HEX(UCASE(CONVERT(raw USING binary))), HEX(LCASE(BINARY title)), HEX(UPPER(CONCAT(title,x'C3A9'))) FROM pages WHERE id = 1",
+            )->rows);
+            self::assertSame([[4, 8, 9, 4, 4, 5, 4]], $db->query(
+                "SELECT CHAR_LENGTH(CONCAT(UNHEX('C3A9'),'ñ')), CHAR_LENGTH(CONCAT(CONVERT(title USING BINARY),'Z')),"
+                . " CHAR_LENGTH(CONCAT(CASE WHEN id=1 THEN title ELSE raw END,'ñ')), CHAR_LENGTH(CONCAT(FROM_BASE64('w6k='),'ñ')),"
+                . " CHAR_LENGTH(CONCAT(x'C3A9','ñ')), CHAR_LENGTH(CONCAT(note,'ñ')), CHAR_LENGTH(REPLACE(title,CAST('x' AS BINARY),'X')) FROM pages WHERE id = 1",
+            )->rows);
+            self::assertSame([['C3', 'C3', 'C3'], ['61', '61', '61'], ['', '', null]], $db->query(
+                "SELECT HEX(LEFT(IFNULL(raw,''),1)), HEX(LEFT(COALESCE(raw,''),1)), HEX(LEFT(NULLIF(raw,'x'),1)) FROM pages ORDER BY id",
+            )->rows);
+            self::assertSame([[3, 3]], $db->query(
+                "SELECT CHAR_LENGTH(CONCAT(UNHEX('C3A9'),id)), CHAR_LENGTH(CONCAT(UNHEX('C3A9'),UPPER('a'))) FROM pages WHERE id = 1",
+            )->rows);
+            self::assertSame([['6100E6BCA2', '6100E6BCA2', '6100E6BCA2']], $db->query(
+                "SELECT HEX(UPPER(IFNULL(raw,'a'))), HEX(UPPER(COALESCE(raw,'x'))), HEX(UPPER(NULLIF(raw,'x'))) FROM pages WHERE id = 2",
+            )->rows);
+            self::assertSame([['12', '012', '23', '12']], $db->query(
+                'SELECT LEFT(IFNULL(raw,123456789012),2), RIGHT(COALESCE(raw,123456789012),3), SUBSTRING(IF(id=1,raw,123456789012),2,2),'
+                . ' RIGHT(IFNULL(BINARY title,123456789012),2) FROM pages WHERE id = 3',
+            )->rows);
+            self::assertSame([[5, 1, 0]], $db->query(
+                "SELECT CHAR_LENGTH(CONCAT(IF(GET_LOCK('once',0),CAST('é' AS BINARY),title), '風')), RELEASE_LOCK('once'), RELEASE_ALL_LOCKS() FROM pages WHERE id = 1",
+            )->rows);
+        }
+    }
+
+    public function testHexAndBase64AsBinaryStrings(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            self::assertSame([['0012', '', null, null, null, '0A', '0123', '123456789012', '0ABC', '00ABFF']], $db->query(
+                "SELECT HEX(UNHEX('012')), HEX(UNHEX('')), HEX(UNHEX(NULL)), HEX(UNHEX('12G')), HEX(UNHEX(' a')),"
+                . " HEX(UNHEX('A')), HEX(UNHEX(123)), HEX(UNHEX(123456789012)), HEX(UNHEX('ABC')), HEX(UNHEX('00abFF'))",
+            )->rows);
+            self::assertSame([[str_repeat('eHh4', 19), str_repeat('eHh4', 19) . "\neA==", null, '61', '61', null, '00', '', '41', null]], $db->query(
+                "SELECT TO_BASE64(REPEAT('x',57)), TO_BASE64(REPEAT('x',58)), HEX(FROM_BASE64('YQ')), HEX(FROM_BASE64('YQ==')),"
+                . " HEX(FROM_BASE64('YQ= = ')), HEX(FROM_BASE64('YQ==YQ==')), HEX(FROM_BASE64('AB==')), HEX(FROM_BASE64('')),"
+                . " HEX(FROM_BASE64('Q  Q==')), HEX(FROM_BASE64('YQ='))",
+            )->rows);
+        }
+    }
+
     public function testStringPositionsAndLengths(): void
     {
         foreach ([true, false] as $passthrough) {
