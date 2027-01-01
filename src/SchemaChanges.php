@@ -102,8 +102,8 @@ final class SchemaChanges
 
         $this->pdo->exec('PRAGMA foreign_keys = OFF');
         try {
-            if ($verb === 'ALTER' && preg_match('~\bREFERENCES\b~i', $skeleton) === 1) {
-                return $this->addForeignKey($translator, $sql, $skeleton);
+            if (preg_match('~\bREFERENCES\b~i', $skeleton) === 1 && preg_match('~^\s*(?:CREATE|ALTER)\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(' . self::NAME . ')~i', $skeleton, $match) === 1) {
+                return $this->addForeignKey($translator, $verb, $sql, $skeleton, self::name($match[1]));
             }
 
             return $this->change($translator, $verb, $sql, $skeleton);
@@ -513,25 +513,35 @@ final class SchemaChanges
         }
     }
 
-    /**
-     * Add a foreign key only if the rows that are already there respect it.
-     */
-    private function addForeignKey(\WP_MySQL_On_SQLite $translator, string $sql, string $skeleton): Result
+    /** SQLite accepts a missing parent until a row uses the key. Check the actual constraints before committing. */
+    private function addForeignKey(\WP_MySQL_On_SQLite $translator, string $verb, string $sql, string $skeleton, string $table): Result
     {
-        $table = preg_match('~^\s*ALTER\s+TABLE\s+(' . self::NAME . ')~i', $skeleton, $match) === 1 ? self::name($match[1]) : '';
-        $orphans = fn (): int => (int) $this->pdo->query(
-            'SELECT COUNT(*) FROM pragma_foreign_key_check(' . $this->pdo->quote($table) . ')',
-        )->fetchColumn();
+        $name = $this->pdo->quote($table);
+        $parents = fn (): array => $this->pdo->query(
+            "SELECT \"table\", COUNT(DISTINCT id) FROM pragma_foreign_key_list($name, 'main') GROUP BY \"table\"",
+        )->fetchAll(\PDO::FETCH_KEY_PAIR);
+        $orphans = fn (): int => (int) $this->pdo->query("SELECT COUNT(*) FROM pragma_foreign_key_check($name)")->fetchColumn();
 
-        $before = $orphans();
-        self::atomically($translator, function () use ($translator, $sql, $table, $orphans, $before): void {
-            $this->resize($translator, $sql, $table);
-            if ($orphans() > $before) {
+        return self::atomically($translator, function () use ($translator, $verb, $sql, $skeleton, $table, $parents, $orphans): Result {
+            $known = $parents();
+            if ($verb === 'ALTER') {
+                $before = $orphans();
+                $this->resize($translator, $sql, $table);
+                $result = Result::done();
+            } else {
+                $result = $this->change($translator, $verb, $sql, $skeleton);
+            }
+            foreach ($parents() as $parent => $count) {
+                if ($count > ($known[$parent] ?? 0) && !$this->exists((string) $parent, false)) {
+                    throw new QueryException("Failed to open the referenced table '$parent'", 'HY000', 1824);
+                }
+            }
+            if (isset($before) && $orphans() > $before) {
                 throw new QueryException('Cannot add or update a child row: a foreign key constraint fails', '23000', 1452);
             }
-        });
 
-        return Result::done();
+            return $result;
+        });
     }
 
     /**

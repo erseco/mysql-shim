@@ -443,6 +443,46 @@ final class SchemaChangesTest extends TestCase
         self::assertSame([[3]], self::rows($engine, 'SELECT COUNT(*) FROM c'));
     }
 
+    public function testMissingParentsUndoTheWholeChangeUnlessChecksAreOff(): void
+    {
+        $engine = self::family();
+        $create = 'create table if not exists notes (id INT PRIMARY KEY, ref INT, CONSTRAINT notes_ref FOREIGN KEY (ref) references `not yet` (id))';
+        $add = 'ALTER TABLE lone ADD ref INT, ADD CONSTRAINT lone_ref FOREIGN KEY (ref) REFERENCES `not yet` (id)';
+        $pdo = $engine->pdo();
+        $engine->query('CREATE TEMPORARY TABLE `not yet` (id INT PRIMARY KEY)');
+        foreach ([$create, $add] as $sql) {
+            try {
+                $engine->query($sql);
+                self::fail('A temporary table cannot be the parent.');
+            } catch (QueryException $e) {
+                self::assertSame(['HY000', 1824, "Failed to open the referenced table 'not yet'"], [$e->sqlState, $e->errno, $e->getMessage()]);
+            }
+            self::assertFalse($engine->inTransaction());
+            self::assertSame(1, $pdo->query('PRAGMA foreign_keys')->fetchColumn());
+        }
+        self::assertSame([], self::rows($engine, "SHOW TABLES LIKE 'notes'"));
+        self::assertSame(['id', 'pid'], $engine->query('SELECT * FROM lone')->columns);
+        self::assertFamilyIsWhole($engine);
+        $engine->query('SET foreign_key_checks = 0');
+        $engine->query($create);
+        $engine->query($add);
+        $engine->query('SET foreign_key_checks = 1');
+        $engine->query($create);
+        $engine->query('ALTER TABLE notes ADD pid INT, ADD CONSTRAINT notes_p FOREIGN KEY (pid) REFERENCES p (id)');
+        try {
+            $engine->query('ALTER TABLE notes ADD more INT, ADD CONSTRAINT notes_more FOREIGN KEY (more) REFERENCES `not yet` (id)');
+            self::fail('A second key to the same missing parent needs checking too.');
+        } catch (QueryException $e) {
+            self::assertSame(1824, $e->errno);
+        }
+        self::assertSame(['id', 'ref', 'pid'], $engine->query('SELECT * FROM notes')->columns);
+        $engine->query('DROP TEMPORARY TABLE `not yet`');
+        $engine->query('CREATE TABLE `not yet` (id INT PRIMARY KEY)');
+        $engine->query('INSERT INTO `not yet` VALUES (5)');
+        $engine->query('INSERT INTO notes VALUES (1, 5, 1)');
+        self::assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
+    }
+
     public function testAForeignKeyIsAddedOnlyIfTheRowsRespectIt(): void
     {
         $engine = self::family();
