@@ -217,7 +217,7 @@ final class Expressions
     private array $named = [];
     /** @var array<int, true> The places of the values that it selects, up to now. */
     private array $items = [];
-    /** @var list<bool> Whether each column of the result is a DOUBLE, up to the first star. */
+    /** @var list<bool> A DOUBLE or a column whose source COLLATE hides, up to the first unknown star. */
     private array $doubles = [];
     /** @var list<int|string|null> The scale() of each column that the statement gives, and "*" for a star whose columns are not known. */
     private array $scales = [];
@@ -252,7 +252,7 @@ final class Expressions
      * @param list<string> $literals      The string literals, by index.
      * @param bool         $roundIntegers Round what is assigned to an integer column. MySQL always does;
      *                                    SQLite only complains when the value has decimals.
-     * @param list<bool>   $doubles       Gets whether each column of the result is a DOUBLE, up to the first star.
+     * @param list<bool>   $doubles       Marks a DOUBLE or a column whose source COLLATE hides, up to the first unknown star.
      * @param list<int|string|null> $scales Gets the digits after the point of each column that the statement gives when MySQL
      *                                    works it out as a DECIMAL, "0" for a whole DECIMAL, 0 for an integer, null when
      *                                    it is not known, and "*" for a star whose columns are not known.
@@ -264,7 +264,7 @@ final class Expressions
         $spaced = (string) preg_replace([
             '~(\x00\d+\x00)(?=\w)~',
             '~\b(?!_|[nxb]\x00)([a-z]\w*)(?=\x00)~i',
-            '~(?<![\w`.])(AND|OR|XOR|NOT|WHERE|ON|HAVING|SELECT|DISTINCT|CASE|WHEN|THEN|ELSE|BY|BETWEEN)(?=\()~i',
+            '~(?<![\w`.])(AND|OR|XOR|NOT|WHERE|ON|HAVING|SELECT|CASE|WHEN|THEN|ELSE|BY|BETWEEN)(?=\()~i',
         ], '$1 ', $sql);
         $pass = new self($spaced, $literals, $schema, $roundIntegers, $names);
         if (!$pass->matchParentheses()) {
@@ -307,7 +307,12 @@ final class Expressions
     {
         [$this->at, $this->clause, $this->wrapped, $this->target, $this->targetColumns, $this->joins, $this->assigned, $this->doubles, $this->scales] = [0, '', 0, '', null, [], [], [], []];
         $level = $this->level(true);
-        foreach ($this->columns(['selects' => $level['selects'], 'names' => []]) as [$name, $values]) {
+        foreach ($this->columns(['selects' => $level['selects'], 'names' => []]) as $index => [$name, $values]) {
+            // COLLATE hides the source column. Its position is known after expanding the preceding stars.
+            if (isset($values[0]['keptColumn']) && !in_array('*', $this->scales, true) && $this->kind($values[0]) === self::NAME) {
+                $this->doubles = array_pad($this->doubles, $index, false);
+                $this->doubles[$index] = true;
+            }
             // In a UNION it is the longest one. A star whose columns are not known hides how many there are.
             $this->scales[] = str_starts_with($name, self::STAR) ? '*' : $this->valueScale($values);
         }
@@ -530,7 +535,8 @@ final class Expressions
             }
         }
 
-        return $text;
+        // A parenthesis can turn into a function call. Keep the original tokens for column labels.
+        return $text !== '' && $this->token($this->at) === '(' ? $text . ' ' : $text;
     }
 
     /** Reads the word that starts a clause, and what else belongs to it. */
@@ -635,6 +641,9 @@ final class Expressions
                 if (($this->scopes[$this->scope]['outer'] ?? null) === 0 && count($this->doubles) >= $index && !$isStar) {
                     // Every query of a UNION has to give one. A DOUBLE(10,2) has two decimals, and in MariaDB ROUND(x, 2) too.
                     $this->doubles[$index] = $value['operand'] !== null && $this->scale($value['operand']) === -1 && ($this->doubles[$index] ?? true);
+                }
+                if ($isColumn && $text !== $value['text']) {
+                    $value['operand']['keptColumn'] = true;
                 }
                 $name = $isColumn ? self::lastPart($value['operand']['name']) : $this->nameOf($written);
                 $alias = $this->alias($value, $index, $isStar ? self::STAR . $written : $name);
@@ -1508,7 +1517,7 @@ final class Expressions
         }
         $isDistinct = isset(self::AGGREGATES[$word]) && $this->word($this->next()) === 'DISTINCT';
         if ($isDistinct || ($word === 'GROUP_CONCAT' && $this->word($this->next()) === 'DISTINCT')) {
-            $text .= $this->space() . $this->tokens[$this->at++] . $this->space();
+            $text .= $this->space() . $this->tokens[$this->at++] . ($this->space() ?: ' ');
             if ($word === 'ST_COLLECT') {
                 // The MySQL parser only accepts DISTINCT in the aggregates it knows.
                 $text = 'MYSQL_COLLECT_DISTINCT(';

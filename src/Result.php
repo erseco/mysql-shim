@@ -45,7 +45,7 @@ final class Result
      *
      * A DECIMAL comes as the text that MySQL gives, with the digits of its scale: SQLite keeps it as a REAL.
      *
-     * @param list<bool>            $doubles Which columns are a DOUBLE, although they are computed: see Expressions::rewrite().
+     * @param list<bool>            $doubles DOUBLE expressions and plain columns hidden by COLLATE. See Expressions::rewrite().
      * @param array<string, string> $names   What has to be called in another way: see PassthroughPolicy::concatenated().
      * @param list<int|string|null> $scales  The scale of each value that the statement selects: see Expressions::rewrite().
      */
