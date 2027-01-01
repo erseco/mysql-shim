@@ -576,8 +576,20 @@ final class Geometry
             return 1;
         }
         if ($srid === self::LATITUDE_FIRST) {
-            $shapes = self::geographicPoint($shapes, $function);
-            $otherShapes = self::geographicPoint($otherShapes, $function);
+            $polygonFirst = $shapes[0][0] === 2;
+            if ($polygonFirst || $otherShapes[0][0] === 2) {
+                $where = $polygonFirst ? self::geographicLocation($shapes, $otherShapes, $function) : self::geographicLocation($otherShapes, $shapes, $function);
+
+                return (int) match ($function) {
+                    'ST_Contains' => $polygonFirst && $where === 1,
+                    'ST_Within' => !$polygonFirst && $where === 1,
+                    'ST_Intersects' => $where >= 0,
+                    default => $where < 0,
+                };
+            }
+            $same = self::samePoint(self::geographicPoint($shapes, $function), self::geographicPoint($otherShapes, $function));
+
+            return (int) ($function === 'ST_Disjoint' ? !$same : $same);
         }
         if ($function === 'ST_Contains' || $function === 'ST_Within') {
             return (int) ($function === 'ST_Contains' ? self::contains($shapes, $otherShapes) : self::contains($otherShapes, $shapes));
@@ -598,7 +610,7 @@ final class Geometry
         return (int) ($function === 'ST_Disjoint');
     }
 
-    /** MySQL compares geographic coordinates in radians, including the tolerance for equal points. */
+    /** @return array{float, float} MySQL compares geographic coordinates in radians. */
     private static function geographicPoint(array $shapes, string $function): array
     {
         if (count($shapes) !== 1 || $shapes[0][0] !== 0) {
@@ -607,14 +619,37 @@ final class Geometry
         $point = $shapes[0][1][0][0];
         self::geographic($point, strtolower($function));
 
-        return [self::shape(0, [[[$point[0] * self::DEGREE, $point[1] * self::DEGREE]]])];
+        return [$point[0] * self::DEGREE, $point[1] * self::DEGREE];
+    }
+
+    private static function geographicLocation(array $polygon, array $point, string $function): int
+    {
+        // A search tests the same polygon against every row.
+        static $previous = null;
+        static $radians = [];
+        if ($polygon !== $previous) {
+            [[, $rings, [$west, $south, $east, $north]]] = $polygon;
+            if (count($polygon) !== 1 || $east - $west >= 180 || $south <= -90 || $north >= 90) {
+                throw self::unsupported("$function() in the reference system " . self::LATITUDE_FIRST);
+            }
+            self::geographic($rings, strtolower($function));
+            array_walk_recursive($rings, static function (float &$number): void {
+                $number *= self::DEGREE;
+            });
+            $radians = $rings;
+            $previous = $polygon;
+        }
+
+        return self::inside(self::geographicPoint($point, $function), $radians, true);
     }
 
     /** The meridians bound the longitude. The geodesic between equal latitudes bends towards the pole. */
     private static function geographicBounds(array $shapes, string $function): array
     {
         if ($shapes[0][0] === 0) {
-            return self::geographicPoint($shapes, $function)[0][2];
+            [$x, $y] = self::geographicPoint($shapes, $function);
+
+            return [$x, $y, $x, $y];
         }
         [[$dimension, $parts, [$west, $south, $east, $north]]] = $shapes;
         if (count($shapes) !== 1 || $dimension !== 2 || count($parts) !== 1 || !self::rectangle($parts[0])
@@ -643,14 +678,31 @@ final class Geometry
         return $a[1] === $b[1] && $b[0] === $c[0] && $c[1] === $d[1] && $d[0] === $a[0];
     }
 
-    /** Andoyer's first-order azimuth for equal latitudes, then Clairaut's relation on WGS 84. */
+    /** Andoyer's azimuth to first order in the flattening of WGS 84. Angles are in radians. */
+    private static function azimuth(float $from, float $to, float $longitude): float
+    {
+        $cos = cos($from);
+        $sin = sin($from);
+        $cosTo = cos($to);
+        $sinTo = sin($to);
+        $delta = cos($longitude);
+        $north = $cos * $sinTo - $sin * $cosTo * $delta;
+        $east = $cosTo * sin($longitude);
+        $angle = atan2($east, $north);
+        $length = hypot($east, $north);
+        if ($length === 0.0) {
+            return $angle;
+        }
+        $arc = atan2($length, $sin * $sinTo + $cos * $cosTo * $delta);
+        $back = ($cosTo * $sin - $sinTo * $cos * $delta) / $length;
+
+        return $angle + self::FLATTENING * $cos * sin($angle) * ($cos * cos($angle) - $cosTo * $back * ($arc / $length));
+    }
+
+    /** Clairaut's relation at the vertex of a geodesic between equal latitudes. */
     private static function vertexLatitude(float $latitude, float $span): float
     {
-        $cos = cos($latitude);
-        $sin = sin($latitude);
-        $arc = 2 * asin($cos * sin($span / 2));
-        $azimuth = atan2(1, $sin * tan($span / 2));
-        $azimuth += self::FLATTENING * $sin * $cos * sin($azimuth) * (sin($arc) - $arc) / (1 + cos($arc));
+        $azimuth = self::azimuth($latitude, $latitude, $span);
         $ratio = 1 - self::FLATTENING;
         $vertex = sin($azimuth) * cos(atan($ratio * tan($latitude)));
 
@@ -911,11 +963,11 @@ final class Geometry
      * @param array{float, float}             $point
      * @param list<list<array{float, float}>> $rings
      */
-    private static function inside(array $point, array $rings): int
+    private static function inside(array $point, array $rings, bool $geographic = false): int
     {
-        $where = self::around($point, $rings[0]);
+        $where = self::around($point, $rings[0], $geographic);
         foreach (array_slice($rings, 1) as $hole) {
-            $inHole = $where === 1 ? self::around($point, $hole) : -1;
+            $inHole = $where === 1 ? self::around($point, $hole, $geographic) : -1;
             if ($inHole !== -1) {
                 return -$inHole;
             }
@@ -930,7 +982,7 @@ final class Geometry
      * @param array{float, float}       $point
      * @param list<array{float, float}> $line
      */
-    private static function around(array $point, array $line): int
+    private static function around(array $point, array $line, bool $geographic = false): int
     {
         $turns = 0;
         for ($i = 1; $i < count($line); ++$i) {
@@ -949,7 +1001,11 @@ final class Geometry
             if ($count === 0) {
                 continue;
             }
-            if (abs($count) === 2) {
+            if (abs($count) === 2 && $geographic) {
+                $edge = self::azimuth($from[1], $to[1], $to[0] - $from[0]);
+                $bearing = self::azimuth($from[1], $point[1], $point[0] - $from[0]);
+                $side = self::same($edge, $bearing) ? 0 : $edge <=> $bearing;
+            } elseif (abs($count) === 2) {
                 $side = self::side($from, $to, $point);
             } else {
                 $end = $atFrom ? $from : $to;

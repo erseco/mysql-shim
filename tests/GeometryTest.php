@@ -573,6 +573,37 @@ final class GeometryTest extends TestCase
         }
     }
 
+    #[DataProvider('bothPaths')]
+    public function testGeographicPolygons(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        $box = '28 -17,28 -16,29 -16,29 -17,28 -17';
+        $south = '-65 -45,-65 45,-64 45,-64 -45,-65 -45';
+        $hole = $box . '),(28.4 -16.6,28.6 -16.6,28.6 -16.4,28.4 -16.4,28.4 -16.6';
+        foreach ([
+            [$box, '28 -16.5', -1], [$box, '28.0002 -16.5', -1], [$box, '28.001 -16.5', 1],
+            [$box, '29 -16.5', 1], [$box, '29.0009298678 -16.5', 1], [$box, '29.0009298680 -16.5', -1],
+            [$box, '28.5 -17', 0], [$box, '29 -16', 0], [$box, '28.5 -15', -1],
+            [$south, '-71.7565288296 0', 1], [$south, '-71.7565288298 0', -1],
+            [$hole, '28.5 -16.5', -1], [$hole, '28.5 -16.4', 0], [$hole, '28.5 -16.7', 1],
+            [$hole, '27.9 -16.8', -1], [$hole, '28.5 -17', 0], [$hole, '28.3 -16.6', 1],
+            ['0 0,1 0,1 1,0 1,0 0', '0 0.5', 0],
+            ['0 0,1 0,1 1,0 0', '0.5 0.5', -1],
+        ] as [$ring, $point, $expected]) {
+            $a = "ST_GeomFromText('POLYGON(($ring))',4326)";
+            $b = "ST_GeomFromText('POINT($point)',4326)";
+            $inside = (int) ($expected === 1);
+            $meet = (int) ($expected >= 0);
+            self::assertSame([[$inside, 0, $inside, 0, $meet, $meet, 1 - $meet, 1 - $meet]], $db->query("SELECT
+                ST_Contains($a,$b), ST_Contains($b,$a), ST_Within($b,$a), ST_Within($a,$b),
+                ST_Intersects($a,$b), ST_Intersects($b,$a), ST_Disjoint($a,$b), ST_Disjoint($b,$a)")->rows, $point);
+        }
+
+        foreach (['0 -90,1 -90,1 90,0 -90', '0 0,90 1,0 1,0 0', '0 0,-90 1,0 1,0 0'] as $ring) {
+            $this->assertRefused("SELECT ST_Within(ST_GeomFromText('POINT(0 1)',4326),ST_GeomFromText('POLYGON(($ring))',4326))", 1235, '42000', $passthrough);
+        }
+    }
+
     /** What a dump of MySQL has, and what is not a geometry. */
     public function testTheBytesOfAnotherServer(): void
     {
@@ -1687,7 +1718,8 @@ final class GeometryTest extends TestCase
             "ST_Distance($point, $polygon)" => "This version of MySQL on SQLite doesn't yet support 'ST_Distance() of POINT and POLYGON in the reference system 0'",
             "ST_Distance(ST_SRID($point,4326),ST_SRID($point,4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Distance() of POINT and POINT in the reference system 4326'",
             "ST_Distance_Sphere(ST_SRID($point,4269),ST_SRID($point,4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_Distance_Sphere() in the reference system 4269'",
-            "ST_Contains(ST_SRID($polygon,4326),ST_SRID($point,4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Contains() in the reference system 4326'",
+            "ST_Contains(ST_GeomFromText('MULTIPOLYGON(((0 0,2 0,2 2,0 0)),((3 3,4 3,4 4,3 3)))',4326),ST_SRID($point,4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Contains() in the reference system 4326'",
+            "ST_Contains(ST_SRID($polygon,4326),ST_SRID($polygon,4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Contains() in the reference system 4326'",
             "ST_Within($point, ST_GeomFromText('MULTIPOINT(1 2,3 4)'))" => "This version of MySQL on SQLite doesn't yet support 'Containment by more than one geometry'",
             "MBRContains(ST_GeomFromText('MULTIPOINT(1 2,3 4)',4326),ST_GeomFromText('POINT(1 2)',4326))" => "This version of MySQL on SQLite doesn't yet support 'MBRContains() in the reference system 4326'",
             "ST_Envelope(ST_GeomFromText('POINT(1 2)',4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_Envelope() in the reference system 4269'",

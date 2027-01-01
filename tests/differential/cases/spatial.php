@@ -368,7 +368,7 @@ return [
     ],
     'the searches of DataTypeGeometry are refused' => [
         'origin' => 'Omeka S 4.3.0 with DataTypeGeometry 3.4.10, QueryGeometryTrait and ConfigForm, reduced to the tables they read; Cartography 3.4.5 searches its annotations with the same ones. On MySQL the geographies are of 4326 by then and are read latitude first, so that what the module asks longitude first finds nothing, and on MariaDB it finds rows. The engine has none of these functions and says so',
-        'gaps' => ['spatial-functions', 'servers-disagree'],
+        'gaps' => ['servers-disagree'],
         'steps' => [
             $geographies,
             str_replace(['data_type_geography', '(DC2Type:geography)', 'IDX_9107FC8E'], ['data_type_geometry', '(DC2Type:geometry)', 'IDX_6D1F4C8E'], $geographies),

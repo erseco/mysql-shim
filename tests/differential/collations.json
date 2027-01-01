@@ -223,7 +223,7 @@
         "7": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mariadb-11.8"]}}},
         "9": {"rows":{"both":{"is":[],"unlike":["mariadb-11.8"]}}},
         "10": {"rows":{"both":{"is":[],"unlike":["mariadb-11.8"]}}},
-        "11": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "11": {"rows":{"both":{"is":[],"unlike":["mariadb-11.8"]}}},
         "14": {"answer":{"both":{"is":{"error":3618,"state":"22S00","tx":false},"unlike":["mariadb-11.8"]}}},
         "15": {"rows":{"both":{"is":[["5"]],"unlike":["mariadb-11.8"]}}}
     },
