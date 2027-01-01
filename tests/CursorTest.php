@@ -48,6 +48,17 @@ final class CursorTest extends TestCase
         self::assertSame($rows, iterator_to_array($cursor));
     }
 
+    public function testPlainNamesQuotedLiteralsAndAliasesInOneResult(): void
+    {
+        $pdo = mysql_shim_test_pdo();
+        $sql = "SELECT 1 AS id, 'it''s', '' AS ``, 'x' || 'y', 2 AS `old_name`, 'old_name', 3 AS `'line'\n`";
+        foreach ([false, true] as $stream) {
+            $result = Result::read($pdo->query($sql), [], ['old_name' => 'new_name'], $stream);
+            self::assertSame(['id', "it's", '', "'x' || 'y'", 'new_name', 'old_name', "'line'\n"], $result->columns);
+            self::assertSame([[1, "it's", '', 'xy', 2, 'old_name', 3]], $result instanceof Cursor ? iterator_to_array($result) : $result->rows);
+        }
+    }
+
     /** @return iterable<string, array{list<int|string|null>, list<mixed>}> */
     public static function scalesProvider(): iterable
     {

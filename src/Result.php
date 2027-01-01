@@ -58,23 +58,31 @@ final class Result
         }
         $columns = $computed = $decimals = [];
         $count = $statement->columnCount();
-        // The values that the statement selects are before its first star and after its last one. The columns of a star
-        // that is not known are left as they are: their names may be the ones of other columns.
-        $stars = array_keys($scales, '*', true);
-        [$head, $tail] = $stars === [] ? [count($scales) === $count ? $count : 0, 0] : [$stars[0], count($scales) - 1 - end($stars)];
-        if ($head + $tail > $count) {
-            [$head, $tail] = [0, 0];
+        if ($scales !== []) {
+            // The values that the statement selects are before its first star and after its last one. The columns of a star
+            // that is not known are left as they are: their names may be the ones of other columns.
+            $stars = array_keys($scales, '*', true);
+            [$head, $tail] = $stars === [] ? [count($scales) === $count ? $count : 0, 0] : [$stars[0], count($scales) - 1 - end($stars)];
+            if ($head + $tail > $count) {
+                [$head, $tail] = [0, 0];
+            }
+            for ($i = 0; $i < $count; ++$i) {
+                $scale = $i < $head ? $scales[$i] : ($i >= $count - $tail ? $scales[$i - $count + count($scales)] : null);
+                if ($scale > 0 || $scale === self::WHOLE_DECIMAL) {
+                    $decimals[$i] = (int) $scale;
+                }
+            }
         }
         for ($i = 0; $i < $count; ++$i) {
             $meta = $statement->getColumnMeta($i);
-            $scale = $i < $head ? $scales[$i] : ($i >= $count - $tail ? $scales[$i - $count + count($scales)] : null);
-            if ($scale > 0 || $scale === self::WHOLE_DECIMAL) {
-                $decimals[$i] = (int) $scale;
-            }
             // SQLite names a string without an alias as it is written. MySQL leaves out the quotes.
-            $columns[] = preg_match('~^\'((?:[^\']|\'\')*)\'$~D', (string) $meta['name'], $literal) === 1
-                ? str_replace("''", "'", $literal[1])
-                : strtr((string) $meta['name'], $names);
+            $name = (string) $meta['name'];
+            if (str_starts_with($name, "'") && preg_match('~^\'((?:[^\']|\'\')*)\'$~D', $name, $literal) === 1) {
+                $name = str_replace("''", "'", $literal[1]);
+            } elseif ($names !== []) {
+                $name = strtr($name, $names);
+            }
+            $columns[] = $name;
             $computed[] = ($meta['table'] ?? '') === '' && !($doubles[$i] ?? false);
         }
 
