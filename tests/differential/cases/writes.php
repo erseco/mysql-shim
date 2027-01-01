@@ -304,7 +304,7 @@ return [
     'the ids that are taken and not used are not the same ones' => [
         'origin' => 'MySQL manual, AUTO_INCREMENT Handling in InnoDB, "lost" auto-increment values of "mixed-mode inserts": the number of the next id is another one,'
             . ' but it is the id of the right row',
-        'gaps' => ['unused-ids'],
+        'gaps' => [],
         'steps' => [
             $mixed('m'),
             "INSERT INTO m (id, k) VALUES (300, 'h'), (NULL, 'i'), (NULL, 'j')",

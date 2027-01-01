@@ -319,7 +319,18 @@ final class InsertIds
                 $key = SchemaChanges::quote($generated);
                 $query = "SELECT MIN(id) FROM (SELECT $key AS id FROM `$match[1]` WHERE $key NOT IN (" . implode(', ', $own) . ') ORDER BY 1 DESC LIMIT ' . ($rows - count($own)) . ')';
 
-                return $this->last['id'] = (int) $this->pdo->query($query)->fetchColumn();
+                $first = (int) $this->pdo->query($query)->fetchColumn();
+                $end = self::reservedThrough($first, $rows, $own);
+                if ($end !== null) {
+                    try {
+                        $db = $this->schema->isTemporary($match[1]) ? 'temp' : 'main';
+                        $this->advance($db, $this->pdo->quote($match[1]) . ' COLLATE NOCASE', $end);
+                    } catch (\PDOException) {
+                        // Never retry an insert that already succeeded if the counter is now locked.
+                    }
+                }
+
+                return $this->last['id'] = $first;
             }
             if ($this->isGiven($generated, $position, $rest)) {
                 // The id was in the statement: MySQL reports it, but it does not count as generated.
@@ -336,6 +347,30 @@ final class InsertIds
         }
 
         return $this->last['id'] = $id - $added + 1;
+    }
+
+    /**
+     * InnoDB reserves a number per row at the first generated id. After a jump beyond the range,
+     * it reserves the part still unused, including the rows before that first id.
+     *
+     * @param array<int, int> $own The supplied ids by position in the list.
+     */
+    private static function reservedThrough(int $first, int $rows, array $own): ?int
+    {
+        $last = $end = $first - 1;
+        $left = $rows;
+        for ($i = 0; $i < $rows; ++$i) {
+            if (isset($own[$i])) {
+                $last = max($last, $own[$i]);
+            } elseif (++$last > $end) {
+                $end = $last + min($left - 1, PHP_INT_MAX - $last);
+            }
+            if ($last >= $first) {
+                --$left;
+            }
+        }
+
+        return $end > $last ? $end : null;
     }
 
     /**
@@ -371,16 +406,16 @@ final class InsertIds
     /**
      * The ids that the rows of a list of VALUES bring.
      *
-     * @return list<int> Empty when no row brings one, and when it is not known: a row has something else than a number.
+     * @return array<int, int> By row position. Empty when no row brings one, and when it is not known: a row has something else than a number.
      */
     private function own(int $position, string $rest): array
     {
         $own = [];
-        foreach (self::rows($rest) as $row) {
+        foreach (self::rows($rest) as $i => $row) {
             $value = trim(explode(',', (string) preg_replace('~\((?:[^()]++|(?R))*+\)~', '', $row))[$position] ?? '');
             if (preg_match('~^[+-]?\d+$~', $value) === 1 || strcasecmp($value, 'DEFAULT') === 0) {
                 if ($this->schema->zeroIsId || (int) $value !== 0) {
-                    $own[] = (int) $value;
+                    $own[$i] = (int) $value;
                 }
             } elseif (strcasecmp($value, 'NULL') !== 0) {
                 return [];

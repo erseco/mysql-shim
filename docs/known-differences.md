@@ -276,8 +276,10 @@
 - With `INSERT IGNORE` and `ON DUPLICATE KEY UPDATE`, a row that was skipped or updated leaves its id for
   the next row of the list. The next statement starts after the whole reservation. This applies to lists of
   values with named columns that omit the id, without subqueries, triggers or assignments involving the id.
-  Other forms can leave gaps between rows. With a mix of supplied and generated ids, MySQL can reserve more
-  numbers, and `INSERT IGNORE` can report the id of another row. The engine can also miss a generated id
+  Other forms can leave gaps between rows. For a list of supplied integer ids and generated ids, the
+  reservation starts at the first generated id and covers the whole list. If a larger supplied id takes
+  a later row beyond this range, the unused part is reserved again. `INSERT IGNORE` can report the id
+  of another row. The engine can also miss a generated id
   after one supplied as an expression such as `200 + 1`. When it looks up the first generated id after the
   statement, it may see a row added by another connection outside a transaction.
 - After an explicit `ROLLBACK` or `ROLLBACK TO SAVEPOINT`, the bridge restores the highest id of each

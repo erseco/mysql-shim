@@ -692,7 +692,7 @@ final class EngineTest extends TestCase
                 "INSERT INTO d (label, n) VALUES (DEFAULT,3), (CONCAT('x', 'y'),DEFAULT), ('DEFAULT',7)" => [3, 5],
                 'INSERT INTO d SET label=DEFAULT, n=8' => [1, 8],
                 "INSERT INTO d (id, label) VALUES (10,'hi'), (default, DEFAULT)" => [2, 11],
-                "INSERT INTO d (n, label, id) VALUES (DEFAULT, 'new', DEFAULT), (1, DEFAULT, 99)" => [2, 12],
+                "INSERT INTO d (n, label, id) VALUES (DEFAULT, 'new', DEFAULT), (1, DEFAULT, 99)" => [2, 13],
             ] as $sql => [$count, $first]) {
                 $result = $db->query($sql);
                 self::assertSame([$count, $first], [$result->affectedRows, $result->insertId], $sql);
@@ -701,7 +701,7 @@ final class EngineTest extends TestCase
             self::assertSame([[12]], $db->query("SELECT COUNT(*) FROM d WHERE HEX(data)='00FF' AND LENGTH(made)=19 AND extra IS NULL AND size='tiny'")->rows);
             self::assertSame([
                 [1, "a'b", 42], [2, "a'b", 42], [3, "a'b", 42], [4, "a'b", 42], [5, "a'b", 3], [6, 'xy', 42], [7, 'DEFAULT', 7],
-                [8, "a'b", 8], [10, 'hi', 42], [11, "a'b", 42], [12, 'new', 42], [99, "a'b", 1],
+                [8, "a'b", 8], [10, 'hi', 42], [11, "a'b", 42], [13, 'new', 42], [99, "a'b", 1],
             ], $db->query('SELECT id,label,n FROM d ORDER BY id')->rows);
             $db->query("CREATE TABLE e (id INT AUTO_INCREMENT PRIMARY KEY, s ENUM('A''b  ','blue') NOT NULL)");
             $db->query('INSERT INTO e VALUES (), ()');
@@ -3127,8 +3127,8 @@ final class EngineTest extends TestCase
         self::assertSame(3, $last());
         self::assertSame([[0, 'z'], [1, 'h'], [2, null], [3, 'n']], $engine->query('SELECT * FROM t ORDER BY id')->rows);
         $engine->query("SET sql_mode = 'STRICT_ALL_TABLES'");
-        self::assertSame(4, $engine->query("INSERT INTO t (label, id) VALUES ('g', '0')")->insertId);
-        self::assertSame(4, $last());
+        self::assertSame(5, $engine->query("INSERT INTO t (label, id) VALUES ('g', '0')")->insertId);
+        self::assertSame(5, $last());
     }
 
     public function testGeneratedIdsWithQuotedColumnNames(): void
@@ -3137,9 +3137,9 @@ final class EngineTest extends TestCase
         foreach (['1', 'a``b', '$id'] as $name) {
             $engine->query("CREATE TABLE t (`$name` INT AUTO_INCREMENT PRIMARY KEY, label VARCHAR(8) UNIQUE)");
             self::assertSame(62, $engine->query("INSERT INTO t VALUES ('61', 'x'), (NULL, 'm')")->insertId);
-            self::assertSame(63, $engine->query("INSERT IGNORE INTO t (label) VALUES ('n'), ('m'), ('p')")->insertId);
+            self::assertSame(64, $engine->query("INSERT IGNORE INTO t (label) VALUES ('n'), ('m'), ('p')")->insertId);
             self::assertSame(80, $engine->query("INSERT INTO t SET `$name` = '80', label = 'q'")->insertId);
-            self::assertSame(63, (int) $engine->query('SELECT LAST_INSERT_ID()')->rows[0][0]);
+            self::assertSame(64, (int) $engine->query('SELECT LAST_INSERT_ID()')->rows[0][0]);
             $engine->query('DROP TABLE t');
         }
     }
@@ -4590,27 +4590,56 @@ final class EngineTest extends TestCase
             // Statement, the id for the driver, and the row of LAST_INSERT_ID().
             ["INSERT INTO a (id, k) VALUES (NULL, 'i'), (200, 'j'), (NULL, 'l')", 101, 'i'],
             ["INSERT INTO a (id, k) VALUES (300, 'm'), (NULL, 'n'), (NULL, 'o')", 301, 'n'],
-            ["INSERT INTO a (id, k) VALUES (0, 'p'), (400, 'q'), (0, 'r')", 303, 'p'],
+            ["INSERT INTO a (id, k) VALUES (0, 'p'), (400, 'q'), (0, 'r')", 304, 'p'],
             // No row gets one: the id of the last row, and the function keeps what it had.
             ["INSERT INTO a (id, k) VALUES (500, 's'), (501, 't')", 501, 'p'],
             ["INSERT INTO a (k, id) VALUES ('u', 600), ('v', NULL)", 601, 'v'],
-            ["INSERT INTO a VALUES (NULL, 'w', 1), (700, 'x', 1), (null, 'y', 1)", 602, 'w'],
+            ["INSERT INTO a VALUES (NULL, 'w', 1), (700, 'x', 1), (null, 'y', 1)", 603, 'w'],
             // An id that is lower than the ones there are, and values with parentheses and commas.
             ["INSERT INTO a (id, k, v) VALUES (NULL, CONCAT('a', 'a'), (1)), (50, 'ab', ABS(-1)), (0, 'ac', 1)", 702, 'aa'],
-            ["INSERT INTO a (`id`, k) VALUES (60, 'ad'), (NULL, 'ae');", 704, 'ae'],
-            ["REPLACE INTO a (id, k) VALUES (NULL, 'af'), (60, 'ag'), (NULL, 'ah')", 705, 'af'],
-            ["INSERT INTO a (id, k) VALUES (61, 'ai'), (62, 'aj'), (NULL, 'ak'), (63, 'al')", 707, 'ak'],
+            ["INSERT INTO a (`id`, k) VALUES (60, 'ad'), (NULL, 'ae');", 705, 'ae'],
+            ["REPLACE INTO a (id, k) VALUES (NULL, 'af'), (60, 'ag'), (NULL, 'ah')", 707, 'af'],
+            ["INSERT INTO a (id, k) VALUES (61, 'ai'), (62, 'aj'), (NULL, 'ak'), (63, 'al')", 710, 'ak'],
             // All of them get one, and only one row.
-            ["INSERT INTO a (id, k) VALUES (NULL, 'am'), (0, 'an')", 708, 'am'],
-            ["INSERT INTO a (k) VALUES ('ao'), ('ap')", 710, 'ao'],
-            ["INSERT INTO a (id, k) VALUES (NULL, 'aq')", 712, 'aq'],
+            ["INSERT INTO a (id, k) VALUES (NULL, 'am'), (0, 'an')", 714, 'am'],
+            ["INSERT INTO a (k) VALUES ('ao'), ('ap')", 716, 'ao'],
+            ["INSERT INTO a (id, k) VALUES (NULL, 'aq')", 718, 'aq'],
             ["INSERT INTO a (id, k) VALUES (64, 'ar')", 64, 'aq'],
             // An id below zero is one that the row brings too.
-            ["INSERT INTO a (id, k) VALUES (NULL, 'as'), (-5, 'at')", 713, 'as'],
+            ["INSERT INTO a (id, k) VALUES (NULL, 'as'), (-5, 'at')", 719, 'as'],
         ] as [$sql, $id, $k]) {
             self::assertSame([$id, $k], [$engine->query($sql)->insertId, $last()[0][1]], $sql);
         }
-        self::assertSame([[713, 'as']], $last());
+        self::assertSame([[719, 'as']], $last());
+    }
+
+    #[DataProvider('bothPaths')]
+    public function testMixedInsertReservesTheRemainingRangeAfterAJump(bool $direct): void
+    {
+        $db = self::engine(['passthrough' => $direct]);
+        $db->query('CREATE TABLE batches (id BIGINT AUTO_INCREMENT PRIMARY KEY)');
+        $db->query('CREATE TEMPORARY TABLE batches (id BIGINT AUTO_INCREMENT PRIMARY KEY)');
+        $changes = static fn (): int => $db->pdo()->query('SELECT total_changes()')->fetchColumn();
+
+        $sql = 'INSERT INTO BATCHES (id) VALUES (10),(20),(NULL),(NULL),(40),(NULL),(NULL)';
+        self::assertSame(21, $db->query($sql)->insertId);
+        self::assertSame([[10], [20], [21], [22], [40], [41], [42]], $db->query('SELECT id FROM batches ORDER BY id')->rows);
+        self::assertSame(45, $db->query('INSERT INTO batches VALUES (NULL)')->insertId);
+
+        $before = $changes();
+        self::assertSame(46, $db->query('INSERT INTO batches VALUES (NULL),(49),(NULL)')->insertId);
+        self::assertSame(3, $changes() - $before);
+        self::assertSame(51, $db->query('INSERT INTO batches VALUES (NULL)')->insertId);
+
+        $db->query('DROP TEMPORARY TABLE batches');
+        self::assertSame(1, $db->query('INSERT INTO batches VALUES (NULL)')->insertId);
+        $db->query('INSERT INTO batches VALUES (10),(NULL),(13),(NULL),(NULL)');
+        self::assertSame(16, $db->query('INSERT INTO batches VALUES (NULL)')->insertId);
+
+        $db->pdo()->setAttribute(\PDO::ATTR_STRINGIFY_FETCHES, true);
+        $db->query('INSERT INTO batches VALUES (9223372036854775805), (NULL), (2)');
+        $db->pdo()->setAttribute(\PDO::ATTR_STRINGIFY_FETCHES, false);
+        self::assertSame(PHP_INT_MAX, $db->pdo()->query("SELECT seq FROM main.sqlite_sequence WHERE name='batches'")->fetchColumn());
     }
 
     /**
@@ -4631,7 +4660,7 @@ final class EngineTest extends TestCase
             ["INSERT INTO a (id, k) VALUES (200 + 1, 'i'), (NULL, 'j')", 202, 0],
             ["INSERT INTO a (id, k) VALUES ('301', 'l'), (NULL, 'm')", 302, 302],
             // Rows that are not added: the first of the ones that are, as in MySQL.
-            ["INSERT IGNORE INTO a (id, k) VALUES (NULL, 'p'), (400, 'q'), (NULL, 'h'), (NULL, 'r')", 303, 303],
+            ["INSERT IGNORE INTO a (id, k) VALUES (NULL, 'p'), (400, 'q'), (NULL, 'h'), (NULL, 'r')", 304, 304],
             ["INSERT IGNORE INTO a (id, k) VALUES (NULL, 's'), (100, 'again'), (NULL, 'u')", 403, 403],
         ] as [$sql, $id, $function]) {
             self::assertSame([$id, $function], [$engine->query($sql)->insertId, $last()], $sql);
