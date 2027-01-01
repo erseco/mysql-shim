@@ -225,7 +225,10 @@ final class MysqlCollationsTest extends TestCase
             self::assertSame([[3]], self::rows($db, 'SELECT COUNT(*) FROM (SELECT DISTINCT label, code FROM labels) d'));
             self::assertSame([[2], [1], [1]], self::rows($db, 'SELECT COUNT(*) FROM labels GROUP BY code ORDER BY MIN(id)'));
             self::assertSame([2, 1, 1], array_column(self::rows($db, 'SELECT code, COUNT(*) FROM labels GROUP BY 1 ORDER BY MIN(id)'), 1));
+            $direct = $db->stats()['direct'];
             self::assertSame([[4]], self::rows($db, 'SELECT COUNT(*) FROM labels GROUP BY label'));
+            self::assertSame([[1]], iterator_to_array($db->cursor('SELECT COUNT(DISTINCT label) FROM labels')));
+            self::assertSame($direct + ($passthrough ? 2 : 0), $db->stats()['direct']);
             foreach (['1', 'word', 'LOWER(label)'] as $group) {
                 $sql = "SELECT LOWER(label) AS word, COUNT(*) AS many FROM labels group by $group";
                 self::assertSame([4], array_column(self::rows($db, $sql), 1));
