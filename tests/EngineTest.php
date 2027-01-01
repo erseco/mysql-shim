@@ -3558,6 +3558,62 @@ final class EngineTest extends TestCase
         self::assertSame([['a'], ['b']], $engine->query('SHOW TABLES')->rows);
     }
 
+    #[DataProvider('pathProvider')]
+    public function testFoundRowsCountsTheResultJustReturned(array $options): void
+    {
+        $db = self::engine($options);
+        $db->query('CREATE TABLE t (id INT PRIMARY KEY)');
+        $db->query('INSERT INTO t VALUES (1), (2), (3), (4)');
+        $db->query('SELECT id FROM t ORDER BY id LIMIT 2');
+        self::assertSame([[2, 3]], $db->query('SELECT FOUND_ROWS(), FOUND_ROWS() + 1')->rows);
+        self::assertSame([[1]], $db->query('SELECT FOUND_ROWS()')->rows);
+        self::assertSame([[3]], $db->query('SELECT SQL_CALC_FOUND_ROWS id FROM t ORDER BY id LIMIT 1 OFFSET 2')->rows);
+        self::assertSame([[4]], $db->query('SELECT FOUND_ROWS()')->rows);
+        $db->query('SELECT id FROM t ORDER BY id LIMIT 3');
+        self::assertSame([[3, 1], [3, 2]], $db->query('SELECT FOUND_ROWS(), id FROM t ORDER BY id LIMIT 2')->rows);
+        self::assertSame([[2]], $db->query('SELECT FOUND_ROWS()')->rows);
+        $db->query('SELECT id FROM t WHERE id > 9');
+        self::assertSame([[0]], $db->query('SELECT FOUND_ROWS()')->rows);
+        $db->query('SELECT SQL_CALC_FOUND_ROWS id FROM t LIMIT 0');
+        self::assertSame([[4]], $db->query('SELECT FOUND_ROWS()')->rows);
+        $db->query("SELECT 'SQL_CALC_FOUND_ROWS' FROM t LIMIT 2");
+        $db->query('INSERT INTO t VALUES (5)');
+        try {
+            $db->query('SELECT * FROM absent');
+            self::fail('Missing table');
+        } catch (QueryException $error) {
+            self::assertSame(1146, $error->errno);
+        }
+        self::assertSame([[2]], $db->query('SELECT FOUND_ROWS()')->rows);
+    }
+
+    #[DataProvider('pathProvider')]
+    public function testFoundRowsFollowsOnlyTheLatestCursor(array $options): void
+    {
+        $db = self::engine($options);
+        $db->query('CREATE TABLE t (id INT PRIMARY KEY)');
+        $db->query('INSERT INTO t VALUES (1), (2), (3), (4)');
+        $cursor = $db->cursor('SELECT id FROM t ORDER BY id LIMIT 3');
+        self::assertSame([[-1]], $db->query('SELECT ROW_COUNT()')->rows);
+        $cursor = $db->cursor('SELECT id FROM t ORDER BY id LIMIT 3');
+        $cursor->fetch();
+        self::assertSame([[1]], $db->query('SELECT FOUND_ROWS()')->rows);
+        self::assertSame([[2], [3]], iterator_to_array($cursor));
+        self::assertSame([[1]], $db->query('SELECT FOUND_ROWS()')->rows);
+        $cursor = $db->cursor('SELECT id FROM t');
+        $cursor->fetch();
+        $cursor->fetch();
+        $reference = \WeakReference::create($cursor);
+        unset($cursor);
+        self::assertNull($reference->get());
+        self::assertSame([[2]], $db->query('SELECT FOUND_ROWS()')->rows);
+        self::assertSame([[1]], iterator_to_array($db->cursor('SELECT SQL_CALC_FOUND_ROWS id FROM t ORDER BY id LIMIT 1')));
+        self::assertSame([[4]], $db->query('SELECT FOUND_ROWS()')->rows);
+        iterator_to_array($db->cursor('SELECT id FROM t'));
+        $db->select('SELECT LAST_INSERT_ID()');
+        self::assertSame([[1]], $db->query('SELECT FOUND_ROWS()')->rows);
+    }
+
     public function testFoundRowsAfterAnIndexHint(): void
     {
         $engine = self::withUsers();

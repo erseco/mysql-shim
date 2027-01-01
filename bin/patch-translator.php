@@ -423,6 +423,22 @@ const TRANSLATOR_PATCHES = [
             . "\t\t\t\$shim_values[] = array( \$column_name, \$value );\n"
             . "\t\t\t// Compose the UPDATE list item.\n",
     ],
+    // The engine also returns rows without invoking the translator. Avoid executing that SELECT twice.
+    'previous-found-rows' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\tprivate \$found_rows = 0;\n",
+        'to' => "\tprivate \$found_rows = 0;\n\n"
+            . "\t/** mysql-sqlite-bridge: previous-found-rows. The total computed by SQL_CALC_FOUND_ROWS. */\n"
+            . "\tpublic ?int \$shim_total = null;\n\n"
+            . "\tpublic function shim_found_rows( int \$rows ): void {\n"
+            . "\t\t\$this->found_rows = \$rows;\n"
+            . "\t}\n",
+    ],
+    'calculated-found-rows' => [
+        'file' => 'sqlite/class-wp-mysql-on-sqlite.php',
+        'from' => "\t\t\t\$this->found_rows = (int) \$result->fetchColumn();\n",
+        'to' => "\t\t\t\$this->found_rows = \$this->shim_total = (int) \$result->fetchColumn(); // mysql-sqlite-bridge: calculated-found-rows.\n",
+    ],
     // MySQL counts the rows that change. What tells them apart needs the new values, and here they are already in SQLite's
     // words: in the statement they would be read and translated twice. See MysqlSqliteBridge\ChangedRows.
     'changed-rows' => [

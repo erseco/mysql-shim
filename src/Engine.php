@@ -32,6 +32,8 @@ final class Engine
     private readonly bool $passthrough;
     /** Whether a write counts the rows that it finds, and not only the ones that it changes: CLIENT_FOUND_ROWS. */
     private readonly bool $foundRows;
+    /** FOUND_ROWS() reads the previous result, including one returned without the translator. */
+    private int|\Closure $selectedRows = 0;
     /** What ROW_COUNT() gives: the rows that the last statement changed. SQLite reads it, so it holds nothing else. */
     private readonly \ArrayObject $counted;
     private readonly ?string $sqlMode;
@@ -184,6 +186,9 @@ final class Engine
         try {
             $result = $this->answer(self::withoutVersion($sql));
             $counted = $result->hasRows ? -1 : $result->affectedRows;
+            if ($result->hasRows) {
+                $this->selectedRows = $this->translator->shim_total ?? count($result->rows);
+            }
 
             return $result;
         } catch (QueryException|\PDOException $e) {
@@ -224,6 +229,7 @@ final class Engine
         }
         try {
             $answer = $this->answer($sql, $scan);
+            $this->selectedRows = $this->translator->shim_total ?? ($answer instanceof Cursor ? $answer->rowCounter() : count($answer->rows));
             if ($answer instanceof Cursor) {
                 // It is read while other statements run: what its searches find lives as long as it.
                 $this->endSearches($answer);
@@ -256,6 +262,9 @@ final class Engine
 
     private function answer(string $sql, ?ScannedSql $select = null): Result|Cursor
     {
+        if (isset($this->translator->shim_total)) {
+            $this->translator->shim_total = null;
+        }
         if ($this->writing) {
             // PHP did not come back from a write, and this is what runs at shutdown. What the write left is not whole.
             $this->writing = false;
@@ -952,6 +961,9 @@ final class Engine
                 'UPDATE' => $this->foundRows ? null : ChangedRows::condition($scan, $this->schema),
                 default => null,
             };
+            if (stripos($skeleton, 'FOUND_ROWS') !== false) {
+                $translator->shim_found_rows(is_int($this->selectedRows) ? $this->selectedRows : ($this->selectedRows)());
+            }
             $statement = $translator->query($sql);
         } catch (\PDOException $e) {
             throw QueryException::from($e, $verb);

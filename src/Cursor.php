@@ -9,6 +9,7 @@ final class Cursor implements \IteratorAggregate
 {
     /** Runs when no row will be read: at the end, or when the cursor is closed or gone. */
     public ?\Closure $atEnd = null;
+    private int $read = 0;
 
     public function __construct(
         private ?\PDOStatement $statement,
@@ -17,6 +18,16 @@ final class Cursor implements \IteratorAggregate
         /** @var array<int, int> See Result::withDecimals(). */
         private readonly array $decimals = [],
     ) {}
+
+    /** The engine can keep this count without keeping the statement or cursor alive. */
+    public function rowCounter(): \Closure
+    {
+        $read = &$this->read;
+
+        return static function () use (&$read): int {
+            return $read;
+        };
+    }
 
     public function fetch(): array|false
     {
@@ -30,6 +41,8 @@ final class Cursor implements \IteratorAggregate
             throw $error instanceof \PDOException ? QueryException::from($error) : $error;
         }
         if ($row !== false) {
+            ++$this->read;
+
             return $this->decimals === [] ? $row : Result::withDecimals($row, $this->decimals);
         }
         // Before PHP 8.5 a failed SQLite step can look like the end of the result.
