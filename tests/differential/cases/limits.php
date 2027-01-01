@@ -224,8 +224,8 @@ return [
         ],
     ],
     'what is not measured' => [
-        'origin' => 'Limits: the range of a number, the bytes of a TEXT and what a text has after a NUL character, which the engine does not look at, so that the baseline tells it',
-        'gaps' => ['column-limits'],
+        'origin' => 'Limits: the range of a number, the bytes of a TEXT and what a text has after a NUL character',
+        'gaps' => [],
         'steps' => [
             'CREATE TABLE counts (id INT PRIMARY KEY, small TINYINT, positive INT UNSIGNED, price DECIMAL(5,2), short TINYTEXT, raw TINYBLOB)',
             "INSERT INTO counts VALUES (1, 127, 0, 999.99, REPEAT('a', 255), REPEAT('b', 255))",

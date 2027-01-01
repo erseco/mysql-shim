@@ -640,6 +640,9 @@ final class Engine
             if (!isset(self::PLAIN_TYPES[$column['type']])) {
                 // Only plain dates can pass through unchanged. DATETIME(3) needs zeros even at a whole second.
                 $special[$name] = $column['scale'] > 0 ? "{$column['type']}({$column['scale']})" : $column['type'];
+            } elseif (!$insert && ($column['type'] === 'char' || $column['type'] === 'varchar')) {
+                // A copied value can contain a NUL past which SQLite's CHECK does not count.
+                $special[$name] = $column['type'];
             } elseif ($insert && str_contains($column['extra'], 'auto_increment')) {
                 $special[$name] = 'auto_increment';
             }

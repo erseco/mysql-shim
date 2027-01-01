@@ -131,10 +131,6 @@
     "limits: a text is cut to its column when the mode is not strict": {
         "15": {"rows":{"both":{"is":[["longt","longtoolo"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
-    "limits: what is not measured": {
-        "12": {"answer":{"both":{"is":{"affected":1,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "13": {"rows":{"both":{"is":[["1","61006263646566"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "limits: an ALTER TABLE on a table with CHECK constraints of its own": {
         "2": {"error":{"both":{"is":3819,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"HY000","unlike":["mariadb-11.8"]}}},
         "6": {"error":{"both":{"is":3819,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"HY000","unlike":["mariadb-11.8"]}}},

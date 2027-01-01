@@ -581,19 +581,19 @@ final class ColumnLimitsTest extends TestCase
 
     public function testWhatTheTranslatorWritesIsCutOnlyWhereMysqlCuts(): void
     {
-        $varchar = ['DATA_TYPE' => 'varchar', 'CHARACTER_MAXIMUM_LENGTH' => 5];
+        $varchar = ['COLUMN_NAME' => "t's", 'DATA_TYPE' => 'varchar', 'CHARACTER_MAXIMUM_LENGTH' => '005'];
         $varbinary = ['DATA_TYPE' => 'varbinary', 'CHARACTER_MAXIMUM_LENGTH' => '4'];
         $int = ['DATA_TYPE' => 'int', 'CHARACTER_MAXIMUM_LENGTH' => null];
 
-        $char = ['DATA_TYPE' => 'char', 'CHARACTER_MAXIMUM_LENGTH' => 3];
+        $char = ['COLUMN_NAME' => 'c', 'DATA_TYPE' => 'char', 'CHARACTER_MAXIMUM_LENGTH' => 3];
         $binary = ['DATA_TYPE' => 'binary', 'CHARACTER_MAXIMUM_LENGTH' => 2];
         // What fits is written as it came, and the value is in the statement once.
-        $cut = '(SELECT CASE WHEN length(value) <= 5 THEN value ELSE substr(value, 1, 5) END FROM (SELECT x AS value))';
+        $cut = "mysql_store_chars(x, 5, 't''s', 1)";
         $bytes = '(SELECT CASE WHEN length(CAST(value AS BLOB)) <= 4 THEN value ELSE substr(CAST(value AS BLOB), 1, 4) END FROM (SELECT x AS value))';
 
-        self::assertSame('CAST(x AS TEXT)', ColumnLimits::cut('CAST(x AS TEXT)', $varchar, true));
-        self::assertSame(str_replace('SELECT x AS', 'SELECT CAST(x AS TEXT) AS', $cut), ColumnLimits::cut('CAST(x AS TEXT)', $varchar, false));
-        self::assertSame('(SELECT CASE WHEN length(value) <= 3 THEN value ELSE substr(value, 1, 3) END FROM (SELECT x AS value))', ColumnLimits::cut('x', $char, false));
+        self::assertSame("mysql_store_chars(CAST(x AS TEXT), 5, 't''s', 0)", ColumnLimits::cut('CAST(x AS TEXT)', $varchar, true));
+        self::assertSame("mysql_store_chars(CAST(x AS TEXT), 5, 't''s', 1)", ColumnLimits::cut('CAST(x AS TEXT)', $varchar, false));
+        self::assertSame("mysql_store_chars(x, 3, 'c', 1)", ColumnLimits::cut('x', $char, false));
         self::assertSame($bytes, ColumnLimits::cut('x', $varbinary, false));
         self::assertSame('(SELECT CASE WHEN length(CAST(value AS BLOB)) <= 2 THEN value ELSE substr(CAST(value AS BLOB), 1, 2) END FROM (SELECT x AS value))', ColumnLimits::cut('x', $binary, false));
         self::assertSame('MAX(-2147483648, MIN(2147483647, x))', ColumnLimits::cut('x', $int, false));
@@ -601,8 +601,8 @@ final class ColumnLimitsTest extends TestCase
 
         try {
             ColumnLimits::$forgiven = ColumnLimits::SPACES;
-            self::assertSame(str_replace('<= 5 THEN', '<= 5 OR NOT (length(rtrim(value)) <= 5) THEN', $cut), ColumnLimits::cut('x', $varchar, true));
-            self::assertSame('(SELECT CASE WHEN length(value) <= 3 OR NOT (length(rtrim(value)) <= 3) THEN value ELSE substr(value, 1, 3) END FROM (SELECT x AS value))', ColumnLimits::cut('x', $char, true));
+            self::assertSame("mysql_store_chars(x, 5, 't''s', 0)", ColumnLimits::cut('x', $varchar, true));
+            self::assertSame("mysql_store_chars(x, 3, 'c', 0)", ColumnLimits::cut('x', $char, true));
             self::assertSame('x', ColumnLimits::cut('x', $varbinary, true));
             self::assertSame('x', ColumnLimits::cut('x', $binary, true));
             self::assertSame('x', ColumnLimits::cut('x', $int, true));
@@ -1243,9 +1243,43 @@ final class ColumnLimitsTest extends TestCase
         $engine->query("UPDATE t SET token = 'abcdefghij   ', name = $text, c = 'p\\0q' WHERE id = 2");
         self::assertSame([[1, $hex, '6162636465666768696A', '700071', null], [2, $hex, '6162636465666768696A', '700071', null]], self::rows($engine, $shown));
         self::assertRefused($engine, "INSERT INTO t (id, token) VALUES (3, 'abcdefghijkl\\0xyz')", self::TOO_LONG, "Data too long for column 'token'");
-        // A text is measured up to its first NUL character (docs/known-differences.md): MySQL refuses this one.
-        $engine->query("INSERT INTO t (id, token) VALUES (3, 'ab\\0cdefghijklmnop')");
-        self::assertSame([['616200636465666768696A6B6C6D6E6F70']], self::rows($engine, 'SELECT HEX(token) FROM t WHERE id = 3'));
+        self::assertRefused($engine, "INSERT INTO t (id, token) VALUES (3, 'ab\\0cdefghijklmnop')", self::TOO_LONG, "Data too long for column 'token'");
+    }
+
+    #[DataProvider('bothPaths')]
+    public function testTheLengthAndTheCutIncludeTextAfterNul(bool $passthrough): void
+    {
+        $db = self::engine($passthrough);
+        $db->query('CREATE TABLE t (id INT PRIMARY KEY, label VARCHAR(4), c CHAR(3))');
+        self::assertRefused($db, "INSERT INTO t (id, label) VALUES (1,'ok'),(2,CONCAT('é',CHAR(0),'😀xy'))", self::TOO_LONG, "Data too long for column 'label'");
+        self::assertSame([], self::rows($db, 'SELECT id FROM t'));
+        $db->query("INSERT INTO t VALUES (1,'é\\0😀x  ','a\\0b')");
+        self::assertRefused($db, "UPDATE t SET c='x\\0\\0y'", self::TOO_LONG, "Data too long for column 'c'");
+        self::assertSame([["é\0😀x", "a\0b"]], self::rows($db, 'SELECT label,c FROM t'));
+        self::assertRefused($db, 'UPDATE t SET c = label', self::TOO_LONG, "Data too long for column 'c'");
+        $db->query("UPDATE IGNORE t SET label='\\0字\\0bc',c='a\\0😀b'");
+        self::assertSame([["\0字\0b", "a\0😀"]], self::rows($db, 'SELECT label,c FROM t'));
+        $db->query("INSERT INTO t VALUES (3,'é\\0😀x',NULL)");
+        self::assertSame([["é\0😀x"]], self::rows($db, 'SELECT label FROM t WHERE id=3'));
+
+        $db->query("SET sql_mode=''");
+        $db->query("INSERT INTO t VALUES (2,CONCAT('é',CHAR(0),'😀xy'),NULL)");
+        self::assertSame([["é\0😀x", null]], self::rows($db, 'SELECT label,c FROM t WHERE id=2'));
+    }
+
+    public function testTextAssignmentsFromAnotherColumnAreMeasuredEvenOnAPlainUpdate(): void
+    {
+        $db = self::engine(true);
+        $db->query('CREATE TABLE t (id INT PRIMARY KEY, label VARCHAR(3), c CHAR(3), body TEXT)');
+        $db->query("INSERT INTO t VALUES (1,'x','y','a\\0bc')");
+        $db->query("UPDATE t SET label='new', c='abc'");
+        $db->query('UPDATE t SET label=123, c=456');
+        $db->query('UPDATE t SET label=`LABEL`, c=c');
+        $db->query("UPDATE t SET body=CONCAT(body,'d')");
+        self::assertSame(3, $db->stats()['direct']);
+        self::assertRefused($db, 'UPDATE t SET label=body', self::TOO_LONG, "Data too long for column 'label'");
+        self::assertRefused($db, 'UPDATE t SET c=body', self::TOO_LONG, "Data too long for column 'c'");
+        self::assertSame([['123', '456']], self::rows($db, 'SELECT label,c FROM t'));
     }
 
     /**
