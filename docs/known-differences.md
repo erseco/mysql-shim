@@ -25,7 +25,10 @@
 - `ORDER BY` on a text column of a single table uses the column's collation for common Latin letters in the
   supported UTF-8 families. With `utf8mb4_unicode_ci`, `Straße` and `Strasse` tie, and `æ` sorts after `az`
   and before `b`. With `utf8mb4_0900_ai_ci`, `æ` ties with `ae`. Both modes compare past embedded NULs.
-  The Unicode families ignore a NUL and `utf8mb4_general_ci` gives it a weight. Expressions,
+  The Unicode families ignore a NUL and `utf8mb4_general_ci` gives it a weight.
+  When sorting and comparing ranges, a shorter string in a padded collation compares
+  as if it ended with spaces. For example, `'a\t'` sorts before `'a'` in `utf8mb4_general_ci`
+  and after it in `utf8mb4_0900_ai_ci`. Expressions,
   joins and columns of unknown collation can still put `ß` and `æ` after `z`. Control characters, punctuation
   and other scripts can sort differently from MySQL.
 - With the option `mysql_collations`, the text columns of the tables that are created with it compare as in MySQL
