@@ -331,6 +331,8 @@ final class Engine
                     return $result;
                 }
             } catch (\PDOException $e) {
+                // An earlier row of a failed REPLACE may already have counted a deletion.
+                $this->ids->start();
                 if (Collations::learn($this->pdo, $e->getMessage(), $this->collations)) {
                     return $this->run($original, $originalScan, $stream);
                 }
@@ -595,7 +597,8 @@ final class Engine
     private function directKind(ScannedSql $scan, array &$special): string
     {
         $kind = PassthroughPolicy::directKind($scan) ?? '';
-        if ($kind !== PassthroughPolicy::INSERT && $kind !== PassthroughPolicy::UPDATE) {
+        $insert = PassthroughPolicy::isInsert($kind);
+        if (!$insert && $kind !== PassthroughPolicy::UPDATE) {
             return $kind;
         }
 
@@ -611,7 +614,7 @@ final class Engine
             if ($kind === PassthroughPolicy::UPDATE && str_contains($column['extra'], 'on update')) {
                 return '';
             }
-            if ($kind === PassthroughPolicy::INSERT && !in_array($name, $target['columns'], true)) {
+            if ($insert && !in_array($name, $target['columns'], true)) {
                 if ($column['scale'] > 0 && ($column['type'] === 'datetime' || $column['type'] === 'timestamp') && str_contains($column['extra'], 'default_generated')) {
                     // SQLite's current timestamp only has whole seconds.
                     return '';
@@ -621,7 +624,7 @@ final class Engine
             if (!isset(self::PLAIN_TYPES[$column['type']])) {
                 // Only plain dates can pass through unchanged. DATETIME(3) needs zeros even at a whole second.
                 $special[$name] = $column['scale'] > 0 ? "{$column['type']}({$column['scale']})" : $column['type'];
-            } elseif ($kind === PassthroughPolicy::INSERT && str_contains($column['extra'], 'auto_increment')) {
+            } elseif ($insert && str_contains($column['extra'], 'auto_increment')) {
                 $special[$name] = 'auto_increment';
             }
         }
@@ -661,6 +664,12 @@ final class Engine
                 throw QueryException::from($error);
             }
         }
+        if ($kind === PassthroughPolicy::REPLACE) {
+            $table = PassthroughPolicy::writeTarget($kind, $scan->skeleton)['table'];
+            $rows = $this->guarded($sqlite, $table)->rowCount();
+
+            return Result::done($this->ids->counted($rows, $this->foundRows), $this->ids->after($scan, $rows));
+        }
         // A statement may also name a collation.
         if ($kind !== PassthroughPolicy::SELECT && (Collations::areGiven($this->pdo) || ($kind !== PassthroughPolicy::INSERT && stripos($scan->skeleton, 'COLLATE') !== false))) {
             $statement = $this->guarded($sqlite);
@@ -687,12 +696,13 @@ final class Engine
      * After exit() and the limits of PHP nothing here runs, and the connection undoes the write when it closes. What runs
      * at shutdown may use it before: answer() looks at $writing. The translator has a transaction for each write.
      */
-    private function guarded(string $sqlite): \PDOStatement
+    private function guarded(string $sqlite, ?string $replace = null): \PDOStatement
     {
         $this->writing = true;
         try {
             $this->pdo->exec('SAVEPOINT bridge_write');
-            $written = $this->pdo->query($sqlite);
+            // REPLACE must roll back its temporary trigger together with the write.
+            $written = $replace === null ? $this->pdo->query($sqlite) : $this->ids->replace($replace, fn () => $this->pdo->query($sqlite));
             $this->pdo->exec('RELEASE bridge_write');
 
             return $written;

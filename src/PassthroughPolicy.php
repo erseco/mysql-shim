@@ -16,6 +16,7 @@ final class PassthroughPolicy
 {
     public const SELECT = 'SELECT';
     public const INSERT = 'INSERT';
+    public const REPLACE = 'REPLACE';
     public const UPDATE = 'UPDATE';
     public const DELETE = 'DELETE';
 
@@ -58,6 +59,12 @@ final class PassthroughPolicy
     private const QUOTED = '\'[^\']*+(?:\'\'[^\']*+)*+\'|`[^`]*+`';
     private const GROUP = '(\((?:[^()\'`]++|' . self::QUOTED . '|(?1))*+\))';
 
+    /** Both verbs store a new row and have the same column and value checks. */
+    public static function isInsert(string $kind): bool
+    {
+        return $kind === self::INSERT || $kind === self::REPLACE;
+    }
+
     /**
      * The statement kind when the statement may run on SQLite unchanged, or null.
      */
@@ -73,7 +80,7 @@ final class PassthroughPolicy
         if ($kind !== self::SELECT && self::writeTarget($kind, $skeleton) === null) {
             return null;
         }
-        if ($kind === self::INSERT && preg_match('~\bDEFAULT\b|\(\s*\)~i', $skeleton) === 1) {
+        if (self::isInsert($kind) && preg_match('~\bDEFAULT\b|\(\s*\)~i', $skeleton) === 1) {
             return null;
         }
         // One by one: see Rewriter::EXPRESSIONS.
@@ -122,7 +129,7 @@ final class PassthroughPolicy
     }
 
     /**
-     * The table a simple INSERT, UPDATE or DELETE writes to, and the columns an INSERT lists.
+     * The table a simple write targets, and the columns an INSERT or REPLACE lists.
      *
      * @return array{table: string, columns: list<string>}|null Null when the statement is not
      *                                                          a single-table write in its plain form.
@@ -130,7 +137,7 @@ final class PassthroughPolicy
     public static function writeTarget(string $kind, string $skeleton): ?array
     {
         $pattern = match ($kind) {
-            self::INSERT => '~^\s*INSERT\s+INTO\s+' . self::IDENTIFIER . '\s*\(([^()]*)\)\s*VALUES\s*\(~i',
+            self::INSERT, self::REPLACE => '~^\s*' . $kind . '\s+INTO\s+' . self::IDENTIFIER . '\s*\(([^()]*)\)\s*VALUES\s*\(~i',
             self::UPDATE => '~^\s*UPDATE\s+' . self::IDENTIFIER . '\s+SET\s~i',
             self::DELETE => '~^\s*DELETE\s+FROM\s+' . self::IDENTIFIER . '\s*(?:WHERE\s[^;]*)?;?\s*$~i',
             default => null,
@@ -139,12 +146,12 @@ final class PassthroughPolicy
             return null;
         }
         // UPDATE and DELETE take ORDER BY and LIMIT in MySQL; SQLite is not built with them.
-        if ($kind !== self::INSERT && preg_match('~\b(?:ORDER\s+BY|LIMIT)\b~i', $skeleton) === 1) {
+        if (!self::isInsert($kind) && preg_match('~\b(?:ORDER\s+BY|LIMIT)\b~i', $skeleton) === 1) {
             return null;
         }
 
         $columns = [];
-        if ($kind === self::INSERT) {
+        if (self::isInsert($kind)) {
             foreach (explode(',', $match[2]) as $column) {
                 $columns[] = strtolower(trim($column, " \t\r\n`"));
             }
@@ -161,13 +168,13 @@ final class PassthroughPolicy
     public static function storesAsWritten(string $kind, ScannedSql $scan, array $types): bool
     {
         // With parentheses inside a value, it is not a plain list.
-        $pattern = $kind === self::INSERT ? '~\)\s*VALUES\s*((?:\([^()]*\)\s*(?:,\s*(?=\()|;?\s*$))+)$~iD' : '~\bSET\s+([^()]*?)\s*(?:\bWHERE\b.*)?;?\s*$~isD';
+        $pattern = self::isInsert($kind) ? '~\)\s*VALUES\s*((?:\([^()]*\)\s*(?:,\s*(?=\()|;?\s*$))+)$~iD' : '~\bSET\s+([^()]*?)\s*(?:\bWHERE\b.*)?;?\s*$~isD';
         if (preg_match($pattern, $scan->skeleton, $match) !== 1) {
             return false;
         }
         $names = self::writeTarget($kind, $scan->skeleton)['columns'] ?? [];
         $literal = 0;
-        foreach ($kind === self::INSERT ? explode(')', rtrim($match[1], "; \t\r\n")) : [$match[1]] as $row) {
+        foreach (self::isInsert($kind) ? explode(')', rtrim($match[1], "; \t\r\n")) : [$match[1]] as $row) {
             foreach (explode(',', ltrim($row, " \t\r\n,(")) as $i => $value) {
                 if ($kind === self::UPDATE) {
                     [$name, $value] = explode('=', $value, 2) + [1 => ''];
@@ -193,9 +200,9 @@ final class PassthroughPolicy
 
     private static function callsAreKnown(string $kind, string $skeleton): bool
     {
-        if ($kind === self::INSERT) {
+        if (self::isInsert($kind)) {
             // "INSERT INTO name (" is a column list, not a call.
-            $skeleton = (string) preg_replace('~^\s*INSERT\s+INTO\s+' . self::IDENTIFIER . '~i', '', $skeleton);
+            $skeleton = (string) preg_replace('~^\s*' . $kind . '\s+INTO\s+' . self::IDENTIFIER . '~i', '', $skeleton);
         }
         preg_match_all('~([A-Za-z_][A-Za-z0-9_$]*)\s*\(~', $skeleton, $matches);
         $substrings = false;
