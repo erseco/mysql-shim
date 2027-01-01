@@ -117,8 +117,15 @@ final class SchemaTest extends TestCase
     public function testTheTypeOfAColumnIsReadWithoutTheTranslator(): void
     {
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
-        $engine->query('CREATE TABLE T (Id INT, Day DATE)');
+        $engine->query('CREATE TABLE T (Id INT AUTO_INCREMENT PRIMARY KEY, Day DATE, Price DECIMAL(8,3))');
         $schema = new Schema($engine->pdo(), static fn (string $table): array => throw new \LogicException('Not needed.'));
+        self::assertSame([
+            'id' => ['type' => 'int', 'scale' => 0, 'extra' => 'auto_increment'],
+            'day' => ['type' => 'date', 'scale' => null, 'extra' => ''],
+            'price' => ['type' => 'decimal', 'scale' => 3, 'extra' => ''],
+        ], $schema->columns('t'));
+        self::assertSame(3, $schema->scale('t', 'PRICE'));
+        self::assertNull($schema->scale('t', 'missing'));
         self::assertSame(['date', 'int', null, null], [$schema->type('t', 'DAY'), $schema->type('T', 'id'), $schema->type('t', 'nope'), $schema->type('nope', 'id')]);
 
         // The table that hides it.
@@ -126,6 +133,16 @@ final class SchemaTest extends TestCase
         self::assertSame('date', $schema->type('t', 'day'));
         $schema->forget();
         self::assertSame(['varchar', null], [$schema->type('t', 'day'), $schema->type('t', 'id')]);
+    }
+
+    public function testNumericScalesUseTheSameSavedDefinitionsAsWrites(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE n (a TINYINT, b SMALLINT, c MEDIUMINT, d INT, e BIGINT, f FLOAT, g DOUBLE, h DOUBLE(9,3), i DATETIME(6), j VARCHAR(9))');
+        $schema = new Schema($engine->pdo(), static fn (): array => throw new \LogicException('Not needed.'));
+        self::assertSame([0, 0, 0, 0, 0, -1, -1, -2, null, null], array_map(static fn (string $name): ?int => $schema->scale('n', $name), range('a', 'j')));
+        self::assertSame(6, $schema->datePrecision('n', 'I'));
+        self::assertSame(0, $schema->datePrecision('n', 'missing'));
     }
 
     public function testTheListOfAnEnum(): void
@@ -224,6 +241,14 @@ final class SchemaTest extends TestCase
         // One that the translator did not make.
         $engine->pdo()->exec('CREATE TEMPORARY TABLE own (id INTEGER)');
         self::assertSame([[], null], [$schema->columns('own'), $schema->type('own', 'id')]);
+    }
+
+    public function testOnlyDescriptionsHaveAReusableAnswer(): void
+    {
+        self::assertTrue(Schema::describes('select column_name from INFORMATION_SCHEMA.columns'));
+        self::assertFalse(Schema::describes('select column_name, @@autocommit from information_schema.columns'));
+        self::assertFalse(Schema::describes('SELECT column_name FROM columns'));
+        self::assertFalse(Schema::describes('SELECT * FROM information_schema.tables'));
     }
 
     public function testTheTypeOfAColumnBeforeTheTranslatorHasItsTables(): void

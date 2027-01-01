@@ -7,8 +7,8 @@ namespace MysqlSqliteBridge;
 /**
  * What the rewriter and the engine need to know about the columns of a table.
  *
- * There are two sources. SQLite knows how a column is stored, and answers at once. The
- * MySQL type is in the translator's own tables, so asking for it loads the translator.
+ * SQLite knows the storage type. Read the MySQL definition from the translator's
+ * saved metadata, falling back to the translator before those tables exist.
  */
 final class Schema
 {
@@ -38,8 +38,6 @@ final class Schema
     private array $storage = [];
     /** @var array<string, array<string, array{type: string, scale: int|null, extra: string}>> */
     private array $columns = [];
-    /** @var array<string, array<string, array{type: string, scale: int|null, extra: string}>> */
-    private array $types = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
     /** @var array<string, array<string, string>> Empty for a column that is neither an ENUM nor a SET. */
@@ -113,12 +111,12 @@ final class Schema
      */
     public function type(string $table, string $column): ?string
     {
-        return $this->described($table)[strtolower($column)]['type'] ?? null;
+        return $this->columns($table)[strtolower($column)]['type'] ?? null;
     }
 
     public function datePrecision(string $table, string $column): int
     {
-        return min(6, $this->described($table)[strtolower($column)]['scale'] ?? 0);
+        return min(6, $this->columns($table)[strtolower($column)]['scale'] ?? 0);
     }
 
     /**
@@ -127,20 +125,13 @@ final class Schema
      */
     public function scale(string $table, string $column): ?int
     {
-        $definition = $this->described($table)[strtolower($column)] ?? ['type' => '', 'scale' => 0];
+        $definition = $this->columns($table)[strtolower($column)] ?? null;
 
-        return match ($definition['type']) {
+        return match ($definition['type'] ?? null) {
             'decimal', 'tinyint', 'smallint', 'mediumint', 'int', 'bigint' => $definition['scale'],
             'float', 'double' => $definition['scale'] === null ? -1 : -2,
             default => null,
         };
-    }
-
-    /** @return array<string, array{type: string, scale: int|null, extra: string}> */
-    private function described(string $table): array
-    {
-        return $this->types[$table] ??= ($this->isTemporary($table) ? null : $this->records(self::SAVED, $table))
-            ?? $this->columns($table);
     }
 
     /** Whether some table may have an ENUM or a SET. Most databases have none. */
@@ -320,7 +311,7 @@ final class Schema
         // What describes a table does not know the temporary one that hides it.
         return $this->columns[$table] ??= $this->isTemporary($table)
             ? $this->records(self::SAVED_TEMPORARY, $table) ?? []
-            : self::byName(($this->describe)($table));
+            : $this->records(self::SAVED, $table) ?? self::byName(($this->describe)($table));
     }
 
     public function isTemporary(string $table): bool
@@ -333,6 +324,10 @@ final class Schema
     {
         if (preg_match('~^\s*(?:SHOW\s+(?:FULL\s+)?(?:COLUMNS|FIELDS|INDEX|INDEXES|KEYS|TABLES)|DESC|DESCRIBE)\b~i', $skeleton) === 1) {
             return true;
+        }
+
+        if (stripos($skeleton, 'information_schema') === false) {
+            return false;
         }
 
         return preg_match('~^\s*SELECT\b(?>[^@(]|\((?!\s*SELECT\b)|(?<=IN)\()*+$~i', $skeleton) === 1
@@ -390,7 +385,6 @@ final class Schema
     {
         $this->storage = [];
         $this->columns = [];
-        $this->types = [];
         $this->binary = [];
         $this->lists = [];
         $this->names = null;
