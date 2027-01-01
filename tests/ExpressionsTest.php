@@ -980,6 +980,36 @@ final class ExpressionsTest extends TestCase
         }
     }
 
+    public function testOnlyQuotedFractionsBoundForFloatingPointColumnsCanSkipRounding(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $engine->query('CREATE TABLE a (id INT, x VARCHAR(10), r DOUBLE, f FLOAT, d DECIMAL(8,3), day DATE)');
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
+        $insert = "INSERT INTO `a` (`id`, x, `R`) VALUES ('1', 'A', '-.125'), ('2', 'B', '2E-3');";
+        $scan = SqlScanner::scan($insert);
+        self::assertFalse(Rewriter::hasExpressions($scan, $schema));
+        self::assertSame(self::numbered($scan), self::expressions($scan, $schema));
+        self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan(strtolower(str_replace('`R`', 'f', $insert))), $schema));
+        self::assertTrue(Rewriter::hasExpressions($scan));
+        self::assertNull(Rewriter::shape($scan));
+
+        foreach ([
+            str_replace("'2'", "'2.5'", $insert),
+            str_replace('`R`', 'd', $insert),
+            str_replace('x,', 'day,', $insert),
+            str_replace("'2E-3'", "'2024-01-05'", $insert),
+            str_replace("'2E-3'", "ROUND('2E-3')", $insert),
+            str_replace("'B', ", '', $insert),
+            str_replace('x, ', '', $insert),
+            str_replace("'A'", '?', $insert),
+            str_replace('`a`', 'missing', $insert),
+            $insert . $insert,
+        ] as $sql) {
+            self::assertTrue(Rewriter::hasExpressions(SqlScanner::scan($sql), $schema), $sql);
+        }
+        self::assertSame("INSERT INTO a (r, n) VALUES ('1.2','2'),('5.8','-4')", self::rewrite("INSERT INTO a (r, n) VALUES ('1.2','2'),('5.8','-3.5')"));
+    }
+
     public function testStoredLiteralsKeepScaleTypesAndAssignmentOrder(): void
     {
         self::assertSame(

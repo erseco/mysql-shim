@@ -87,6 +87,10 @@ final class Rewriter
     /** A string with a number that may need rounding. */
     private const DECIMAL = '-?\d*(?:\.\d+(?:e[+-]?\d+)?|\.?e[+-]?\d+)$';
 
+    /** A column list followed by the same tuple of quoted values at least twice. */
+    private const QUOTED_BATCH = '~^\s*INSERT\s+INTO\s+`?([\w$]+)`?\s*\(([`\w$,\s]+)\)\s*VALUES\s*'
+        . '(\(\s*\?(?:\s*,\s*\?)*+\s*\))(?:\s*,\s*\3)++\s*;?\s*$~i';
+
     /** A number that is only a value: no date has less than six digits. ORDER BY 2 and what is in a quoted name do not count. */
     private const VALUE = '~`[^`]*+`(*SKIP)(*FAIL)|(?:[=<>(]|\bLIMIT|\bOFFSET)\s*+\K[1-9]\d{0,4}(?![\w.$\x80-\xff])~i';
 
@@ -184,10 +188,34 @@ final class Rewriter
     }
 
     /** A valid whole second among string literals needs no rewriting. Numbers can be short dates such as 101. */
-    private static function needsLiterals(ScannedSql $scan, bool $decimals): bool
+    private static function needsLiterals(ScannedSql $scan, bool $decimals, ?Schema $schema = null): bool
     {
         $pattern = $decimals ? '~^(?:' . self::DATE . '|' . self::DECIMAL . ')~Di' : '~^(?:' . self::DATE . ')~D';
         if ($scan->literals === [] || ($special = preg_grep($pattern, $scan->literals)) === []) {
+            return false;
+        }
+        // A batch of quoted coordinates needs no rounding. Matching the same tuple each time
+        // lets the original literal index tell the column, also in the last row.
+        if ($schema !== null && preg_match(self::QUOTED_BATCH, $scan->skeleton, $batch) === 1) {
+            $columns = $schema->columns($batch[1]);
+            $floating = [];
+            foreach (explode(',', strtolower($batch[2])) as $name) {
+                $type = $columns[trim(trim($name), '`')]['type'] ?? null;
+                if (!in_array($type, ['int', 'bigint', 'varchar', 'text', 'float', 'double'], true)) {
+                    return true;
+                }
+                $floating[] = $type === 'float' || $type === 'double';
+            }
+            $width = substr_count($batch[3], '?');
+            if ($width !== count($floating) || count($scan->literals) !== substr_count($scan->skeleton, '?')) {
+                return true;
+            }
+            foreach ($special as $index => $literal) {
+                if (!$floating[$index % $width] || preg_match('~^' . self::DECIMAL . '~iD', $literal) !== 1) {
+                    return true;
+                }
+            }
+
             return false;
         }
         if (preg_match('~^\s*INSERT\s+INTO\s+[`\w$]+\s*\([^()]+\)\s*VALUES\s*\(\s*\?(?:\s*,\s*\?)*+\s*\)\s*;?\s*$~i', $scan->skeleton) !== 1) {
@@ -247,7 +275,7 @@ final class Rewriter
         if ($writes && (preg_match(self::ROUNDED, $skeleton) === 1 || preg_match(self::ASSIGNED, $skeleton) === 1)) {
             return true;
         }
-        if (self::needsLiterals($scan, $writes)) {
+        if (self::needsLiterals($scan, $writes, $schema)) {
             return true;
         }
         // The rest depends on the columns, and a pass takes longer than most statements.
