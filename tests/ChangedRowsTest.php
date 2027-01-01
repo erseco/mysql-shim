@@ -99,6 +99,13 @@ final class ChangedRowsTest extends TestCase
         }
     }
 
+    public function testOnlyATranslatedReadOfAUserVariableCanBeCompared(): void
+    {
+        $scan = SqlScanner::scan('UPDATE c SET v = @n, note = @My.note2');
+        self::assertNull(ChangedRows::update($scan, self::schema()));
+        self::assertNotNull(ChangedRows::condition($scan, self::schema()));
+    }
+
     public function testOnlyTranslatedLiteralDefaultsCanBeCompared(): void
     {
         $scan = SqlScanner::scan('UPDATE c SET v = default, note = DEFAULT');
@@ -128,7 +135,9 @@ final class ChangedRowsTest extends TestCase
         yield 'the time without parentheses' => ['UPDATE c SET made = CURRENT_TIMESTAMP'];
         yield 'a new value each time' => ['UPDATE c SET note = UUID()'];
         yield 'a function that is not known, after one that is' => ['UPDATE c SET v = ABS(RAND())'];
-        yield 'a variable' => ['UPDATE c SET v = @n'];
+        yield 'a system variable' => ['UPDATE c SET v = @@session.sql_mode'];
+        yield 'an assignment to a variable' => ['UPDATE c SET v = @n := 2'];
+        yield 'a variable followed by a function' => ['UPDATE c SET v = @n + RAND()'];
         yield 'a variable that is assigned' => ['UPDATE c SET v = (@n := 1)'];
         yield 'a column that the table does not have' => ['UPDATE c SET v = other'];
         yield 'a quoted column that the table does not have' => ['UPDATE c SET v = `NOW`'];

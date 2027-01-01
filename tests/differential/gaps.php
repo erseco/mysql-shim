@@ -51,10 +51,6 @@ return [
         'title' => 'The reference classifies the MySQL `YEAR` result type as text. The engine and MariaDB report an integer',
         'documented' => '`YEAR()` returns an integer',
     ],
-    'affected-rows' => [
-        'title' => 'An `UPDATE` can count unchanged rows for variables',
-        'documented' => 'Affected rows are the rows that changed',
-    ],
     'servers-disagree' => [
         'title' => 'MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL',
         'documented' => null,

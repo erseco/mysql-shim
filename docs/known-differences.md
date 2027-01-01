@@ -298,7 +298,9 @@
   it, or `PDO::MYSQL_ATTR_FOUND_ROWS`, in `driverOptions`; the global `mysqli` class has no place for it.
   Without the option an `UPDATE` still counts the rows that match, and an upsert 2 for a row that it leaves
   (with the option too, where MySQL counts 1), when a new value may not be the same if it is worked out twice:
-  a variable, a subquery other than a simple `(SELECT literal)`, or a function outside a short list.
+  an assignment to a variable, a subquery other than a simple `(SELECT literal)`, or a function
+  outside a short list. A simple read such as `SET v = @one` uses the session value, so a row
+  that already has that value counts as unchanged.
   The list includes `ABS()`, integer `CAST()`, `COALESCE()`, `CONCAT()`, `GREATEST()`, `IF()`, `IFNULL()`,
   `LEAST()`, `LOWER()`, `NULLIF()`, `ROUND()`, `TRIM()`, `UPPER()` and `VALUES()`. Simple comparisons,
   arithmetic and `CASE` also work. The last assignment to a column determines its final value.

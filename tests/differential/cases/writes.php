@@ -66,7 +66,7 @@ return [
     ],
     'an UPDATE that may not give the same value twice counts the rows that it matches' => [
         'origin' => 'The same manual page: each of these leaves its rows as they were, and the servers count none',
-        'gaps' => ['affected-rows'],
+        'gaps' => [],
         'steps' => [
             $counters,
             $counted,
