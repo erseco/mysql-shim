@@ -24,7 +24,8 @@
   of SQLite, such as 3.46, ignore the `DISTINCT` of the other queries.
 - `ORDER BY` on a text column of a single table uses the column's collation for common Latin letters in the
   supported UTF-8 families. With `utf8mb4_unicode_ci`, `Straße` and `Strasse` tie, and `æ` sorts after `az`
-  and before `b`. With `utf8mb4_0900_ai_ci`, `æ` ties with `ae`. Both modes use the same order. Expressions,
+  and before `b`. With `utf8mb4_0900_ai_ci`, `æ` ties with `ae`. Both modes compare past embedded NULs.
+  The Unicode families ignore a NUL and `utf8mb4_general_ci` gives it a weight. Expressions,
   joins and columns of unknown collation can still put `ß` and `æ` after `z`. Control characters, punctuation
   and other scripts can sort differently from MySQL.
 - With the option `mysql_collations`, the text columns of the tables that are created with it compare as in MySQL

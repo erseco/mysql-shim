@@ -49,6 +49,7 @@ final class Functions
         self::define($pdo, 'mysql_position', [self::class, 'position'], 2);
         self::define($pdo, 'mysql_fold', static fn (mixed $value): mixed => Accents::fold($value), 1);
         self::define($pdo, 'mysql_fold', Collations::sortKey(...), 2);
+        self::define($pdo, 'mysql_sort', Collations::sortKey(...), 1);
         self::define($pdo, 'mysql_pattern', Collations::patternKey(...), 2);
         self::define($pdo, 'mysql_char_length', static fn (?string $value): ?int => $value === null ? null : mb_strlen($value, 'UTF-8'), 1);
         $order = static function (mixed $value, ?int $id = null): mixed {

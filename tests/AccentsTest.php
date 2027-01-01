@@ -63,6 +63,25 @@ final class AccentsTest extends TestCase
         self::assertSame($isDirect, $engine->stats()['direct'] > $before);
     }
 
+    public function testOrdersAndRangesReadThroughControlCharacters(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = Engine::open(':memory:', ['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE labels (id INT PRIMARY KEY, title VARCHAR(40) COLLATE utf8mb4_0900_ai_ci, legacy VARCHAR(40) COLLATE utf8mb4_general_ci)');
+            $insert = $db->pdo()->prepare('INSERT INTO labels VALUES (?, ?, ?)');
+            foreach (["a\0d", "a\0b", 'aa', "a\x1dc", "a\1e", "a\0b", "a\x7fz"] as $i => $label) {
+                $insert->execute([$i + 1, $label, $label]);
+            }
+            // MySQL 8.4 ignores these controls in 0900_ai_ci but gives each a weight in general_ci.
+            foreach (['title' => [3, 2, 6, 4, 1, 5, 7], 'legacy' => [2, 6, 1, 5, 4, 3, 7]] as $column => $ids) {
+                self::assertSame($ids, array_column($db->query("SELECT id FROM labels ORDER BY $column, id LIMIT 7")->rows, 0));
+                self::assertSame($ids, array_column($db->query("SELECT DISTINCT id, $column AS value FROM labels ORDER BY 2, 1")->rows, 0));
+            }
+            self::assertSame([[2], [3], [6]], $db->query("SELECT id FROM labels WHERE title < 'ac' ORDER BY id")->rows);
+            self::assertSame([['aa', "a\x7fz"]], $db->query('SELECT MIN(title), MAX(title) FROM labels')->rows);
+        }
+    }
+
     public function testSortingASimpleColumnFoldsOnlyWhatSqliteCannot(): void
     {
         $engine = self::engine();
@@ -73,23 +92,29 @@ final class AccentsTest extends TestCase
         foreach (['name', '`name`'] as $name) {
             $sql = "select `id` from `p` order by mysql_fold($name) DESC, id LIMIT 12";
             self::assertStringContainsString("mysql_order($name)", PassthroughPolicy::ordered($sql, $schema));
+            $unicode = "SELECT id FROM p ORDER BY mysql_fold($name, 255), id LIMIT 15";
+            self::assertSame("SELECT id FROM p ORDER BY mysql_sort($name), id LIMIT 15", PassthroughPolicy::ordered($unicode, $schema));
             foreach (['', ' DESC'] as $order) {
-                $expected = $pdo->query("SELECT id FROM p ORDER BY mysql_fold(name)$order, id")->fetchAll(\PDO::FETCH_NUM);
-                self::assertSame($expected, $pdo->query("SELECT id FROM p ORDER BY mysql_fold(name, 255)$order, id")->fetchAll(\PDO::FETCH_NUM));
+                $sql = "SELECT id FROM p ORDER BY mysql_fold($name)$order, id LIMIT 15";
+                $expected = $pdo->query($sql)->fetchAll(\PDO::FETCH_NUM);
+                self::assertSame($expected, $pdo->query(PassthroughPolicy::ordered($sql, $schema))->fetchAll(\PDO::FETCH_NUM));
+                $expected = $pdo->query("SELECT id FROM p ORDER BY mysql_fold(name, 255)$order, id")->fetchAll(\PDO::FETCH_NUM);
                 $sql = "SELECT `id` FROM `p` ORDER BY $name$order, id LIMIT 15";
+                $before = $engine->stats()['direct'];
                 self::assertSame($expected, $engine->query($sql)->rows);
+                self::assertSame($before + 1, $engine->stats()['direct']);
                 self::assertSame($expected, iterator_to_array($engine->cursor($sql)));
             }
         }
         self::assertSame(['610101010262', null], $pdo->query("SELECT hex(mysql_order('Á'||char(0,1)||'B')), mysql_order(NULL)")->fetch(\PDO::FETCH_NUM));
         $folded = [];
         Functions::define($pdo, 'mysql_order', static function (?string $value, int $id) use (&$folded): ?string {
-            self::assertSame(255, $id);
+            self::assertSame(45, $id);
             $folded[] = $value;
 
             return Accents::fold($value);
         }, 2);
-        $engine->query('SELECT id FROM p ORDER BY name LIMIT 1');
+        $engine->query('SELECT id FROM p ORDER BY name COLLATE utf8mb4_general_ci LIMIT 1');
         self::assertContains('Álvaro', $folded);
         self::assertNotContains('Zoe', $folded);
         $pdo->exec("CREATE TABLE old (name TEXT); INSERT INTO old VALUES (X'41'), ('Z')");
