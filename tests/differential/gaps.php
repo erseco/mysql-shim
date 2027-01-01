@@ -27,10 +27,6 @@ return [
         'title' => 'A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000',
         'documented' => 'A row that breaks a `CHECK` constraint',
     ],
-    'spatial-functions' => [
-        'title' => '`ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions are errors',
-        'documented' => 'These fail with an error',
-    ],
     'fulltext-prefix' => [
         'title' => 'A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase',
         'documented' => '`MATCH … AGAINST` searches and ranks as InnoDB does',

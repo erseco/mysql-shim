@@ -275,7 +275,7 @@ final class Geometry
     }
 
     /**
-     * The polygon that MySQL has for the circle around a point: 32 corners, and not the 126 of MariaDB.
+     * MySQL uses 32 steps for a full turn around a point, the ends of a segment or the corners of a box.
      *
      * The radius is in metres for WGS 84, in coordinate units for the plane.
      */
@@ -295,14 +295,27 @@ final class Geometry
         }
         $srid = self::number($value, 0);
         $geographic = $srid === self::LATITUDE_FIRST;
-        if ($kind !== 'POINT' || (!$geographic && !in_array($srid, self::CARTESIAN, true))) {
+        $planar = in_array($srid, self::CARTESIAN, true);
+        if ($planar && $kind === 'POLYGON' && count($parts) === 1 && self::rectangle($parts[0])
+            && $parts[0][0] === $parts[0][4] && is_finite($area = self::area($parts[0])) && $area !== 0.0) {
+            $corners = $area < 0 ? array_reverse($parts[0]) : $parts[0];
+            array_pop($corners);
+            $ring = self::rounded($corners, $radius);
+            if ($ring === []) {
+                return substr($value, 0, 4) . self::binary(['GEOMETRYCOLLECTION', []]);
+            }
+        } elseif (($kind === 'POINT' && ($planar || $geographic)) || ($planar && $kind === 'LINESTRING' && count($parts) === 2)) {
+            if ($radius < 0) {
+                throw new \PDOException('Incorrect arguments to st_buffer');
+            }
+            $ring = match (true) {
+                $geographic => self::geographicCircle($parts[0], $radius),
+                $kind === 'LINESTRING' && $parts[0] !== $parts[1] => self::rounded($parts, $radius),
+                default => array_map(static fn (array $corner): array => [$parts[0][0] + $radius * $corner[0], $parts[0][1] + $radius * $corner[1]], self::CIRCLE),
+            };
+        } else {
             throw self::unsupported("ST_Buffer() of a $kind in the reference system $srid");
         }
-        if ($radius < 0) {
-            throw new \PDOException('Incorrect arguments to st_buffer');
-        }
-        $ring = $geographic ? self::geographicCircle($parts[0], $radius)
-            : array_map(static fn (array $corner): array => [$parts[0][0] + $radius * $corner[0], $parts[0][1] + $radius * $corner[1]], self::CIRCLE);
         $ring[] = $ring[0];
         // Boost keeps a ring whose area is larger than nothing, which starts at a radius of 8.435e-9, and MySQL has
         // nothing to give without it. An area that is not a number, as so far away that the sums overflow, is not larger.
@@ -315,6 +328,54 @@ final class Geometry
         }
 
         return substr($value, 0, 4) . self::binary(['POLYGON', [$ring]]);
+    }
+
+    /**
+     * A half turn around each end of a segment or a quarter turn at each corner of a rectangle.
+     *
+     * @param list<array{float, float}> $corners
+     *
+     * @return list<array{float, float}>
+     */
+    private static function rounded(array $corners, float $radius): array
+    {
+        $steps = intdiv(32, count($corners));
+        $last = end($corners);
+        $ring = [];
+        foreach ($corners as $index => [$x, $y]) {
+            $dx = $x - $last[0];
+            $dy = $y - $last[1];
+            $last = [$x, $y];
+            $length = hypot($dx, $dy);
+            // The outward normal of the edge arriving here, scaled to the radius.
+            $u = $radius * ($dy / $length);
+            $v = $radius * (-$dx / $length);
+            if ($radius < 0) {
+                if ($length <= -2 * $radius) {
+                    return [];
+                }
+                // The two inset edges meet at a right angle.
+                $ring[] = [$x + $u - $v, $y + $v + $u];
+                continue;
+            }
+            if ($steps === 16 && $index === 1) {
+                // MySQL includes both the end of the straight side and the start of the second cap.
+                $ring[] = [$x + $u, $y + $v];
+            }
+            for ($i = 0; $i <= $steps; ++$i) {
+                [$a, $b] = match ($i) {
+                    8 => [0.0, 1.0],
+                    16 => [-1.0, 0.0],
+                    default => self::CIRCLE[$i],
+                };
+                $ring[] = [$x + ($a * $u - $b * $v), $y + ($a * $v + $b * $u)];
+            }
+        }
+        if ($radius < 0) {
+            $ring[] = array_shift($ring);
+        }
+
+        return $ring;
     }
 
     /**

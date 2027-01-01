@@ -1296,6 +1296,53 @@ final class GeometryTest extends TestCase
     }
 
     #[DataProvider('bothPaths')]
+    public function testPlanarBuffers(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        foreach ([
+            ['LINESTRING(0 0,3 4)', 0, 36, [0 => [-1.6, 1.2], 8 => [-1.2, -1.6], 16 => [1.6, -1.2],
+                17 => [4.6, 2.8], 18 => [4.6, 2.8], 26 => [4.2, 5.6], 34 => [1.4, 5.2]]],
+            ['LINESTRING(0 4,0 1)', 3857, 36, [0 => [2, 4], 4 => [sqrt(2), 4 + sqrt(2)], 26 => [0, -1]]],
+            ['LINESTRING(1 1,1 1)', 0, 33, [0 => [3, 1]]],
+            ['POLYGON((0 0,4 0,4 5,0 5,0 0))', 3857, 37, [0 => [-2, 0], 4 => [-sqrt(2), -sqrt(2)], 8 => [0, -2],
+                9 => [4, -2], 17 => [6, 0], 18 => [6, 5], 26 => [4, 7], 27 => [0, 7], 35 => [-2, 5]]],
+            ['POLYGON((4 5,4 0,0 0,0 5,4 5))', 0, 37, [0 => [6, 5], 8 => [4, 7], 9 => [0, 7]]],
+        ] as [$shape, $srid, $count, $expected]) {
+            $buffer = "ST_Buffer(ST_GeomFromText('$shape',$srid),2)";
+            [[$actual, $json]] = $db->query("SELECT ST_SRID($buffer), ST_AsGeoJSON($buffer)")->rows;
+            self::assertSame($srid, $actual);
+            $ring = json_decode($json, true, 512, JSON_THROW_ON_ERROR)['coordinates'][0];
+            self::assertCount($count, $ring);
+            self::assertSame($ring[0], end($ring));
+            foreach ($expected as $corner => [$x, $y]) {
+                self::assertEqualsWithDelta($x, $ring[$corner][0], 1e-12);
+                self::assertEqualsWithDelta($y, $ring[$corner][1], 1e-12);
+            }
+        }
+
+        $rectangle = "ST_GeomFromText('POLYGON((0 0,0 5,4 5,4 0,0 0))',3857)";
+        self::assertSame(
+            [['POLYGON((3 1,3 4,1 4,1 1,3 1))', 'GEOMETRYCOLLECTION EMPTY', 3857]],
+            $db->query("SELECT ST_AsText(ST_Buffer($rectangle,-1)), ST_AsText(ST_Buffer($rectangle,-2)), ST_SRID(ST_Buffer($rectangle,-3))")->rows,
+        );
+        $unit = "ST_GeomFromText('POLYGON((0 0,1 0,1 1,0 1,0 0))')";
+        self::assertSame([[0.0625]], $db->query("SELECT ST_Area(ST_Buffer($unit,-0.375))")->rows);
+        $line = "ST_GeomFromText('LINESTRING(0 0,3 0)')";
+        $corners = $db->query("SELECT ST_AsGeoJSON(ST_Buffer($line,1))")->rows[0][0];
+        $arc = json_decode($corners, true, 512, JSON_THROW_ON_ERROR)['coordinates'][0];
+        self::assertSame([-1.0, 0.0], $arc[8]);
+        self::assertSame([0.0, -1.0], $arc[16]);
+        self::assertSame($arc[17], $arc[18]);
+        self::assertEqualsWithDelta(-0.98078528040323, $arc[7][0], 1e-12);
+        self::assertEqualsWithDelta(-0.19509032201613, $arc[9][1], 1e-12);
+        self::assertEqualsWithDelta(-0.19509032201613, $arc[15][0], 1e-12);
+        self::assertSame([[1, 0]], $db->query("SELECT ST_Contains(ST_Buffer($line,1),Point(3.5,0)), ST_Intersects(ST_Buffer($line,1),Point(3.9,0.9))")->rows);
+        $this->assertRefused("SELECT ST_Buffer($line,-1)", 1210, 'HY000', $passthrough);
+        $this->assertRefused("SELECT ST_Buffer(ST_GeomFromText('POLYGON((0 0,8 0,8 8,0 8,0 0),(2 2,2 4,4 4,2 2))'),1)", 1235, '42000', $passthrough);
+        $this->assertRefused("SELECT ST_Buffer(ST_GeomFromText('POLYGON((0 0,8 0,8 8,0 8,0 0))',4326),1)", 1235, '42000', $passthrough);
+    }
+
+    #[DataProvider('bothPaths')]
     public function testGeographicBuffers(bool $passthrough): void
     {
         $db = self::with('no features', $passthrough);
@@ -1766,7 +1813,7 @@ final class GeometryTest extends TestCase
             "ST_Length(ST_GeomFromText('LINESTRING(0 0,1 1)',4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Length() in the reference system 4326'",
             "ST_Buffer_Strategy('point_circle', 8)" => 'no such function: ST_Buffer_Strategy',
             // The functions that are there, with what they do not do.
-            "ST_Buffer(ST_GeomFromText('LINESTRING(0 0,1 1)'), 1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a LINESTRING in the reference system 0'",
+            "ST_Buffer(ST_GeomFromText('LINESTRING(0 0,1 1,2 0)'), 1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a LINESTRING in the reference system 0'",
             "ST_Buffer($polygon, 1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a POLYGON in the reference system 0'",
             "ST_Buffer(ST_GeomFromText('MULTIPOINT((1 2))'), 1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a MULTIPOINT in the reference system 0'",
             "ST_Buffer(ST_GeomFromText('POINT(1 2)', 4269), 1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a POINT in the reference system 4269'",

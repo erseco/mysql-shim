@@ -13,7 +13,6 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="trailing-spaces"></a>Spaces at the end of a text count in a comparison and in a unique key | 7 | Under "Trailing spaces count" |
 | <a id="copied-text"></a>MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine | 1 | Under "MySQL, and not MariaDB, answers 1265 and not 1406" |
 | <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
-| <a id="spatial-functions"></a>`ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions are errors | 1 | Under "These fail with an error" |
 | <a id="fulltext-prefix"></a>A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-deleted-rows"></a>The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-first-rows"></a>A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
@@ -860,15 +859,15 @@ Reasons: [servers-disagree](#servers-disagree).
 
 Omeka S 4.3.0 with Mapping 2.4.2, MapGroups, reduced to the table of the features: the block asks whether the server has ST_Collect(), and leaves itself out of the page when it does not, as on MariaDB. Then the functions that the survey of the modules asked for one by one.
 
-Reasons: [spatial-functions](#spatial-functions), [servers-disagree](#servers-disagree).
+Reasons: [servers-disagree](#servers-disagree).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 5 <code>SELECT ST&#95;COLLECT(null)</code> | answer | <code>&#91;&#91;null]]</code> | error 1305 (42000) | <code>&#91;&#91;null]]</code> (as MySQL 8.4) |
 | 6 <code>SELECT COUNT(DISTINCT item&#95;id) AS count, ST&#95;AsGeoJSON(ST&#95;ConvexHull(ST&#95;Collect(geography))) AS geography FROM …</code> | answer | <code>&#91;&#91;"4","{\"type\": \"Polygon\", \"coordinates\": &#91;&#91;&#91;-21.9426, 64.1466], &#91;-16.4, 28.4], &#91;-16.2, 28.4], &#91;-3.7, 40.42], &#91;-21.9426, 64.1466]]]}"]]</code> | error 1305 (42000) | <code>&#91;&#91;"4","{\"type\": \"Polygon\", \"coordinates\": &#91;&#91;&#91;-21.9426, 64.1466], &#91;-16.4, 28.4], &#91;-16.2, 28.4], &#91;-3.7, 40.42], &#91;-21.9426, 64.1466]]]}"]]</code> (as MySQL 8.4) |
 | 7 <code>SELECT COUNT(DISTINCT item&#95;id) AS count, ST&#95;AsGeoJSON(ST&#95;Centroid(ST&#95;ConvexHull(ST&#95;Collect(geography)))) AS ge…</code> | answer | <code>&#91;&#91;"4","{\"type\": \"Point\", \"coordinates\": &#91;-14.005401400502054, 44.2674303805222]}"]]</code> | error 1305 (42000) | <code>&#91;&#91;"4","{\"type\": \"Point\", \"coordinates\": &#91;-14.005401400502054, 44.2674303805222]}"]]</code> (as MySQL 8.4) |
-| 11 <code>SELECT ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;Buffer(ST&#95;GeomFromText('LINESTRING(0 0,1 1)'), 1))) AS around&#95;a&#95;line</code> | answer | <code>&#91;&#91;"36"]]</code> | <code>&#91;&#91;"130"]]</code> | error 1235 (42000) |
-| 12 <code>SELECT ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;Buffer(ST&#95;GeomFromText('POLYGON((0 0,4 0,4 4,0 4,0 0))'), 1))) AS aroun…</code> | answer | <code>&#91;&#91;"37"]]</code> | <code>&#91;&#91;"133"]]</code> | error 1235 (42000) |
+| 11 <code>SELECT ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;Buffer(ST&#95;GeomFromText('LINESTRING(0 0,1 1)'), 1))) AS around&#95;a&#95;line</code> | rows | <code>&#91;&#91;"36"]]</code> | <code>&#91;&#91;"130"]]</code> | <code>&#91;&#91;"36"]]</code> (as MySQL 8.4) |
+| 12 <code>SELECT ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;Buffer(ST&#95;GeomFromText('POLYGON((0 0,4 0,4 4,0 4,0 0))'), 1))) AS aroun…</code> | rows | <code>&#91;&#91;"37"]]</code> | <code>&#91;&#91;"133"]]</code> | <code>&#91;&#91;"37"]]</code> (as MySQL 8.4) |
 
 ### unicode: each collation takes its own texts for the same one [scan]
 
