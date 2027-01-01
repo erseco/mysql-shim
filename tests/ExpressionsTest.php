@@ -833,6 +833,14 @@ final class ExpressionsTest extends TestCase
             "SELECT 1 FROM c WHERE CONCAT(t, '') COLLATE utf8mb4_bin = t AND CONCAT(t, '') COLLATE utf8mb4_general_ci = bin AND BINARY t = CONCAT(t, '')",
             "SELECT 1 FROM c WHERE CONCAT(t, '') COLLATE RTRIM = t AND CONCAT(t, '') COLLATE mysql_general_ci = bin AND BINARY t = CONCAT(t, '')",
         ];
+        yield 'binary casts count bytes and keep their own comparison' => [
+            'SELECT DISTINCT BINARY t AS b, CAST(t AS BINARY) AS c, CHAR_LENGTH(t COLLATE utf8mb4_bin) AS n, CHARACTER_LENGTH(CAST(t AS BINARY)) AS m, STRCMP(t, CAST(t AS BINARY)) AS k FROM c WHERE t = BINARY bin OR t = CAST(bin AS BINARY)',
+            'SELECT DISTINCT BINARY t AS b, CAST(t AS BINARY) AS c, mysql_char_length(t COLLATE RTRIM) AS n, OCTET_LENGTH(CAST(t AS BINARY)) AS m, STRCMP(t COLLATE `BINARY`, CAST(t AS BINARY)) AS k FROM c WHERE t = BINARY bin OR t = CAST(bin AS BINARY)',
+        ];
+        yield 'numeric casts retain the scale used to count digits' => [
+            'SELECT CHAR_LENGTH(CAST(d AS DEC(6,2))) AS a, CHAR_LENGTH(CAST(d AS NUMERIC(8,3))) AS b, ROUND(CAST(d AS FLOAT)) AS c, ROUND(CAST(d AS REAL)) AS d FROM a',
+            'SELECT CHAR_LENGTH(MYSQL_DECIMAL_TEXT((ROUND(d, 2)) * 1.0, 2)) AS a, CHAR_LENGTH(MYSQL_DECIMAL_TEXT((ROUND(d, 3)) * 1.0, 3)) AS b, MYSQL_ROUND_DOUBLE(CAST(d AS FLOAT), 0) AS c, MYSQL_ROUND_DOUBLE(CAST(d AS REAL), 0) AS d FROM a',
+        ];
         yield 'collation of a cast' => [
             "SELECT 1 FROM c WHERE CAST(t AS BINARY) = CONCAT(t, '') AND CAST(bin AS CHAR(2)) = 'a' AND CAST(t AS CHAR(2)) = 'a' AND CONVERT(bin USING utf8mb4) = t",
             "SELECT 1 FROM c WHERE CAST(t AS BINARY) = CONCAT(t, '') AND LEFT(CAST(bin AS CHAR), 2) COLLATE NOCASE = 'a' AND LEFT(CAST(t AS CHAR), 2) COLLATE NOCASE = 'a' AND CONVERT(bin USING utf8mb4) = t",

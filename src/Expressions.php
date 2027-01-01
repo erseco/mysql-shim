@@ -1379,7 +1379,7 @@ final class Expressions
                 return self::value($token . $gap . $this->asNumber($term)['text'], self::NUMERIC) + ['scale' => $token === '~' ? null : $this->scale($term)];
             }
 
-            return self::value($token . $gap . $term['text'], self::TEXT) + ['collated' => true, 'binary' => true];
+            return self::value($token . $gap . $term['text'], self::TEXT) + ['collated' => true, 'binary' => true, 'binaryCast' => true];
         }
         $term = $this->primary();
         while ($term !== null && $this->word($this->next()) === 'COLLATE') {
@@ -1541,7 +1541,14 @@ final class Expressions
         $inner = $arguments['text'];
         $only = count($arguments['items']) === 1 ? $arguments['items'][0] : null;
         $extreme = $word === 'MIN' || $word === 'MAX';
-        if ($isDistinct && $word === 'COUNT' && ($key = $this->groupKey($only)) !== null) {
+        if (($word === 'CHAR_LENGTH' || $word === 'CHARACTER_LENGTH') && $only !== null) {
+            // SQLite LENGTH stops at a NUL in text. A binary string counts every byte.
+            if ($only['binaryCast'] ?? false) {
+                $text = 'OCTET_LENGTH(';
+            } elseif (!isset($only['bytes']) && in_array($arguments['kinds'][0], [self::LITERAL, self::TEXT], true)) {
+                $text = 'mysql_char_length(';
+            }
+        } elseif ($isDistinct && $word === 'COUNT' && ($key = $this->groupKey($only)) !== null) {
             $inner = $key;
         } elseif (($isDistinct || $extreme) && ($compare = ($extreme ? $this->textOrder([$only]) : $this->textCollation([$only])) ?? $this->collation($only)) !== '') {
             $inner = rtrim($inner, " \t\r\n") . $compare;
@@ -1819,7 +1826,7 @@ final class Expressions
                 }
                 return self::value($length === '' ? $asWritten : 'LEFT(CAST(' . $value['text'] . ' AS CHAR), ' . $length . ')', self::TEXT);
             default:
-                return self::value($asWritten, self::TEXT) + ['collated' => true, 'binary' => true];
+                return self::value($asWritten, self::TEXT) + ['collated' => true, 'binary' => true, 'binaryCast' => $name === 'BINARY'];
         }
     }
 

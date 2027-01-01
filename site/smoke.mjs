@@ -33,7 +33,8 @@ try {
   await after(() => sample('Málaga without the accent'));
   assert.match(await text('#path .on'), /Lets it through/);
   assert.deepEqual([await text('#answer'), await text('#alone')], ['The answer, with the bridge: 3 rows', 'Without the bridge: 0 rows']);
-  assert.equal(await text('#statement mark >> nth=0'), 'mysql_fold(');
+  assert.equal(await text('#statement mark >> nth=0'), 'mysql_pattern(');
+  assert.match(await text('#changes'), /case and accents/);
   await after(() => page.fill('#grid tr:nth-child(2) input >> nth=1', 'MÁLAGA'));
   assert.match(await text('#answer'), /4 rows/);
   await after(() => page.click('[aria-label="Remove row 1"]'));
@@ -61,7 +62,7 @@ try {
   await page.click('#reset');
 
   for (const [name, route, bridge, lite] of [
-    ['Days by month', 'Translates', '2026-11', 'STRFTIME'], ['Book number 3', 'Lets it through', 'Nada', 'WHERE id = 3'],
+    ['Days by month', 'Translates', '2026-11', 'STRFTIME'], ['Book number 3', 'Lets it through', 'Nada', 'WHERE id = ?'],
     ['What columns are there?', 'Translates', 'auto_increment', 'column_type'], ['A setting of the server', 'Answers on its own', '67108864', 'Nothing']
   ]) {
     await after(() => sample(name));
@@ -73,6 +74,9 @@ try {
   await query("SELECT LENGTH('niño') AS bytes, CHAR_LENGTH('niño') AS characters");
   assert.deepEqual(await page.locator('#result td').allTextContents(), ['5', '4']);
   assert.match(await text('#changes'), /OCTET_LENGTH/);
+  await query("SELECT CHARACTER_LENGTH('n\\0iño') AS characters");
+  assert.equal(await text('#result td'), '5');
+  assert.match(await text('#changes'), /mysql_char_length/i);
   await query("SELECT CONCAT(title, ' <b>\\'x\\'</b>') AS label FROM loan WHERE id = 1;");
   assert.equal(await text('#result td'), "Don Quijote <b>'x'</b>");
   assert.match(await text('#changes'), /a \|\| b/);
