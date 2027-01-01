@@ -78,7 +78,8 @@ final class Functions
         // As a number: a text would not have all its digits.
         self::define($pdo, 'mysql_round_double', self::roundDouble(...), 2);
         self::define($pdo, 'mysql_exact', self::exact(...), 1);
-        self::define($pdo, 'mysql_double_text', static fn (?float $number): ?string => Numbers::floating($number), 1);
+        self::define($pdo, 'mysql_double_text', Numbers::floating(...), 1);
+        self::define($pdo, 'mysql_double_text', Numbers::floating(...), 2);
         self::define($pdo, 'mysql_decimal_text', static fn (?float $number, int $scale): ?string => $number === null ? null : Numbers::decimal($number, min(30, max(0, $scale))) ?? Numbers::text($number), 2);
         self::define($pdo, 'mysql_store_time', self::storeTime(...), 4);
         self::define($pdo, 'mysql_store_datetime', self::storeDateTime(...), 8);

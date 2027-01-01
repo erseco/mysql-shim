@@ -478,7 +478,7 @@ final class Expressions
                 $value = $this->expression();
                 $piece = $value['text'];
                 if ($asText && isset($value['operand'])) {
-                    $piece = $this->decimalText($value['operand']) ?? $piece;
+                    $piece = $this->decimalText($value['operand'], formatFloat: true) ?? $piece;
                 }
             }
             if ($this->at === $before) {
@@ -1824,7 +1824,7 @@ final class Expressions
                 return $this->castToDate(strtolower($name), $source, $date);
             case 'CHAR':
             case 'NCHAR':
-                $decimal = $this->decimalText($source);
+                $decimal = $this->decimalText($source, formatFloat: true);
                 if ($decimal !== null) {
                     return self::value($length === '' ? $decimal : 'LEFT(' . $decimal . ', ' . $length . ')', self::TEXT);
                 }
@@ -3034,10 +3034,25 @@ final class Expressions
 
     // --------------------------------------------------------------- Numbers
 
-    /** SQLite drops trailing zeros when it converts a REAL to text. */
-    private function decimalText(array $value): ?string
+    /** Preserve decimal scale and, for text functions, the display width of a floating-point number. */
+    private function decimalText(array $value, bool $formatFloat = false): ?string
     {
         $scale = $this->scale($value);
+        if ($formatFloat && $scale === -1) {
+            // Older SQLite builds can round an exponent literal differently when parsing it.
+            if ($value['kind'] === self::NUMBER && is_numeric($value['text'])) {
+                return $this->add((string) Numbers::floating((float) $value['text'], 22));
+            }
+            $source = $this->sources($value)[0];
+            $type = isset($source['table']) ? $this->schema?->type($source['table'], $source['column']) : null;
+            $width = match ($type) {
+                'float' => 12,
+                'double' => 24,
+                default => 22,
+            };
+
+            return 'MYSQL_DOUBLE_TEXT(' . $value['text'] . ', ' . $width . ')';
+        }
         if ($scale === null || $scale < 0 || $scale === 0) {
             return null;
         }

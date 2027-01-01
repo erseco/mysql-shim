@@ -365,9 +365,12 @@
   `SET flags = flags | 0x08` changes nothing, and an integer column refuses `0x10` with error 1366.
 - Trailing spaces count: `'a ' = 'a'` is false. It is true in MySQL with the older
   collations, such as `utf8mb4_unicode_ci`.
-- `CONCAT(5 / 2)` keeps all four fractional digits and gives `2.5000`. A whole `DOUBLE` still
-  has a decimal point in text. `CONCAT(d, 'x')` gives `3.0x` where MySQL gives `3x`.
-  `CONCAT(ROUND(d), 'x')` gives `3x`.
+- `CONCAT(5 / 2)` keeps all four fractional digits and gives `2.5000`. For a `DOUBLE` column with
+  the value 3, `CONCAT(d, 'x')` gives `3x` and `LENGTH(d)` gives 1. The length functions and
+  `CAST(… AS CHAR)` also use the short exponent of MySQL, so `CHAR_LENGTH(1e15)` gives 4.
+  A `FLOAT` column gives six significant digits in these conversions. SQLite still stores the
+  number in double precision, so calculations on it can differ. Some builds of SQLite can
+  lose the sign of a stored zero or round the last digits of a very small or large value.
 - `GROUP_CONCAT(DISTINCT … ORDER BY …)` sorts text that looks like a number as a
   number.
 - A text that is written like a date without zeros, as `'2024-1-6'`, becomes `'2024-01-06'`, except next to a
