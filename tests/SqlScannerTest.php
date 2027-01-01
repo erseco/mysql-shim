@@ -40,6 +40,26 @@ final class SqlScannerTest extends TestCase
         self::assertSame($scan->literals, $broken->literals);
     }
 
+    public function testQuotedBatchesKeepNamesAndDecodeOnlyValues(): void
+    {
+        $sql = "INSERT INTO `a.b` (`a``b`, `value`) VALUES ('it''s', ''), ('''' , 'a''''b'), ('`x`', 'y')";
+        $scan = SqlScanner::scan($sql);
+
+        self::assertSame($sql, $scan->sqlite);
+        self::assertSame('INSERT INTO `a.b` (`a``b`, `value`) VALUES (?, ?), (? , ?), (?, ?)', $scan->skeleton);
+        self::assertSame(["it's", '', "'", "a''b", '`x`', 'y'], $scan->literals);
+        self::assertTrue($scan->terminated);
+        self::assertFalse($scan->hasBackslash);
+
+        foreach (["'open", "'open''", "'open''''"] as $tail) {
+            $broken = SqlScanner::scan($sql . ', (' . $tail);
+            self::assertNull($broken->sqlite);
+            self::assertFalse($broken->terminated);
+            self::assertSame($scan->skeleton . ', (' . $tail, $broken->skeleton);
+            self::assertSame($scan->literals, $broken->literals);
+        }
+    }
+
     public function testStringLiteralsAreMaskedInTheSkeleton(): void
     {
         $scan = SqlScanner::scan("SELECT * FROM t WHERE a = 'x' AND b = 'DIV'");
