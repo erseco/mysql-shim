@@ -221,8 +221,10 @@
   statement, the result can still be the number `1.5`.
 - JSON is written without white space, and `->` compares its result as JSON text.
 - `UNION` may keep the last of two texts that are equal except for the case.
-- A string is a number for a comparison only when all of it is one. MySQL also
-  reads `'12abc'` as 12 and `'abc'` as 0.
+- In a `SELECT`, a string literal compared with a numeric literal or computed number uses its
+  numeric prefix. For example, `'12abc' = 12` and `'abc' = 0` are true. Two strings still compare as text.
+  Comparisons with a numeric column and comparisons in writes may require a fully numeric string.
+  A partial number does not generate MySQL's truncation warning.
 - Two columns of different types that are not dates, and a text column with `=`, `<>` or `IN` and a
   number (`code = 5` does not find `'05'`), are compared by SQLite's rules, so
   that indexes can be used.

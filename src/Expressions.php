@@ -226,6 +226,7 @@ final class Expressions
     private bool $early = false;
     private int $wrapped = 0;
     private readonly bool $hasUnion;
+    private readonly bool $isSelect;
     /** Whether a column may be an ENUM or a SET. */
     private readonly bool $hasLists;
 
@@ -244,6 +245,7 @@ final class Expressions
         $this->tokens = $matches[0];
         $this->types = $matches['MARK'] ?? [];
         $this->count = count($this->tokens);
+        $this->isSelect = preg_match('~^\s*SELECT\b~i', $sql) === 1;
         $this->hasUnion = preg_match('~\b(?:UNION|EXCEPT|INTERSECT)\b~i', $sql) === 1;
         $this->hasLists = $schema !== null && $schema->hasLists();
     }
@@ -2122,8 +2124,13 @@ final class Expressions
             $itemNumber = $this->number($value['operand']);
             $itemKind = $value['operand'] === null ? $value['kind'] : $this->kind($value['operand']);
             $isMixed = $isMixed || ($itemKind !== self::TEXT && $itemKind !== self::LITERAL);
+            if ($this->isSelect && $kind === self::LITERAL && self::isNumber($itemKind)) {
+                $number ??= '(' . $left['text'] . ' + 0)';
+            }
             if ($itemNumber !== null && self::isNumber($kind)) {
                 $list .= $itemNumber;
+            } elseif ($this->isSelect && $itemKind === self::LITERAL && self::isNumber($kind)) {
+                $list .= $value['text'] . ' + 0';
             } elseif ($itemNumber !== null && ($kind === self::UNKNOWN || $kind === self::MIXED)) {
                 $list .= $value['text'] . ', ' . $itemNumber;
             } elseif ($itemKind === self::NUMBER && in_array($kind, [self::UNKNOWN, self::MIXED, self::TEXT], true) && preg_match('~^-?\d+(?:\.\d+)?$~D', $value['text']) === 1) {
@@ -2171,6 +2178,9 @@ final class Expressions
             } elseif ($this->dateType($high) !== null) {
                 [$column, $low] = [$this->matchDates($high, $column)[1], $this->matchDates($high, $low)[1]];
             }
+        } elseif ($this->isSelect && isset($column['literal']) && ($this->dateType($low) !== null || $this->dateType($high) !== null)) {
+            // With a date and an integer bound, MySQL compares all three as numbers, including YYYYMMDD for a DATE.
+            return $column['text'] . ' + 0' . $between . $this->asNumber($low)['text'] . $and . $this->asNumber($high)['text'];
         }
         if ($this->hasLists && (self::isNumber($this->resolved($low)) || self::isNumber($this->resolved($high)))) {
             // With one number, all three are, also a text that has none: it is 0.
@@ -2850,7 +2860,8 @@ final class Expressions
             return $columnsToo && in_array($this->resolved($value), [self::TEXT, self::UNKNOWN, self::MIXED], true);
         }
 
-        return $kind === self::TEXT || $kind === self::UNKNOWN || $kind === self::MIXED;
+        // In a SELECT a string starts with a number or converts to zero. A strict write can reject it instead.
+        return $kind === self::TEXT || $kind === self::UNKNOWN || $kind === self::MIXED || ($kind === self::LITERAL && $this->isSelect);
     }
 
     /** The number that a string literal holds, or null. */

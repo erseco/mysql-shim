@@ -167,7 +167,7 @@ final class RewriterTest extends TestCase
         ];
         yield 'comparison with text, then with a number in a string' => [
             "SELECT 1 FROM t WHERE LENGTH(a) = 'x' AND LENGTH(b) = '5' AND (c + d) = 'y'",
-            "SELECT 1 FROM t WHERE LENGTH(a) = 'x' AND LENGTH(b) = 5 AND (c + d) = 'y'",
+            "SELECT 1 FROM t WHERE LENGTH(a) = 'x' + 0 AND LENGTH(b) = 5 AND (c + d) = 'y' + 0",
         ];
         yield 'comparison of a call, then of arithmetic that ends in one' => [
             "SELECT 1 FROM t WHERE COUNT(a) = '1' AND x + COUNT(b) = '2'",
@@ -317,6 +317,18 @@ final class RewriterTest extends TestCase
             "SELECT 1 FROM t WHERE a DIV b = '5' AND c | d = '6' AND e & f = '7' AND g || h = '8' AND i MOD j = '9'",
             "SELECT 1 FROM t WHERE mysql_div(a, b) = 5 AND c | d = 6 AND e & f = 7 AND g OR h = '8' AND i % j = 9",
         ];
+        yield 'expression compared with text' => [
+            "SELECT * FROM t WHERE a = 'abc' AND COUNT(*) > '1e3'",
+            "SELECT * FROM t WHERE a = 'abc' AND COUNT(*) > '1e3' + 0",
+        ];
+        yield 'arithmetic compared with text' => [
+            "SELECT * FROM t WHERE a + b = 'x' AND c - d > '1e3'",
+            "SELECT * FROM t WHERE a + b = 'x' + 0 AND c - d > '1e3' + 0",
+        ];
+        yield 'comparison with a number that has a line break' => [
+            "SELECT 1 FROM t WHERE LENGTH(a) = '5\n'",
+            "SELECT 1 FROM t WHERE LENGTH(a) = '5\n' + 0",
+        ];
         yield 'a number or a literal alone' => [
             "SELECT 1 FROM t WHERE 1 = '1' AND 'x' = '2' AND 1.5 > '3'",
             "SELECT 1 FROM t WHERE 1 = 1 AND 'x' = '2' AND 1.5 > 3",
@@ -386,13 +398,11 @@ final class RewriterTest extends TestCase
         yield 'distinct group concat sorted by a different literal' => ["SELECT GROUP_CONCAT(DISTINCT CONCAT(a, 'x') ORDER BY CONCAT(a, 'y') SEPARATOR ',') FROM t"];
         yield 'distinct group concat sorted by something else' => ["SELECT GROUP_CONCAT(DISTINCT a ORDER BY b SEPARATOR ',') FROM t"];
         yield 'column compared with a number in a string' => ["SELECT * FROM t WHERE a = '5' AND t.b > '2'"];
-        yield 'expression compared with text' => ["SELECT * FROM t WHERE a = 'abc' AND COUNT(*) > '1e3'"];
         yield 'expression compared with a number' => ['SELECT * FROM t WHERE COUNT(*) > 2'];
         yield 'comparison that is part of arithmetic on the right' => ["SELECT * FROM t WHERE COUNT(*) > '2' + 1"];
         yield 'comparison after a keyword that is not a boundary' => ["SELECT * FROM t WHERE a BETWEEN (b) = '2' AND 3"];
         yield 'an operator without its left side' => ["SELECT 1 FROM t WHERE * a = '1'"];
         yield 'an operator after a keyword' => ["SELECT 1 FROM t WHERE a = 1 AND / b = '1'"];
-        yield 'arithmetic compared with text' => ["SELECT * FROM t WHERE a + b = 'x' AND c - d > '1e3'"];
         yield 'arithmetic compared with a number' => ['SELECT * FROM t WHERE a + b > 2'];
         yield 'arithmetic in a table definition' => ["CREATE TABLE t (a INT, b INT, CHECK (a + b > '5'))"];
         yield 'a name outside having and without subqueries' => ["SELECT COUNT(*) AS cnt FROM t WHERE cnt = '1' GROUP BY a HAVING COUNT(*) > 1 ORDER BY cnt"];
@@ -406,7 +416,6 @@ final class RewriterTest extends TestCase
         yield 'table definition' => ["CREATE TABLE t (a INT, CHECK (LENGTH(a) > '5'))"];
         yield 'end without a case' => ["SELECT * FROM t WHERE END = '5'"];
         yield 'parenthesis without an opening' => ["SELECT 1 WHERE a) = '5'"];
-        yield 'comparison with a number that has a line break' => ["SELECT 1 FROM t WHERE LENGTH(a) = '5\n'"];
         yield 'comparison in a table definition in lower case' => ["create table t (a int, check (length(a) > '5'))"];
         yield 'comparison in a statement that only mentions select' => ["SET @x = (SELECT COUNT(*) = '1')"];
         yield 'group concat without separator' => ['SELECT GROUP_CONCAT(a ORDER BY a) FROM t'];
