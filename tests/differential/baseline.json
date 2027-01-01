@@ -466,11 +466,6 @@
         "12": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "14": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
-    "writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers": {
-        "7": {"rows":{"both":{"is":[["102"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "10": {"id":{"both":{"is":5,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "11": {"rows":{"both":{"is":[["5","t"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "writes: what a DECIMAL still shows in another way": {
         "4": {"types":{"both":{"is":["float","int","int","int","float","int"],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "5": {"rows":{"both":{"is":[["1.5000000000"],["12345678901234567000"],["123456.5000000000"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},

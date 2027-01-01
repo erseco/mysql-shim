@@ -649,7 +649,7 @@ class WP_MySQL_On_SQLite extends PDO {
 	/** @var (Closure(string, Closure): PDOStatement)|null Count the rows that REPLACE deletes. */
 	public $shim_replace = null;
 
-	/** @var (Closure(string): string)|null Reserve generated ids in the transaction of an INSERT. */
+	/** @var (Closure(string, Closure): PDOStatement)|null Reserve generated ids in the transaction of an INSERT. */
 	public $shim_insert = null;
 
 	/** The same UTC instant as explicit calls to NOW(p) in this statement. */
@@ -2702,10 +2702,9 @@ class WP_MySQL_On_SQLite extends PDO {
 		// mysql-sqlite-bridge: replace-affected-rows. The statement and its counter share the same transaction.
 		if ( 'replaceStatement' === $node->rule_name && null !== $this->shim_replace ) {
 			$this->last_result_statement = ( $this->shim_replace )( $table_name, fn () => $this->execute_sqlite_query( $query ) );
+		} elseif ( null !== $this->shim_insert ) {
+			$this->last_result_statement = ( $this->shim_insert )( $query, fn ( $insert ) => $this->execute_sqlite_query( $insert ) );
 		} else {
-			if ( null !== $this->shim_insert ) {
-				$query = ( $this->shim_insert )( $query );
-			}
 			$this->last_result_statement = $this->execute_sqlite_query( $query );
 		}
 		$this->last_insert_id = $this->connection->get_last_insert_id();
@@ -6778,6 +6777,10 @@ class WP_MySQL_On_SQLite extends PDO {
 				 * the sequence regardless of the column's nullability.
 				 */
 				$is_insert_from_select = 'insertQueryExpression' === $node->rule_name;
+				// mysql-sqlite-bridge: insert-supplied-id. Observe the computed id once, after zero has become NULL.
+				if ( $is_auto_increment && null !== $this->shim_insert ) {
+					$value = sprintf( 'mysql_supplied_id(CAST(%s AS TEXT))', $value );
+				}
 				// mysql-sqlite-bridge: insert-ignore-null. IGNORE also supplies type defaults for VALUES and SET.
 				if (
 					( ( ! $is_strict_mode && $is_insert_from_select ) || \MysqlSqliteBridge\ColumnLimits::EVERYTHING === \MysqlSqliteBridge\ColumnLimits::$forgiven )
