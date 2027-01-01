@@ -48,13 +48,22 @@ final class Profile
 
     public static function query(\PDO $pdo, string $sql, array $params = []): \PDOStatement
     {
+        return self::execute(self::prepare($pdo, $sql), $params);
+    }
+
+    public static function prepare(\PDO $pdo, string $sql): \PDOStatement
+    {
         $before = self::$accounted;
         $start = hrtime(true);
         try {
-            $statement = $pdo->prepare($sql);
+            return $pdo->prepare($sql);
         } finally {
             self::end('prepare', $start, $before);
         }
+    }
+
+    public static function execute(\PDOStatement $statement, array $params): \PDOStatement
+    {
         $before = self::$accounted;
         $start = hrtime(true);
         try {

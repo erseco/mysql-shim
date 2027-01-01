@@ -196,6 +196,26 @@ final class PassthroughPolicyTest extends TestCase
         self::assertNull(PassthroughPolicy::directKind(SqlScanner::scan($sql)));
     }
 
+    public function testBindingDoesNotMoveMarkersOrRenameResultColumns(): void
+    {
+        foreach ([
+            "select * from t where id = '?'" => true,
+            "SELECT id, `a b` AS label FROM `t` WHERE a IN ('x', 'y')" => true,
+            "SELECT 'label' FROM t WHERE id = '1'" => false,
+            "SELECT (SELECT id FROM t WHERE a='x') FROM t WHERE a='y'" => false,
+            "SELECT a FROM t WHERE id = ? AND a = 'x'" => false,
+            "SELECT a FROM t WHERE a = 'x'1" => false,
+            "SELECT a FROM t WHERE id = 2--1 AND a = 'x'" => false,
+            "SELECT a FROM t WHERE a = 'x' AND id = 1" => true,
+            'SELECT a FROM t WHERE id = 42' => false,
+            "DELETE FROM t WHERE a = 'x'" => false,
+            "insert into t (a) values ('x')" => true,
+            "INSERT INTO t (a) VALUES ('x'), ('z')" => false,
+        ] as $sql => $expected) {
+            self::assertSame($expected, PassthroughPolicy::bindsStrings(strtoupper(explode(' ', $sql)[0]), SqlScanner::scan($sql)), $sql);
+        }
+    }
+
     /** @return iterable<string, array{string, string, string, list<string>}> */
     public static function targetProvider(): iterable
     {

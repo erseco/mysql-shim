@@ -41,7 +41,6 @@ if (!$detail && isset($argv[3])) {
     $path = $target . '/src/Engine.php';
     $code = file_get_contents($path);
     $needle = '$statement = $this->pdo->query(';
-    $read = 'return Result::read($statement, $doubles';
     $member = 'final class Engine' . "\n" . '{';
     foreach ([$needle, $member] as $string) {
         if (substr_count($code, $string) !== 1) {
@@ -67,23 +66,24 @@ if (!$detail && isset($argv[3])) {
 
 PHP, $code);
     $code = str_replace($needle, '$statement = $this->take($kind, ', $code);
-    $offset = strpos($code, $read, strpos($code, '$statement = $this->take('));
+    $offset = strpos($code, 'Result::read($statement, $doubles', strpos($code, '$statement = $this->take('));
     if ($offset === false || $offset > strpos($code, '$rows = $statement->rowCount();')) {
         throw new RuntimeException('Cannot find SELECT materialization');
     }
-    $end = strpos($code, ';', $offset) + 1;
-    $code = substr_replace($code, <<<'PHP'
+    $read = substr($code, $offset, strpos($code, ';', $offset) - $offset + 1);
+    // Older copies return immediately. A bound read already belongs to the engine's own cache.
+    $code = str_replace('return ' . $read, '$result = ' . $read . ' return $result;', $code);
+    $code = str_replace($read, $read . <<<'PHP'
 
-            $statement->closeCursor();
-            if (count($this->schema->idle) >= 32) {
-                unset($this->schema->idle[array_key_first($this->schema->idle)]);
+            if (!isset($key)) {
+                $statement->closeCursor();
+                if (count($this->schema->idle) >= 32) {
+                    unset($this->schema->idle[array_key_first($this->schema->idle)]);
+                }
+                $this->schema->idle[$statement->queryString] = $statement;
             }
-            $this->schema->idle[$statement->queryString] = $statement;
-
-            return $result;
-PHP, $end, 0);
-    $code = substr_replace($code, '$result = ', $offset, strlen('return '));
-    if (!file_put_contents($path, $code)) {
+PHP, $code, $count);
+    if ($count !== 1 || !file_put_contents($path, $code)) {
         throw new RuntimeException('Could not write experiment');
     }
     exit;
@@ -143,6 +143,10 @@ foreach ($methods as $class => $probes) {
     }
 }
 $replace('src/Engine', '$statement = $this->pdo->query($sqlite);', '$statement = Profile::query($this->pdo, $sqlite);');
+if (str_contains(file_get_contents($target . '/src/Engine.php'), '$this->schema->prepared[')) {
+    $replace('src/Engine', '$this->pdo->prepare($key)', 'Profile::prepare($this->pdo, $key)');
+    $replace('src/Engine', '$statement->execute($scan->literals)', 'Profile::execute($statement, $scan->literals)');
+}
 $replace('src/Engine', '// SQLite undoes a failed statement.', 'Profile::count("refused"); // SQLite undoes a failed statement.');
 $replace('src/Functions', '->createFunction($name, $function,', '->createFunction($name, Profile::callback("fn:$name", $function),');
 $replace('src/Functions', '->sqliteCreateFunction($name, $function,', '->sqliteCreateFunction($name, Profile::callback("fn:$name", $function),');

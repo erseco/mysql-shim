@@ -62,8 +62,8 @@ final class Schema
      * @var array<string, array{string, list<bool>, list<int|string|null>, array<string, string>}>
      */
     public array $plain = [];
-    /** @var array<string, \PDOStatement> Simple inserts keyed by the exact SQL with placeholders. */
-    public array $inserts = [];
+    /** @var array<string, \PDOStatement> Prepared reads and inserts keyed by the exact SQL with placeholders. */
+    public array $prepared = [];
     /** @var array<string, string> A numbered ORDER BY rewrite by exact skeleton. */
     public array $orders = [];
     /** Whether translated cursors already know the collations used in this schema. */
@@ -454,7 +454,9 @@ final class Schema
             // An open statement does not let SQLite drop a table.
             $this->askVersion->closeCursor();
         } catch (\PDOException) {
-            // The database is locked: the statement itself will say so.
+            // A prepared SELECT can retain old column names if the schema changed while locked.
+            $this->prepared = [];
+
             return false;
         }
         if ($version !== $this->version) {
@@ -475,7 +477,7 @@ final class Schema
         $this->names = null;
         $this->fulltext = [];
         $this->plain = [];
-        $this->inserts = [];
+        $this->prepared = [];
         $this->orders = [];
         $this->collationsKnown = false;
         $this->answers = [];
