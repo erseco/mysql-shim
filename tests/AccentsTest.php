@@ -100,7 +100,9 @@ final class AccentsTest extends TestCase
                 self::assertSame($expected, $pdo->query(PassthroughPolicy::ordered($sql, $schema))->fetchAll(\PDO::FETCH_NUM));
                 $expected = $pdo->query("SELECT id FROM p ORDER BY mysql_fold(name, 255)$order, id")->fetchAll(\PDO::FETCH_NUM);
                 $sql = "SELECT `id` FROM `p` ORDER BY $name$order, id LIMIT 15";
+                $before = $engine->stats()['direct'];
                 self::assertSame($expected, $engine->query($sql)->rows);
+                self::assertSame($before + 1, $engine->stats()['direct']);
                 self::assertSame($expected, iterator_to_array($engine->cursor($sql)));
             }
         }
