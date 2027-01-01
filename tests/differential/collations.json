@@ -97,9 +97,6 @@
         "6": {"error":{"both":{"is":1406,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"22001","unlike":["mysql-8.4"]}}},
         "7": {"rows":{"both":{"is":[["1","[abcde]"],["2",null]],"unlike":["mysql-8.4"]}}}
     },
-    "limits: a text is cut to its column when the mode is not strict": {
-        "15": {"rows":{"both":{"is":[["longt","longtoolo"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "limits: an ALTER TABLE on a table with CHECK constraints of its own": {
         "2": {"error":{"both":{"is":3819,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"HY000","unlike":["mariadb-11.8"]}}},
         "6": {"error":{"both":{"is":3819,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"HY000","unlike":["mariadb-11.8"]}}},
@@ -285,7 +282,6 @@
         "7": {"rows":{"both":{"is":[["e","ł","æ","z"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "writes: an UPDATE that may not give the same value twice counts the rows that it matches": {
-        "12": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "14": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "writes: what a DECIMAL still shows in another way": {

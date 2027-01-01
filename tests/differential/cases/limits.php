@@ -87,7 +87,7 @@ return [
     ],
     'a text is cut to its column when the mode is not strict' => [
         'origin' => 'Limits: the same writes on a server without STRICT_TRANS_TABLES',
-        'gaps' => ['cut-then-read'],
+        'gaps' => [],
         'mode' => 'NO_ENGINE_SUBSTITUTION',
         'steps' => [
             strtr($notes, ['KEY title_ix' => 'UNIQUE KEY title_ux']),

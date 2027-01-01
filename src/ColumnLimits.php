@@ -50,7 +50,9 @@ final class ColumnLimits
             throw \WP_SQLite_Information_Schema_Exception::invalid_default_value($column['COLUMN_NAME']);
         }
 
-        return ['COLUMN_DEFAULT' => $kept[1] ?? $default] + $column;
+        $default = $kept[1] ?? $default;
+
+        return ['COLUMN_DEFAULT' => $column['DATA_TYPE'] === 'char' ? rtrim($default, ' ') : $default] + $column;
     }
 
     /**
@@ -290,11 +292,11 @@ final class ColumnLimits
         };
     }
 
-    /** SQLite's length() and substr() stop at NUL. Keep the original value whenever it fits. */
+    /** SQLite's length() and substr() stop at NUL. CHAR discards trailing spaces after the cut. */
     public static function stored(?string $value, int $length, string $column, string $type, int $truncate): ?string
     {
         if ($value === null || strlen($value) <= $length) {
-            return $value;
+            return $value !== null && $type === 'char' ? rtrim($value, ' ') : $value;
         }
         $kept = match (self::counts($type)) {
             'characters' => mb_substr($value, 0, $length, 'UTF-8'),
@@ -310,7 +312,7 @@ final class ColumnLimits
             return $value;
         }
 
-        return $kept;
+        return $type === 'char' ? rtrim($kept, ' ') : $kept;
     }
 
     /**

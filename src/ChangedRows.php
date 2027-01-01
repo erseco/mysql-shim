@@ -17,7 +17,7 @@ final class ChangedRows
     /** Functions that give the same for the same arguments, here and in the translator. VALUES() is the row of an upsert. */
     private const PURE = [
         'ABS' => true, 'CAST' => true, 'COALESCE' => true, 'CONCAT' => true, 'GREATEST' => true, 'IF' => true, 'IFNULL' => true, 'LEAST' => true,
-        'LOWER' => true, 'MYSQL_DECIMAL_TEXT' => true, 'MYSQL_DOUBLE_TEXT' => true, 'NULLIF' => true,
+        'LOWER' => true, 'MYSQL_DECIMAL_TEXT' => true, 'MYSQL_DOUBLE_TEXT' => true, 'MYSQL_STORE_TEXT' => true, 'NULLIF' => true,
         'ROUND' => true, 'TRIM' => true, 'UPPER' => true, 'VALUES' => true,
     ];
 
@@ -27,7 +27,7 @@ final class ChangedRows
     /** Constants and keywords in conditional expressions and integer casts. */
     private const WORDS_IN_VALUES = [
         'NULL' => true, 'TRUE' => true, 'FALSE' => true, 'CASE' => true, 'WHEN' => true, 'THEN' => true, 'ELSE' => true, 'END' => true,
-        'AS' => true, 'SIGNED' => true, 'UNSIGNED' => true,
+        'AS' => true, 'CHAR' => true, 'SIGNED' => true, 'UNSIGNED' => true,
     ];
 
     /** A name, with or without quotes. */

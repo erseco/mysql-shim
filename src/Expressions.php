@@ -884,12 +884,15 @@ final class Expressions
         unset($this->assigned[$name]);
         if (($this->target !== '' || count($this->scopes[0]['from']) === 1) && strcasecmp($stored, 'DEFAULT') !== 0) {
             $isList = $this->position($value['operand'] ?? $value) !== null;
+            $definition = $this->schema?->columns($table)[$name] ?? null;
             // An integer column gives the next ones what it holds, and not what it was given.
             $this->assigned[$name] = match (true) {
                 // An ENUM is its position in a number, and its text in any other column.
                 $isList && in_array($this->schema?->storage($table, $name), ['INTEGER', 'REAL'], true) => self::value('(' . $stored . ')', self::NUMERIC),
                 $isList => self::value('(' . $stored . ')', self::TEXT) + ['binary' => $this->schema?->isBinary($table, $name) ?? false],
-                isset(self::INTEGER_TYPES[$this->schema?->columns($table)[$name]['type'] ?? '']) && !$this->isInteger($value) && preg_match('~^-?\d+$~D', $stored) !== 1 => self::value('CAST(ROUND(' . $value['text'] . ', 0) AS SIGNED)', self::NUMERIC),
+                isset($definition['length']) => self::value('MYSQL_STORE_TEXT(CAST(' . $stored . ' AS CHAR), ' . $definition['length'] . ', '
+                    . $this->add($name) . ', ' . $this->add($definition['type']) . ', 1, NULL)', self::TEXT),
+                isset(self::INTEGER_TYPES[$definition['type'] ?? '']) && !$this->isInteger($value) && preg_match('~^-?\d+$~D', $stored) !== 1 => self::value('CAST(ROUND(' . $value['text'] . ', 0) AS SIGNED)', self::NUMERIC),
                 default => ['text' => '(' . $stored . ')'] + ($value['operand'] ?? $value),
             };
         }

@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 336 in another way than at least one of the two, in 61 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 334 in another way than at least one of the two, in 60 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -13,7 +13,6 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="letter-order"></a>`<`, `>`, `BETWEEN`, `MIN()` and `MAX()` put a letter with an accent, or one such as `ø`, after `z` | 1 | Under "With the option `mysql_collations`" |
 | <a id="trailing-spaces"></a>Spaces at the end of a text count in a comparison and in a unique key | 9 | Under "Trailing spaces count" |
 | <a id="copied-text"></a>MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine | 1 | Under "MySQL, and not MariaDB, answers 1265 and not 1406" |
-| <a id="cut-then-read"></a>When the mode is not strict and an `UPDATE` cuts a text to its column, the assignments after it read the whole text | 1 | Under "When the mode is not strict and an `UPDATE` cuts a text" |
 | <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
 | <a id="spatial-functions"></a>`ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions are errors | 5 | Under "These fail with an error" |
 | <a id="fulltext-prefix"></a>A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
@@ -22,7 +21,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="fulltext-unsupported"></a>`WITH QUERY EXPANSION`, and a distance after a phrase of a boolean search, are errors | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="decimal-display"></a>A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does; next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="result-types"></a>A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
-| <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables and trailing spaces in a `CHAR` | 1 | Under "Affected rows are the rows that changed" |
+| <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables | 1 | Under "Affected rows are the rows that changed" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 27 | No |
 | <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
@@ -499,16 +498,6 @@ Reasons: [copied-text](#copied-text).
 | 6 <code>INSERT INTO drafts (id, short) SELECT id + 30, CONCAT(title, 'x') FROM drafts WHERE id &lt; 3</code> | error | <code>1265</code> | <code>1406</code> | <code>1406</code> (as MariaDB 11.8) |
 | 6 <code>INSERT INTO drafts (id, short) SELECT id + 30, CONCAT(title, 'x') FROM drafts WHERE id &lt; 3</code> | state | <code>"01000"</code> | <code>"22001"</code> | <code>"22001"</code> (as MariaDB 11.8) |
 | 7 <code>SELECT id, CONCAT('&#91;', short, ']') AS short FROM drafts ORDER BY id</code> | rows | <code>&#91;&#91;"1",null],&#91;"2",null]]</code> | <code>&#91;&#91;"1","&#91;abcde]"],&#91;"2",null]]</code> | <code>&#91;&#91;"1","&#91;abcde]"],&#91;"2",null]]</code> (as MariaDB 11.8) |
-
-### limits: a text is cut to its column when the mode is not strict
-
-Limits: the same writes on a server without STRICT_TRANS_TABLES.
-
-Reasons: [cut-then-read](#cut-then-read).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 15 <code>SELECT title, body FROM notes WHERE id = 4</code> | rows | <code>&#91;&#91;"longt","longt"]]</code> | <code>&#91;&#91;"longt","longt"]]</code> | <code>&#91;&#91;"longt","longtoolo"]]</code> |
 
 ### limits: an ALTER TABLE on a table with CHECK constraints of its own
 
@@ -1102,7 +1091,6 @@ Reasons: [affected-rows](#affected-rows).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 12 <code>UPDATE c SET ch = 'a ' WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
 | 14 <code>UPDATE c SET v = @one WHERE k = 'a'</code> | affected | <code>0</code> | <code>0</code> | <code>1</code> |
 
 ### writes: what a DECIMAL still shows in another way
@@ -1136,7 +1124,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 336 statements, it then answers 126 like both servers, and 8 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 334 statements, it then answers 126 like both servers, and 8 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1163,7 +1151,6 @@ the collation that it has in MySQL. Of the 336 statements, it then answers 126 l
 | fulltext: a boolean search with a limit and without an order | 1 | 0 | 1 |
 | fulltext: what a search cannot do yet | 5 | 0 | 5 |
 | limits: a text that is copied from a column into a shorter one | 5 | 0 | 5 |
-| limits: a text is cut to its column when the mode is not strict | 1 | 0 | 1 |
 | limits: an ALTER TABLE on a table with CHECK constraints of its own | 3 | 0 | 3 |
 | limits: a default that is longer than its column is refused | 3 | 0 | 3 |
 | moodle: sql_equal() with and without the case and the accents [scan] | 3 | 3 | 0 |
@@ -1199,7 +1186,7 @@ the collation that it has in MySQL. Of the 336 statements, it then answers 126 l
 | unicode: what is computed from a text column | 11 | 4 | 7 |
 | unicode: a text column next to one of another collation | 8 | 3 | 6 |
 | unicode: which letter comes first | 6 | 1 | 5 |
-| writes: an UPDATE that may not give the same value twice counts the rows that it matches | 2 | 0 | 2 |
+| writes: an UPDATE that may not give the same value twice counts the rows that it matches | 1 | 0 | 1 |
 | writes: what a DECIMAL still shows in another way | 12 | 0 | 12 |
 
 The statements that the option answers in another way, and still not like the servers:

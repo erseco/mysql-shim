@@ -18,7 +18,7 @@ final class Engine
     private const PLAIN_TYPES = [
         'tinyint' => true, 'smallint' => true, 'mediumint' => true, 'int' => true, 'integer' => true,
         'bigint' => true, 'float' => true, 'double' => true, 'real' => true, 'decimal' => true,
-        'char' => true, 'varchar' => true, 'tinytext' => true, 'text' => true, 'mediumtext' => true,
+        'varchar' => true, 'tinytext' => true, 'text' => true, 'mediumtext' => true,
         'longtext' => true, 'json' => true, 'enum' => true, 'set' => true,
     ];
 
@@ -655,9 +655,9 @@ final class Engine
                 continue;
             }
             if (!isset(self::PLAIN_TYPES[$column['type']])) {
-                // Only plain dates can pass through unchanged. DATETIME(3) needs zeros even at a whole second.
+                // DATETIME(3) needs zeros even at a whole second.
                 $special[$name] = $column['scale'] > 0 ? "{$column['type']}({$column['scale']})" : $column['type'];
-            } elseif (!$insert && ($column['type'] === 'char' || $column['type'] === 'varchar')) {
+            } elseif (!$insert && $column['type'] === 'varchar') {
                 // A copied value can contain a NUL past which SQLite's CHECK does not count.
                 $text[$name] = $column['type'];
             } elseif ($insert && str_contains($column['extra'], 'auto_increment')) {
@@ -665,7 +665,7 @@ final class Engine
             }
         }
 
-        // The shape tells a literal from a copy. Only dates and generated keys need their values checked each time.
+        // The shape tells a literal from a copy. A CHAR still needs its trailing spaces checked each time.
         return $columns === [] || ($text !== [] && !PassthroughPolicy::storesAsWritten($kind, $scan, $text)) ? '' : $kind;
     }
 

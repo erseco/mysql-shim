@@ -1360,6 +1360,43 @@ final class ColumnLimitsTest extends TestCase
         self::assertSame([["é\0😀x", null]], self::rows($db, 'SELECT label,c FROM t WHERE id=2'));
     }
 
+    #[DataProvider('bothPaths')]
+    public function testLaterAssignmentsReadTheStoredCharacters(bool $passthrough): void
+    {
+        $db = self::engine($passthrough);
+        $db->query("CREATE TABLE t (id INT PRIMARY KEY, title VARCHAR(4) DEFAULT 'v ', code CHAR(4) DEFAULT 'c  ', body TEXT, copied TEXT)");
+        $db->query('INSERT INTO t (id) VALUES (1)');
+        $read = 'SELECT title, code, body, copied FROM t';
+        self::assertSame([['v ', 'c', null, null]], self::rows($db, $read));
+        $sql = "UPDATE IGNORE t SET title=CONCAT('long', title), code='a   ', body=title, copied=code";
+        self::assertSame(1, $db->query($sql)->affectedRows);
+        self::assertSame([['long', 'a', 'long', 'a']], self::rows($db, $read));
+        self::assertSame(0, $db->query($sql)->affectedRows);
+        self::assertSame(0, $db->query("UPDATE t SET code='a '")->affectedRows);
+        $db->query("UPDATE t SET title='b    ', body=title, code=NULL, copied=code");
+        self::assertSame([['b   ', null, 'b   ', null]], self::rows($db, $read));
+        $db->query("SET sql_mode=''");
+        $db->query("UPDATE t SET title='a\\0bcx', code='Å😊  x', body=title, copied=CONCAT(code,'!')");
+        self::assertSame([["a\0bc", 'Å😊', "a\0bc", 'Å😊!']], self::rows($db, $read));
+        $db->query('ALTER TABLE t MODIFY title VARCHAR(2)');
+        $db->query("UPDATE t SET title='åéx', body=title");
+        self::assertSame([['åé', 'åé']], self::rows($db, 'SELECT title, body FROM t'));
+    }
+
+    public function testCharRechecksSpacesForEveryLiteralOfTheSameShape(): void
+    {
+        $db = self::engine(true);
+        $db->query('CREATE TABLE t (id INT PRIMARY KEY, c CHAR(3), v VARCHAR(3))');
+        $db->query("INSERT INTO t (id,c,v) VALUES (1,'a','a ')");
+        $db->query("INSERT INTO t (id,c,v) VALUES (2,'b ','b ')");
+        $db->query("UPDATE t SET c='x' WHERE id=1");
+        $db->query("UPDATE t SET c='y ' WHERE id=2");
+        self::assertSame(2, $db->stats()['direct']);
+        self::assertSame([['x', 'a '], ['y', 'b ']], self::rows($db, 'SELECT c,v FROM t ORDER BY id'));
+        self::assertSame(1, $db->query("UPDATE t SET c='z\\t ' WHERE id=1")->affectedRows);
+        self::assertSame([["z\t"]], self::rows($db, 'SELECT c FROM t WHERE id=1'));
+    }
+
     public function testTextAssignmentsFromAnotherColumnAreMeasuredEvenOnAPlainUpdate(): void
     {
         $db = self::engine(true);
