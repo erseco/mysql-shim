@@ -380,7 +380,7 @@ async function round() {
         await product.locator('select[name="codimpuesto"]').selectOption(tax);
         await product.locator('input[name="ventasinstock"]').check();
         const created = await saved(() => product.locator('input[name="referencia"]').press("Enter"), /Registro actualizado correctamente/u);
-        const code = /code=(\d+)/u.exec(created.headers().refresh ?? "")?.[1];
+        const code = /code=(\d+)/u.exec(created.headers().refresh ?? created.headers().location ?? "")?.[1];
         if (!code) throw new Error(`the answer to the new product ${reference} does not say its code`);
         // The price belongs to the variant, on the second tab of the same page.
         await go(`/EditProducto?code=${code}&activetab=EditVariante`, '#formEditVariante0 input[name="precio"]');
