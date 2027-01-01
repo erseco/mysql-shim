@@ -38,16 +38,23 @@ final class SqlScanner
         $sqlite = '';
         $skeleton = '';
         $literals = [];
-        // In a batch of ordinary single-quoted values SQLite already has the right spelling.
-        if (preg_match("~[\"`#\\x00\\\\]|--|/\\*|''~", $sql) === 0) {
+        // Skip simple quoted names. SQLite reads single quotes, including doubled ones, the same way.
+        if (preg_match('~`[a-zA-Z0-9_$.]++`(*SKIP)(*FAIL)|["`#\\x00\\\\]|--|/\\*~', $sql) === 0) {
+            $doubled = str_contains($sql, "''");
             $start = 0;
             while (($open = strpos($sql, "'", $start)) !== false) {
                 $end = strpos($sql, "'", $open + 1);
+                if ($doubled) {
+                    while ($end !== false && ($sql[$end + 1] ?? '') === "'") {
+                        $end = strpos($sql, "'", $end + 2);
+                    }
+                }
                 if ($end === false) {
                     return new ScannedSql(null, $skeleton . substr($sql, $start), $literals, false, false);
                 }
                 $skeleton .= substr($sql, $start, $open - $start) . '?';
-                $literals[] = substr($sql, $open + 1, $end - $open - 1);
+                $literal = substr($sql, $open + 1, $end - $open - 1);
+                $literals[] = $doubled ? str_replace("''", "'", $literal) : $literal;
                 $start = $end + 1;
             }
 
