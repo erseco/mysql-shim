@@ -31,10 +31,6 @@ return [
         'title' => 'When the mode is not strict and an `UPDATE` cuts a text to its column, the assignments after it read the whole text',
         'documented' => 'When the mode is not strict and an `UPDATE` cuts a text',
     ],
-    'number-as-text' => [
-        'title' => 'A number with decimals or an exponent that is written into a text column is measured, and kept, as SQLite writes it',
-        'documented' => 'A text that is longer than its',
-    ],
     'check-constraint-error' => [
         'title' => 'A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000',
         'documented' => 'A row that breaks a `CHECK` constraint',

@@ -610,6 +610,31 @@ final class ColumnLimitsTest extends TestCase
         self::assertSame([], self::rows($db, 'SHOW WARNINGS'));
     }
 
+    #[DataProvider('bothPaths')]
+    public function testNumbersBecomeTextBeforeTheLengthIsChecked(bool $passthrough): void
+    {
+        $db = self::engine($passthrough);
+        $db->query('CREATE TABLE short_text (v VARCHAR(5))');
+        $db->query("INSERT INTO short_text VALUES (1e3), ('1e3'), (01.50), (NULL)");
+        self::assertRefused($db, 'INSERT INTO short_text VALUES (100 / 4)', self::TOO_LONG, "Data too long for column 'v'");
+        $db->query('INSERT IGNORE INTO short_text VALUES (100 / 4)');
+        self::assertSame([['1000'], ['1e3'], ['1.50'], [null], ['25.00']], self::rows($db, 'SELECT v FROM short_text'));
+        $db->query('CREATE TABLE numbers (v TEXT, d DECIMAL(8,3), f DOUBLE)');
+        $db->query('INSERT INTO numbers VALUES (0.1 + 0.2, 12, 1000)');
+        foreach (['d' => '12.000', 'f' => '1000', '1e-8' => '0.00000001', '-1.250' => '-1.250', '(.50)' => '0.50'] as $value => $expected) {
+            $sql = "UPDATE numbers SET v = $value";
+            self::assertSame(1, $db->query($sql)->affectedRows);
+            self::assertSame(0, $db->query($sql)->affectedRows, $sql);
+            self::assertSame([[$expected]], self::rows($db, 'SELECT v FROM numbers'));
+        }
+        $db->query('INSERT INTO numbers (v) SELECT d FROM numbers');
+        $db->query('INSERT INTO numbers (v) VALUES (0.1+0.2), (-0.00), (1.234567890123456789), (8/3), (1.0/3.0), (-1 / 3), (100 / 4), (0.5 / 2.5), (1e3 / 2)');
+        self::assertSame(
+            ['0.50', '12.000', '0.3', '0.00', '1.234567890123456789', '2.666666666', '0.333333333333333333', '-0.333333333', '25.000000000', '0.200000000000000000', '500'],
+            array_column(self::rows($db, 'SELECT v FROM numbers'), 0),
+        );
+    }
+
     public function testWarningListIsBoundedButItsCountIsNot(): void
     {
         $db = self::engine(true, ['sql_mode' => 'NO_ENGINE_SUBSTITUTION']);

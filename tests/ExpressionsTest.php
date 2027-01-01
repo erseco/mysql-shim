@@ -122,7 +122,7 @@ final class ExpressionsTest extends TestCase
         yield 'expression in a decimal column' => ['UPDATE a SET d = d * 1.1, r = r * 1.1', 'UPDATE a SET d = ROUND(ROUND(d * 1.1, 4), 3), r = r * 1.1'];
         yield 'column in a decimal column' => ["UPDATE a SET d = r, x = '1.23456'", "UPDATE a SET d = ROUND(r, 3), x = '1.23456'"];
         yield 'text in a decimal column' => ["UPDATE a SET d = 'x', n = 1.5", "UPDATE a SET d = 'x', n = 2"];
-        yield 'decimals in an integer column' => ["INSERT INTO a (n, x) VALUES ('1.7', '1.7'), (-2.5, 2.5)", "INSERT INTO a (n, x) VALUES ('2', '1.7'), (-3, 2.5)"];
+        yield 'decimals in an integer column' => ["INSERT INTO a (n, x) VALUES ('1.7', '1.7'), (-2.5, 2.5)", "INSERT INTO a (n, x) VALUES ('2', '1.7'), (-3, '2.5')"];
         yield 'without a list of columns' => ["INSERT INTO b VALUES (1, 2.5, 3, '2024-1-5')", "INSERT INTO b VALUES (1, 3, 3, CONCAT('2024', '-1-5'))"];
         yield 'replace' => ['REPLACE INTO a (n) VALUES (1.5)', 'REPLACE INTO a (n) VALUES (2)'];
         yield 'insert from a query' => ['INSERT INTO a (id, d) SELECT id, r FROM a', 'INSERT INTO a (id, d) SELECT id, ROUND(r, 3) FROM a'];
@@ -980,8 +980,8 @@ final class ExpressionsTest extends TestCase
     {
         $sql = "UPDATE a SET x = n * 1.3, n = n * 1.3, d = 1, id = '5' WHERE n * 1.3 > 2";
 
-        self::assertSame("UPDATE a SET x = n * 1.3, n = n * 1.3, d = 1, id = '5' WHERE ROUND(n * 1.3, 1) > 2", self::rewrite($sql));
-        self::assertSame("UPDATE a SET x = n * 1.3, n = ROUND(ROUND(n * 1.3, 1), 0), d = 1, id = '5' WHERE ROUND(n * 1.3, 1) > 2", self::rewrite($sql, true));
+        self::assertSame("UPDATE a SET x = MYSQL_DECIMAL_TEXT((n * 1.3) * 1.0, 1), n = n * 1.3, d = 1, id = '5' WHERE ROUND(n * 1.3, 1) > 2", self::rewrite($sql));
+        self::assertSame("UPDATE a SET x = MYSQL_DECIMAL_TEXT((n * 1.3) * 1.0, 1), n = ROUND(ROUND(n * 1.3, 1), 0), d = 1, id = '5' WHERE ROUND(n * 1.3, 1) > 2", self::rewrite($sql, true));
         // Without anything else to rewrite.
         self::assertSame('UPDATE a SET n = ROUND(r, 0)', self::rewrite('UPDATE a SET n = r', true));
         self::assertSame('UPDATE a SET n = r /*!40000 */', self::rewrite('UPDATE a SET n = r /*!40000 */', true));

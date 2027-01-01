@@ -152,9 +152,6 @@ final class Expressions
         'tinyint' => true, 'smallint' => true, 'mediumint' => true, 'int' => true, 'integer' => true, 'bigint' => true,
     ];
 
-    /** How many digits a division adds to the ones of the number that is divided. */
-    private const DIVISION = 4;
-
     /** The same comparison with its sides swapped. */
     private const MIRROR = ['<' => '>', '>' => '<', '<=' => '>=', '>=' => '<='];
 
@@ -1247,12 +1244,16 @@ final class Expressions
                 break;
             }
             $scales = [$this->scale($left), $this->scale($right)];
-            $left = self::value($this->arithmetic($left, $gap, $operator, $after, $right), self::NUMERIC) + ['precedence' => $precedence, 'scale' => match ($operator) {
+            $result = self::value($this->arithmetic($left, $gap, $operator, $after, $right), self::NUMERIC) + ['precedence' => $precedence, 'scale' => match ($operator) {
                 '+', '-', '%', 'MOD' => self::commonScale($scales),
                 '*' => in_array(null, $scales, true) || min($scales) < 0 ? self::commonScale($scales) : array_sum($scales),
-                '/' => ($scale = self::commonScale($scales)) === null || $scale < 0 ? $scale : $scales[0] + self::DIVISION,
+                '/' => ($scale = self::commonScale($scales)) === null || $scale < 0 ? $scale : $scales[0] + Numbers::DIVISION,
                 default => null,
             }];
+            if ($operator === '/' && $left['kind'] === self::NUMBER && $right['kind'] === self::NUMBER && min($scales) >= 0) {
+                $result['quotient'] = [$left['text'], $right['text'], ...$scales];
+            }
+            $left = $result;
         }
 
         return $left;
@@ -1388,7 +1389,7 @@ final class Expressions
         if ($word === 'TRUE' || $word === 'FALSE') {
             ++$this->at;
 
-            return self::value($token, self::NUMBER);
+            return self::value($token, self::NUMBER) + ['scale' => 0];
         }
         if ($this->token($this->next(1)) === '(') {
             return (isset(self::CLAUSES[$word]) || isset(self::CONNECTORS[$word])) && !$this->isCall($word) ? null : $this->call($word);
@@ -2717,6 +2718,9 @@ final class Expressions
         if ($type === 'date' || $type === 'datetime' || $type === 'timestamp') {
             return $this->storeDate($value, $type, $column);
         }
+        if ($literal === null && in_array($type, ['char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext'], true)) {
+            return $this->storeText($value['operand'] ?? $value) ?? $text;
+        }
         // What a UNION gives is a text.
         $position = $this->union === null ? $this->position($value['operand'] ?? $value) : null;
         if (($type === 'float' || $type === 'double') && $position !== null) {
@@ -2749,6 +2753,27 @@ final class Expressions
         }
 
         return 'ROUND(' . $this->exact($value['operand'] ?? $value, $definition['scale'])['text'] . ', ' . $definition['scale'] . ')';
+    }
+
+    /** Format numbers before applying a text column's length, without converting quoted numbers. */
+    private function storeText(array $value): ?string
+    {
+        if ($this->scale($value) === -1) {
+            return 'MYSQL_DOUBLE_TEXT(' . $value['text'] . ')';
+        }
+        if (isset($value['quotient'])) {
+            [$left, $right, $a, $b] = $value['quotient'];
+            if (is_numeric($left) && is_numeric($right) && ($answer = Numbers::quotient($left, $right, $a, $b)) !== null) {
+                return $this->add($answer);
+            }
+        }
+        if ($value['kind'] === self::NUMBER && preg_match('~^([-+]?)0*(\d*)(\.\d+)$~D', $value['text'], $parts) === 1) {
+            $sign = $parts[1] === '-' && trim($value['text'], '-0.') !== '' ? '-' : '';
+
+            return $this->add($sign . ($parts[2] === '' ? '0' : $parts[2]) . $parts[3]);
+        }
+
+        return $this->decimalText($value);
     }
 
     /** A date as the column keeps it. SQLite would take a day that does not exist for the next month. */
@@ -2857,7 +2882,7 @@ final class Expressions
             return $asked[1] === '-' ? 0 : min($scale, (int) $asked[2]);
         }
 
-        return $function === 'AVG' && $scale !== null && $scale >= 0 ? $scale + self::DIVISION : $scale;
+        return $function === 'AVG' && $scale !== null && $scale >= 0 ? $scale + Numbers::DIVISION : $scale;
     }
 
     /**
