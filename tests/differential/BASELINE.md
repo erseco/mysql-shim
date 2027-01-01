@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 273 in another way than at least one of the two, in 56 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 271 in another way than at least one of the two, in 56 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -17,7 +17,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="fulltext-prefix"></a>A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-deleted-rows"></a>The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-first-rows"></a>A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
-| <a id="decimal-display"></a>A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does; next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION` it is a number; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
+| <a id="decimal-display"></a>A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="result-types"></a>The reference classifies the MySQL `YEAR` result type as text. The engine and MariaDB report an integer | 1 | Under "`YEAR()` returns an integer" |
 | <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables | 1 | Under "Affected rows are the rows that changed" |
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 28 | No |
@@ -1005,10 +1005,6 @@ Reasons: [decimal-display](#decimal-display), [servers-disagree](#servers-disagr
 | --- | --- | --- | --- | --- |
 | 5 <code>SELECT big FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"1.5000000000"],&#91;"12345678901234567890.1234567891"],&#91;"123456.5000000000"]]</code> | <code>&#91;&#91;"1.5000000000"],&#91;"12345678901234567890.1234567891"],&#91;"123456.5000000000"]]</code> | <code>&#91;&#91;"1.5000000000"],&#91;"12345678901234567000"],&#91;"123456.5000000000"]]</code> |
 | 6 <code>SELECT price &#42; rate &#42; rate &#42; 1.000 FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"53.97000000000000000"],&#91;"-843.75000000000000000"],&#91;"0.00100000000000000"]]</code> | <code>&#91;&#91;"53.97000000000000000"],&#91;"-843.75000000000000000"],&#91;"0.00100000000000000"]]</code> | <code>&#91;&#91;"53.97000000000000000"],&#91;"-843.75000000000000000"],&#91;"0.001"]]</code> |
-| 7 <code>SELECT IFNULL(price, 'n/a'), IF(id = 1, price, 'x'), CASE WHEN id = 1 THEN price ELSE 'none' END FROM amounts …</code> | types | <code>&#91;"string","string","string"]</code> | <code>&#91;"string","string","string"]</code> | <code>&#91;"float","float","float"]</code> |
-| 7 <code>SELECT IFNULL(price, 'n/a'), IF(id = 1, price, 'x'), CASE WHEN id = 1 THEN price ELSE 'none' END FROM amounts …</code> | rows | <code>&#91;&#91;"53.97","53.97","53.97"],&#91;"-15.00","x","none"],&#91;"0.10","x","none"]]</code> | <code>&#91;&#91;"53.97","53.97","53.97"],&#91;"-15.00","x","none"],&#91;"0.10","x","none"]]</code> | <code>&#91;&#91;"53.97","53.97","53.97"],&#91;"-15","x","none"],&#91;"0.1","x","none"]]</code> |
-| 9 <code>SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT 'x'</code> | types | <code>&#91;"string"]</code> | <code>&#91;"string"]</code> | <code>&#91;"float"]</code> |
-| 9 <code>SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT 'x'</code> | rows | <code>&#91;&#91;"-15.00"],&#91;"x"]]</code> | <code>&#91;&#91;"-15.00"],&#91;"x"]]</code> | <code>&#91;&#91;"-15"],&#91;"x"]]</code> |
 | 11 <code>SELECT units AS price, price AS units FROM amounts /&#42;!40100 FORCE INDEX (PRIMARY) &#42;/ ORDER BY id</code> | types | <code>&#91;"int","string"]</code> | <code>&#91;"int","string"]</code> | <code>&#91;"int","float"]</code> |
 | 11 <code>SELECT units AS price, price AS units FROM amounts /&#42;!40100 FORCE INDEX (PRIMARY) &#42;/ ORDER BY id</code> | rows | <code>&#91;&#91;"3","53.97"],&#91;"5","-15.00"],&#91;"6","0.10"]]</code> | <code>&#91;&#91;"3","53.97"],&#91;"5","-15.00"],&#91;"6","0.10"]]</code> | <code>&#91;&#91;"3","53.97"],&#91;"5","-15"],&#91;"6","0.1"]]</code> |
 | 12 <code>SELECT price / 3 AS q, SUM(price) AS s FROM amounts /&#42;!40100 FORCE INDEX (PRIMARY) &#42;/</code> | types | <code>&#91;"string","string"]</code> | <code>&#91;"string","string"]</code> | <code>&#91;"float","float"]</code> |
@@ -1021,7 +1017,7 @@ Reasons: [decimal-display](#decimal-display), [servers-disagree](#servers-disagr
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 273 statements, it then answers 98 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 271 statements, it then answers 98 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1080,7 +1076,7 @@ the collation that it has in MySQL. Of the 273 statements, it then answers 98 li
 | unicode: a table without a text column gets one [dates and a number] | 3 | 3 | 0 |
 | unicode: what is computed from a text column | 2 | 2 | 0 |
 | writes: an UPDATE that may not give the same value twice counts the rows that it matches | 1 | 0 | 1 |
-| writes: what a DECIMAL still shows in another way | 9 | 0 | 9 |
+| writes: what a DECIMAL still shows in another way | 7 | 0 | 7 |
 
 The statements that the option answers in another way, and still not like the servers:
 

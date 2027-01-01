@@ -45,7 +45,6 @@ return [
     ],
     'decimal-display' => [
         'title' => 'A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does;'
-            . ' next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION` it is a number;'
             . ' and with `ANSI_QUOTES` or an executable comment it is a number without its scale',
         'documented' => 'A `DECIMAL` is read with the digits of its scale',
     ],
