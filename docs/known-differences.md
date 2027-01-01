@@ -8,8 +8,8 @@
   `busy_timeout` is among the `pragmas`, and then fails with error 1205. MySQL only makes a write wait for the
   rows that another one holds.
 - `LIKE` ignores case and accents but treats `ł`, `ø`, `đ` and `æ` as distinct letters. MySQL also finds
-  `Łódź` with `LIKE 'lodz'` under `utf8mb4_unicode_520_ci` or `utf8mb4_0900_ai_ci`. `=`, `IN`,
-  `GROUP BY`, `DISTINCT` and unique keys only ignore the case of ASCII letters:
+  `Łódź` with `LIKE 'lodz'` under `utf8mb4_unicode_520_ci` or `utf8mb4_0900_ai_ci`. On ordinary
+  text columns `=`, `IN` and unique keys only ignore the case of ASCII letters:
   `name = 'Jose'` does not find `José`. So does an `ORDER BY` in a `UNION`, by a
   name that a subquery gives, or by a position after a `*`. Columns with bytes or a `_bin` collation, and what is
   computed from them, are case-sensitive. In a `SELECT` comparing two text columns of the same character set,
@@ -62,8 +62,9 @@
   has the same name, and in a statement that reads from a subquery, or has `WITH` or `HAVING`.
   The other way round, a text column tells the accents apart in `LIKE` and `ORDER BY` when a column with a
   `_bin` collation of any table has its name, and in `ORDER BY` also when a number column has it.
-- In a `SELECT`, an explicit `COLLATE` can use the MySQL keys listed above for equality, grouping and
-  `DISTINCT` with either setting. For example, `name COLLATE utf8mb4_unicode_ci = 'strasse'` matches
+- In a `SELECT`, `GROUP BY`, `DISTINCT` and `COUNT(DISTINCT name)` use the MySQL keys listed above
+  with either setting. A star, a position after a star and `COUNT(DISTINCT a, b)` can still compare
+  differently. An explicit `COLLATE` can also use those keys for equality. For example, `name COLLATE utf8mb4_unicode_ci = 'strasse'` matches
   `Straße`. For padded binary collations such as `utf8mb4_bin`, trailing spaces do not count.
   A comparison with a different collation from the index can require a scan. Writes and constraints
   keep the comparator registered on the connection. For sorting, Spanish, Swedish and Danish have

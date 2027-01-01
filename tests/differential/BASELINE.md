@@ -3,13 +3,13 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 302 in another way than at least one of the two, in 57 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 284 in another way than at least one of the two, in 57 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
 | Reason | Scenarios | Told in `docs/known-differences.md` |
 | --- | ---: | --- |
-| <a id="unicode-equality"></a>`=`, `<>`, `IN`, `GROUP BY`, `DISTINCT`, `UNION` and unique keys take two texts for the same one only when they differ in the case of ASCII letters | 17 | Under "`LIKE` and `ORDER BY` ignore the case and the accents" |
+| <a id="unicode-equality"></a>`=`, `<>`, `IN` and unique keys on ordinary text columns can still compare only the case of ASCII letters | 17 | Under "`LIKE` ignores case and accents" |
 | <a id="trailing-spaces"></a>Spaces at the end of a text count in a comparison and in a unique key | 7 | Under "Trailing spaces count" |
 | <a id="copied-text"></a>MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine | 1 | Under "MySQL, and not MariaDB, answers 1265 and not 1406" |
 | <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
@@ -326,7 +326,6 @@ Reasons: [unicode-equality](#unicode-equality).
 | 10 <code>SELECT &#42; FROM variantes WHERE referencia = 'camiseta-nu';</code> | rows | <code>&#91;&#91;null,"0","1","1","12.5","CAMISETA-ÑU","0"]]</code> | <code>&#91;&#91;null,"0","1","1","12.5","CAMISETA-ÑU","0"]]</code> | <code>&#91;&#91;null,"0","1","3","0","Camiseta-Nu","0"]]</code> |
 | 11 <code>SELECT referencia FROM variantes WHERE referencia IN ('cafe-01','CAFE-02') ORDER BY referencia ASC;</code> | rows | <code>&#91;&#91;"CAFÉ-01"],&#91;"CAFE-02"]]</code> | <code>&#91;&#91;"CAFÉ-01"],&#91;"CAFE-02"]]</code> | <code>&#91;&#91;"cafe-01"],&#91;"CAFE-02"]]</code> |
 | 12 <code>SELECT referencia FROM variantes WHERE referencia != 'CAFE-01' ORDER BY idvariante ASC;</code> | rows | <code>&#91;&#91;"CAMISETA-ÑU"],&#91;"CAFE-02"]]</code> | <code>&#91;&#91;"CAMISETA-ÑU"],&#91;"CAFE-02"]]</code> | <code>&#91;&#91;"CAMISETA-ÑU"],&#91;"camiseta-ñu"],&#91;"Camiseta-Nu"],&#91;"CAFÉ-01"],&#91;"CAFE-02"]]</code> |
-| 13 <code>SELECT COUNT(DISTINCT referencia) as total FROM variantes;</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"6"]]</code> |
 | 14 <code>UPDATE variantes SET precio = 4 WHERE referencia = 'café-01';</code> | affected | <code>1</code> | <code>1</code> | <code>0</code> |
 | 15 <code>SELECT referencia, precio FROM variantes ORDER BY idvariante ASC;</code> | rows | <code>&#91;&#91;"CAMISETA-ÑU","12.5"],&#91;"CAFÉ-01","4"],&#91;"CAFE-02","0"]]</code> | <code>&#91;&#91;"CAMISETA-ÑU","12.5"],&#91;"CAFÉ-01","4"],&#91;"CAFE-02","0"]]</code> | <code>&#91;&#91;"CAMISETA-ÑU","12.5"],&#91;"camiseta-ñu","0"],&#91;"Camiseta-Nu","0"],&#91;"CAFÉ-01","3.2"],&#91;"cafe-01","0"],&#91;"CAFE-02","0"]]</code> |
 
@@ -341,7 +340,6 @@ Reasons: [unicode-equality](#unicode-equality).
 | 10 <code>SELECT &#42; FROM variantes WHERE referencia = 'camiseta-nu';</code> | rows | <code>&#91;&#91;null,"0","1","1","12.5","CAMISETA-ÑU","0"],&#91;null,"0","1","2","0","camiseta-ñu","0"],&#91;null,"0","1","3","0","Camiseta-Nu","0"]]</code> | <code>&#91;&#91;null,"0","1","1","12.5","CAMISETA-ÑU","0"],&#91;null,"0","1","2","0","camiseta-ñu","0"],&#91;null,"0","1","3","0","Camiseta-Nu","0"]]</code> | <code>&#91;&#91;null,"0","1","3","0","Camiseta-Nu","0"]]</code> |
 | 11 <code>SELECT referencia FROM variantes WHERE referencia IN ('cafe-01','CAFE-02') ORDER BY referencia ASC;</code> | rows | <code>&#91;&#91;"CAFÉ-01"],&#91;"cafe-01"],&#91;"CAFE-02"]]</code> | <code>&#91;&#91;"CAFÉ-01"],&#91;"cafe-01"],&#91;"CAFE-02"]]</code> | <code>&#91;&#91;"cafe-01"],&#91;"CAFE-02"]]</code> |
 | 12 <code>SELECT referencia FROM variantes WHERE referencia != 'CAFE-01' ORDER BY idvariante ASC;</code> | rows | <code>&#91;&#91;"CAMISETA-ÑU"],&#91;"camiseta-ñu"],&#91;"Camiseta-Nu"],&#91;"CAFE-02"]]</code> | <code>&#91;&#91;"CAMISETA-ÑU"],&#91;"camiseta-ñu"],&#91;"Camiseta-Nu"],&#91;"CAFE-02"]]</code> | <code>&#91;&#91;"CAMISETA-ÑU"],&#91;"camiseta-ñu"],&#91;"Camiseta-Nu"],&#91;"CAFÉ-01"],&#91;"CAFE-02"]]</code> |
-| 13 <code>SELECT COUNT(DISTINCT referencia) as total FROM variantes;</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"6"]]</code> |
 | 14 <code>UPDATE variantes SET precio = 4 WHERE referencia = 'café-01';</code> | affected | <code>2</code> | <code>2</code> | <code>0</code> |
 | 15 <code>SELECT referencia, precio FROM variantes ORDER BY idvariante ASC;</code> | rows | <code>&#91;&#91;"CAMISETA-ÑU","12.5"],&#91;"camiseta-ñu","0"],&#91;"Camiseta-Nu","0"],&#91;"CAFÉ-01","4"],&#91;"cafe-01","4"],&#91;"CAFE-02","0"]]</code> | <code>&#91;&#91;"CAMISETA-ÑU","12.5"],&#91;"camiseta-ñu","0"],&#91;"Camiseta-Nu","0"],&#91;"CAFÉ-01","4"],&#91;"cafe-01","4"],&#91;"CAFE-02","0"]]</code> | <code>&#91;&#91;"CAMISETA-ÑU","12.5"],&#91;"camiseta-ñu","0"],&#91;"Camiseta-Nu","0"],&#91;"CAFÉ-01","3.2"],&#91;"cafe-01","0"],&#91;"CAFE-02","0"]]</code> |
 
@@ -560,8 +558,6 @@ Reasons: [unicode-equality](#unicode-equality).
 | 5 <code>SELECT r0&#95;.id AS id&#95;0 FROM resource r0&#95; LEFT JOIN value v1&#95; ON r0&#95;.id = v1&#95;.resource&#95;id AND (v1&#95;.property&#95;id =…</code> | rows | <code>&#91;&#91;"4"],&#91;"5"],&#91;"6"],&#91;"7"]]</code> | <code>&#91;&#91;"4"],&#91;"5"],&#91;"6"],&#91;"7"]]</code> | <code>&#91;&#91;"2"],&#91;"4"],&#91;"5"],&#91;"6"],&#91;"7"]]</code> |
 | 6 <code>SELECT r0&#95;.id AS id&#95;0 FROM resource r0&#95; LEFT JOIN value v1&#95; ON r0&#95;.id = v1&#95;.resource&#95;id AND (v1&#95;.property&#95;id =…</code> | rows | <code>&#91;&#91;"5"],&#91;"6"]]</code> | <code>&#91;&#91;"5"],&#91;"6"]]</code> | <code>&#91;&#91;"5"]]</code> |
 | 7 <code>SELECT r0&#95;.id AS id&#95;0 FROM resource r0&#95; LEFT JOIN value v1&#95; ON r0&#95;.id = v1&#95;.resource&#95;id AND (v1&#95;.property&#95;id =…</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"],&#91;"7"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"],&#91;"7"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"],&#91;"6"],&#91;"7"]]</code> |
-| 9 <code>SELECT v0&#95;.value AS value&#95;0, COUNT(&#42;) AS sclr&#95;1 FROM value v0&#95; WHERE v0&#95;.property&#95;id = 1 GROUP BY v0&#95;.value OR…</code> | rows | <code>&#91;&#91;"Jose","3"],&#91;"Strasse","2"],&#91;"Josefa","1"],&#91;null,"1"]]</code> | <code>&#91;&#91;"Jose","3"],&#91;"Strasse","2"],&#91;"Josefa","1"],&#91;null,"1"]]</code> | <code>&#91;&#91;"Jose","2"],&#91;"José","1"],&#91;"Josefa","1"],&#91;"Strasse","1"],&#91;"Straße","1"],&#91;null,"1"]]</code> |
-| 10 <code>SELECT COUNT(DISTINCT v0&#95;.value) AS sclr&#95;0 FROM value v0&#95;</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"5"]]</code> |
 
 ### omeka: a property that is exactly a text, or is not [indexed]
 
@@ -575,8 +571,6 @@ Reasons: [unicode-equality](#unicode-equality).
 | 5 <code>SELECT r0&#95;.id AS id&#95;0 FROM resource r0&#95; LEFT JOIN value v1&#95; ON r0&#95;.id = v1&#95;.resource&#95;id AND (v1&#95;.property&#95;id =…</code> | rows | <code>&#91;&#91;"4"],&#91;"5"],&#91;"6"],&#91;"7"]]</code> | <code>&#91;&#91;"4"],&#91;"5"],&#91;"6"],&#91;"7"]]</code> | <code>&#91;&#91;"2"],&#91;"4"],&#91;"5"],&#91;"6"],&#91;"7"]]</code> |
 | 6 <code>SELECT r0&#95;.id AS id&#95;0 FROM resource r0&#95; LEFT JOIN value v1&#95; ON r0&#95;.id = v1&#95;.resource&#95;id AND (v1&#95;.property&#95;id =…</code> | rows | <code>&#91;&#91;"5"],&#91;"6"]]</code> | <code>&#91;&#91;"5"],&#91;"6"]]</code> | <code>&#91;&#91;"5"]]</code> |
 | 7 <code>SELECT r0&#95;.id AS id&#95;0 FROM resource r0&#95; LEFT JOIN value v1&#95; ON r0&#95;.id = v1&#95;.resource&#95;id AND (v1&#95;.property&#95;id =…</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"],&#91;"7"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"],&#91;"7"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"],&#91;"6"],&#91;"7"]]</code> |
-| 9 <code>SELECT v0&#95;.value AS value&#95;0, COUNT(&#42;) AS sclr&#95;1 FROM value v0&#95; WHERE v0&#95;.property&#95;id = 1 GROUP BY v0&#95;.value OR…</code> | rows | <code>&#91;&#91;"Jose","3"],&#91;"Strasse","2"],&#91;"Josefa","1"],&#91;null,"1"]]</code> | <code>&#91;&#91;"Jose","3"],&#91;"Strasse","2"],&#91;"Josefa","1"],&#91;null,"1"]]</code> | <code>&#91;&#91;"Jose","2"],&#91;"José","1"],&#91;"Josefa","1"],&#91;"Strasse","1"],&#91;"Straße","1"],&#91;null,"1"]]</code> |
-| 10 <code>SELECT COUNT(DISTINCT v0&#95;.value) AS sclr&#95;0 FROM value v0&#95;</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"5"]]</code> |
 
 ### shared: texts are equal under the collation of their column [scan]
 
@@ -595,9 +589,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 9 <code>SELECT id FROM people WHERE spanish = 'jose' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"2"],&#91;"3"]]</code> |
 | 10 <code>SELECT id FROM people WHERE bytes = 'jose' ORDER BY id</code> | rows | <code>&#91;&#91;"4"]]</code> | <code>&#91;&#91;"4"]]</code> | <code>&#91;]</code> |
 | 14 <code>SELECT a.id, b.id FROM people a JOIN people b ON a.name = b.name AND a.id &lt; b.id ORDER BY a.id, b.id</code> | rows | <code>&#91;&#91;"1","2"],&#91;"1","3"],&#91;"1","4"],&#91;"2","3"],&#91;"2","4"],&#91;"3","4"],&#91;"5","6"],&#91;"7","8"],&#91;"9","10"],&#91;"11","12"]]</code> | <code>&#91;&#91;"1","2"],&#91;"1","3"],&#91;"1","4"],&#91;"2","3"],&#91;"2","4"],&#91;"3","4"],&#91;"5","6"],&#91;"7","8"],&#91;"9","10"],&#91;"11","12"]]</code> | <code>&#91;&#91;"2","3"]]</code> |
-| 15 <code>SELECT MIN(id) AS first, COUNT(&#42;) AS many FROM people GROUP BY name ORDER BY first</code> | rows | <code>&#91;&#91;"1","4"],&#91;"5","2"],&#91;"7","2"],&#91;"9","2"],&#91;"11","2"],&#91;"13","1"]]</code> | <code>&#91;&#91;"1","4"],&#91;"5","2"],&#91;"7","2"],&#91;"9","2"],&#91;"11","2"],&#91;"13","1"]]</code> | <code>&#91;&#91;"1","1"],&#91;"2","2"],&#91;"4","1"],&#91;"5","1"],&#91;"6","1"],&#91;"7","1"],&#91;"8","1"],&#91;"9","1"],&#91;"10","1"],&#91;"11","1"],&#91;"12","1"],&#91;"13","1"]]</code> |
-| 16 <code>SELECT COUNT(DISTINCT name) AS names, COUNT(DISTINCT plain) AS plains, COUNT(DISTINCT spanish) AS spanishes, C…</code> | rows | <code>&#91;&#91;"6","8","7","13"]]</code> | <code>&#91;&#91;"6","8","7","13"]]</code> | <code>&#91;&#91;"12","12","12","13"]]</code> |
-| 17 <code>SELECT COUNT(&#42;) AS names FROM (SELECT DISTINCT name FROM people) AS d</code> | rows | <code>&#91;&#91;"6"]]</code> | <code>&#91;&#91;"6"]]</code> | <code>&#91;&#91;"12"]]</code> |
 
 ### shared: texts are equal under the collation of their column [indexed]
 
@@ -616,9 +607,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 9 <code>SELECT id FROM people WHERE spanish = 'jose' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"2"],&#91;"3"]]</code> |
 | 10 <code>SELECT id FROM people WHERE bytes = 'jose' ORDER BY id</code> | rows | <code>&#91;&#91;"4"]]</code> | <code>&#91;&#91;"4"]]</code> | <code>&#91;]</code> |
 | 14 <code>SELECT a.id, b.id FROM people a JOIN people b ON a.name = b.name AND a.id &lt; b.id ORDER BY a.id, b.id</code> | rows | <code>&#91;&#91;"1","2"],&#91;"1","3"],&#91;"1","4"],&#91;"2","3"],&#91;"2","4"],&#91;"3","4"],&#91;"5","6"],&#91;"7","8"],&#91;"9","10"],&#91;"11","12"]]</code> | <code>&#91;&#91;"1","2"],&#91;"1","3"],&#91;"1","4"],&#91;"2","3"],&#91;"2","4"],&#91;"3","4"],&#91;"5","6"],&#91;"7","8"],&#91;"9","10"],&#91;"11","12"]]</code> | <code>&#91;&#91;"2","3"]]</code> |
-| 15 <code>SELECT MIN(id) AS first, COUNT(&#42;) AS many FROM people GROUP BY name ORDER BY first</code> | rows | <code>&#91;&#91;"1","4"],&#91;"5","2"],&#91;"7","2"],&#91;"9","2"],&#91;"11","2"],&#91;"13","1"]]</code> | <code>&#91;&#91;"1","4"],&#91;"5","2"],&#91;"7","2"],&#91;"9","2"],&#91;"11","2"],&#91;"13","1"]]</code> | <code>&#91;&#91;"1","1"],&#91;"2","2"],&#91;"4","1"],&#91;"5","1"],&#91;"6","1"],&#91;"7","1"],&#91;"8","1"],&#91;"9","1"],&#91;"10","1"],&#91;"11","1"],&#91;"12","1"],&#91;"13","1"]]</code> |
-| 16 <code>SELECT COUNT(DISTINCT name) AS names, COUNT(DISTINCT plain) AS plains, COUNT(DISTINCT spanish) AS spanishes, C…</code> | rows | <code>&#91;&#91;"6","8","7","13"]]</code> | <code>&#91;&#91;"6","8","7","13"]]</code> | <code>&#91;&#91;"12","12","12","13"]]</code> |
-| 17 <code>SELECT COUNT(&#42;) AS names FROM (SELECT DISTINCT name FROM people) AS d</code> | rows | <code>&#91;&#91;"6"]]</code> | <code>&#91;&#91;"6"]]</code> | <code>&#91;&#91;"12"]]</code> |
 
 ### shared: a unique key refuses what its collation takes for the same text
 
@@ -924,9 +912,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 10 <code>SELECT id FROM words WHERE unicode = '😀' ORDER BY id</code> | rows | <code>&#91;&#91;"6"],&#91;"7"]]</code> | <code>&#91;&#91;"6"],&#91;"7"]]</code> | <code>&#91;&#91;"6"]]</code> |
 | 13 <code>SELECT id FROM words WHERE unicode IN ('coeur', 'x') ORDER BY id</code> | rows | <code>&#91;&#91;"8"],&#91;"9"]]</code> | <code>&#91;&#91;"8"],&#91;"9"]]</code> | <code>&#91;&#91;"9"]]</code> |
 | 14 <code>SELECT id FROM words WHERE newer &lt;&gt; 'coeur' AND id &gt; 5 ORDER BY id</code> | rows | <code>&#91;&#91;"6"],&#91;"7"]]</code> | <code>&#91;&#91;"6"],&#91;"7"]]</code> | <code>&#91;&#91;"6"],&#91;"7"],&#91;"8"]]</code> |
-| 15 <code>SELECT COUNT(DISTINCT general) AS generals, COUNT(DISTINCT unicode) AS unicodes, COUNT(DISTINCT newer) AS newe…</code> | rows | <code>&#91;&#91;"6","5","6","6","9"]]</code> | <code>&#91;&#91;"6","5","6","6","9"]]</code> | <code>&#91;&#91;"9","9","9","9","9"]]</code> |
-| 16 <code>SELECT MIN(id) AS first, COUNT(&#42;) AS many FROM words GROUP BY general ORDER BY first</code> | rows | <code>&#91;&#91;"1","2"],&#91;"2","1"],&#91;"4","2"],&#91;"6","2"],&#91;"8","1"],&#91;"9","1"]]</code> | <code>&#91;&#91;"1","2"],&#91;"2","1"],&#91;"4","2"],&#91;"6","2"],&#91;"8","1"],&#91;"9","1"]]</code> | <code>&#91;&#91;"1","1"],&#91;"2","1"],&#91;"3","1"],&#91;"4","1"],&#91;"5","1"],&#91;"6","1"],&#91;"7","1"],&#91;"8","1"],&#91;"9","1"]]</code> |
-| 17 <code>SELECT MIN(id) AS first, COUNT(&#42;) AS many FROM words GROUP BY newer ORDER BY first</code> | rows | <code>&#91;&#91;"1","2"],&#91;"3","1"],&#91;"4","2"],&#91;"6","1"],&#91;"7","1"],&#91;"8","2"]]</code> | <code>&#91;&#91;"1","2"],&#91;"3","1"],&#91;"4","2"],&#91;"6","1"],&#91;"7","1"],&#91;"8","2"]]</code> | <code>&#91;&#91;"1","1"],&#91;"2","1"],&#91;"3","1"],&#91;"4","1"],&#91;"5","1"],&#91;"6","1"],&#91;"7","1"],&#91;"8","1"],&#91;"9","1"]]</code> |
 | 18 <code>SELECT a.id, b.id FROM words a JOIN words b ON a.spanish = b.spanish AND a.id &lt; b.id ORDER BY a.id, b.id</code> | rows | <code>&#91;&#91;"1","2"],&#91;"6","7"],&#91;"8","9"]]</code> | <code>&#91;&#91;"1","2"],&#91;"6","7"],&#91;"8","9"]]</code> | <code>&#91;]</code> |
 
 ### unicode: each collation takes its own texts for the same one [indexed]
@@ -947,9 +932,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 10 <code>SELECT id FROM words WHERE unicode = '😀' ORDER BY id</code> | rows | <code>&#91;&#91;"6"],&#91;"7"]]</code> | <code>&#91;&#91;"6"],&#91;"7"]]</code> | <code>&#91;&#91;"6"]]</code> |
 | 13 <code>SELECT id FROM words WHERE unicode IN ('coeur', 'x') ORDER BY id</code> | rows | <code>&#91;&#91;"8"],&#91;"9"]]</code> | <code>&#91;&#91;"8"],&#91;"9"]]</code> | <code>&#91;&#91;"9"]]</code> |
 | 14 <code>SELECT id FROM words WHERE newer &lt;&gt; 'coeur' AND id &gt; 5 ORDER BY id</code> | rows | <code>&#91;&#91;"6"],&#91;"7"]]</code> | <code>&#91;&#91;"6"],&#91;"7"]]</code> | <code>&#91;&#91;"6"],&#91;"7"],&#91;"8"]]</code> |
-| 15 <code>SELECT COUNT(DISTINCT general) AS generals, COUNT(DISTINCT unicode) AS unicodes, COUNT(DISTINCT newer) AS newe…</code> | rows | <code>&#91;&#91;"6","5","6","6","9"]]</code> | <code>&#91;&#91;"6","5","6","6","9"]]</code> | <code>&#91;&#91;"9","9","9","9","9"]]</code> |
-| 16 <code>SELECT MIN(id) AS first, COUNT(&#42;) AS many FROM words GROUP BY general ORDER BY first</code> | rows | <code>&#91;&#91;"1","2"],&#91;"2","1"],&#91;"4","2"],&#91;"6","2"],&#91;"8","1"],&#91;"9","1"]]</code> | <code>&#91;&#91;"1","2"],&#91;"2","1"],&#91;"4","2"],&#91;"6","2"],&#91;"8","1"],&#91;"9","1"]]</code> | <code>&#91;&#91;"1","1"],&#91;"2","1"],&#91;"3","1"],&#91;"4","1"],&#91;"5","1"],&#91;"6","1"],&#91;"7","1"],&#91;"8","1"],&#91;"9","1"]]</code> |
-| 17 <code>SELECT MIN(id) AS first, COUNT(&#42;) AS many FROM words GROUP BY newer ORDER BY first</code> | rows | <code>&#91;&#91;"1","2"],&#91;"3","1"],&#91;"4","2"],&#91;"6","1"],&#91;"7","1"],&#91;"8","2"]]</code> | <code>&#91;&#91;"1","2"],&#91;"3","1"],&#91;"4","2"],&#91;"6","1"],&#91;"7","1"],&#91;"8","2"]]</code> | <code>&#91;&#91;"1","1"],&#91;"2","1"],&#91;"3","1"],&#91;"4","1"],&#91;"5","1"],&#91;"6","1"],&#91;"7","1"],&#91;"8","1"],&#91;"9","1"]]</code> |
 | 18 <code>SELECT a.id, b.id FROM words a JOIN words b ON a.spanish = b.spanish AND a.id &lt; b.id ORDER BY a.id, b.id</code> | rows | <code>&#91;&#91;"1","2"],&#91;"6","7"],&#91;"8","9"]]</code> | <code>&#91;&#91;"1","2"],&#91;"6","7"],&#91;"8","9"]]</code> | <code>&#91;]</code> |
 
 ### unicode: a table that changes keeps the collation of its columns
@@ -1062,7 +1044,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 302 statements, it then answers 116 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 284 statements, it then answers 98 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1074,8 +1056,8 @@ the collation that it has in MySQL. Of the 302 statements, it then answers 116 l
 | audit: what measures a geometry or builds one, asked one by one | 4 | 0 | 4 |
 | audit: a number of more than 15 digits in a DECIMAL column | 4 | 0 | 4 |
 | audit: a distance and a box on the globe, with the latitude first and the longitude first | 3 | 0 | 3 |
-| facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 10 | 10 | 0 |
-| facturascripts: the reference of a product is unique whatever its case and its accents [scan] | 6 | 6 | 0 |
+| facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 9 | 9 | 0 |
+| facturascripts: the reference of a product is unique whatever its case and its accents [scan] | 5 | 5 | 0 |
 | facturascripts: the totals of an invoice | 1 | 0 | 1 |
 | facturascripts: amounts in DECIMAL columns keep their scale | 3 | 0 | 3 |
 | fulltext: a boolean search and its operators | 1 | 0 | 1 |
@@ -1093,10 +1075,10 @@ the collation that it has in MySQL. Of the 302 statements, it then answers 116 l
 | moodle: sql_equal() with and without the case and the accents [scan] | 3 | 3 | 0 |
 | moodle: sql_equal() with and without the case and the accents [indexed] | 3 | 3 | 0 |
 | omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB | 5 | 0 | 5 |
-| omeka: a property that is exactly a text, or is not [scan] | 6 | 6 | 0 |
-| omeka: a property that is exactly a text, or is not [indexed] | 6 | 6 | 0 |
-| shared: texts are equal under the collation of their column [scan] | 12 | 12 | 0 |
-| shared: texts are equal under the collation of their column [indexed] | 12 | 12 | 0 |
+| omeka: a property that is exactly a text, or is not [scan] | 4 | 4 | 0 |
+| omeka: a property that is exactly a text, or is not [indexed] | 4 | 4 | 0 |
+| shared: texts are equal under the collation of their column [scan] | 9 | 9 | 0 |
+| shared: texts are equal under the collation of their column [indexed] | 9 | 9 | 0 |
 | shared: a unique key refuses what its collation takes for the same text | 5 | 5 | 0 |
 | shared: two literals are equal under the collation of the connection | 1 | 0 | 1 |
 | shared: the database is the same after it is opened again | 2 | 2 | 0 |
@@ -1114,8 +1096,8 @@ the collation that it has in MySQL. Of the 302 statements, it then answers 116 l
 | spatial: a multi-geometry with a member of another kind | 25 | 0 | 25 |
 | spatial: the searches of DataTypeGeometry are refused | 8 | 0 | 8 |
 | spatial: the groups of maps of Mapping, and what else measures, are refused | 5 | 0 | 5 |
-| unicode: each collation takes its own texts for the same one [scan] | 14 | 14 | 0 |
-| unicode: each collation takes its own texts for the same one [indexed] | 14 | 14 | 0 |
+| unicode: each collation takes its own texts for the same one [scan] | 11 | 11 | 0 |
+| unicode: each collation takes its own texts for the same one [indexed] | 11 | 11 | 0 |
 | unicode: a table that changes keeps the collation of its columns | 13 | 12 | 1 |
 | unicode: a table without a text column gets one [a date] | 3 | 3 | 0 |
 | unicode: a table without a text column gets one [JSON] | 3 | 3 | 0 |

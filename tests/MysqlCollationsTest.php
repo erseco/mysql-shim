@@ -167,6 +167,30 @@ final class MysqlCollationsTest extends TestCase
     }
 
     #[DataProvider('paths')]
+    public function testGroupingAndDistinctKeepTheComparisonOfTheText(bool $passthrough): void
+    {
+        foreach ([false, true] as $mysql) {
+            $db = $this->open($passthrough, $mysql, true);
+            $db->query('CREATE TABLE labels (id INT PRIMARY KEY, label VARCHAR(8), code VARCHAR(8) COLLATE utf8mb4_bin, KEY ix (label))'
+                . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+            $db->query("INSERT INTO labels VALUES (1,'José','jose'),(2,'jose ','jose '),(3,'JOSE','JOSE'),(4,'jose','José')");
+            self::assertSame([[1, 3, 1]], self::rows($db, 'select count(distinct label), count(distinct code), count(distinct lower(label)) from labels'));
+            self::assertTrue(Collations::areGiven(self::connection($db)));
+            self::assertSame([[1]], self::rows($db, 'SELECT COUNT(*) FROM (SELECT DISTINCT l.label FROM labels l) d'));
+            self::assertSame([[3]], self::rows($db, 'SELECT COUNT(*) FROM (SELECT DISTINCT label, code FROM labels) d'));
+            self::assertSame([[2], [1], [1]], self::rows($db, 'SELECT COUNT(*) FROM labels GROUP BY code ORDER BY MIN(id)'));
+            self::assertSame([2, 1, 1], array_column(self::rows($db, 'SELECT code, COUNT(*) FROM labels GROUP BY 1 ORDER BY MIN(id)'), 1));
+            self::assertSame([[4]], self::rows($db, 'SELECT COUNT(*) FROM labels GROUP BY label'));
+            foreach (['1', 'word', 'LOWER(label)'] as $group) {
+                $sql = "SELECT LOWER(label) AS word, COUNT(*) AS many FROM labels group by $group";
+                self::assertSame([4], array_column(self::rows($db, $sql), 1));
+            }
+            self::assertSame(['label'], $db->query('SELECT DISTINCT label FROM labels')->columns);
+            self::assertSame('ok', $db->pdo()->query('PRAGMA integrity_check')->fetchColumn());
+        }
+    }
+
+    #[DataProvider('paths')]
     public function testUnionTakesTheComparisonFromEitherSide(bool $passthrough): void
     {
         foreach ([false, true] as $mysql) {
@@ -363,15 +387,15 @@ final class MysqlCollationsTest extends TestCase
         return (new \ReflectionProperty(Engine::class, 'pdo'))->getValue($engine);
     }
 
-    /** What an application pays for the option without using it is nothing: SQLite never asks for a comparator. */
+    /** A point lookup, a numeric count and a binary grouping need none of the MySQL comparators. */
     #[DataProvider('paths')]
-    public function testOnlyAnExplicitComparisonNeedsTheComparatorsForOldTables(bool $passthrough): void
+    public function testOldTablesGetTheComparatorsOnlyWhenNeeded(bool $passthrough): void
     {
         $engine = $this->open($passthrough, false);
         $engine->query(self::PEOPLE);
         foreach ([
             "INSERT INTO people (name, code, n) VALUES ('José', 'a', 1), ('ana', 'b', 2)", "UPDATE people SET n = 3 WHERE name = 'ANA'", "SELECT id FROM people WHERE name IN ('jose', 'ana') ORDER BY name",
-            'SELECT COUNT(DISTINCT name) FROM people GROUP BY code', 'ALTER TABLE people ADD COLUMN extra VARCHAR(9) COLLATE utf8mb4_unicode_ci',
+            'SELECT COUNT(DISTINCT n) FROM people GROUP BY code', 'ALTER TABLE people ADD COLUMN extra VARCHAR(9) COLLATE utf8mb4_unicode_ci',
             'CREATE TABLE copy LIKE people', 'RENAME TABLE copy TO moved', 'OPTIMIZE TABLE people', 'CHECK TABLE people', "DELETE FROM people WHERE name = 'ana'",
         ] as $sql) {
             $engine->query($sql);
