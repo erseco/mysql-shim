@@ -460,7 +460,9 @@ final class Schema
             // An open statement does not let SQLite drop a table.
             $this->askVersion->closeCursor();
         } catch (\PDOException) {
-            // The database is locked: the statement itself will say so.
+            // A prepared SELECT can retain old column names if the schema changed while locked.
+            $this->prepared = [];
+
             return false;
         }
         if ($version !== $this->version) {
