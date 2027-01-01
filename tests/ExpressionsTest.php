@@ -294,6 +294,10 @@ final class ExpressionsTest extends TestCase
             'SELECT 1 FROM a WHERE n + 0.1234567890123 = 1',
             'SELECT 1 FROM a WHERE n + 0.1234567890123 = 1',
         ];
+        yield 'only a complete floating-point literal can be formatted before SQLite reads it' => [
+            'SELECT CONCAT(1e-300) AS a, LENGTH((1e15)) AS b, CONCAT(r + 0e0) AS c, CONCAT(r) AS d FROM a',
+            "SELECT CONCAT('1e-300') AS a, LENGTH(MYSQL_DOUBLE_TEXT((1e15), 22)) AS b, CONCAT(MYSQL_DOUBLE_TEXT(r + 0e0, 22)) AS c, CONCAT(MYSQL_DOUBLE_TEXT(r, 24)) AS d FROM a",
+        ];
         yield 'a DOUBLE compared' => [
             'SELECT 1 FROM a WHERE d + 1e0 = 0.3',
             'SELECT 1 FROM a WHERE d + 1e0 = 0.3',

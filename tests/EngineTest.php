@@ -155,6 +155,32 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testTextFunctionsFormatDoublesBeforeMeasuringThem(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE measures (id INT PRIMARY KEY, n DOUBLE, f FLOAT, label VARCHAR(40))');
+            $db->query('INSERT INTO measures (id,n,f) VALUES (1,3,3),(2,3.14159265358979e-8,3.14159265358979e-8),(3,NULL,NULL),(4,1e15,1e15)');
+            $result = $db->query('SELECT LENGTH(n), OCTET_LENGTH(n), BIT_LENGTH(f) FROM measures ORDER BY id');
+            self::assertSame(['LENGTH(n)', 'OCTET_LENGTH(n)', 'BIT_LENGTH(f)'], $result->columns);
+            self::assertSame([[1, 1, 8], [24, 24, 80], [null, null, null], [4, 4, 32]], $result->rows);
+            self::assertSame([['3x', '3'], ['0.0000000314159265358979x', '3.14159e-8'], [null, null], ['1e15x', '1e15']], $db->query(
+                "SELECT CONCAT(n, 'x'), CAST(f AS CHAR) FROM measures ORDER BY id",
+            )->rows);
+            self::assertSame([['3', '-0', 4, 17, 22, '-3.045102462551394e-15', '3.14159265358979e-8']], $db->query(
+                'SELECT CONCAT(3e0), CONCAT(-0e0), CHAR_LENGTH(1e15), CHARACTER_LENGTH(1e-15), LENGTH(-3.0451024625513944e-15),'
+                . ' CAST(-3.0451024625513944e-15 AS CHAR), CONCAT(3.14159265358979e-8)',
+            )->rows);
+            self::assertSame([['3,0.0000000314159265358979,1e15']], $db->query('SELECT GROUP_CONCAT(n ORDER BY id) FROM measures')->rows);
+            $db->query('UPDATE measures SET n = 3.14159265358979e-9 WHERE id = 2');
+            self::assertSame([['3.14159265358979e-9', '1e-300', '3.14159265358979e-9']], $db->query(
+                'SELECT CONCAT(n), CAST(1e-300 AS CHAR), CONCAT(n + 0e0) FROM measures WHERE id = 2',
+            )->rows);
+            $db->query("UPDATE measures SET label = CONCAT('v', n)");
+            self::assertSame([['v3'], ['v3.14159265358979e-9'], [null], ['v1e15']], $db->query('SELECT label FROM measures ORDER BY id')->rows);
+        }
+    }
+
     public function testCharacterLengthsKeepCountingAfterAnEmbeddedNul(): void
     {
         foreach ([true, false] as $passthrough) {

@@ -12,21 +12,42 @@ final class Numbers
     /** How many fractional digits division adds to the dividend's scale. */
     public const DIVISION = 4;
 
-    /** A DOUBLE written to a text column uses a short exponent outside the fixed-point range. */
-    public static function floating(?float $number): ?string
+    /** Text columns have no display width. Functions use 12 characters for FLOAT, 24 for DOUBLE and 22 for expressions. */
+    public static function floating(?float $number, ?int $width = null): ?string
     {
         if ($number === null) {
             return null;
         }
-        $absolute = abs($number);
-        if ($absolute === 0.0 || ($absolute >= 1e-15 && $absolute < 1e15) || !is_finite($number)) {
-            return self::text($number);
+        if ($width === 12) {
+            // SQLite stores both types in double precision. Round the single-precision value to six digits.
+            $single = unpack('f', pack('f', $number))[1];
+            if (is_finite($single)) {
+                $number = (float) sprintf('%.6H', $single);
+            }
         }
+        if ($number === 0.0 || !is_finite($number)) {
+            return $width === null ? self::text($number) : sprintf('%H', $number);
+        }
+        $absolute = abs($number);
+        if ($absolute >= 1e-15 && ($absolute < 1e15 || ($width !== null && floor($absolute) !== $absolute))) {
+            $fixed = self::text($number);
+            if ($width === null || strlen($fixed) <= $width) {
+                return $fixed;
+            }
+        }
+        $sign = $number < 0 ? '-' : '';
         $parts = explode('E', sprintf('%.*H', -1, $absolute));
-        $digits = rtrim(str_replace('.', '', $parts[0]), '0');
-        $exponent = isset($parts[1]) ? (int) $parts[1] : strlen(explode('.', $parts[0])[0]) - 1;
+        $digits = str_replace('.', '', $parts[0]);
+        $exponent = isset($parts[1]) ? (int) $parts[1] : strlen(explode('.', $parts[0])[0]) - strspn($digits, '0') - 1;
+        $digits = trim($digits, '0');
+        // Reserve a character each for the decimal point and the e.
+        $room = $width === null ? PHP_INT_MAX : max(2, $width - strlen($sign) - 2 - strlen((string) $exponent));
+        if (strlen($digits) > $room) {
+            [$mantissa, $exponent] = explode('e', sprintf('%.*e', $room - 1, $absolute));
+            $digits = rtrim($mantissa[0] . substr($mantissa, 2), '0');
+        }
 
-        return ($number < 0 ? '-' : '') . $digits[0] . (strlen($digits) > 1 ? '.' . substr($digits, 1) : '') . 'e' . $exponent;
+        return $sign . $digits[0] . (strlen($digits) > 1 ? '.' . substr($digits, 1) : '') . 'e' . (int) $exponent;
     }
 
     /** On assignment MySQL keeps whole groups of nine digits of a decimal quotient, before SELECT rounding. */

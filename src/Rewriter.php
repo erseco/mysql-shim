@@ -243,6 +243,9 @@ final class Rewriter
             return false;
         }
         if (stripos($skeleton, 'CONCAT') !== false || stripos($skeleton, 'LENGTH') !== false) {
+            if ($schema?->has('double', self::names($skeleton))) {
+                return true;
+            }
             $selected = $skeleton;
         } else {
             $selected = preg_match_all(self::SELECTED, $skeleton, $lists) > 0 ? implode(',', $lists[1]) : '';

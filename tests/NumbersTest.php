@@ -21,6 +21,20 @@ final class NumbersTest extends TestCase
         }
     }
 
+    public function testTheWidthOfFloatingPointTextComesFromTheOperand(): void
+    {
+        foreach ([
+            [0.0, 24, '0'], [-0.0, 22, '-0'], [1e15, 24, '1e15'], [1234567890123456.2, 22, '1234567890123456.2'],
+            [3.14159265358979e-8, 24, '0.0000000314159265358979'], [3.14159265358979e-8, 22, '3.14159265358979e-8'],
+            [-3.0451024625513944e-15, 22, '-3.045102462551394e-15'], [-3.0451024625513944e-15, 24, '-3.0451024625513944e-15'],
+            [-0.00012345678901234567, 22, '-1.2345678901234567e-4'], [3.14159265358979e-8, 12, '3.14159e-8'],
+            [1e-40, 12, '9.99995e-41'], [1e-7, 12, '0.0000001'], [1e-15, 12, '1e-15'],
+            [-0.14463325429531304e-25, 22, '-1.44633254295313e-26'], [1e-300, 22, '1e-300'],
+        ] as [$number, $width, $text]) {
+            self::assertSame($text, Numbers::floating($number, $width));
+        }
+    }
+
     public function testQuotientsTruncateAtAGroupOfNineDigits(): void
     {
         self::assertSame('0.000000000', Numbers::quotient('-0', '7', 0, 0));

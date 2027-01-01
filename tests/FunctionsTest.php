@@ -36,6 +36,8 @@ final class FunctionsTest extends TestCase
         self::assertSame('eva ', self::value("mysql_sort('É' || char(0) || 'VA ')"));
         self::assertSame('1.5', self::value('mysql_double_text(1.5)'));
         self::assertNull(self::value('mysql_double_text(NULL)'));
+        self::assertSame('3.14159e-8', self::value('mysql_double_text(3.14159265358979e-8, 12)'));
+        self::assertNull(self::value('mysql_double_text(NULL, 24)'));
     }
 
     public function testLowerAndUpperFoldEveryScript(): void
