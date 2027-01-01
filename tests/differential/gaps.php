@@ -44,7 +44,7 @@ return [
         'documented' => '`MATCH … AGAINST` searches and ranks as InnoDB does',
     ],
     'fulltext-unsupported' => [
-        'title' => '`WITH QUERY EXPANSION`, and a distance after a phrase of a boolean search, are errors',
+        'title' => '`WITH QUERY EXPANSION` is an error',
         'documented' => '`MATCH … AGAINST` searches and ranks as InnoDB does',
     ],
     'decimal-display' => [
