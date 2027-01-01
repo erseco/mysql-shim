@@ -350,7 +350,7 @@ final class Engine
                     Collations::learnNames($this->pdo, $scan, $this->collations);
                     $scan = SqlScanner::scan($sql);
                 }
-                $kind = $this->passthrough && $this->lexical ? $this->directKind($scan, $special) : '';
+                $kind = $this->passthrough && $this->lexical && $originalScan->sqlite !== null ? $this->directKind($scan, $special) : '';
                 if ($isPlain && $shape !== null && $this->schema->isKnown) {
                     if (count($this->schema->plain) >= self::STATEMENTS) {
                         // The ones of an import, which do not come back, must not keep the others out.
@@ -433,12 +433,41 @@ final class Engine
      */
     private function rewrite(string $sql, ScannedSql $scan, bool $roundIntegers, array &$doubles = [], bool &$isPlain = false, array &$scales = []): string
     {
+        if ($scan->sqlite === null && $scan->terminated && str_contains($scan->skeleton, '/*!') && preg_match('~^\s*SELECT\b~i', $scan->skeleton) === 1) {
+            $sql = $this->activeSelect($sql);
+            $scan = SqlScanner::scan($sql);
+        }
         $rewritten = Rewriter::rewrite($sql, $scan, $this->schema, $roundIntegers, $doubles, $isPlain, $scales);
         if ($this->schema->searches !== []) {
             FullText::read($this->pdo, $this->schema->searches);
         }
 
         return $rewritten;
+    }
+
+    /** Use the translator's version and SQL mode to see exactly which expressions a comment adds. */
+    private function activeSelect(string $sql): string
+    {
+        $select = '';
+        $end = 0;
+        foreach ($this->translator()->create_parser($sql)->get_tokens() as $token) {
+            if ($token->id === \WP_MySQL_Lexer::EOF) {
+                return $select;
+            }
+            if ($token->id === \WP_MySQL_Lexer::SEMICOLON_SYMBOL && trim(substr($sql, $token->start + 1)) !== '') {
+                return $sql;
+            }
+            $gap = substr($sql, $end, $token->start - $end);
+            // The spaces around an active delimiter are part of an expression's column name.
+            if (trim($gap) !== '') {
+                $gap = preg_match('~^(\s*)(?:/\*!\d*|\*/)(\s*)$~D', $gap, $spaces) === 1 ? $spaces[1] . $spaces[2] : ' ';
+            }
+            $select .= ($gap === '' && $token->start > $end ? ' ' : $gap) . $token->get_bytes();
+            $end = $token->start + $token->length;
+        }
+
+        // The lexer stopped before the end. Never execute a partial statement.
+        return $sql;
     }
 
     /** The tree of a statement, or null when the translator cannot read it. */

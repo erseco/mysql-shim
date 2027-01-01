@@ -435,7 +435,7 @@ return [
             'SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT NULL',
             "SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT 'x'",
             'SELECT (SELECT MAX(price) FROM amounts) + 1, (SELECT rate FROM amounts WHERE id = 1) * 2',
-            // An executable comment leaves the statement to the translator: no scale, and none by the name of another column.
+            // The index hint is active on both servers. A column's scale is independent of its alias.
             'SELECT units AS price, price AS units FROM amounts /*!40100 FORCE INDEX (PRIMARY) */ ORDER BY id',
             'SELECT price / 3 AS q, SUM(price) AS s FROM amounts /*!40100 FORCE INDEX (PRIMARY) */',
             // MySQL shows each row as the value that IF() or CASE took, and MariaDB all of them with the longest scale: so does the engine.
