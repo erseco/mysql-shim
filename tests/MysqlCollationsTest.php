@@ -308,6 +308,33 @@ final class MysqlCollationsTest extends TestCase
     }
 
     #[DataProvider('paths')]
+    public function testPatternsCompareOneCharacterAtATime(bool $passthrough): void
+    {
+        foreach ([false, true] as $mysql) {
+            $db = $this->open($passthrough, $mysql, true);
+            $db->query('CREATE TEMPORARY TABLE places (id INT PRIMARY KEY, city VARCHAR(32) COLLATE utf8mb4_0900_ai_ci,
+                older VARCHAR(32) COLLATE utf8mb4_unicode_ci, spanish VARCHAR(32) COLLATE utf8mb4_spanish_ci)');
+            $db->query("INSERT INTO places VALUES (1,'Łódź','Łódź','niño'), (2,'Øst','Øst','Niña'), (3,NULL,NULL,NULL)");
+            self::assertSame([[1, 0, 0], [0, 0, 0], [null, null, null]], self::rows(
+                $db,
+                "SELECT city LIKE 'lodz', older LIKE 'lodz', spanish LIKE 'nin%' FROM places ORDER BY id",
+            ));
+            self::assertSame([[1], [0], [null]], self::rows($db, "SELECT city LIKE 'l%' FROM `places`"));
+            self::assertSame([[2]], self::rows($db, "SELECT p.id FROM places AS p WHERE p.city LIKE 'os_' LIMIT 1"));
+            self::assertSame([[1]], self::rows($db, "SELECT id FROM places p WHERE p.older COLLATE utf8mb4_unicode_520_ci LIKE 'l%'"));
+            self::assertSame([[1], [2]], self::rows($db, "SELECT id FROM places WHERE spanish LIKE 'nin%' COLLATE utf8mb4_unicode_ci ORDER BY id"));
+            $db->query('SET NAMES utf8mb4 COLLATE utf8mb4_general_ci');
+            self::assertSame([[1, 1, 0]], self::rows($db, "SELECT 'ß' LIKE 's', '😀' LIKE '🙂', 'Ł' LIKE 'l'"));
+            $db->query('SET NAMES utf8mb4 COLLATE utf8mb4_0900_ai_ci');
+            self::assertSame([[0, 0, 1, 1, 0, 0, 0, 0, 0]], self::rows(
+                $db,
+                "SELECT 'ß' LIKE 'ss', '😀' LIKE '🙂', 'Ł' LIKE 'l', 'æ' LIKE '_', 'æ' LIKE 'ae',
+                    'i\u{307}' LIKE 'i', 'abc' LIKE '％', 'a' LIKE '＿', 'Æ' NOT LIKE 'æ'",
+            ));
+        }
+    }
+
+    #[DataProvider('paths')]
     public function testTextChoicesUseOneComparisonForAllAlternatives(bool $passthrough): void
     {
         foreach ([false, true] as $mysql) {
