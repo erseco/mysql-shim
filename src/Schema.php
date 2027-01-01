@@ -22,6 +22,11 @@ final class Schema
     /** The columns of a table there. All have the same schema, and without it SQLite does not use the index. */
     private const COLUMNS = '%1$scolumns WHERE table_schema = (SELECT table_schema FROM %1$scolumns LIMIT 1) AND table_name = %2$s';
 
+    /** Fields stored as they appear in information_schema. TABLE_SCHEMA is a placeholder for the connection's database. */
+    private const FIELD = '(?:table_catalog|table_name|column_name|ordinal_position|column_default|is_nullable|data_type|character_maximum_length|character_octet_length|numeric_precision|numeric_scale|datetime_precision|character_set_name|collation_name|column_type|column_key|extra|privileges|column_comment|generation_expression|srs_id)';
+
+    private ?string $database = null;
+
     /** The kinds of has(). The others are texts. */
     private const KINDS = [
         'date' => 'date', 'datetime' => 'date', 'timestamp' => 'date', 'time' => 'date',
@@ -335,6 +340,28 @@ final class Schema
             && $sources === preg_match_all('~\b(?:FROM|JOIN)\b~i', $skeleton)
             // Another table after a comma, or a function whose value changes.
             && preg_match('~\bFROM\b(?:(?!\b(?:WHERE|GROUP|HAVING|ORDER|LIMIT)\b)[^,])*+,|\b(?!(?:IN|AND|OR|NOT|WHERE|ON|DATABASE|SCHEMA|COUNT|MIN|MAX|LOWER|UPPER|CONCAT|GROUP_CONCAT|IF|IFNULL|COALESCE)\b)\w+\s*\(~i', $skeleton) !== 1;
+    }
+
+    /** Read a single table's fields in declaration order, using the same index as records(). */
+    public function description(ScannedSql $scan): ?Result
+    {
+        if (count($scan->literals) !== 2 || $scan->sqlite === null || preg_match(
+            '~^\s*SELECT\s+(' . self::FIELD . '(?:\s*,\s*' . self::FIELD . ')*)\s+FROM\s+information_schema\.columns\s+WHERE\s+'
+            . '(?:(table_name)\s*=\s*\?\s+AND\s+table_schema|table_schema\s*=\s*\?\s+AND\s+table_name)\s*=\s*\?\s+ORDER\s+BY\s+ordinal_position\s*;?\s*$~iD',
+            $scan->skeleton,
+            $match,
+        ) !== 1) {
+            return null;
+        }
+        [$table, $database] = isset($match[2]) ? $scan->literals : array_reverse($scan->literals);
+        if ($database !== ($this->database ??= $this->ask?->__invoke('SELECT DATABASE()'))) {
+            return null;
+        }
+        try {
+            return Result::read($this->pdo->query('SELECT ' . $match[1] . ' FROM ' . sprintf(self::COLUMNS, self::SAVED, $this->pdo->quote($table)) . ' ORDER BY ordinal_position'));
+        } catch (\PDOException) {
+            return null;
+        }
     }
 
     /**
