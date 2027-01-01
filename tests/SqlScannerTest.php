@@ -21,6 +21,25 @@ final class SqlScannerTest extends TestCase
         self::assertTrue($scan->terminated);
     }
 
+    public function testManyValuesWithOneUnfinishedAtTheEnd(): void
+    {
+        $rows = array_map(static fn (int $i): string => "($i, 'Señor $i', '?, (/ -)')", range(1, 500));
+        $sql = 'INSERT INTO titles VALUES ' . implode(', ', $rows);
+        $scan = SqlScanner::scan($sql);
+
+        self::assertSame($sql, $scan->sqlite);
+        self::assertCount(1000, $scan->literals);
+        self::assertSame(['Señor 500', '?, (/ -)'], array_slice($scan->literals, -2));
+        self::assertStringEndsWith('(500, ?, ?)', $scan->skeleton);
+
+        $broken = SqlScanner::scan($sql . ", (501, 'open");
+        self::assertFalse($broken->terminated);
+        self::assertFalse($broken->hasBackslash);
+        self::assertNull($broken->sqlite);
+        self::assertSame($scan->skeleton . ", (501, 'open", $broken->skeleton);
+        self::assertSame($scan->literals, $broken->literals);
+    }
+
     public function testStringLiteralsAreMaskedInTheSkeleton(): void
     {
         $scan = SqlScanner::scan("SELECT * FROM t WHERE a = 'x' AND b = 'DIV'");
@@ -87,6 +106,7 @@ final class SqlScannerTest extends TestCase
     public static function unterminatedProvider(): iterable
     {
         yield 'single quote' => ["SELECT 'abc"];
+        yield 'only the opening quote' => ["SELECT '"];
         yield 'double quote' => ['SELECT "abc'];
         yield 'trailing backslash' => ["SELECT 'abc\\"];
         yield 'backtick' => ['SELECT `abc'];

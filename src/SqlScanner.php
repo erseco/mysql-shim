@@ -38,6 +38,21 @@ final class SqlScanner
         $sqlite = '';
         $skeleton = '';
         $literals = [];
+        // In a batch of ordinary single-quoted values SQLite already has the right spelling.
+        if (preg_match("~[\"`#\\x00\\\\]|--|/\\*|''~", $sql) === 0) {
+            $start = 0;
+            while (($open = strpos($sql, "'", $start)) !== false) {
+                $end = strpos($sql, "'", $open + 1);
+                if ($end === false) {
+                    return new ScannedSql(null, $skeleton . substr($sql, $start), $literals, false, false);
+                }
+                $skeleton .= substr($sql, $start, $open - $start) . '?';
+                $literals[] = substr($sql, $open + 1, $end - $open - 1);
+                $start = $end + 1;
+            }
+
+            return new ScannedSql($sql, $skeleton . substr($sql, $start), $literals, false);
+        }
         $direct = true;
         $hasBackslash = false;
         $terminated = true;
