@@ -131,8 +131,13 @@ final class Mysqli
     private function runBatches(array $batches): bool
     {
         $db = $this->connection;
-        // After SET autocommit = 0, a statement opens the transaction that the application will end.
-        $db->query('SELECT 1');
+        // A table-free SELECT leaves the transaction closed even after SET autocommit = 0.
+        if (!$db->engine()->inTransaction()) {
+            $mode = $db->query('SELECT @@autocommit');
+            if (!$mode || ($mode->fetch_column() === '0' && !$db->query('START TRANSACTION'))) {
+                return false;
+            }
+        }
         [$start, $undo, $end] = $db->engine()->inTransaction()
             ? ['SAVEPOINT bridge_batch', 'ROLLBACK TO SAVEPOINT bridge_batch', 'RELEASE SAVEPOINT bridge_batch']
             : ['START TRANSACTION', 'ROLLBACK', 'COMMIT'];

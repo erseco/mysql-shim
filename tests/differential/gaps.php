@@ -124,8 +124,4 @@ return [
             . ' `ae`, `d`, `l` and `o`',
         'documented' => 'A letter that is not another one with an accent',
     ],
-    'autocommit-transaction' => [
-        'title' => 'With `SET autocommit = 0` a transaction is open after the next statement, whatever it does. For the servers it opens with the first one that reads or writes a table',
-        'documented' => '`autocommit(false)` of the global `mysqli` class does nothing',
-    ],
 ];

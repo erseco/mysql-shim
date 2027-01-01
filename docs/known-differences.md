@@ -260,8 +260,8 @@
   a `Connection` is not, nor a result a `mysqli_result`, and there is no `mysqli_sql_exception`.
   `close()` does not release the file: PHP does, at the end of the request or when it collects cycles.
 - `autocommit(false)` of the global `mysqli` class does nothing: what is not between `START TRANSACTION` and
-  `COMMIT` is committed. `SET autocommit = 0` does work. After it a transaction is open from the next statement, also
-  one that reads no table, such as `SELECT 1`, where MySQL has not opened one yet.
+  `COMMIT` is committed. With `SET autocommit = 0` a read of a table starts a transaction. A plain
+  `SELECT` without a table, such as `SELECT @@autocommit` or `SELECT 1 FROM DUAL`, leaves it closed.
 - When a statement fails, `query()` of the mysqli classes answers `false`. The mysqli of PHP throws a
   `mysqli_sql_exception` since PHP 8.1 unless the application turns that off, so code that only catches the exception
   goes on after an error here. There is no `mysqli_report()`, no `MYSQLI_REPORT_*` and no `mysqli_driver`. A result has

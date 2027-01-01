@@ -3459,6 +3459,32 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testAutocommitWaitsForATable(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::withUsers(['passthrough' => $passthrough]);
+            $db->query('SET autocommit=0');
+            foreach (['set autocommit=0', 'select @@autocommit', "SELECT 'FROM mdl_user'", 'SELECT 1 FROM DUAL', "SELECT EXTRACT(DAY FROM '2025-03-02')", 'SELECT * FROM (SELECT 2 AS n) s'] as $sql) {
+                $db->query($sql);
+                self::assertFalse($db->inTransaction(), $sql);
+            }
+
+            foreach ([
+                'SELECT * FROM mdl_user',
+                'SELECT (SELECT COUNT(*) FROM mdl_user)',
+                'UPDATE mdl_user SET age = 3',
+                "INSERT INTO mdl_user (name) SELECT 'a'",
+            ] as $sql) {
+                $db->query($sql);
+                self::assertTrue($db->inTransaction(), $sql);
+                $db->query('SELECT 1');
+                self::assertTrue($db->inTransaction());
+                $db->query('COMMIT');
+                self::assertFalse($db->inTransaction());
+            }
+        }
+    }
+
     public function testAutocommitCanBeTurnedOff(): void
     {
         foreach ([true, false] as $passthrough) {
