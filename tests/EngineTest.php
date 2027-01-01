@@ -939,6 +939,50 @@ final class EngineTest extends TestCase
         Engine::open(':memory:', ['translator' => __DIR__]);
     }
 
+    public function testSessionUpsertsOnAnExistingDatabase(): void
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'sessions');
+        try {
+            $first = Engine::open($path);
+            $first->query('CREATE TABLE sessions (uid VARCHAR(4) PRIMARY KEY, payload LONGBLOB NOT NULL, modified INT, label VARCHAR(8))');
+            $first->query('CREATE TABLE items_with_ids (id INT AUTO_INCREMENT PRIMARY KEY, label VARCHAR(12))');
+            unset($first);
+            $sql = "INSERT INTO sessions (uid, Modified, payload, label) VALUES ('ab', 1700000000, 'a''b\\\\c', 'A')
+                ON DUPLICATE KEY UPDATE label = 'A', modified = 1700000000, payload = 'a''b\\\\c';";
+            foreach ([false, true] as $found) {
+                $db = Engine::open($path, ['found_rows' => $found]);
+                $db->query('DELETE FROM sessions');
+                $new = $db->query($sql);
+                self::assertSame([1, 0], [$new->affectedRows, $new->insertId]);
+                self::assertSame((int) $found, $db->query($sql)->affectedRows);
+                $changed = $db->query("INSERT INTO sessions (uid, payload, modified, label) VALUES ('ab','ignored',10,'x')
+                    ON DUPLICATE KEY UPDATE label='a',modified=-10,payload='OTHER'");
+                self::assertSame([2, 0], [$changed->affectedRows, $changed->insertId]);
+                self::assertSame([['ab', 'OTHER', -10, 'a']], $db->query('SELECT uid, payload, modified, label FROM sessions')->rows);
+                self::assertSame(['direct' => 5, 'translated' => 0, 'canned' => 0], $db->stats());
+                self::assertNull((fn () => $this->translator)->call($db));
+                try {
+                    $db->query(str_replace("label = 'A'", "label = 'much too long'", $sql));
+                    self::fail('An update that exceeds the limit must fail.');
+                } catch (QueryException $error) {
+                    self::assertSame([1406, '22001'], [$error->errno, $error->sqlState]);
+                }
+                self::assertSame([['OTHER', -10, 'a']], $db->query('SELECT payload, modified, label FROM sessions')->rows);
+            }
+            foreach ([['passthrough' => false], ['sql_mode' => ''], ['mysql_collations' => true]] as $options) {
+                $db = Engine::open($path, $options);
+                $db->query($sql);
+                self::assertSame(1, $db->stats()['translated']);
+            }
+            $db = Engine::open($path);
+            $db->query("INSERT INTO items_with_ids (id,label) VALUES (0,'x') ON DUPLICATE KEY UPDATE label='y'");
+            self::assertSame(1, $db->stats()['translated']);
+            self::assertSame([[1]], $db->query('SELECT LAST_INSERT_ID()')->rows);
+        } finally {
+            unlink($path);
+        }
+    }
+
     public function testForeignKeysAreEnforcedBeforeTheTranslatorStarts(): void
     {
         $file = tempnam(sys_get_temp_dir(), 'shim');

@@ -86,6 +86,56 @@ final class ChangedRows
         return self::read($scan, $schema, true) === null ? null : static fn (array $assigned): string => 'NOT (' . self::same($assigned) . ')';
     }
 
+    /** A single row of literals, with every column supplied and no id or default to generate. */
+    public static function literalUpsert(ScannedSql $scan, Schema $schema): ?string
+    {
+        $pattern = '~^\s*INSERT\s+INTO\s+([a-z_]\w*)\s*\(([\w,\s]+)\)\s*VALUES\s*\(([-?\d,\s]+)\)'
+            . '\s+ON\s+DUPLICATE\s+KEY\s+UPDATE\s+([-\w?,=\s]*[-\w?])\s*;?\s*$~iD';
+        if (preg_match($pattern, $scan->skeleton, $match) !== 1 || substr_count($scan->skeleton, '?') !== count($scan->literals)) {
+            return null;
+        }
+        $names = array_map('trim', explode(',', strtolower($match[2])));
+        $values = array_map('trim', explode(',', $match[3]));
+        $set = self::assignments(strtolower($match[4]));
+        if ($set === null || count($values) !== count($names) || count(array_unique($names)) !== count($names)) {
+            return null;
+        }
+        $columns = $schema->columns($match[1]);
+        if (count($columns) !== count($names)) {
+            return null;
+        }
+        $parameter = 0;
+        $insert = $updates = $assigned = [];
+        foreach (array_merge(array_map(null, $names, $values), $set) as $index => [$column, $value]) {
+            if (!isset($columns[$column]) || $columns[$column]['extra'] !== '') {
+                return null;
+            }
+            $type = $columns[$column]['type'];
+            if ($value === '?') {
+                $bind = '?' . ++$parameter;
+                $value = match ($type) {
+                    'varchar', 'text', 'longtext' => $bind,
+                    'blob', 'longblob' => 'CAST(' . $bind . ' AS BLOB)',
+                    default => null,
+                };
+                if ($value === null) {
+                    return null;
+                }
+            } elseif ($type !== 'int' || preg_match('~^-?\d{1,10}$~D', $value) !== 1) {
+                return null;
+            }
+            if ($index < count($names)) {
+                $insert[] = $value;
+            } else {
+                $updates[] = $column . ' = ' . $value;
+                $assigned[] = [$column, $value];
+            }
+        }
+
+        return "INSERT INTO $match[1] ($match[2]) VALUES (" . implode(', ', $insert) . ') ON CONFLICT DO UPDATE SET '
+            . implode(', ', $updates) . ' WHERE mysql_updated_id(NULL, ' . self::same($assigned) . ')';
+    }
+
     /**
      * What the translator puts in the WHERE of the DO UPDATE of an upsert: it is always true, and tells InsertIds, for each
      * row that is updated, the id that the row is left with and whether it stays as it was.
