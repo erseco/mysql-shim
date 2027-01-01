@@ -1513,8 +1513,8 @@ final class Expressions
         } elseif ($isDistinct && $word === 'COUNT' && count($arguments['items']) > 1 && !in_array(null, $arguments['items'], true)) {
             // SQLite only counts one value: the rows where none is NULL, joined.
             $values = array_column($arguments['items'], 'text');
-            $inner = 'CASE WHEN ' . implode(' IS NOT NULL AND ', $values) . ' IS NOT NULL THEN CONCAT(quote('
-                . implode("), ',', quote(", $values) . ')) END COLLATE NOCASE';
+            $inner = 'CASE WHEN ' . implode(' IS NOT NULL AND ', $values) . ' IS NOT NULL THEN CONCAT('
+                . implode(", ',', ", array_map($this->distinctPart(...), $arguments['items'])) . ') END COLLATE NOCASE';
         } elseif (in_array($word, ['LOWER', 'UPPER', 'LCASE', 'UCASE'], true) && $only !== null && $this->isBytes($only)) {
             // Bytes are not letters: the servers do not change them.
             $text = 'CAST(';
@@ -2434,6 +2434,22 @@ final class Expressions
         $name = $this->inherited($items, $this->schema);
 
         return $name === '' ? $this->schema->connectionCollation : $name;
+    }
+
+    /** Hex keeps embedded zeros, separators and binary case intact in a multi-column distinct count. */
+    private function distinctPart(array $value): string
+    {
+        $text = $value['text'];
+        $name = $value['named'] ?? $this->textName([$value]);
+        $id = Collations::orderId($name);
+        if ($id !== null) {
+            return 'hex(mysql_group_key(' . $text . ', ' . $id . '))';
+        }
+        if ($name !== null && Collations::expression($name) === 'RTRIM') {
+            return 'hex(RTRIM(' . $text . '))';
+        }
+
+        return $this->isBinary($value) ? 'hex(' . $text . ')' : 'quote(' . $text . ')';
     }
 
     /** Use an existing index when it already compares with the column's MySQL collation. */

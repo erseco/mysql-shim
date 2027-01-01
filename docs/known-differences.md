@@ -63,9 +63,10 @@
   The other way round, a text column tells the accents apart in `LIKE` and `ORDER BY` when a column with a
   `_bin` collation of any table has its name, and in `ORDER BY` also when a number column has it.
 - In a `SELECT`, `GROUP BY`, `DISTINCT` and `COUNT(DISTINCT name)` use the MySQL keys listed above
-  with either setting. A star, a position after a star and `COUNT(DISTINCT a, b)` can still compare
-  differently. An explicit `COLLATE` can also use those keys for equality. For example, `name COLLATE utf8mb4_unicode_ci = 'strasse'` matches
-  `Straße`. For padded binary collations such as `utf8mb4_bin`, trailing spaces do not count.
+  with either setting. `COUNT(DISTINCT a, b)` compares each column with its own key and skips rows
+  with a `NULL` in either column. A star and a position after a star can still compare differently.
+  An explicit `COLLATE` can also use those keys for equality. For example,
+  `name COLLATE utf8mb4_unicode_ci = 'strasse'` matches `Straße`. For padded binary collations such as `utf8mb4_bin`, trailing spaces do not count.
   A comparison with a different collation from the index can require a scan. Writes and constraints
   keep the comparator registered on the connection. For sorting, Spanish, Swedish and Danish have
   letters of their own such as ñ. Other languages sort like `utf8mb4_0900_ai_ci`.
