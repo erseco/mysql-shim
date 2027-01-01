@@ -442,7 +442,7 @@ return [
             'SELECT IF(price > 0, price, 0), IF(price > 0, price, rate), CASE WHEN price > 0 THEN price ELSE 0 END FROM amounts ORDER BY id',
             // MySQL does not add digits when it rounds, and MariaDB does.
             'SELECT ROUND(price, 4), TRUNCATE(price, 4), ROUND(1.2, 3) FROM amounts ORDER BY id',
-            // The tables are not read when the names may be written with double quotes.
+            // ANSI_QUOTES leaves a SELECT without double quotes unambiguous.
             "SET SESSION sql_mode = 'ANSI_QUOTES'",
             'SELECT price, price * 2 FROM amounts ORDER BY id',
         ],

@@ -64,12 +64,11 @@ go in or none.
    An error after execution starts must propagate without replaying the cursor.
    See [cursor ownership and adapter behavior](experiments/portable-cursors.md).
 
-With `ANSI_QUOTES` or `PIPES_AS_CONCAT` in the SQL mode, and so with `ANSI`, a double
-quote and `||` do not mean what steps 2 and 3 read. The engine skips the rewriting of
-step 2 and the direct execution of step 3 then, and the translator gets each statement
-as the application wrote it. The answers that
-step 2 corrects are those of the translator alone: `LIKE` tells accents apart, a
-division of two integer columns has no decimals, and `DIV` is a syntax error.
+With `ANSI_QUOTES` or `PIPES_AS_CONCAT` in the SQL mode, including `ANSI`, step 3 always
+uses the translator. Step 2 still rewrites a `SELECT` unless it contains a double quote
+under `ANSI_QUOTES` or the `||` operator under `PIPES_AS_CONCAT`. This lets plain reads
+keep decimal scales and use `DIV` without mistaking a column name for a string or
+concatenation for a logical OR. Writes go to the translator as written.
 
 The library collects SQLite statistics when PHP destroys the engine, after the
 file reaches 1 MB and again when it doubles. That is at the end of the request,

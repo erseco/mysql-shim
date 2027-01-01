@@ -336,9 +336,12 @@ final class Engine
     private function run(string $sql, ScannedSql $scan, bool $stream = false): Result|Cursor
     {
         [$original, $originalScan, $doubles, $isPlain, $kind, $scales] = [$sql, $scan, [], false, '', []];
-        if ($this->lexical) {
+        // ANSI modes only change how the scanner reads a double quote or a pair of pipes.
+        if ($this->lexical || (preg_match('~^\s*SELECT\b~i', $scan->skeleton) === 1
+            && (!str_contains($sql, '"') || !$this->translator()->is_sql_mode_active('ANSI_QUOTES'))
+            && (!str_contains($scan->skeleton, '||') || !$this->translator()->is_sql_mode_active('PIPES_AS_CONCAT')))) {
             // An application sends a few statements again and again, with other values.
-            $shape = $this->schema->refresh() ? Rewriter::shape($scan) : null;
+            $shape = $this->schema->refresh() && $this->lexical ? Rewriter::shape($scan) : null;
             [$kind, $doubles, $scales, $special] = $this->schema->plain[$shape ?? ''] ?? [null, [], [], []];
             if ($kind === null) {
                 $sql = $this->rewrite($original, $scan, false, $doubles, $isPlain, $scales);
@@ -347,7 +350,7 @@ final class Engine
                     Collations::learnNames($this->pdo, $scan, $this->collations);
                     $scan = SqlScanner::scan($sql);
                 }
-                $kind = $this->passthrough ? $this->directKind($scan, $special) : '';
+                $kind = $this->passthrough && $this->lexical ? $this->directKind($scan, $special) : '';
                 if ($isPlain && $shape !== null && $this->schema->isKnown) {
                     if (count($this->schema->plain) >= self::STATEMENTS) {
                         // The ones of an import, which do not come back, must not keep the others out.

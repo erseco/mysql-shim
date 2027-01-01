@@ -431,7 +431,7 @@ final class EngineTest extends TestCase
         $file = (string) tempnam(sys_get_temp_dir(), 'shim');
         try {
             $reader = Engine::open($file, ['translator' => MYSQL_SHIM_TRANSLATOR]);
-            // This mode disables the normal lexical rewrite and its schema check.
+            // A quoted identifier under ANSI_QUOTES leaves the SELECT to the translator.
             $reader->query("SET SESSION sql_mode = 'ANSI_QUOTES'");
             self::assertSame([[1]], iterator_to_array($reader->cursor('SELECT 1')));
 
@@ -439,7 +439,7 @@ final class EngineTest extends TestCase
             $writer->query("SELECT 'a' = 'A' COLLATE utf8mb4_spanish_ci");
             $writer->pdo()->exec('CREATE TABLE stream_test (label TEXT COLLATE utf8mb4_spanish_ci)');
             $writer->pdo()->exec("INSERT INTO stream_test VALUES ('año'), ('ano')");
-            self::assertSame([[2]], iterator_to_array($reader->cursor('SELECT COUNT(DISTINCT label) FROM stream_test')));
+            self::assertSame([[2]], iterator_to_array($reader->cursor('SELECT COUNT(DISTINCT "label") FROM stream_test')));
         } finally {
             unset($reader, $writer);
             unlink($file);
@@ -2804,9 +2804,9 @@ final class EngineTest extends TestCase
     /** @return iterable<string, array{string, list<list<mixed>>, int}> */
     public static function initialLexicalModeProvider(): iterable
     {
-        yield 'ansi quotes' => ['ANSI_QUOTES', [[3]], 0];
-        yield 'pipes that join strings' => ['STRICT_ALL_TABLES,PIPES_AS_CONCAT', [[3]], 0];
-        yield 'both, by the name of the two' => ['ansi', [[3]], 0];
+        yield 'ansi quotes' => ['ANSI_QUOTES', [['3.5000']], 0];
+        yield 'pipes that join strings' => ['STRICT_ALL_TABLES,PIPES_AS_CONCAT', [['3.5000']], 0];
+        yield 'both, by the name of the two' => ['ansi', [['3.5000']], 0];
         yield 'a mode that reads the literals as always' => ['STRICT_ALL_TABLES', [['3.5000']], 1];
     }
 
@@ -2844,6 +2844,31 @@ final class EngineTest extends TestCase
         $engine->query('SELECT name FROM mdl_user');
 
         self::assertSame(['direct' => 1, 'translated' => 4, 'canned' => 0], $engine->stats());
+    }
+
+    public function testAnsiModesOnlyLeaveAmbiguousSelectsToTheTranslator(): void
+    {
+        $db = self::engine();
+        $db->query('CREATE TABLE ratios (n INT, d INT, label VARCHAR(8), price DECIMAL(8,2))');
+        $db->query("INSERT INTO ratios VALUES (7, 2, 'Ana', 1.50)");
+        $schema = (fn () => $this->schema)->call($db);
+        foreach (['ANSI_QUOTES', 'PIPES_AS_CONCAT', 'ANSI'] as $mode) {
+            $db->query("SET SESSION sql_mode = '$mode'");
+            $db->query('SELECT label FROM ratios');
+            self::assertSame([], $schema->plain);
+            $sql = "  select n/d, n DIV d, CONCAT('val:',price), '||' FROM ratios";
+            $expected = [['3.5000', 3, 'val:1.50', '||']];
+            self::assertSame($expected, $db->query($sql)->rows);
+            self::assertSame($expected, iterator_to_array($db->cursor($sql)));
+            self::assertSame([[$mode === 'PIPES_AS_CONCAT' ? 'label' : 'Ana']], $db->query('SELECT "label" FROM ratios')->rows);
+            self::assertSame([[$mode === 'ANSI_QUOTES' ? 1 : '10']], $db->query('SELECT 1 || 0')->rows);
+        }
+        $db->query("SET SESSION sql_mode = 'PIPES_AS_CONCAT'");
+        self::assertSame([['text', '1.50']], $db->query('SELECT "text", price FROM ratios')->rows);
+        $db->query("SET SESSION sql_mode = 'ANSI_QUOTES'");
+        self::assertSame([['Ana']], $db->query('SELECT "label" FROM ratios')->rows);
+        $db->query("SET SESSION sql_mode = ''");
+        self::assertSame([['label']], $db->query('SELECT "label" FROM ratios')->rows);
     }
 
     public function testInitialSqlModeIsAppliedWhenTheTranslatorStarts(): void
@@ -4249,11 +4274,11 @@ final class EngineTest extends TestCase
             'SELECT price, id FROM amounts WHERE id = 3' => [['1.24', 3]],
         ]);
 
-        // The tables are not read when a name may be in double quotes.
+        // No name in these queries uses double quotes.
         $engine->query("SET SESSION sql_mode = 'ANSI_QUOTES'");
         self::assertAnswers($engine, [
-            'SELECT price, price * 2 FROM amounts WHERE id = 1' => [[53.97, 107.94]],
-            'SELECT * FROM amounts WHERE id = 1' => [[1, 53.97, 1.0, 3, 7.0, 1.5]],
+            'SELECT price, price * 2 FROM amounts WHERE id = 1' => [['53.97', '107.94']],
+            'SELECT * FROM amounts WHERE id = 1' => [[1, '53.97', '1.000000', 3, '7', '1.5000000000']],
         ]);
         $engine->query("SET SESSION sql_mode = ''");
         self::assertAnswers($engine, ['SELECT price, price * 2 FROM amounts WHERE id = 1' => [['53.97', '107.94']]]);
