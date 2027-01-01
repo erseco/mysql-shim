@@ -325,6 +325,9 @@
   0. A row that an `UPDATE` leaves as it was is not written, so a trigger that was made in SQLite through
   `pdo()` does not run for it, and in MySQL a trigger runs for every row that matches; with `found_rows` every
   row is written. `ROW_COUNT()` gives what the last statement counted.
+- `FOUND_ROWS()` counts the rows of the last result after `LIMIT`. With `SQL_CALC_FOUND_ROWS` it counts
+  all matching rows before the limit. For a streaming cursor without that option, only rows read so far count.
+  Writes leave the last count in place. MySQL can instead report how many rows an `UPDATE` matched.
 - `REPLACE` counts each row it inserts and each row it deletes, even if several keys conflict with the
   same row. If SQLite triggers are installed through `pdo()`, it compares the table size before and
   after the statement to preserve those triggers' behaviour. This can take longer on a large table.

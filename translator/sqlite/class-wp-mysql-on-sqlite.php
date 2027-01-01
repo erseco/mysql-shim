@@ -739,6 +739,13 @@ class WP_MySQL_On_SQLite extends PDO {
 	 */
 	private $found_rows = 0;
 
+	/** mysql-sqlite-bridge: previous-found-rows. The total computed by SQL_CALC_FOUND_ROWS. */
+	public ?int $shim_total = null;
+
+	public function shim_found_rows( int $rows ): void {
+		$this->found_rows = $rows;
+	}
+
 	/**
 	 * Whether the current MySQL query is read-only.
 	 *
@@ -2555,7 +2562,7 @@ class WP_MySQL_On_SQLite extends PDO {
 				'SELECT COUNT(*) AS cnt FROM (' . $this->translate( $count_expr ) . ')'
 			);
 
-			$this->found_rows = (int) $result->fetchColumn();
+			$this->found_rows = $this->shim_total = (int) $result->fetchColumn(); // mysql-sqlite-bridge: calculated-found-rows.
 		} else {
 			$this->found_rows = $query;
 		}
