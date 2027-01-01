@@ -71,6 +71,7 @@ final class AccentsTest extends TestCase
             self::assertStringContainsString("mysql_order($name)", PassthroughPolicy::ordered($sql, $schema));
             foreach (['', ' DESC'] as $order) {
                 $expected = $pdo->query("SELECT id FROM p ORDER BY mysql_fold(name)$order, id")->fetchAll(\PDO::FETCH_NUM);
+                self::assertSame($expected, $pdo->query("SELECT id FROM p ORDER BY mysql_fold(name, 255)$order, id")->fetchAll(\PDO::FETCH_NUM));
                 $sql = "SELECT `id` FROM `p` ORDER BY $name$order, id LIMIT 15";
                 self::assertSame($expected, $engine->query($sql)->rows);
                 self::assertSame($expected, iterator_to_array($engine->cursor($sql)));
@@ -78,11 +79,12 @@ final class AccentsTest extends TestCase
         }
         self::assertSame(['610101010262', null], $pdo->query("SELECT hex(mysql_order('Á'||char(0,1)||'B')), mysql_order(NULL)")->fetch(\PDO::FETCH_NUM));
         $folded = [];
-        Functions::define($pdo, 'mysql_order', static function (?string $value) use (&$folded): ?string {
+        Functions::define($pdo, 'mysql_order', static function (?string $value, int $id) use (&$folded): ?string {
+            self::assertSame(255, $id);
             $folded[] = $value;
 
             return Accents::fold($value);
-        }, 1);
+        }, 2);
         $engine->query('SELECT id FROM p ORDER BY name LIMIT 1');
         self::assertContains('Álvaro', $folded);
         self::assertNotContains('Zoe', $folded);
@@ -94,6 +96,48 @@ final class AccentsTest extends TestCase
             'SELECT id FROM p WHERE id = 1 ORDER BY mysql_fold(name) LIMIT 5', 'SELECT id FROM (SELECT id, name FROM p) q ORDER BY mysql_fold(name) LIMIT 9'] as $sql) {
             self::assertSame($sql, PassthroughPolicy::ordered($sql, $schema));
         }
+    }
+
+    /** @return iterable<string, array{string, list<int>}> The order from MySQL 8.4. */
+    public static function letterOrders(): iterable
+    {
+        yield 'utf8mb4_general_ci' => ['utf8mb4_general_ci', [2, 3, 4, 32, 20, 23, 24, 25, 29, 30, 28, 17, 19, 14, 16, 15, 11, 31, 12, 27, 13, 7, 6, 8, 9, 5, 1, 21, 10, 22, 18, 26]];
+        yield 'utf8mb4_unicode_ci' => ['utf8mb4_unicode_ci', [2, 3, 1, 4, 32, 20, 22, 21, 23, 24, 25, 29, 30, 28, 17, 19, 18, 14, 16, 15, 11, 31, 12, 26, 27, 10, 13, 6, 7, 8, 9, 5]];
+        yield 'utf8mb4_unicode_520_ci' => ['utf8mb4_unicode_520_ci', [1, 2, 3, 4, 32, 20, 21, 22, 23, 24, 25, 29, 30, 28, 17, 18, 19, 14, 16, 15, 10, 11, 31, 12, 26, 27, 13, 6, 7, 8, 9, 5]];
+        yield 'utf8mb4_spanish_ci' => ['utf8mb4_spanish_ci', [2, 3, 1, 4, 32, 20, 22, 21, 23, 24, 25, 29, 30, 28, 17, 19, 18, 16, 15, 14, 11, 31, 12, 26, 27, 10, 13, 6, 7, 8, 9, 5]];
+        yield 'utf8mb4_0900_ai_ci' => ['utf8mb4_0900_ai_ci', [1, 2, 3, 4, 32, 20, 21, 22, 23, 24, 25, 29, 30, 28, 17, 18, 19, 14, 16, 15, 10, 11, 31, 12, 26, 27, 13, 6, 7, 8, 9, 5]];
+    }
+
+    /** @param list<int> $expected */
+    #[DataProvider('letterOrders')]
+    public function testTheOrderOfLettersComesFromTheColumn(string $collation, array $expected): void
+    {
+        $labels = ['æ', 'ae', 'az', 'b', 'z', 'ss', 'ß', 'straßE', 'Strasse', 'ø', 'o', 'oA', 'p', 'ñ', 'nz', 'n', 'l', 'ł', 'lX', 'd', 'ð', 'đ', 'e', 'É', 'é', 'œ', 'oe', 'j', 'i', 'ı', 'o ', 'c'];
+        foreach ([true, false] as $direct) {
+            $db = Engine::open(':memory:', ['passthrough' => $direct]);
+            $db->query("CREATE TABLE titles (id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(40) COLLATE $collation)");
+            $db->query("INSERT INTO titles (title) VALUES ('" . implode("'),('", $labels) . "')");
+            $ids = static fn (string $sql): array => array_column($db->query($sql)->rows, 0);
+            self::assertSame($expected, $ids('SELECT id FROM titles ORDER BY title, id'));
+            self::assertSame(array_reverse($expected), $ids('SELECT id, title AS t FROM titles ORDER BY t DESC, id DESC'));
+            self::assertSame(array_slice($expected, 2, 26), $ids('SELECT id FROM titles ORDER BY title, id LIMIT 26 OFFSET 2'));
+            $pair = $collation === 'utf8mb4_0900_ai_ci' ? [11, 31] : [31, 11];
+            self::assertSame($pair, $ids('SELECT id FROM titles WHERE id IN (11,31) ORDER BY title, id DESC'));
+            self::assertSame($pair, array_values(array_intersect($ids('SELECT id FROM titles ORDER BY title, id DESC LIMIT 32'), $pair)));
+            self::assertSame($expected, $ids('select id from titles order by titles.title, id'));
+            self::assertSame([3, 1], $ids('SELECT id FROM titles WHERE id IN (1,3) ORDER BY title COLLATE UTF8MB4_UNICODE_CI'));
+            self::assertSame([1, 3], $ids('SELECT id FROM titles WHERE id IN (1,3) ORDER BY title COLLATE utf8mb4_0900_ai_ci'));
+        }
+    }
+
+    public function testLettersThatSortAfterEveryWordStartingWithTheirBase(): void
+    {
+        $db = self::engine();
+        self::assertSame('ß', $db->pdo()->query("SELECT mysql_fold('ß', 0)")->fetchColumn());
+        $db->query('CREATE TABLE letters (letter VARCHAR(10) COLLATE utf8mb4_spanish_ci)');
+        $letters = explode(',', 'a,az,æ,b,d,dz,đ,ð,e,f,fz,ƒ,g,h,hz,ħ,i,iz,ı,j,l,lz,ł,m,n,nz,ñ,ŋ,o,oz,ø,p,t,tz,ŧ,u');
+        $db->query("INSERT INTO letters VALUES ('" . implode("'),('", array_reverse($letters)) . "')");
+        self::assertSame($letters, array_column($db->query('SELECT letter FROM letters ORDER BY letter')->rows, 0));
     }
 
     public function testTheIndexStaysInUseWhereThereAreNoLetters(): void
@@ -330,10 +374,10 @@ final class AccentsTest extends TestCase
         yield 'a text with the name of a number' => ["SELECT id FROM p WHERE note LIKE 'Á%'", 'SELECT id FROM p WHERE mysql_fold(' . (PHP_VERSION_ID < 80400 ? 'CAST(note AS CHAR)' : 'note') . ") LIKE 'a%'"];
         yield 'a call with the name of a number' => ["SELECT id FROM p WHERE LOWER(note) LIKE 'Á%'", "SELECT id FROM p WHERE mysql_fold(LOWER(note)) LIKE 'a%'"];
         // What is selected needs a pass of Expressions, to keep its name, and that one also gives the order a collation.
-        yield 'a search and an order that are not selected' => ["SELECT id FROM p WHERE name LIKE 'Á%' ORDER BY name", "SELECT id FROM p WHERE mysql_fold(name) LIKE 'a%' ORDER BY mysql_fold(name)"];
-        yield 'an order alone' => ['SELECT id FROM p ORDER BY name', 'SELECT id FROM p ORDER BY mysql_fold(name)'];
-        yield 'a search in another line' => ["SELECT id\nFROM p\nWHERE name LIKE 'Á%' ORDER BY name", "SELECT id\nFROM p\nWHERE mysql_fold(name) LIKE 'a%' ORDER BY mysql_fold(name)"];
-        yield 'a search after a query with a group' => ["SELECT id FROM p WHERE EXISTS (SELECT (1)) AND name LIKE 'Á%' ORDER BY name", "SELECT id FROM p WHERE EXISTS (SELECT (1)) AND mysql_fold(name) LIKE 'a%' ORDER BY mysql_fold(name)"];
+        yield 'a search and an order that are not selected' => ["SELECT id FROM p WHERE name LIKE 'Á%' ORDER BY name", "SELECT id FROM p WHERE mysql_fold(name) LIKE 'a%' ORDER BY mysql_fold(name, 255)"];
+        yield 'an order alone' => ['SELECT id FROM p ORDER BY name', 'SELECT id FROM p ORDER BY mysql_fold(name, 255)'];
+        yield 'a search in another line' => ["SELECT id\nFROM p\nWHERE name LIKE 'Á%' ORDER BY name", "SELECT id\nFROM p\nWHERE mysql_fold(name) LIKE 'a%' ORDER BY mysql_fold(name, 255)"];
+        yield 'a search after a query with a group' => ["SELECT id FROM p WHERE EXISTS (SELECT (1)) AND name LIKE 'Á%' ORDER BY name", "SELECT id FROM p WHERE EXISTS (SELECT (1)) AND mysql_fold(name) LIKE 'a%' ORDER BY mysql_fold(name, 255)"];
         yield 'a number of one of two tables' => ['SELECT p.n FROM p JOIN z ON p.id = z.id ORDER BY n', 'SELECT p.n FROM p JOIN z ON p.id = z.id ORDER BY n'];
     }
 

@@ -7,10 +7,8 @@
   there is one writer at a time: another write waits for it, for the 60 seconds of PDO's timeout unless
   `busy_timeout` is among the `pragmas`, and then fails with error 1205. MySQL only makes a write wait for the
   rows that another one holds.
-- `LIKE` and `ORDER BY` ignore the case and the accents, as in MySQL. A letter that is not another one with an
-  accent, such as `ł`, `ø`, `đ` or `æ`, is a letter of its own that sorts after the `z`, as with
-  `utf8mb4_general_ci`. With `utf8mb4_unicode_ci` MySQL sorts it next to `l`, `o`, `d` or `a`, and with
-  `utf8mb4_unicode_520_ci` or `utf8mb4_0900_ai_ci` it also finds `Łódź` with `LIKE 'lodz'`. `=`, `IN`,
+- `LIKE` ignores case and accents but treats `ł`, `ø`, `đ` and `æ` as distinct letters. MySQL also finds
+  `Łódź` with `LIKE 'lodz'` under `utf8mb4_unicode_520_ci` or `utf8mb4_0900_ai_ci`. `=`, `IN`,
   `GROUP BY`, `DISTINCT` and unique keys only ignore the case of ASCII letters:
   `name = 'Jose'` does not find `José`. So does an `ORDER BY` in a `UNION`, by a
   name that a subquery gives, or by a position after a `*`. Columns with bytes or a `_bin` collation, and what is
@@ -22,9 +20,11 @@
   whose first query has `DISTINCT`, `GROUP BY`, `HAVING` or `LIMIT` compares the
   texts like that query, although another one has a `_bin` column. Older versions
   of SQLite, such as 3.46, ignore the `DISTINCT` of the other queries.
-- A letter that is not another one with an accent, such as `ß`, `œ`, `æ`, `đ`, `ł` or `ø`, sorts after the `z`.
-  With `utf8mb4_unicode_ci` MySQL sorts it with `ss`, `oe`, `ae`, `d`, `l` or `o`, so that `Straße` stands next to
-  `Strasse`. The option `mysql_collations` does not change it.
+- `ORDER BY` on a text column of a single table uses the column's collation for common Latin letters in the
+  supported UTF-8 families. With `utf8mb4_unicode_ci`, `Straße` and `Strasse` tie, and `æ` sorts after `az`
+  and before `b`. With `utf8mb4_0900_ai_ci`, `æ` ties with `ae`. Both modes use the same order. Expressions,
+  joins and columns of unknown collation can still put `ß` and `æ` after `z`. Control characters, punctuation
+  and other scripts can sort differently from MySQL.
 - With the option `mysql_collations`, the text columns of the tables that are created with it compare as in MySQL
   with `=`, `<>`, `IN`, joins, `GROUP BY`, `DISTINCT` and in a unique key: see
   [the collations of MySQL](how-it-works.md#the-collations-of-mysql). What this list says about `=` and about

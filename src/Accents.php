@@ -270,7 +270,7 @@ final class Accents
                             // It has an order of its own.
                             return $item[0];
                         }
-                        $sorted = self::sorted($value, $query, $schema);
+                        $sorted = self::sorted($value, $query, $schema, $collation[1] ?? null);
 
                         // The collation that is written would count, and not the one that ignores the accents.
                         return $item[1] . $sorted . ($sorted === $value || !str_contains($sorted, 'mysql_fold') ? $end : preg_replace('~^\s+COLLATE\s+\w+~i', '', $end)) . $item[4];
@@ -289,7 +289,7 @@ final class Accents
     }
 
     /** @param array{items: list<array{string, string}>, from: string}|null $query */
-    private static function sorted(string $value, ?array $query, Schema $schema): string
+    private static function sorted(string $value, ?array $query, Schema $schema, ?string $collation): string
     {
         $isName = preg_match('~^(?:`[^`]*`|[\w$\x80-\xff]++)$~D', $value) === 1;
         $named = array_filter($query['items'] ?? [], static fn (array $item): bool => $isName && $item[1] === strtolower(trim($value, '`')));
@@ -300,7 +300,8 @@ final class Accents
         $meant = $query === null || !$isName ? null : self::meant($value, $query['items']);
         if ($meant !== null) {
             // The names that the query gives do not count for what it reads.
-            return self::isText($meant, $query['from'], $schema) ? 'mysql_fold(' . $meant . ')' : (count($named) > 1 && str_contains($meant, '.') && self::isColumn($meant) ? $meant : $value);
+            return self::isText($meant, $query['from'], $schema) ? self::sortColumn($meant, $query['from'], $schema, $collation)
+                : (count($named) > 1 && str_contains($meant, '.') && self::isColumn($meant) ? $meant : $value);
         }
         // Only a derived table can supply another alias. A GROUP_CONCAT cannot see the name of its result.
         if (!self::isText($value, $query['from'] ?? '', $schema)) {
@@ -310,7 +311,19 @@ final class Accents
         // Which table has it, if there are several, is for SQLite to say. It does with a collation, and not inside a
         // call. The call is faster: a collation compares each row with many others.
         return $query !== null && $isName && preg_match('~\bJOIN\b|\(|,~i', (string) preg_replace('~\b(?:WHERE|GROUP|HAVING)\b.*~is', '', $query['from'])) === 1
-            ? $value . ' COLLATE mysql_fold' : 'mysql_fold(' . $value . ')';
+            ? $value . ' COLLATE mysql_fold' : self::sortColumn($value, $query['from'] ?? '', $schema, $collation);
+    }
+
+    private static function sortColumn(string $value, string $from, Schema $schema, ?string $collation): string
+    {
+        if ($collation === null && self::isColumn($value)
+            && preg_match('~^FROM\s+(`[^`]+`|\w+)\s*(?=;|(?:WHERE|GROUP|HAVING)\b)~i', $from, $table) === 1) {
+            $column = array_slice(Rewriter::names($value), -1)[0];
+            $collation = $schema->columns(trim($table[1], '`'))[$column]['collation'] ?? null;
+        }
+        $id = Collations::orderId($collation);
+
+        return 'mysql_fold(' . $value . ($id === null ? '' : ', ' . $id) . ')';
     }
 
     /**
