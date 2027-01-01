@@ -117,7 +117,7 @@ return [
     ],
     'what is computed from a text column' => [
         'origin' => 'Shared: Moodle compares LOWER() and CONCAT() of its columns, and the three sort, group and filter what a subquery gives',
-        'gaps' => ['unicode-equality', 'trailing-spaces', 'text-functions'],
+        'gaps' => ['unicode-equality', 'trailing-spaces'],
         'steps' => [
             $authors,
             $insertAuthors,

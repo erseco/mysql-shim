@@ -1345,7 +1345,7 @@ final class Expressions
             $given = str_starts_with($name, "\0") ? $this->literals[self::index($name)] : trim($name, '`');
             $comparison = $this->clause !== 'ORDER BY' && $this->readsText()
                 ? Collations::expression($given) : null;
-            $term = self::value($text . ($comparison ?? $name), self::TEXT) + ['collated' => true, 'named' => true, 'binary' => Collations::caseSensitive($given)];
+            $term = self::value($text . ($comparison ?? $name), self::TEXT) + ['collated' => true, 'named' => $given, 'binary' => Collations::caseSensitive($given)];
         }
 
         return $term;
@@ -1542,6 +1542,15 @@ final class Expressions
             }
         }
         $text .= $inner . $this->tokens[$this->at++];
+        if ($word === 'FIND_IN_SET' && count($arguments['items']) === 2 && !in_array(null, $arguments['items'], true)) {
+            $items = $arguments['items'];
+            $name = $items[0]['named'] ?? $items[1]['named'] ?? $this->textName($items);
+            if ($name !== null) {
+                $call = 'MYSQL_FIND_IN_SET(CAST(' . $items[0]['text'] . ' AS CHAR), CAST(' . $items[1]['text'] . ' AS CHAR), ' . $this->add($name) . ')';
+
+                return self::value('CAST(' . $call . ' AS SIGNED)', self::NUMERIC);
+            }
+        }
         if (isset(self::CLOCK[$word]) && ctype_digit($digits = trim($inner, " \t\r\n"))) {
             $precision = (int) $digits;
             if ($precision > 6) {
@@ -2394,15 +2403,19 @@ final class Expressions
         return $this->schema !== null && $this->word($this->types[0] === 'space' ? 1 : 0) === 'SELECT';
     }
 
-    private function textCollation(array $items): ?string
+    private function textName(array $items): ?string
     {
         if (!$this->readsText()) {
             return null;
         }
         $name = $this->inherited($items, $this->schema);
-        if ($name === '') {
-            $name = $this->schema->connectionCollation;
-        }
+
+        return $name === '' ? $this->schema->connectionCollation : $name;
+    }
+
+    private function textCollation(array $items): ?string
+    {
+        $name = $this->textName($items);
         $collation = $name === null ? null : Collations::expression($name);
 
         return $collation !== null ? ' COLLATE ' . $collation : ($name === 'utf8mb4_0900_bin' ? self::BYTES : null);
