@@ -30,6 +30,13 @@ final class FunctionsTest extends TestCase
         self::assertSame('2024-02-29 00:00:00', self::value("mysql_store_datetime('2024-02-29', -1, 0, 0, 0, 0, 'datetime', 0)"));
     }
 
+    public function testFoldingAndFormattingKeepTheirSingleArgument(): void
+    {
+        self::assertSame('eva', self::value("mysql_fold('Éva')"));
+        self::assertSame('1.5', self::value('mysql_double_text(1.5)'));
+        self::assertNull(self::value('mysql_double_text(NULL)'));
+    }
+
     public function testLowerAndUpperFoldEveryScript(): void
     {
         self::assertSame('öne ñandú', self::value("LOWER('ÖNE Ñandú')"));

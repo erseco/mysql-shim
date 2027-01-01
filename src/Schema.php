@@ -12,6 +12,12 @@ namespace MysqlSqliteBridge;
  */
 final class Schema
 {
+    /** Check the verb without loading SchemaChanges on ordinary requests. */
+    public const CHANGES = [
+        'CREATE' => true, 'ALTER' => true, 'DROP' => true, 'TRUNCATE' => true, 'RENAME' => true,
+        'OPTIMIZE' => true, 'REPAIR' => true, 'ANALYZE' => true, 'CHECK' => true,
+    ];
+
     /** How many answers to keep. An installation asks for the same few again and again. */
     private const ANSWERS = 32;
 

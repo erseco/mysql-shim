@@ -1103,6 +1103,21 @@ final class EngineTest extends TestCase
         self::assertSame(['direct' => 5, 'translated' => 1, 'canned' => 0], $engine->stats());
     }
 
+    public function testSchemaChangesAreLoadedOnlyForTableOperations(): void
+    {
+        $db = self::engine();
+        $ready = (fn (): bool => isset($this->changes))->bindTo($db, Engine::class);
+        self::assertFalse($ready());
+        $db->query('SELECT 1');
+        $db->query('SHOW TABLES');
+        self::assertFalse($ready());
+        $db->query('CREATE TABLE t (id INT PRIMARY KEY)');
+        self::assertTrue($ready());
+        $db->query('ALTER TABLE t ADD name VARCHAR(9)');
+        $db->query("INSERT INTO t (id, name) VALUES (1, 'Éva')");
+        self::assertSame([[1, 'Éva']], $db->query('SELECT * FROM t')->rows);
+    }
+
     public function testTheSqlModeCountsBeforeTheTranslatorIsLoaded(): void
     {
         $first = self::engine();

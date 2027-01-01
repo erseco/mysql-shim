@@ -403,6 +403,19 @@ final class MysqlCollationsTest extends TestCase
         return (new \ReflectionProperty(Engine::class, 'pdo'))->getValue($engine);
     }
 
+    public function testOnlyNonRepeatableTableOperationsLoadUnrelatedCollations(): void
+    {
+        $this->open(true, true)->query(self::PEOPLE);
+        $db = $this->open(true, false);
+        $db->query('CREATE TABLE notes (id INT PRIMARY KEY)');
+        self::assertFalse(Collations::areGiven(self::connection($db)));
+        $db->query('rename table notes to entries');
+        self::assertTrue(Collations::areGiven(self::connection($db)));
+        $other = $this->open(true, false);
+        $other->query('CHECK TABLE entries');
+        self::assertTrue(Collations::areGiven(self::connection($other)));
+    }
+
     /** A point lookup, a numeric count and a binary grouping need none of the MySQL comparators. */
     #[DataProvider('paths')]
     public function testOldTablesGetTheComparatorsOnlyWhenNeeded(bool $passthrough): void

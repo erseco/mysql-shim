@@ -40,7 +40,7 @@ final class Engine
     private bool $strict = true;
     private bool $lexical = true;
     private Schema $schema;
-    private readonly SchemaChanges $changes;
+    private ?SchemaChanges $changes = null;
     private readonly InsertIds $ids;
     /** A caller-supplied or exposed PDO can outlive the engine with its transaction open. */
     private bool $ownsConnection = false;
@@ -83,12 +83,16 @@ final class Engine
         // Until the translator is loaded and tells.
         $this->schema->zeroInDate = $this->sqlMode !== null && preg_match('~\b(?:NO_ZERO_IN_DATE|TRADITIONAL|DEFAULT)\b~i', $this->sqlMode) !== 1;
         $this->lexical = $this->sqlMode === null || preg_match('~\b(?:ANSI_QUOTES|PIPES_AS_CONCAT|ANSI)\b~i', $this->sqlMode) !== 1;
-        $this->changes = new SchemaChanges(
-            $pdo,
+        $this->ids = new InsertIds($pdo, $this->schema);
+    }
+
+    private function changes(): SchemaChanges
+    {
+        return $this->changes ??= new SchemaChanges(
+            $this->pdo,
             $this->fill(...),
             fn (string $sql): string => $this->lexical ? Rewriter::rewrite($sql, SqlScanner::scan($sql), $this->schema) : $sql,
         );
-        $this->ids = new InsertIds($pdo, $this->schema);
     }
 
     /**
@@ -580,7 +584,7 @@ final class Engine
         // PHP makes a number of a table that is called 2024.
         $names = array_map(strval(...), array_keys($tables));
         foreach ($names as $table) {
-            if ($this->changes->exists($table, true)) {
+            if ($this->changes()->exists($table, true)) {
                 throw new QueryException("A temporary table hides the table '" . $table . "': drop it, or migrate from another connection. No table has changed.");
             }
             $changed = $tables[$table];
@@ -604,7 +608,7 @@ final class Engine
         }
         // The definition of a table may name a collation that SQLite has not asked for yet.
         Collations::learnAll($this->pdo, $this->collations);
-        $this->changes->writeAgain($translator, $database, $names, $mysql);
+        $this->changes()->writeAgain($translator, $database, $names, $mysql);
 
         return $names;
     }
@@ -858,18 +862,19 @@ final class Engine
         $this->canned->clear();
         $translator->shim_now = $this->schema->now;
         $this->writing = $verb !== 'SELECT';
+        $changes = isset(Schema::CHANGES[$verb]);
         try {
-            if (in_array($verb, ['ANALYZE', 'CHECK', 'OPTIMIZE', 'REPAIR'], true) || (SchemaChanges::handles($verb) && preg_match('~\bRENAME\b~i', $skeleton) === 1)) {
-                // The first ones give the error as a row. With RENAME, half of it may be done when a table needs a collation.
-                Collations::learnAll($this->pdo, $this->collations);
-            }
-            if (SchemaChanges::handles($verb)) {
+            if ($changes) {
+                if (in_array($verb, ['ANALYZE', 'CHECK', 'OPTIMIZE', 'REPAIR'], true) || preg_match('~\bRENAME\b~i', $skeleton) === 1) {
+                    // The first ones give the error as a row. A RENAME can be halfway through before it needs a collation.
+                    Collations::learnAll($this->pdo, $this->collations);
+                }
                 if ($translator->inTransaction() && SchemaChanges::commits($skeleton)) {
                     $translator->query('COMMIT');
                     $this->applyForeignKeyChecks($translator);
                 }
 
-                return $this->changes->run($translator, $verb, $sql, $skeleton);
+                return $this->changes()->run($translator, $verb, $sql, $skeleton);
             }
             if ($verb === 'ROLLBACK' && $translator->inTransaction()) {
                 $this->ids->rollback($translator, $sql);
@@ -898,7 +903,7 @@ final class Engine
             $translator->shim_replace = null;
             $translator->shim_insert = null;
             $this->writing = false;
-            if (SchemaChanges::handles($verb) || $verb === 'ROLLBACK') {
+            if ($changes || $verb === 'ROLLBACK') {
                 // SQLite undoes a temporary table too.
                 $this->schema->forget();
             } elseif ($verb === 'SET') {
