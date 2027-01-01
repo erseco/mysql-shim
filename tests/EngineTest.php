@@ -1565,6 +1565,45 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testASortedQueryOnlyReusesTheOrder(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $engine = self::withUsers(['passthrough' => $passthrough]);
+            $schema = (fn () => $this->schema)->call($engine);
+            $engine->query("INSERT INTO mdl_user (name) VALUES ('Álvaro'), ('Zoe'), ('O''Neil')");
+            $sql = "SELECT id FROM mdl_user WHERE name <> '%s' ORDER BY name LIMIT ";
+            self::assertEquals([[1], [3]], $engine->query(sprintf($sql, 'Zoe') . '2')->rows);
+            self::assertCount(1, $schema->orders);
+            self::assertEquals([[1], [2]], $engine->query(sprintf($sql, "O''Neil") . '2')->rows);
+            self::assertCount(1, $schema->orders);
+            self::assertEquals([[3]], $engine->query(sprintf($sql, 'Álvaro') . '1')->rows);
+            self::assertCount(2, $schema->orders);
+            $engine->query('DROP TABLE mdl_user');
+            self::assertSame([], $schema->orders);
+        }
+    }
+
+    public function testOnlyOrdinaryStringsUseASavedOrder(): void
+    {
+        $engine = self::withUsers();
+        $schema = (fn () => $this->schema)->call($engine);
+        $sql = "SELECT id FROM mdl_user WHERE name = '%s' ORDER BY name";
+        $key = SqlScanner::scan(sprintf($sql, 'x'))->skeleton;
+        $schema->orders = [$key => 'SELECT 42'];
+        foreach (['x' => true, '2020-1-2' => false, '3.50' => false] as $value => $ordinary) {
+            $query = sprintf($sql, $value);
+            $scan = SqlScanner::scan($query);
+            self::assertSame($ordinary, Rewriter::rewrite($query, $scan, $schema) === 'SELECT 42');
+            self::assertNotSame('SELECT 42', Rewriter::rewrite($query, $scan, $schema, true));
+        }
+        $schema->refresh();
+        $schema->orders = array_fill(0, 31, '');
+        $engine->query(sprintf($sql, 'x'));
+        self::assertCount(32, $schema->orders);
+        $engine->query(sprintf($sql, 'x') . ' DESC');
+        self::assertCount(1, $schema->orders);
+    }
+
     public function testAStatementIsLookedAtOnce(): void
     {
         $engine = self::withUsers();
