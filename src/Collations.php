@@ -296,15 +296,24 @@ final class Collations
         }
     }
 
+    /** FIND_IN_SET counts trailing spaces even with a PAD SPACE collation. */
+    public static function listKey(string $name): ?\Closure
+    {
+        $family = self::FAMILIES[strtolower($name)] ?? null;
+
+        return $family !== null && self::usable() ? self::keyOf($family, false) : null;
+    }
+
     /**
      * The key of a text for a family of collations/: two texts are one for the collation when their keys are the same
      * bytes. A key is made one character at a time.
      *
      * @return \Closure(string): string
      */
-    public static function keyOf(string $family): \Closure
+    public static function keyOf(string $family, bool $usePadding = true): \Closure
     {
         [$keys, $pad, $astral, $hangul] = self::table($family);
+        $pad = $pad && $usePadding;
         // One call for each character that is not printable ASCII: strtr() with the whole table reads all of it every time.
         $replace = static function (array $match) use ($keys, $astral, $hangul): string {
             $character = $match[0];

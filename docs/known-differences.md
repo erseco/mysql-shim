@@ -34,9 +34,10 @@
     them, nor `uca1400_ai_ci` of MariaDB, which is also what MariaDB uses for `utf8mb4_0900_ai_ci`: here that
     name is the collation of MySQL.
   - A table that was created without the option and has not been migrated.
-  - `FIND_IN_SET()` and expressions that mix different collations. In a `SELECT`, `CONCAT()`, `TRIM()`,
+  - Expressions that mix different collations. In a `SELECT`, `CONCAT()`, `TRIM()`,
     `COALESCE()`, `LOWER()`, `UPPER()` and related functions can keep the collation of the column they read.
-    The same applies to `STRCMP()` and `FIELD()`, even without the option. When `FIELD()` looks up a
+    The same applies to `STRCMP()`, `FIELD()` and `FIND_IN_SET()`, even without the option. `FIND_IN_SET()`
+    counts trailing spaces even when `=` ignores them. When `FIELD()` looks up a
     literal in binary columns, the bridge keeps MariaDB's byte comparison. MySQL uses the literal's collation.
   - A `UNION`, where each column compares as the one of the first query. `SELECT 'JOSE' UNION SELECT name FROM people`
     also gives `José`, because its first query has a literal, and the two queries the other way round give one of

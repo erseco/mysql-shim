@@ -257,7 +257,6 @@
         "18": {"affected":{"both":{"is":2,"unlike":["mariadb-11.8"]}}}
     },
     "unicode: what is computed from a text column": {
-        "12": {"rows":{"both":{"is":[["1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "16": {"rows":{"both":{"is":[["1"],["3"],["2"],["4"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "unicode: a text column next to one of another collation": {

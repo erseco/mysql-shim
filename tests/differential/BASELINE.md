@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 328 in another way than at least one of the two, in 60 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 327 in another way than at least one of the two, in 60 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -22,7 +22,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="decimal-display"></a>A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does; next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="result-types"></a>A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables | 1 | Under "Affected rows are the rows that changed" |
-| <a id="text-functions"></a>`MIN()`, `MAX()` and `FIND_IN_SET()` can miss the collation of a text column | 3 | No |
+| <a id="text-functions"></a>`MIN()` and `MAX()` can miss the collation of a text column | 2 | No |
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 28 | No |
 | <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
 | <a id="missing-parent-table"></a>A missing foreign key parent gives MySQL error 1824 instead of MariaDB error 1005. After an import with checks off, a row can give 1146 even if the key is `NULL` | 1 | Under "A foreign key to a table that does not exist" |
@@ -1034,7 +1034,7 @@ Reasons: [unicode-equality](#unicode-equality).
 
 Shared: Moodle compares LOWER() and CONCAT() of its columns, and the three sort, group and filter what a subquery gives.
 
-Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spaces), [text-functions](#text-functions).
+Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spaces).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
@@ -1042,7 +1042,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 7 <code>SELECT COUNT(&#42;) AS names FROM (SELECT name FROM authors UNION SELECT name FROM authors) AS u</code> | rows | <code>&#91;&#91;"2"]]</code> | <code>&#91;&#91;"2"]]</code> | <code>&#91;&#91;"4"]]</code> |
 | 8 <code>SELECT id, CASE name WHEN 'jose' THEN 'same' ELSE 'other' END AS which FROM authors ORDER BY id</code> | rows | <code>&#91;&#91;"1","same"],&#91;"2","same"],&#91;"3","same"],&#91;"4","other"]]</code> | <code>&#91;&#91;"1","same"],&#91;"2","same"],&#91;"3","same"],&#91;"4","other"]]</code> | <code>&#91;&#91;"1","other"],&#91;"2","other"],&#91;"3","same"],&#91;"4","other"]]</code> |
 | 9 <code>SELECT id FROM authors WHERE name &gt; 'josd' AND name &lt; 'josf' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"2"],&#91;"3"]]</code> |
-| 12 <code>SELECT id FROM authors WHERE FIND&#95;IN&#95;SET(name, 'x,JOSÉ') ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"3"]]</code> | <code>&#91;&#91;"1"]]</code> |
 | 16 <code>SELECT id FROM authors ORDER BY name, id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"1"],&#91;"3"],&#91;"2"],&#91;"4"]]</code> |
 
 ### unicode: a text column next to one of another collation
@@ -1118,7 +1117,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 328 statements, it then answers 126 like both servers, and 7 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 327 statements, it then answers 126 like both servers, and 7 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1177,7 +1176,7 @@ the collation that it has in MySQL. Of the 328 statements, it then answers 126 l
 | unicode: a table without a text column gets one [a date] | 3 | 3 | 0 |
 | unicode: a table without a text column gets one [JSON] | 3 | 3 | 0 |
 | unicode: a table without a text column gets one [dates and a number] | 3 | 3 | 0 |
-| unicode: what is computed from a text column | 6 | 4 | 2 |
+| unicode: what is computed from a text column | 5 | 4 | 1 |
 | unicode: a text column next to one of another collation | 8 | 3 | 6 |
 | unicode: which letter comes first | 6 | 1 | 5 |
 | writes: an UPDATE that may not give the same value twice counts the rows that it matches | 1 | 0 | 1 |

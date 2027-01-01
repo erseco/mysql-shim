@@ -66,7 +66,7 @@ return [
         'documented' => 'Affected rows are the rows that changed',
     ],
     'text-functions' => [
-        'title' => '`MIN()`, `MAX()` and `FIND_IN_SET()` can miss the collation of a text column',
+        'title' => '`MIN()` and `MAX()` can miss the collation of a text column',
         'documented' => null,
     ],
     'servers-disagree' => [

@@ -489,9 +489,28 @@ final class Functions
         return $found === false ? '0' : (string) ($found + 1);
     }
 
-    private static function findInSet(string $value, string $set): string
+    private static function findInSet(string $value, string $set, string $collation = ''): string
     {
-        $found = $set === '' ? false : array_search(self::fold($value), explode(',', self::fold($set)), true);
+        // MySQL compares the byte lengths before comparing the items.
+        if ($set === '' || strlen($value) > strlen($set)) {
+            return '0';
+        }
+        $key = Collations::listKey($collation);
+        if ($key !== null) {
+            $wanted = $key($value);
+            foreach (explode(',', $set) as $i => $item) {
+                if ($key($item) === $wanted) {
+                    return (string) ($i + 1);
+                }
+            }
+
+            return '0';
+        }
+        if (!Collations::caseSensitive($collation)) {
+            $value = self::fold($value);
+            $set = self::fold($set);
+        }
+        $found = array_search($value, explode(',', $set), true);
 
         return $found === false ? '0' : (string) ($found + 1);
     }

@@ -167,6 +167,27 @@ final class MysqlCollationsTest extends TestCase
     }
 
     #[DataProvider('paths')]
+    public function testFindInSetComparesWholeItemsIncludingTheirSpaces(bool $passthrough): void
+    {
+        $db = $this->open($passthrough, false, true);
+        $item = "FIND_IN_SET('José','x,jose')";
+        $result = $db->query("SELECT $item, FIND_IN_SET('ß','ss,s'), FIND_IN_SET('ß ','ss,ß,ß '), FIND_IN_SET('', 'x,'), FIND_IN_SET('', ''), FIND_IN_SET(NULL, 'jose')");
+        self::assertSame([$item, "FIND_IN_SET('ß','ss,s')"], array_slice($result->columns, 0, 2));
+        self::assertSame([[2, 2, 3, 2, 0, null]], $result->rows);
+        $db->query('SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci');
+        self::assertSame([[1, 2, 0, 0, 0, 2]], self::rows($db, "SELECT FIND_IN_SET('ß','ss,s'), FIND_IN_SET('x','x ,X'), FIND_IN_SET('josé', 'Jose'), FIND_IN_SET('a,b','a,b,c'), FIND_IN_SET('a','b，a'), FIND_IN_SET('x','X,x' COLLATE utf8mb4_bin)"));
+        $db->query('SET NAMES utf8mb4 COLLATE utf8mb4_bin');
+        self::assertSame([[3, 0, 1]], self::rows($db, "SELECT FIND_IN_SET('X','x,X ,X'), FIND_IN_SET('josé','x,Jose'), FIND_IN_SET('ß' COLLATE utf8mb4_unicode_ci,'ss')"));
+
+        $db->query('CREATE TABLE labels (id INT PRIMARY KEY, label VARCHAR(20) COLLATE utf8mb4_unicode_ci, code VARCHAR(20) COLLATE utf8mb4_bin)');
+        $db->query("INSERT INTO labels VALUES (1,'Straße','Abc'),(2,'josé ','abc'),(3,NULL,'x')");
+        self::assertSame([[1, 1, 3, 1, 0], [2, 3, 2, 0, 0], [3, null, 0, null, 0]], self::rows(
+            $db,
+            "SELECT id, FIND_IN_SET(label, 'strasse,jose,josé '), FIND_IN_SET(code,'x ,abc,Abc'), FIND_IN_SET('strasse',label), FIND_IN_SET('ABC',code) FROM labels ORDER BY id",
+        ));
+    }
+
+    #[DataProvider('paths')]
     public function testComputedTextInheritsItsColumnsCollation(bool $passthrough): void
     {
         foreach ([false, true] as $mysql) {
