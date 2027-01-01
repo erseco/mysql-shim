@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 358 in another way than at least one of the two, in 70 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 357 in another way than at least one of the two, in 69 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -36,7 +36,6 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="show-create-table"></a>`SHOW CREATE TABLE` leaves out the collation of a text column that has the one of its table | 1 | Under "`SHOW CREATE TABLE` leaves out the collation" |
 | <a id="decimal-digits"></a>A `DECIMAL` is a `REAL` of SQLite, which has 15 digits: a longer number is read, compared and added as the nearest one that fits | 1 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="letters-order"></a>`ORDER BY` puts a letter that is not another one with an accent, such as `ß`, `œ`, `æ`, `đ`, `ł` and `ø`, after the `z`, and `utf8mb4_unicode_ci` puts it with `ss`, `oe`, `ae`, `d`, `l` and `o` | 1 | Under "A letter that is not another one with an accent" |
-| <a id="autocommit-transaction"></a>With `SET autocommit = 0` a transaction is open after the next statement, whatever it does. For the servers it opens with the first one that reads or writes a table | 1 | Under "`autocommit(false)` of the global `mysqli` class does nothing" |
 
 ## Where MySQL and MariaDB do not agree
 
@@ -333,16 +332,6 @@ Reasons: [spatial-functions](#spatial-functions).
 | 5 <code>SELECT id FROM places WHERE MBRContains(ST&#95;GeomFromText('POLYGON((-17 28,-16 28,-16 29,-17 29,-17 28))', 4326)…</code> | answer | <code>&#91;]</code> | <code>&#91;]</code> | error 1235 (42000) |
 | 6 <code>SELECT ST&#95;Distance&#95;Sphere(ST&#95;GeomFromText('POINT(1 1)', 4326), ST&#95;GeomFromText('POLYGON((0 0,1 0,1 1,0 0))', 4…</code> | error | <code>3618</code> | <code>3034</code> | <code>3618</code> (as MySQL 8.4) |
 | 6 <code>SELECT ST&#95;Distance&#95;Sphere(ST&#95;GeomFromText('POINT(1 1)', 4326), ST&#95;GeomFromText('POLYGON((0 0,1 0,1 1,0 0))', 4…</code> | state | <code>"22S00"</code> | <code>"HY000"</code> | <code>"22S00"</code> (as MySQL 8.4) |
-
-### audit: a write that nobody commits with autocommit off
-
-FacturaScripts 2026.85, which turns autocommit off when it connects and commits its own work: a write without a COMMIT is lost when the connection ends.
-
-Reasons: [autocommit-transaction](#autocommit-transaction).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 2 <code>SELECT @@autocommit</code> | tx | <code>false</code> | <code>false</code> | <code>true</code> |
 
 ### facturascripts: the reference of a product is unique whatever its case and its accents [unique]
 
@@ -1245,7 +1234,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 358 statements, it then answers 125 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 357 statements, it then answers 125 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1258,7 +1247,6 @@ the collation that it has in MySQL. Of the 358 statements, it then answers 125 l
 | audit: a number of more than 15 digits in a DECIMAL column | 4 | 0 | 4 |
 | audit: letters that are not another one with an accent, in the order of a list | 4 | 0 | 4 |
 | audit: a distance and a box on the globe, with the latitude first and the longitude first | 3 | 0 | 3 |
-| audit: a write that nobody commits with autocommit off | 1 | 0 | 1 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 10 | 10 | 0 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [scan] | 6 | 6 | 0 |
 | facturascripts: a reference that is longer than its column | 2 | 0 | 2 |

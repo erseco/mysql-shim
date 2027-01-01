@@ -46,9 +46,6 @@
         "5": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "6": {"error":{"both":{"is":3618,"unlike":["mariadb-11.8"]}},"state":{"both":{"is":"22S00","unlike":["mariadb-11.8"]}}}
     },
-    "audit: a write that nobody commits with autocommit off": {
-        "2": {"tx":{"both":{"is":true,"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "facturascripts: a reference that is longer than its column": {
         "9": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "11": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}}

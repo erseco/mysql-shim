@@ -42,7 +42,7 @@ final class Engine
     private Schema $schema;
     private readonly SchemaChanges $changes;
     private readonly InsertIds $ids;
-    /** With SET autocommit = 0, every statement is in a transaction. */
+    /** SET autocommit = 0 starts a transaction on the first table access. */
     private bool $autocommit = true;
     /** What SET foreign_key_checks asked for inside a transaction, where SQLite cannot change it. */
     private ?bool $foreignKeys = null;
@@ -265,7 +265,7 @@ final class Engine
         }
 
         if (!$this->autocommit) {
-            $this->beginTransaction($scan->skeleton);
+            $this->beginTransaction($sql, $scan->skeleton);
         }
 
         if (Schema::describes($scan->skeleton)) {
@@ -771,12 +771,17 @@ final class Engine
         }
     }
 
-    /** With autocommit off, a transaction starts with the first statement after the previous one. */
-    private function beginTransaction(string $skeleton): void
+    private function beginTransaction(string $sql, string $skeleton): void
     {
-        if (!$this->translator()->inTransaction() && preg_match('~^\s*(?:SET|START|BEGIN|COMMIT|ROLLBACK)\b~i', $skeleton) !== 1) {
-            $this->translator()->query('START TRANSACTION');
+        if ($this->inTransaction() || preg_match('~^\s*(?:SET|START|BEGIN|COMMIT|ROLLBACK)\b~i', $skeleton) === 1) {
+            return;
         }
+        // FROM also occurs in EXTRACT(), and DUAL is not a table.
+        if (preg_match('~^\s*SELECT\b~i', $skeleton) === 1
+            && (stripos($skeleton, 'FROM') === false || $this->parse($sql)?->get_descendant_nodes('tableRef') === [])) {
+            return;
+        }
+        $this->translator()->query('START TRANSACTION');
     }
 
     /** The translator remembers this setting, but does nothing with it. */

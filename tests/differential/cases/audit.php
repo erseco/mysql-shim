@@ -292,7 +292,7 @@ return [
     // FacturaScripts, case 7, with the statement. The method of mysqli does nothing here, as docs/known-differences.md says.
     'a write that nobody commits with autocommit off' => [
         'origin' => 'FacturaScripts 2026.85, which turns autocommit off when it connects and commits its own work: a write without a COMMIT is lost when the connection ends',
-        'gaps' => ['autocommit-transaction'],
+        'gaps' => [],
         'steps' => [
             'CREATE TABLE logs (id INT PRIMARY KEY)',
             'SET autocommit = 0',
