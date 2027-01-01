@@ -1213,8 +1213,10 @@ final class ExpressionsTest extends TestCase
             'SELECT (SELECT MAX(d) FROM t) AS m, (SELECT r FROM t LIMIT 1) FROM t' => [[2, 6], [null, null]],
             // MySQL rounds to the digits that it is asked for, and does not add any.
             'SELECT ROUND(d), ROUND(d, 1), ROUND(d, 5), ROUND(d, -1), ROUND(r, 2), TRUNCATE(r, 3), TRUNCATE(d, 4), ROUND(f, 2), ROUND(d, n), ROUND(n, 2), ROUND(d, 2), ROUND(r,  4 ) FROM t'
-                => [[0, 1, 2, 0, 2, 3, 2, -2, 2, 0, 2, 4], array_fill(0, 12, null)],
+                => [['0', 1, 2, '0', 2, 3, 2, -2, 2, 0, 2, 4], array_fill(0, 12, null)],
             'SELECT MIN(d), MAX(r), SUM(d), AVG(d), COUNT(d), ABS(d), COALESCE(d, r), IF(n > 1, d, r) FROM t' => [[2, 6, 2, 6, 0, 2, 6, 6], [null, null, null, null, 0, null, null, null]],
+            'SELECT SUM(n), AVG(n), COUNT(n), ROUND(d,0), ROUND(n), SUM(f), MIN(n) FROM t' => [['0', 4, 0, '0', 0, -1, 0], [null, null, 0, null, null, null, null]],
+            'SELECT 1., ROUND(2.5) * 2, 2 * ROUND(2.5), CAST(5 AS DECIMAL(8,0))' => [array_fill(0, 4, '0'), array_fill(0, 4, '0')],
             'SELECT (1.50), -(2.5), (0.125) + 1, 3 FROM t;' => [[2, 1, 3, 0], [2, 1, 3, 0]],
             // FORMAT() gives a text, and it is as it was.
             'SELECT FORMAT(d, 1), FORMAT(r, 0) FROM t' => [[2, 6], [null, null]],

@@ -418,14 +418,14 @@ return [
     ],
     'what a DECIMAL still shows in another way' => [
         'origin' => 'MySQL manual, "Precision Math" and "Cast Functions": a DECIMAL has up to 65 digits and becomes a text with all of them; SQLite keeps it as a REAL, with 15',
-        'gaps' => ['decimal-display', 'result-types', 'servers-disagree'],
+        'gaps' => ['decimal-display', 'servers-disagree'],
         'steps' => [
             'CREATE TABLE amounts (id INT AUTO_INCREMENT PRIMARY KEY, price DECIMAL(10,2), rate DECIMAL(15,6), units INT, whole DECIMAL(10,0), big DECIMAL(30,10))',
             'INSERT INTO amounts (price, rate, units, whole, big) VALUES (53.97, 1, 3, 7, 1.5), (-15, 7.5, 5, -9, 12345678901234567890.1234567891), (0.10, 0.1, 6, 0, 123456.5)',
             // As a text in the statement, it has the digits that SQLite gives to a number.
             "SELECT CONCAT(price, ' EUR'), CAST(price AS CHAR), LENGTH(price), CONCAT(price * 2, 'x'), CONCAT(ROUND(price, 1), 'x') FROM amounts ORDER BY id",
             'SELECT GROUP_CONCAT(price) FROM amounts',
-            // Without digits after the point it is a number in PHP, and with them a text.
+            // A whole DECIMAL is still a string, even when it comes from integers.
             'SELECT whole, ROUND(price), ROUND(price, -1), SUM(units), SUM(whole), TRUNCATE(price, 0) FROM amounts GROUP BY id ORDER BY id',
             // More than 15 digits are not in the file.
             'SELECT big FROM amounts ORDER BY id',

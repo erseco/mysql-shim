@@ -51,6 +51,7 @@ final class CursorTest extends TestCase
     /** @return iterable<string, array{list<int|string|null>, list<mixed>}> */
     public static function scalesProvider(): iterable
     {
+        yield 'whole decimals and integers' => [['0', 0, '0', 0], ['2', 2.5, '4', 4.25]];
         yield 'one for each column' => [[2, null, 0, 3], ['1.50', 2.5, 3.5, '4.250']];
         yield 'more digits than the scale' => [[0, 0, 1, 1], [1.5, 2.5, '3.5', '4.3']];
         yield 'fewer than the columns' => [[2, 2, 2], [1.5, 2.5, 3.5, 4.25]];

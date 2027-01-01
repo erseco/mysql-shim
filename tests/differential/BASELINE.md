@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 277 in another way than at least one of the two, in 56 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 273 in another way than at least one of the two, in 56 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -18,7 +18,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="fulltext-deleted-rows"></a>The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-first-rows"></a>A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="decimal-display"></a>A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does; next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION` it is a number; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
-| <a id="result-types"></a>A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
+| <a id="result-types"></a>The reference classifies the MySQL `YEAR` result type as text. The engine and MariaDB report an integer | 1 | Under "`YEAR()` returns an integer" |
 | <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables | 1 | Under "Affected rows are the rows that changed" |
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 28 | No |
 | <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
@@ -356,13 +356,11 @@ Reasons: [servers-disagree](#servers-disagree).
 
 FacturaScripts 2026.85 plugins that declare numeric(12,2) amounts, and any application that stores money in DECIMAL.
 
-Reasons: [decimal-display](#decimal-display), [result-types](#result-types).
+Reasons: [decimal-display](#decimal-display).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 5 <code>SELECT ROUND(importe &#42; tasaconv, 2) AS convertido, ROUND(importe / 3, 2) AS tercio, ROUND(importe) AS entero, …</code> | types | <code>&#91;"string","string","string","string"]</code> | <code>&#91;"string","string","string","string"]</code> | <code>&#91;"string","string","int","string"]</code> |
 | 7 <code>SELECT CONCAT(importe, ' EUR') AS texto, CAST(importe AS CHAR) AS cadena, COALESCE(gastos, 0) AS gastos, IF(im…</code> | rows | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.00 …</code> | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0.00"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.…</code> | <code>&#91;&#91;"53.97 EUR","53.97","0.00","53.97"],&#91;"1.23 EUR","1.23","0.00","1.23"],&#91;"-15.00 EUR","-15.00","2.50","0.00"],&#91;"0.10 EUR","0.10","0.10","0.10"],&#91;"100.…</code> (as MariaDB 11.8) |
-| 9 <code>SELECT ROUND(2.5) AS a, ROUND(-2.5) AS b, ROUND(1.005, 2) AS c, ROUND(2.675, 2) AS d, ROUND(1.45, 1) AS e, TRU…</code> | types | <code>&#91;"string","string","string","string","string","string","string","string","string"]</code> | <code>&#91;"string","string","string","string","string","string","string","string","string"]</code> | <code>&#91;"int","int","string","string","string","string","string","string","string"]</code> |
 
 ### fulltext: a boolean search and its operators
 
@@ -636,7 +634,6 @@ Reasons: [result-types](#result-types).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 3 <code>SELECT COUNT(&#42;), MAX(id), SUM(id), AVG(id), SUM(score), SUM(price), 'x', 1 + 1, id &#42; 2, n.title, n.title AS t,…</code> | types | <code>&#91;"int","int","string","string","float","string","string","int","int","string","string","string","null","int","int"]</code> | <code>&#91;"int","int","string","string","float","string","string","int","int","string","string","string","null","int","int"]</code> | <code>&#91;"int","int","int","string","float","string","string","int","int","string","string","string","null","int","int"]</code> |
 | 4 <code>SELECT COUNT(&#42;) AS total, MIN(made) AS first, DATE(made) AS day, YEAR(made) AS year, CONCAT(title, id) AS code…</code> | types | <code>&#91;"int","string","string","string","string","string","string","int"]</code> | <code>&#91;"int","string","string","int","string","string","string","int"]</code> | <code>&#91;"int","string","string","int","string","string","string","int"]</code> (as MariaDB 11.8) |
 
 ### spatial: the polygon around a point has 32 corners in MySQL
@@ -1002,11 +999,10 @@ Reasons: [affected-rows](#affected-rows).
 
 MySQL manual, "Precision Math" and "Cast Functions": a DECIMAL has up to 65 digits and becomes a text with all of them; SQLite keeps it as a REAL, with 15.
 
-Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [servers-disagree](#servers-disagree).
+Reasons: [decimal-display](#decimal-display), [servers-disagree](#servers-disagree).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 4 <code>SELECT whole, ROUND(price), ROUND(price, -1), SUM(units), SUM(whole), TRUNCATE(price, 0) FROM amounts GROUP BY…</code> | types | <code>&#91;"string","string","string","string","string","string"]</code> | <code>&#91;"string","string","string","string","string","string"]</code> | <code>&#91;"float","int","int","int","float","int"]</code> |
 | 5 <code>SELECT big FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"1.5000000000"],&#91;"12345678901234567890.1234567891"],&#91;"123456.5000000000"]]</code> | <code>&#91;&#91;"1.5000000000"],&#91;"12345678901234567890.1234567891"],&#91;"123456.5000000000"]]</code> | <code>&#91;&#91;"1.5000000000"],&#91;"12345678901234567000"],&#91;"123456.5000000000"]]</code> |
 | 6 <code>SELECT price &#42; rate &#42; rate &#42; 1.000 FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"53.97000000000000000"],&#91;"-843.75000000000000000"],&#91;"0.00100000000000000"]]</code> | <code>&#91;&#91;"53.97000000000000000"],&#91;"-843.75000000000000000"],&#91;"0.00100000000000000"]]</code> | <code>&#91;&#91;"53.97000000000000000"],&#91;"-843.75000000000000000"],&#91;"0.001"]]</code> |
 | 7 <code>SELECT IFNULL(price, 'n/a'), IF(id = 1, price, 'x'), CASE WHEN id = 1 THEN price ELSE 'none' END FROM amounts …</code> | types | <code>&#91;"string","string","string"]</code> | <code>&#91;"string","string","string"]</code> | <code>&#91;"float","float","float"]</code> |
@@ -1025,7 +1021,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 277 statements, it then answers 98 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 273 statements, it then answers 98 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1040,7 +1036,7 @@ the collation that it has in MySQL. Of the 277 statements, it then answers 98 li
 | facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 9 | 9 | 0 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [scan] | 5 | 5 | 0 |
 | facturascripts: the totals of an invoice | 1 | 0 | 1 |
-| facturascripts: amounts in DECIMAL columns keep their scale | 3 | 0 | 3 |
+| facturascripts: amounts in DECIMAL columns keep their scale | 1 | 0 | 1 |
 | fulltext: a boolean search and its operators | 1 | 0 | 1 |
 | fulltext: what a boolean search takes for a word | 2 | 0 | 2 |
 | fulltext: a search in natural language, sorted by its relevance | 1 | 0 | 1 |
@@ -1062,7 +1058,7 @@ the collation that it has in MySQL. Of the 277 statements, it then answers 98 li
 | shared: a unique key refuses what its collation takes for the same text | 5 | 5 | 0 |
 | shared: two literals are equal under the collation of the connection | 1 | 0 | 1 |
 | shared: the database is the same after it is opened again | 2 | 2 | 0 |
-| shared: the names and the types of the columns of a result | 2 | 0 | 2 |
+| shared: the names and the types of the columns of a result | 1 | 0 | 1 |
 | spatial: the polygon around a point has 32 corners in MySQL | 5 | 0 | 5 |
 | spatial: the radius of a buffer | 10 | 0 | 10 |
 | spatial: two numbers that differ in their last bit are the same for MySQL | 1 | 0 | 1 |
@@ -1084,7 +1080,7 @@ the collation that it has in MySQL. Of the 277 statements, it then answers 98 li
 | unicode: a table without a text column gets one [dates and a number] | 3 | 3 | 0 |
 | unicode: what is computed from a text column | 2 | 2 | 0 |
 | writes: an UPDATE that may not give the same value twice counts the rows that it matches | 1 | 0 | 1 |
-| writes: what a DECIMAL still shows in another way | 10 | 0 | 10 |
+| writes: what a DECIMAL still shows in another way | 9 | 0 | 9 |
 
 The statements that the option answers in another way, and still not like the servers:
 
