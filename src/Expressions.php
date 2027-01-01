@@ -1341,7 +1341,7 @@ final class Expressions
             $given = str_starts_with($name, "\0") ? $this->literals[self::index($name)] : trim($name, '`');
             $comparison = $this->schema !== null && $this->clause !== 'ORDER BY' && $this->word($this->types[0] === 'space' ? 1 : 0) === 'SELECT'
                 ? Collations::expression($given) : null;
-            $term = self::value($text . ($comparison ?? $name), self::TEXT) + ['collated' => true, 'named' => true, 'binary' => preg_match('~(?:_bin|^binary)\z~i', $given) === 1];
+            $term = self::value($text . ($comparison ?? $name), self::TEXT) + ['collated' => true, 'named' => true, 'binary' => Collations::caseSensitive($given)];
         }
 
         return $term;

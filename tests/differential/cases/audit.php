@@ -314,7 +314,7 @@ return [
     ],
     'a name that is an alias too, and what comes after an operator that is a word' => [
         'origin' => 'Shared: lists of names in a report, such as the authors of an item or the groups of a user, under the name of their column',
-        'gaps' => ['accents-by-name'],
+        'gaps' => [],
         'steps' => [
             'CREATE TABLE people (id INT PRIMARY KEY, name VARCHAR(40), town VARCHAR(40)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
             "INSERT INTO people VALUES (1, 'Zoe', 'Úbeda'), (2, 'Álvaro', 'zamora'), (3, 'alba', 'Ávila')",

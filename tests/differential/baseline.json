@@ -50,11 +50,6 @@
     "audit: a write that nobody commits with autocommit off": {
         "2": {"tx":{"both":{"is":true,"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
-    "audit: a name that is an alias too, and what comes after an operator that is a word": {
-        "3": {"rows":{"both":{"is":[["alba,Zoe,Álvaro"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "5": {"rows":{"both":{"is":[["3","alba"],["1","Zoe"],["2","Álvaro"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "8": {"rows":{"both":{"is":[["1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "facturascripts: the reference of a product is unique whatever its case and its accents [unique]": {
         "3": {"answer":{"both":{"is":{"affected":1,"id":2,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "4": {"answer":{"both":{"is":{"affected":1,"id":3,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
