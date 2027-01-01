@@ -370,6 +370,39 @@ final class Collations
         ]);
     }
 
+    /** LIKE compares one character at a time, even when a collation takes a ligature for two letters. */
+    public static function patternKey(mixed $value, int $id): mixed
+    {
+        if (!is_string($value) || !isset(self::ORDER[$id])) {
+            return $value;
+        }
+        $text = \strtolower($value);
+        if (\preg_match('~[\x80-\xff]~', $text) !== 1) {
+            return $text;
+        }
+        static $replace = [];
+        if (!isset($replace[$id])) {
+            [$keys] = self::table(self::FAMILIES[self::ORDER[$id]]);
+            $replace[$id] = static function (array $match) use ($keys): string {
+                static $letters = [];
+                $character = $match[0];
+                if (!isset($keys[$character])) {
+                    return $character;
+                }
+                // Cache only letters in the table. Wildcards and expansions would change what "_" matches.
+                $key = $keys[$character];
+                return $letters[$character] ??= \mb_strlen($key, 'UTF-8') === 1 && !\str_contains('%_\\', $key)
+                    ? $key : \mb_strtolower($character, 'UTF-8');
+            };
+        }
+        if ($id === 45) {
+            // Only general_ci groups supplementary characters for LIKE.
+            $text = (string) \preg_replace('~[\xF0-\xF4][\x80-\xBF]{3}~', "\u{fffd}", $text);
+        }
+
+        return \preg_replace_callback('~[\xC2-\xF4][\x80-\xBF]{1,3}~', $replace[$id], $text);
+    }
+
     /** FIND_IN_SET counts trailing spaces even with a PAD SPACE collation. */
     public static function listKey(string $name): ?\Closure
     {

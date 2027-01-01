@@ -174,17 +174,28 @@ final class Accents
                 }
             }
             $keep = $name !== '' && Collations::mindsAccents($name);
-            // A name that the statement gives may be any of its columns.
-            if ($name !== '' ? !$keep && !Collations::isFolded($name) : ($schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared)
-                || ($isCertain && (self::isBytes($left, $schema) || self::isBytes($right, $schema))))) {
-                $result .= $text;
-                continue;
+            $isLiteral = preg_match('~^(?:(?:LOWER|UPPER|LCASE|UCASE)\s*\(\s*)?\x00(\d+)\x00\s*\)?$~Di', $right, $literal) === 1;
+            $id = Collations::orderId($name);
+            if ($name === '' && $isCertain && $isLiteral
+                && preg_match_all('~\bFROM\b~i', $sql, $tables, PREG_OFFSET_CAPTURE) === 1) {
+                $id = self::columnOrder($left, substr($sql, $tables[0][0][1]) . ';', $schema);
+            }
+            if ($id === null) {
+                // A name that the statement gives may be any of its columns.
+                $skip = $name !== '' ? !$keep && !Collations::isFolded($name)
+                    : $schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared)
+                        || ($isCertain && (self::isBytes($left, $schema) || self::isBytes($right, $schema)));
+                if ($skip) {
+                    $result .= $text;
+                    continue;
+                }
             }
             if ($keep) {
                 // SQLite LIKE ignores the case of ASCII only.
                 $right = 'LOWER(' . $right . ')';
-            } elseif (preg_match('~^(?:(?:LOWER|UPPER|LCASE|UCASE)\s*\(\s*)?\x00(\d+)\x00\s*\)?$~Di', $right, $literal) === 1) {
-                $folded = (string) self::fold($literals[(int) $literal[1]]);
+            } elseif ($isLiteral) {
+                $patternText = $literals[(int) $literal[1]];
+                $folded = (string) ($id === null ? self::fold($patternText) : Collations::patternKey($patternText, $id));
                 if (preg_match('~[a-z\x80-\xff]~', $folded) !== 1) {
                     // Without letters it is the same, and an index may find it.
                     $result .= $text;
@@ -193,11 +204,11 @@ final class Accents
                 $literals[] = $folded;
                 $right = "\0" . array_key_last($literals) . "\0";
             } else {
-                $right = self::folded($right, $sql, $schema);
+                $right = self::folded($right, $sql, $schema, $id);
             }
             // AND(name) LIKE 'x' has no space before what is now a call.
             $gap = $left[0] === '(' ? ' ' : '';
-            $folded = $gap . ($keep ? 'LOWER(' . $left . ')' : self::folded($left, $sql, $schema)) . $like . $right;
+            $folded = $gap . ($keep ? 'LOWER(' . $left . ')' : self::folded($left, $sql, $schema, $id)) . $like . $right;
             if (self::isSelected(substr($sql, 0, $at))) {
                 // An item of its own starts after the space.
                 $names += [$folded => $text, ltrim($folded) => $text];
@@ -226,7 +237,7 @@ final class Accents
         return false;
     }
 
-    private static function folded(string $operand, string $sql, Schema $schema): string
+    private static function folded(string $operand, string $sql, Schema $schema, ?int $id): string
     {
         $names = Rewriter::names($operand);
         if ($schema->has('number', $names)) {
@@ -240,7 +251,7 @@ final class Accents
             }
         }
 
-        return 'mysql_fold(' . $operand . ')';
+        return $id === null ? 'mysql_fold(' . $operand . ')' : "mysql_pattern($operand, $id)";
     }
 
     /** @param array<string, string> $names */
@@ -316,14 +327,20 @@ final class Accents
 
     private static function sortColumn(string $value, string $from, Schema $schema, ?string $collation): string
     {
-        if ($collation === null && self::isColumn($value)
-            && preg_match('~^FROM\s+(`[^`]+`|\w+)\s*(?=;|(?:WHERE|GROUP|HAVING)\b)~i', $from, $table) === 1) {
-            $column = array_slice(Rewriter::names($value), -1)[0];
-            $collation = $schema->columns(trim($table[1], '`'))[$column]['collation'] ?? null;
-        }
-        $id = Collations::orderId($collation);
+        $id = $collation === null ? self::columnOrder($value, $from, $schema) : Collations::orderId($collation);
 
         return 'mysql_fold(' . $value . ($id === null ? '' : ', ' . $id) . ')';
+    }
+
+    private static function columnOrder(string $value, string $from, Schema $schema): ?int
+    {
+        if (self::isColumn($value)
+            && preg_match('~^FROM\s+(`[^`]+`|\w+)(?:\s+(?:AS\s+)?(?:`[^`]+`|\w+))?\s*(?=;|(?:WHERE|GROUP|HAVING|ORDER|LIMIT)\b)~i', $from, $table) === 1) {
+            $column = array_slice(Rewriter::names($value), -1)[0];
+            return Collations::orderId($schema->columns(trim($table[1], '`'))[$column]['collation'] ?? null);
+        }
+
+        return null;
     }
 
     /**

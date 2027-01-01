@@ -7,8 +7,11 @@
   there is one writer at a time: another write waits for it, for the 60 seconds of PDO's timeout unless
   `busy_timeout` is among the `pragmas`, and then fails with error 1205. MySQL only makes a write wait for the
   rows that another one holds.
-- `LIKE` ignores case and accents but treats `ł`, `ø`, `đ` and `æ` as distinct letters. MySQL also finds
-  `Łódź` with `LIKE 'lodz'` under `utf8mb4_unicode_520_ci` or `utf8mb4_0900_ai_ci`. On ordinary
+- `LIKE` ignores case and accents according to the supported collation for a column of a single table
+  and a literal pattern, two literals after `SET NAMES`, or an explicit `COLLATE`. For example, `Łódź`
+  matches `'lodz'` under `utf8mb4_unicode_520_ci` and `utf8mb4_0900_ai_ci`. Each `_` takes one character,
+  so `æ` matches `'_'` but does not match `'ae'`. With a join or a computed value whose collation the
+  bridge cannot tell, the simpler accent folding still treats `ł`, `ø` and `đ` as distinct letters. On ordinary
   text columns `=`, `IN` and unique keys only ignore the case of ASCII letters:
   `name = 'Jose'` does not find `José`. So does an `ORDER BY` in a `UNION`, by a
   name that a subquery gives, or by a position after a `*`. Columns with bytes or a `_bin` collation, and what is

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MysqlSqliteBridge\Tests;
 
 use MysqlSqliteBridge\Accents;
+use MysqlSqliteBridge\Collations;
 use MysqlSqliteBridge\Engine;
 use MysqlSqliteBridge\Functions;
 use MysqlSqliteBridge\PassthroughPolicy;
@@ -28,7 +29,10 @@ final class AccentsTest extends TestCase
         self::assertSame(str_repeat('arbol', 20), Accents::fold(str_repeat('ÁRBOL', 20)));
         foreach ([null, 5, 1.5] as $value) {
             self::assertSame($value, Accents::fold($value));
+            self::assertSame($value, Collations::patternKey($value, 255));
         }
+        self::assertSame('Łódź', Collations::patternKey('Łódź', 0));
+        self::assertSame('％＿＼', Collations::patternKey('％＿＼', 255));
     }
 
     private static function engine(): Engine
@@ -367,17 +371,17 @@ final class AccentsTest extends TestCase
     /** @return iterable<string, array{string, string}> */
     public static function rewritten(): iterable
     {
-        yield 'a pattern in a call is folded once, and not for each row' => ["SELECT id FROM p WHERE name LIKE lower('%ÁLV%')", "SELECT id FROM p WHERE mysql_fold(name) LIKE '%alv%'"];
+        yield 'a pattern in a call is folded once, and not for each row' => ["SELECT id FROM p WHERE name LIKE lower('%ÁLV%')", "SELECT id FROM p WHERE mysql_pattern(name, 255) LIKE '%alv%'"];
         yield 'a number has no letters' => ["SELECT id FROM p WHERE id LIKE CONCAT('1', '%')", "SELECT id FROM p WHERE id LIKE mysql_fold(CONCAT('1', '%'))"];
         yield 'a number of a table that is called like a text' => ["SELECT town.id FROM town WHERE town.id LIKE CONCAT('1', '%')", "SELECT town.id FROM town WHERE town.id LIKE mysql_fold(CONCAT('1', '%'))"];
         // Only before PHP 8.4 a function gets a number in 32 bits, and what a function gives is a text in every PHP.
-        yield 'a text with the name of a number' => ["SELECT id FROM p WHERE note LIKE 'Á%'", 'SELECT id FROM p WHERE mysql_fold(' . (PHP_VERSION_ID < 80400 ? 'CAST(note AS CHAR)' : 'note') . ") LIKE 'a%'"];
+        yield 'a text with the name of a number' => ["SELECT id FROM p WHERE note LIKE 'Á%'", 'SELECT id FROM p WHERE mysql_pattern(' . (PHP_VERSION_ID < 80400 ? 'CAST(note AS CHAR)' : 'note') . ", 255) LIKE 'a%'"];
         yield 'a call with the name of a number' => ["SELECT id FROM p WHERE LOWER(note) LIKE 'Á%'", "SELECT id FROM p WHERE mysql_fold(LOWER(note)) LIKE 'a%'"];
         // What is selected needs a pass of Expressions, to keep its name, and that one also gives the order a collation.
-        yield 'a search and an order that are not selected' => ["SELECT id FROM p WHERE name LIKE 'Á%' ORDER BY name", "SELECT id FROM p WHERE mysql_fold(name) LIKE 'a%' ORDER BY mysql_fold(name, 255)"];
+        yield 'a search and an order that are not selected' => ["SELECT id FROM p WHERE name LIKE 'Á%' ORDER BY name", "SELECT id FROM p WHERE mysql_pattern(name, 255) LIKE 'a%' ORDER BY mysql_fold(name, 255)"];
         yield 'an order alone' => ['SELECT id FROM p ORDER BY name', 'SELECT id FROM p ORDER BY mysql_fold(name, 255)'];
-        yield 'a search in another line' => ["SELECT id\nFROM p\nWHERE name LIKE 'Á%' ORDER BY name", "SELECT id\nFROM p\nWHERE mysql_fold(name) LIKE 'a%' ORDER BY mysql_fold(name, 255)"];
-        yield 'a search after a query with a group' => ["SELECT id FROM p WHERE EXISTS (SELECT (1)) AND name LIKE 'Á%' ORDER BY name", "SELECT id FROM p WHERE EXISTS (SELECT (1)) AND mysql_fold(name) LIKE 'a%' ORDER BY mysql_fold(name, 255)"];
+        yield 'a search in another line' => ["SELECT id\nFROM p\nWHERE name LIKE 'Á%' ORDER BY name", "SELECT id\nFROM p\nWHERE mysql_pattern(name, 255) LIKE 'a%' ORDER BY mysql_fold(name, 255)"];
+        yield 'a search after a query with a group' => ["SELECT id FROM p WHERE EXISTS (SELECT (1)) AND name LIKE 'Á%' ORDER BY name", "SELECT id FROM p WHERE EXISTS (SELECT (1)) AND mysql_pattern(name, 255) LIKE 'a%' ORDER BY mysql_fold(name, 255)"];
         yield 'a number of one of two tables' => ['SELECT p.n FROM p JOIN z ON p.id = z.id ORDER BY n', 'SELECT p.n FROM p JOIN z ON p.id = z.id ORDER BY n'];
     }
 
