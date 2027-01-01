@@ -206,9 +206,9 @@
   or fewer, so 42 is read as `42.0000000000000000`; a number with more is read as the number that
   SQLite keeps, and not as a string: `12345678901234567890.1234567891` in a `DECIMAL(30,10)` is
   `12345678901234567000`, an integer above 2^53 loses its last digits, it is also compared and added as the number
-  that SQLite keeps, so `value = 9007199254740993` does not find the row that was stored with it, and a product that SQLite
-  does not work out exactly stays as it gives it, `0.0010000000000000002` where MySQL has
-  `0.00100000000000000`. One that SQLite rounded to a short number when it stored it looks exact and is not:
+  that SQLite keeps, so `value = 9007199254740993` does not find the row that was stored with it.
+  Leading zeros do not count towards the 15 significant digits. A product like `0.1 * 0.10000000 * 0.10000000`
+  is read as `0.00100000000000000`. A number rounded on storage can still look exact:
   `99999999999999.999999` in a `DECIMAL(20,6)` is read as `100000000000000.000000`.
   `IF()` and `CASE` whose values
   have different scales show the longest one in every row, as MariaDB does, so

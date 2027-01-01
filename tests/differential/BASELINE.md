@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 263 in another way than at least one of the two, in 55 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 262 in another way than at least one of the two, in 55 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -986,14 +986,13 @@ Reasons: [decimal-display](#decimal-display), [servers-disagree](#servers-disagr
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 5 <code>SELECT big FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"1.5000000000"],&#91;"12345678901234567890.1234567891"],&#91;"123456.5000000000"]]</code> | <code>&#91;&#91;"1.5000000000"],&#91;"12345678901234567890.1234567891"],&#91;"123456.5000000000"]]</code> | <code>&#91;&#91;"1.5000000000"],&#91;"12345678901234567000"],&#91;"123456.5000000000"]]</code> |
-| 6 <code>SELECT price &#42; rate &#42; rate &#42; 1.000 FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"53.97000000000000000"],&#91;"-843.75000000000000000"],&#91;"0.00100000000000000"]]</code> | <code>&#91;&#91;"53.97000000000000000"],&#91;"-843.75000000000000000"],&#91;"0.00100000000000000"]]</code> | <code>&#91;&#91;"53.97000000000000000"],&#91;"-843.75000000000000000"],&#91;"0.001"]]</code> |
 | 13 <code>SELECT IF(price &gt; 0, price, 0), IF(price &gt; 0, price, rate), CASE WHEN price &gt; 0 THEN price ELSE 0 END FROM amo…</code> | rows | <code>&#91;&#91;"53.97","53.97","53.97"],&#91;"0","7.500000","0"],&#91;"0.10","0.10","0.10"]]</code> | <code>&#91;&#91;"53.97","53.970000","53.97"],&#91;"0.00","7.500000","0.00"],&#91;"0.10","0.100000","0.10"]]</code> | <code>&#91;&#91;"53.97","53.970000","53.97"],&#91;"0.00","7.500000","0.00"],&#91;"0.10","0.100000","0.10"]]</code> (as MariaDB 11.8) |
 | 14 <code>SELECT ROUND(price, 4), TRUNCATE(price, 4), ROUND(1.2, 3) FROM amounts ORDER BY id</code> | rows | <code>&#91;&#91;"53.97","53.97","1.2"],&#91;"-15.00","-15.00","1.2"],&#91;"0.10","0.10","1.2"]]</code> | <code>&#91;&#91;"53.9700","53.9700","1.200"],&#91;"-15.0000","-15.0000","1.200"],&#91;"0.1000","0.1000","1.200"]]</code> | <code>&#91;&#91;"53.97","53.97","1.2"],&#91;"-15.00","-15.00","1.2"],&#91;"0.10","0.10","1.2"]]</code> (as MySQL 8.4) |
 
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 263 statements, it then answers 97 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 262 statements, it then answers 97 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1051,7 +1050,7 @@ the collation that it has in MySQL. Of the 263 statements, it then answers 97 li
 | unicode: a table without a text column gets one [JSON] | 3 | 3 | 0 |
 | unicode: a table without a text column gets one [dates and a number] | 3 | 3 | 0 |
 | unicode: what is computed from a text column | 1 | 1 | 0 |
-| writes: what a DECIMAL still shows in another way | 4 | 0 | 4 |
+| writes: what a DECIMAL still shows in another way | 3 | 0 | 3 |
 
 The statements that the option answers in another way, and still not like the servers:
 
