@@ -1800,13 +1800,19 @@ final class EngineTest extends TestCase
         $db->query("INSERT INTO t VALUES (1, '01'), (2, '1'), (3, '0')");
         $schema = (fn () => $this->schema)->call($db);
 
-        $read = 'SELECT id FROM t WHERE label = ';
-        self::assertSame([[2]], $db->query($read . '1')->rows);
+        $read = 'SELECT label FROM t WHERE id = ';
+        self::assertSame([['1']], $db->query($read . '2')->rows);
         $statement = $schema->prepared[$read . '?'];
-        self::assertSame([[1]], $db->query($read . "'01'")->rows);
-        self::assertSame([[3]], $db->query($read . '0')->rows);
-        self::assertSame([[2]], $db->query($read . "'1'")->rows);
+        self::assertSame([['01']], $db->query($read . "'01'")->rows);
+        self::assertSame([['0']], $db->query($read . '3')->rows);
+        self::assertSame([['1']], $db->query($read . "'2'")->rows);
         self::assertSame($statement, $schema->prepared[$read . '?']);
+
+        $byLabel = 'SELECT id FROM t WHERE label = ';
+        self::assertSame([[1], [2]], $db->query($byLabel . '1 ORDER BY id')->rows);
+        self::assertSame([[1]], $db->query($byLabel . "'01'")->rows);
+        self::assertSame([[3]], $db->query($byLabel . '0')->rows);
+        self::assertSame([[2]], $db->query($byLabel . "'1'")->rows);
 
         // A computed column has no affinity that could hide a parameter bound as a string.
         self::assertSame([[1]], $db->query('SELECT n FROM (SELECT 1 AS n) AS nums WHERE n = 1')->rows);
@@ -4314,6 +4320,34 @@ final class EngineTest extends TestCase
             self::assertSame($rows, $engine->query($sql)->rows, $sql);
             // A cursor is for a SELECT.
             self::assertSame($rows, str_starts_with($sql, 'WITH') ? $rows : iterator_to_array($engine->cursor($sql)), $sql);
+        }
+    }
+
+    #[DataProvider('pathProvider')]
+    public function testSelectComparesATextColumnWithANumber(array $options): void
+    {
+        foreach (['', ', KEY by_code (code)'] as $index) {
+            $db = self::engine($options);
+            $db->query("CREATE TABLE t (id INT PRIMARY KEY, code VARCHAR(20)$index)");
+            $db->query("INSERT INTO t VALUES (1, 'abc'), (2, '05'), (3, ' 5'), (4, '5x'), (5, '5'), (6, NULL)");
+            $five = [[2], [3], [4], [5]];
+            self::assertAnswers($db, [
+                "SELECT id FROM t WHERE code = '5'" => [[5]],
+                'SELECT id FROM t WHERE code = 5 ORDER BY id' => $five,
+                'SELECT id FROM t WHERE 5 = code ORDER BY id' => $five,
+                'SELECT id FROM t WHERE code != 5' => [[1]],
+                'SELECT id FROM t WHERE code <=> 0' => [[1]],
+                'SELECT id FROM t WHERE code IN (5, 6) ORDER BY id' => $five,
+                'SELECT id FROM t WHERE code IN (NULL, 5) ORDER BY id' => $five,
+                'SELECT id FROM t WHERE code NOT IN (5, NULL)' => [],
+                'SELECT id FROM t WHERE code NOT IN (5, 6)' => [[1]],
+                "SELECT id FROM t WHERE code IN ('5', '7')" => [[5]],
+                'SELECT code = 5, CASE code WHEN 0 THEN 1 ELSE 2 END, NULLIF(code, 5) FROM t ORDER BY id' => [
+                    [0, 1, 'abc'], [1, 2, null], [1, 2, null], [1, 2, null], [1, 2, null], [null, 2, null],
+                ],
+            ]);
+            self::assertSame(1, $db->query('DELETE FROM t WHERE code = 5')->affectedRows);
+            self::assertSame([[2], [3], [4]], $db->query('SELECT id FROM t WHERE code = 5 ORDER BY id')->rows);
         }
     }
 

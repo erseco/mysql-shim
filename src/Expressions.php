@@ -2089,6 +2089,7 @@ final class Expressions
         $list = $this->tokens[$start];
         $written = $others = [];
         $isMixed = $isBinary = false;
+        $numericList = $this->isSelect && $kind === self::NAME && $type === null;
         while ($this->at < $close) {
             if ($this->tokens[$this->at] === ',') {
                 $list .= $this->tokens[$this->at++];
@@ -2124,6 +2125,7 @@ final class Expressions
             $itemNumber = $this->number($value['operand']);
             $itemKind = $value['operand'] === null ? $value['kind'] : $this->kind($value['operand']);
             $isMixed = $isMixed || ($itemKind !== self::TEXT && $itemKind !== self::LITERAL);
+            $numericList = $numericList && (self::isNumber($itemKind) || $itemKind === self::NULL);
             if ($this->isSelect && $kind === self::LITERAL && self::isNumber($itemKind)) {
                 $number ??= '(' . $left['text'] . ' + 0)';
             }
@@ -2140,6 +2142,9 @@ final class Expressions
             }
         }
         $list .= $this->tokens[$this->at++];
+        if ($numericList && $this->resolved($left) === self::TEXT) {
+            return $left['text'] . ' + 0' . $operator . $list;
+        }
         if ($number === null || !$isMixed) {
             // SQLite does not look at the collations of a list.
             $collation = $number === null ? $this->collationFor($left, ['kind' => self::LITERAL, 'binary' => $isBinary]) : '';
@@ -2851,13 +2856,13 @@ final class Expressions
 
     /**
      * Whether SQLite would compare a value as a string with a number: a computed value that
-     * may be one, or a text column. The equality of a text column and a plain number is left
-     * alone, because SQLite writes the number as a string and can then use an index.
+     * may be one, or a text column. In writes, keep the index for equality with a plain number.
      */
     private function isString(array $value, int $kind, bool $columnsToo): bool
     {
         if ($kind === self::NAME) {
-            return $columnsToo && in_array($this->resolved($value), [self::TEXT, self::UNKNOWN, self::MIXED], true);
+            return $columnsToo ? in_array($this->resolved($value), [self::TEXT, self::UNKNOWN, self::MIXED], true)
+                : $this->isSelect && $this->resolved($value) === self::TEXT;
         }
 
         // In a SELECT a string starts with a number or converts to zero. A strict write can reject it instead.

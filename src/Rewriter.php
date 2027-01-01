@@ -289,6 +289,11 @@ final class Rewriter
         if ($schema !== null && $schema->has('list', $names) && self::usesPositions($skeleton, $schema)) {
             return true;
         }
+        if ($schema !== null && strcasecmp($statement[1] ?? '', 'SELECT') === 0 && $schema->has('collated', $names)
+            && preg_match_all('~(' . self::NAME . ')\s*(?:!?=|(?:NOT\s+)?IN\s*\((?:\s*NULL\s*,)*)\s*[-\d.]~i', $skeleton, $columns) > 0
+            && $schema->needsCollation($names, self::names(implode(' ', $columns[1])), false)) {
+            return true;
+        }
         $hasDate = $schema !== null && $schema->has('date', $names);
         if (self::matches(self::WITH_DATE, $skeleton) && ($writes || $schema === null || $hasDate || $schema->has('binary', $names))) {
             return true;

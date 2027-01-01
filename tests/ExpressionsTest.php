@@ -67,7 +67,9 @@ final class ExpressionsTest extends TestCase
         yield 'range of a text column' => ['SELECT 1 FROM a WHERE x > 18', 'SELECT 1 FROM a WHERE x + 0 > 18'];
         yield 'range of a text column, number first' => ['SELECT 1 FROM a WHERE 18 <= `a`.`x`', 'SELECT 1 FROM a WHERE 18 <= `a`.`x` + 0'];
         yield 'range of a numeric column' => ['SELECT 1 FROM a WHERE n > 18 AND d < 1.5', 'SELECT 1 FROM a WHERE n > 18 AND d < 1.5'];
-        yield 'equality with a text column keeps the index' => ['SELECT 1 FROM a WHERE x = 18 AND x > 1', 'SELECT 1 FROM a WHERE x = 18 AND x + 0 > 1'];
+        yield 'equality with a text column reads the numeric prefix' => ['SELECT 1 FROM a WHERE x = 18 AND x > 1', 'SELECT 1 FROM a WHERE x + 0 = 18 AND x + 0 > 1'];
+        yield 'equality with a text parameter keeps the index' => ["SELECT 1 FROM a WHERE x = '18' AND x > 1", "SELECT 1 FROM a WHERE x = '18' AND x + 0 > 1"];
+        yield 'a numeric list with a text column' => ['SELECT 1 FROM a WHERE x IN (5, NULL, 7)', 'SELECT 1 FROM a WHERE x + 0 IN (5, NULL, 7)'];
         yield 'equality of a text column with a computed number' => ['SELECT 1 FROM a WHERE x = n / 2', 'SELECT 1 FROM a WHERE x + 0 = n * 1.0 / 2'];
         yield 'text column between numbers' => ['SELECT 1 FROM a WHERE x BETWEEN 4 AND 30', 'SELECT 1 FROM a WHERE x + 0 BETWEEN 4 AND 30'];
         yield 'text column between a string and a number' => ["SELECT 1 FROM a WHERE x NOT BETWEEN '4' AND 30", 'SELECT 1 FROM a WHERE x + 0 NOT BETWEEN 4 AND 30'];
@@ -106,7 +108,7 @@ final class ExpressionsTest extends TestCase
         ];
 
         // NULLIF compares, but a function does not convert.
-        yield 'nullif of a text column and a number' => ['SELECT NULLIF(x, 0) FROM a', 'SELECT CASE WHEN x = 0 THEN NULL ELSE x END AS `NULLIF(x, 0)` FROM a'];
+        yield 'nullif of a text column and a number' => ['SELECT NULLIF(x, 0) FROM a', 'SELECT CASE WHEN x + 0 = 0 THEN NULL ELSE x END AS `NULLIF(x, 0)` FROM a'];
         yield 'nullif of a number and a string' => ["SELECT NULLIF(n, '0') FROM a", "SELECT CASE WHEN n = '0' THEN NULL ELSE n END AS `NULLIF(n, '0')` FROM a"];
         yield 'nullif of an expression and a string' => ["SELECT NULLIF(n + 1, '0') FROM a", "SELECT CASE WHEN n + 1 = 0 THEN NULL ELSE n + 1 END AS `NULLIF(n + 1, '0')` FROM a"];
         yield 'nullif of the same type' => ["SELECT NULLIF(n, 0), NULLIF(x, '') FROM a", "SELECT NULLIF(n, 0), NULLIF(x, '') FROM a"];
@@ -692,7 +694,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'null-safe' => [
             "SELECT n <=> '5', x <=> 5, n + 1 <=> '5', '5' <=> n + 1, SUBSTRING(x, 1) <=> '5' FROM a",
-            "SELECT COALESCE(n = '5', n IS NULL AND '5' IS NULL) AS `n <=> '5'`, COALESCE(x = 5, x IS NULL AND 5 IS NULL) AS `x <=> 5`, COALESCE(n + 1 = 5, n + 1 IS NULL AND '5' IS NULL) AS `n + 1 <=> '5'`, COALESCE(5 = n + 1, '5' IS NULL AND n + 1 IS NULL) AS `'5' <=> n + 1`, COALESCE(SUBSTRING(x, 1) = '5', SUBSTRING(x, 1) IS NULL AND '5' IS NULL) AS `SUBSTRING(x, 1) <=> '5'` FROM a",
+            "SELECT COALESCE(n = '5', n IS NULL AND '5' IS NULL) AS `n <=> '5'`, COALESCE(x + 0 = 5, x + 0 IS NULL AND 5 IS NULL) AS `x <=> 5`, COALESCE(n + 1 = 5, n + 1 IS NULL AND '5' IS NULL) AS `n + 1 <=> '5'`, COALESCE(5 = n + 1, '5' IS NULL AND n + 1 IS NULL) AS `'5' <=> n + 1`, COALESCE(SUBSTRING(x, 1) = '5', SUBSTRING(x, 1) IS NULL AND '5' IS NULL) AS `SUBSTRING(x, 1) <=> '5'` FROM a",
         ];
         yield 'negation' => [
             'SELECT !n, ! n = 1, !(n > 1), !!n, !n + 1 FROM a',
@@ -1105,6 +1107,14 @@ final class ExpressionsTest extends TestCase
             'SELECT * FROM a JOIN keys1 k ON k.id = a.title' => true,
             'SELECT * FROM a JOIN keys1 k ON a.title = k.oldname' => true,
             'SELECT * FROM a WHERE title IN (SELECT oldname FROM keys1)' => true,
+            'SELECT a.title FROM a WHERE a.id = 7' => false,
+            '  select a.id FROM a WHERE title = 7' => true,
+            "SELECT a.id FROM a WHERE title = '7'" => false,
+            'SELECT * FROM keys1 WHERE id IN (NULL, 5)' => true,
+            'SELECT title FROM a WHERE id IN (1, 2)' => false,
+            'SELECT id FROM a WHERE title != -2' => true,
+            'SELECT a.id FROM a WHERE title NOT IN (5, 6)' => true,
+            'DELETE FROM a WHERE title = 7' => false,
         ] as $sql => $expected) {
             self::assertSame($expected, Rewriter::hasExpressions(SqlScanner::scan($sql), $schema), $sql);
         }
