@@ -250,10 +250,6 @@
     "unicode: a table that changes keeps the collation of its columns": {
         "18": {"affected":{"both":{"is":2,"unlike":["mariadb-11.8"]}}}
     },
-    "unicode: a text column next to one of another collation": {
-        "7": {"rows":{"both":{"is":[["4"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "11": {"rows":{"both":{"is":[["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "writes: an UPDATE that may not give the same value twice counts the rows that it matches": {
         "14": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },

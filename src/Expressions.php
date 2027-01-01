@@ -619,9 +619,9 @@ final class Expressions
                 $start = $this->at;
                 $value = $this->expression();
                 $written = strtr(implode('', array_slice($this->tokens, $start, $this->at - $start)), $this->names);
-                $isBinary = $this->isBinaryInUnion($value['operand'], $index);
-                $this->selected[$index] ??= $isBinary ? '' : $this->collation($value['operand']);
-                $text = $isBinary ? $value['text'] . self::BYTES : ($this->unique ? $this->collate($value) : $value['text']);
+                $comparison = $this->unionCollation($value['operand'], $index);
+                $this->selected[$index] ??= $comparison !== null ? '' : $this->collation($value['operand']);
+                $text = $comparison !== null ? $value['text'] . $comparison : ($this->unique ? $this->collate($value) : $value['text']);
                 // MySQL calls it what the statement says, and not what it has become. A column has its own name, also in parentheses.
                 $isStar = str_ends_with($written, '*');
                 $isColumn = isset($value['operand']['name']) && !$isStar;
@@ -989,30 +989,35 @@ final class Expressions
         }
     }
 
-    /**
-     * Whether a text is compared byte by byte because another query of the UNION has a binary one there.
-     * SQLite does what the first query says, so the others stay as they are.
-     */
-    private function isBinaryInUnion(?array $value, int $index): bool
+    /** SQLite takes the comparison of the first query, even when only a later query reads a column. */
+    private function unionCollation(?array $value, int $index): ?string
     {
         if ($this->union === null || $value === null || str_ends_with($value['name'] ?? '', '*') || self::isNumber($this->resolved($value))) {
-            return false;
+            return null;
         }
         if (!isset($this->queries[$this->union])) {
             // The other queries come later.
             $this->early = true;
 
-            return false;
+            return null;
         }
-        if ($this->queries[$this->union]['selects'][0] !== $this->scope) {
-            return false;
+        if ($this->queries[$this->union]['selects'][0] !== $this->scope || isset($value['named'])) {
+            return null;
+        }
+        $values = $this->choosesRows() ? [] : ($this->columnsOf($this->union)[count($this->items($this->scope, $index))][1] ?? []);
+        $explicit = array_column($values, 'named');
+        if ($explicit !== []) {
+            return self::comparisonName($explicit[0]);
+        }
+        if ($values !== [] && ($comparison = $this->textCollation($values)) !== null) {
+            return $comparison;
         }
         if ($this->isBinary($value)) {
             // SQLite knows it of a column, and not of what is computed from one.
-            return !isset($value['name']);
+            return isset($value['name']) ? null : self::BYTES;
         }
 
-        return !$this->choosesRows() && array_filter($this->columnsOf($this->union)[count($this->items($this->scope, $index))][1] ?? [], $this->isBinary(...)) !== [];
+        return array_filter($values, $this->isBinary(...)) !== [] ? self::BYTES : null;
     }
 
     /**
@@ -2393,7 +2398,10 @@ final class Expressions
                 $next = isset($source['table'])
                     ? $schema->columns($source['table'])[$source['column']]['collation'] ?? null
                     : ($source['comparison'] ?? null);
-                if ($next === null || ($name !== '' && $next !== '' && $name !== $next)) {
+                if ($next !== null && $name !== '' && $next !== '' && $name !== $next) {
+                    $next = Collations::preferred($name, $next);
+                }
+                if ($next === null) {
                     return null;
                 }
                 if ($next !== '') {

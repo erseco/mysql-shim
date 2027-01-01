@@ -3,14 +3,14 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 308 in another way than at least one of the two, in 58 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 302 in another way than at least one of the two, in 57 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
 | Reason | Scenarios | Told in `docs/known-differences.md` |
 | --- | ---: | --- |
-| <a id="unicode-equality"></a>`=`, `<>`, `IN`, `GROUP BY`, `DISTINCT`, `UNION` and unique keys take two texts for the same one only when they differ in the case of ASCII letters | 18 | Under "`LIKE` and `ORDER BY` ignore the case and the accents" |
-| <a id="trailing-spaces"></a>Spaces at the end of a text count in a comparison and in a unique key | 8 | Under "Trailing spaces count" |
+| <a id="unicode-equality"></a>`=`, `<>`, `IN`, `GROUP BY`, `DISTINCT`, `UNION` and unique keys take two texts for the same one only when they differ in the case of ASCII letters | 17 | Under "`LIKE` and `ORDER BY` ignore the case and the accents" |
+| <a id="trailing-spaces"></a>Spaces at the end of a text count in a comparison and in a unique key | 7 | Under "Trailing spaces count" |
 | <a id="copied-text"></a>MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine | 1 | Under "MySQL, and not MariaDB, answers 1265 and not 1406" |
 | <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
 | <a id="spatial-functions"></a>`ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions are errors | 5 | Under "These fail with an error" |
@@ -598,7 +598,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 15 <code>SELECT MIN(id) AS first, COUNT(&#42;) AS many FROM people GROUP BY name ORDER BY first</code> | rows | <code>&#91;&#91;"1","4"],&#91;"5","2"],&#91;"7","2"],&#91;"9","2"],&#91;"11","2"],&#91;"13","1"]]</code> | <code>&#91;&#91;"1","4"],&#91;"5","2"],&#91;"7","2"],&#91;"9","2"],&#91;"11","2"],&#91;"13","1"]]</code> | <code>&#91;&#91;"1","1"],&#91;"2","2"],&#91;"4","1"],&#91;"5","1"],&#91;"6","1"],&#91;"7","1"],&#91;"8","1"],&#91;"9","1"],&#91;"10","1"],&#91;"11","1"],&#91;"12","1"],&#91;"13","1"]]</code> |
 | 16 <code>SELECT COUNT(DISTINCT name) AS names, COUNT(DISTINCT plain) AS plains, COUNT(DISTINCT spanish) AS spanishes, C…</code> | rows | <code>&#91;&#91;"6","8","7","13"]]</code> | <code>&#91;&#91;"6","8","7","13"]]</code> | <code>&#91;&#91;"12","12","12","13"]]</code> |
 | 17 <code>SELECT COUNT(&#42;) AS names FROM (SELECT DISTINCT name FROM people) AS d</code> | rows | <code>&#91;&#91;"6"]]</code> | <code>&#91;&#91;"6"]]</code> | <code>&#91;&#91;"12"]]</code> |
-| 18 <code>SELECT COUNT(&#42;) AS both&#95;ways FROM (SELECT name FROM people WHERE id &lt; 4 UNION SELECT name FROM people WHERE id…</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"2"]]</code> |
 
 ### shared: texts are equal under the collation of their column [indexed]
 
@@ -620,7 +619,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 15 <code>SELECT MIN(id) AS first, COUNT(&#42;) AS many FROM people GROUP BY name ORDER BY first</code> | rows | <code>&#91;&#91;"1","4"],&#91;"5","2"],&#91;"7","2"],&#91;"9","2"],&#91;"11","2"],&#91;"13","1"]]</code> | <code>&#91;&#91;"1","4"],&#91;"5","2"],&#91;"7","2"],&#91;"9","2"],&#91;"11","2"],&#91;"13","1"]]</code> | <code>&#91;&#91;"1","1"],&#91;"2","2"],&#91;"4","1"],&#91;"5","1"],&#91;"6","1"],&#91;"7","1"],&#91;"8","1"],&#91;"9","1"],&#91;"10","1"],&#91;"11","1"],&#91;"12","1"],&#91;"13","1"]]</code> |
 | 16 <code>SELECT COUNT(DISTINCT name) AS names, COUNT(DISTINCT plain) AS plains, COUNT(DISTINCT spanish) AS spanishes, C…</code> | rows | <code>&#91;&#91;"6","8","7","13"]]</code> | <code>&#91;&#91;"6","8","7","13"]]</code> | <code>&#91;&#91;"12","12","12","13"]]</code> |
 | 17 <code>SELECT COUNT(&#42;) AS names FROM (SELECT DISTINCT name FROM people) AS d</code> | rows | <code>&#91;&#91;"6"]]</code> | <code>&#91;&#91;"6"]]</code> | <code>&#91;&#91;"12"]]</code> |
-| 18 <code>SELECT COUNT(&#42;) AS both&#95;ways FROM (SELECT name FROM people WHERE id &lt; 4 UNION SELECT name FROM people WHERE id…</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"2"]]</code> |
 
 ### shared: a unique key refuses what its collation takes for the same text
 
@@ -1021,20 +1019,7 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 6 <code>SELECT COUNT(&#42;) AS found FROM (SELECT name FROM authors) AS s WHERE s.name = 'jose'</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"1"]]</code> |
-| 7 <code>SELECT COUNT(&#42;) AS names FROM (SELECT name FROM authors UNION SELECT name FROM authors) AS u</code> | rows | <code>&#91;&#91;"2"]]</code> | <code>&#91;&#91;"2"]]</code> | <code>&#91;&#91;"4"]]</code> |
 | 8 <code>SELECT id, CASE name WHEN 'jose' THEN 'same' ELSE 'other' END AS which FROM authors ORDER BY id</code> | rows | <code>&#91;&#91;"1","same"],&#91;"2","same"],&#91;"3","same"],&#91;"4","other"]]</code> | <code>&#91;&#91;"1","same"],&#91;"2","same"],&#91;"3","same"],&#91;"4","other"]]</code> | <code>&#91;&#91;"1","other"],&#91;"2","other"],&#91;"3","same"],&#91;"4","other"]]</code> |
-
-### unicode: a text column next to one of another collation
-
-Shared: a comparison or a join of two columns that the application and one of its plugins declare with other collations.
-
-Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spaces).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 7 <code>SELECT COUNT(&#42;) AS texts FROM (SELECT name FROM people UNION SELECT code FROM people) AS u</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"4"]]</code> |
-| 10 <code>SELECT COUNT(&#42;) AS texts FROM (SELECT name FROM people UNION SELECT 'JOSE') AS u</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"3"]]</code> |
-| 11 <code>SELECT COUNT(&#42;) AS texts FROM (SELECT 'JOSE' AS name UNION SELECT name FROM people) AS u</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"3"]]</code> |
 
 ### writes: an UPDATE that may not give the same value twice counts the rows that it matches
 
@@ -1077,7 +1062,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 308 statements, it then answers 120 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 302 statements, it then answers 116 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1110,8 +1095,8 @@ the collation that it has in MySQL. Of the 308 statements, it then answers 120 l
 | omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB | 5 | 0 | 5 |
 | omeka: a property that is exactly a text, or is not [scan] | 6 | 6 | 0 |
 | omeka: a property that is exactly a text, or is not [indexed] | 6 | 6 | 0 |
-| shared: texts are equal under the collation of their column [scan] | 13 | 13 | 0 |
-| shared: texts are equal under the collation of their column [indexed] | 13 | 13 | 0 |
+| shared: texts are equal under the collation of their column [scan] | 12 | 12 | 0 |
+| shared: texts are equal under the collation of their column [indexed] | 12 | 12 | 0 |
 | shared: a unique key refuses what its collation takes for the same text | 5 | 5 | 0 |
 | shared: two literals are equal under the collation of the connection | 1 | 0 | 1 |
 | shared: the database is the same after it is opened again | 2 | 2 | 0 |
@@ -1135,8 +1120,7 @@ the collation that it has in MySQL. Of the 308 statements, it then answers 120 l
 | unicode: a table without a text column gets one [a date] | 3 | 3 | 0 |
 | unicode: a table without a text column gets one [JSON] | 3 | 3 | 0 |
 | unicode: a table without a text column gets one [dates and a number] | 3 | 3 | 0 |
-| unicode: what is computed from a text column | 3 | 3 | 0 |
-| unicode: a text column next to one of another collation | 3 | 1 | 2 |
+| unicode: what is computed from a text column | 2 | 2 | 0 |
 | writes: an UPDATE that may not give the same value twice counts the rows that it matches | 1 | 0 | 1 |
 | writes: what a DECIMAL still shows in another way | 12 | 0 | 12 |
 
