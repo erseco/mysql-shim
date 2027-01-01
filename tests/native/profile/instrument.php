@@ -145,7 +145,8 @@ foreach ($methods as $class => $probes) {
 $replace('src/Engine', '$statement = $this->pdo->query($sqlite);', '$statement = Profile::query($this->pdo, $sqlite);');
 if (str_contains(file_get_contents($target . '/src/Engine.php'), '$this->schema->prepared[')) {
     $replace('src/Engine', '$this->pdo->prepare($key)', 'Profile::prepare($this->pdo, $key)');
-    $replace('src/Engine', '$statement->execute($scan->literals)', 'Profile::execute($statement, $scan->literals)');
+    $params = str_contains(file_get_contents($target . '/src/Engine.php'), 'PassthroughPolicy::integerFilter') ? '$integer === null ? $scan->literals : null' : '$scan->literals';
+    $replace('src/Engine', '$statement->execute(' . $params . ')', 'Profile::execute($statement, ' . $params . ')');
 }
 $replace('src/Engine', '// SQLite undoes a failed statement.', 'Profile::count("refused"); // SQLite undoes a failed statement.');
 $replace('src/Functions', '->createFunction($name, $function,', '->createFunction($name, Profile::callback("fn:$name", $function),');

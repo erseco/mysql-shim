@@ -1722,6 +1722,31 @@ final class EngineTest extends TestCase
         self::assertSame([[38, 32]], $db->query('SELECT COUNT(*), MAX(n) FROM t')->rows);
     }
 
+    public function testIntegerFiltersReuseTheStatementWithoutKeepingAnEarlierTypeOrValue(): void
+    {
+        $db = self::engine();
+        $db->query('CREATE TABLE t (id INT PRIMARY KEY, label VARCHAR(32))');
+        $db->query("INSERT INTO t VALUES (1, '01'), (2, '1'), (3, '0')");
+        $schema = (fn () => $this->schema)->call($db);
+
+        $read = 'SELECT id FROM t WHERE label = ';
+        self::assertSame([[2]], $db->query($read . '1')->rows);
+        $statement = $schema->prepared[$read . '?'];
+        self::assertSame([[1]], $db->query($read . "'01'")->rows);
+        self::assertSame([[3]], $db->query($read . '0')->rows);
+        self::assertSame([[2]], $db->query($read . "'1'")->rows);
+        self::assertSame($statement, $schema->prepared[$read . '?']);
+
+        // A computed column has no affinity that could hide a parameter bound as a string.
+        self::assertSame([[1]], $db->query('SELECT n FROM (SELECT 1 AS n) AS nums WHERE n = 1')->rows);
+        self::assertSame(1, $db->query('DELETE FROM t WHERE id = 2')->affectedRows);
+        $delete = $schema->prepared['DELETE FROM t WHERE id = ?'];
+        self::assertSame(0, $db->query('DELETE FROM t WHERE id = -1')->affectedRows);
+        self::assertSame(1, $db->query('DELETE FROM t WHERE id = 1')->affectedRows);
+        self::assertSame($delete, $schema->prepared['DELETE FROM t WHERE id = ?']);
+        self::assertSame([[3, '0']], $db->query('SELECT * FROM t')->rows);
+    }
+
     public function testOnlyBufferedReadsReuseThePreparedStatement(): void
     {
         $db = self::engine();
