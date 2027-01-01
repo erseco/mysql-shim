@@ -37,7 +37,9 @@ go in or none.
    can skip operator parsing while retaining the same value conversion.
 3. `PassthroughPolicy` recognizes a conservative subset of direct statements.
    The engine reuses decisions for matching shapes until the schema or SQL mode
-   changes. This includes a single row of string literals containing valid
+   changes. For a simple full-table sort on a text column with `LIMIT`, SQLite orders ordinary
+   ASCII with `NOCASE`. Only the other values need a PHP sort key.
+   The engine can also reuse decisions for a row of string literals containing valid
    `YYYY-MM-DD HH:MM:SS` values. Each write still checks the values of columns
    such as `TIMESTAMP` and `AUTO_INCREMENT` against their storage rules.
    Other statements use the patched WordPress translator. Both paths operate
