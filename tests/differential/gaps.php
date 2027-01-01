@@ -69,10 +69,6 @@ return [
         'title' => 'An `UPDATE` can count unchanged rows for variables and trailing spaces in a `CHAR`',
         'documented' => 'Affected rows are the rows that changed',
     ],
-    'unused-ids' => [
-        'title' => 'The servers keep the ids when the connection closes during a transaction',
-        'documented' => 'The id of an `INSERT` is the first one that it generated',
-    ],
     'text-functions' => [
         'title' => '`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte',
         'documented' => null,

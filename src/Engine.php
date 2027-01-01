@@ -42,6 +42,8 @@ final class Engine
     private Schema $schema;
     private readonly SchemaChanges $changes;
     private readonly InsertIds $ids;
+    /** A caller-supplied or exposed PDO can outlive the engine with its transaction open. */
+    private bool $ownsConnection = false;
     /** SET autocommit = 0 starts a transaction on the first table access. */
     private bool $autocommit = true;
     /** What SET foreign_key_checks asked for inside a transaction, where SQLite cannot change it. */
@@ -140,7 +142,10 @@ final class Engine
             );
         };
 
-        return new self($pdo, $factory, $options);
+        $engine = new self($pdo, $factory, $options);
+        $engine->ownsConnection = true;
+
+        return $engine;
     }
 
     /** A loader does nothing when the same classes are there already, and those may not have our fixes. */
@@ -154,6 +159,13 @@ final class Engine
 
     public function __destruct()
     {
+        if ($this->ownsConnection && $this->translator?->inTransaction()) {
+            try {
+                $this->ids->rollback($this->translator, 'ROLLBACK');
+            } catch (\PDOException) {
+                // Closing SQLite still rolls back the rows if the counter could not be saved.
+            }
+        }
         Statistics::refresh($this->pdo);
     }
 
@@ -500,6 +512,7 @@ final class Engine
 
     public function pdo(): \PDO
     {
+        $this->ownsConnection = false;
         // What the application runs there does not come through run(), which gives them when they are asked for.
         Collations::give($this->pdo);
 

@@ -207,11 +207,8 @@
         "2": {"rows":{"direct":{"is":[["0","0","1","0"]],"unlike":["mysql-8.4","mariadb-11.8"]},"translated":{"is":[["1","0","1","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "shared: the database is the same after it is opened again": {
-        "7": {"answer":{"both":{"is":{"affected":1,"id":3,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "9": {"id":{"both":{"is":4,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "10": {"rows":{"both":{"is":[["4"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "11": {"rows":{"both":{"is":[["1"],["2"],["4"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "14": {"rows":{"both":{"is":[["1","José","12.50"],["2","Pena","0.10"],["3","jose","0.00"],["4","Zoë","0.00"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "7": {"answer":{"both":{"is":{"affected":1,"id":4,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "14": {"rows":{"both":{"is":[["1","José","12.50"],["2","Pena","0.10"],["4","jose","0.00"],["5","Zoë","0.00"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "shared: the names and the types of the columns of a result": {
         "3": {"types":{"both":{"is":["int","int","int","string","float","string","string","int","int","string","string","string","null","int","int"],"unlike":["mysql-8.4","mariadb-11.8"]}}},

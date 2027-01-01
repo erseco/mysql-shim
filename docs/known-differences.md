@@ -285,9 +285,12 @@
   In a translated `INSERT`, the bridge observes each computed id once and discards skipped rows.
   On the direct path it looks up the first generated id after the statement, so outside a transaction
   it may see a row added by another connection.
-- After an explicit `ROLLBACK` or `ROLLBACK TO SAVEPOINT`, the bridge restores the highest id of each
-  auto-increment column. If the connection ends without a rollback, or another writer gets the file
-  before the bridge can restore the counter, SQLite can give those ids to later rows.
+- After `ROLLBACK` or `ROLLBACK TO SAVEPOINT`, the bridge restores the highest id of each
+  auto-increment column. When PHP releases an engine opened with `Engine::open()`, it does the same
+  for an unfinished transaction unless the application has called `pdo()`. A PDO supplied to the
+  constructor or returned by `pdo()` can outlive the engine, so the caller still owns its transaction.
+  If that connection closes without a rollback, or another writer takes the file before the bridge can
+  restore the counter, SQLite can reuse ids.
 - Affected rows are the rows that changed, which is what MySQL counts unless the client asks for the rows that
   match: an `UPDATE` does not count a row that it leaves as it was, and `ON DUPLICATE KEY UPDATE` counts 1 for
   a row that it adds, 2 for one that it changes and 0 for one that it leaves. **This is a change:** an `UPDATE`

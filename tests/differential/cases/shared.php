@@ -159,7 +159,7 @@ return [
     ],
     'the database is the same after it is opened again' => [
         'origin' => 'Shared: a Playground keeps the SQLite file of a site in the browser, and reads it again at the next visit',
-        'gaps' => ['unicode-equality', 'unused-ids'],
+        'gaps' => ['unicode-equality'],
         'steps' => [
             'CREATE TABLE kept (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(10) COLLATE utf8mb4_unicode_ci NOT NULL, code VARCHAR(10) COLLATE utf8mb4_bin, amount DECIMAL(10,2) NOT NULL DEFAULT 0,'
                 . ' raw VARBINARY(8), shape GEOMETRY, UNIQUE KEY name_uix (name)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
