@@ -26,12 +26,13 @@ final class Schema
     private const SAVED_TEMPORARY = 'temp._wp_sqlite_mysql_information_schema_tmp_';
 
     /** All tables have the same schema, and without it SQLite does not use the index. */
-    private const FOR_TABLE = '%1$s WHERE table_schema = (SELECT table_schema FROM %1$s LIMIT 1) AND table_name = %2$s';
+    private const FOR_SCHEMA = '%1$s WHERE table_schema = (SELECT table_schema FROM %1$s LIMIT 1)';
+    private const FOR_TABLE = self::FOR_SCHEMA . ' AND table_name = %2$s';
 
     /** Fields stored as they appear in information_schema. TABLE_SCHEMA is a placeholder for the connection's database. */
     private const FIELD = '(?:table_catalog|table_name|column_name|ordinal_position|column_default|is_nullable|data_type|character_maximum_length|character_octet_length|numeric_precision|numeric_scale|datetime_precision|character_set_name|collation_name|column_type|column_key|extra|privileges|column_comment|generation_expression|srs_id)';
 
-    private ?string $database = null;
+    public ?string $database = null;
 
     /** The kinds of has(). The others are texts. */
     private const KINDS = [
@@ -396,9 +397,15 @@ final class Schema
             && preg_match('~\bFROM\b(?:(?!\b(?:WHERE|GROUP|HAVING|ORDER|LIMIT)\b)[^,])*+,|\b(?!(?:IN|AND|OR|NOT|WHERE|ON|DATABASE|SCHEMA|COUNT|MIN|MAX|LOWER|UPPER|CONCAT|GROUP_CONCAT|IF|IFNULL|COALESCE)\b)\w+\s*\(~i', $skeleton) !== 1;
     }
 
-    /** Read the saved columns or constraint keys of one table with the same index as records(). */
+    /** Read permanent table names, columns and constraints with the same index as records(). */
     public function description(ScannedSql $scan): ?Result
     {
+        if ($this->database !== null && preg_match('~^\s*SHOW\s+(FULL\s+)?TABLES\s*;?\s*$~iD', $scan->sqlite ?? '', $match) === 1) {
+            $fields = 'table_name AS ' . $this->pdo->quote('Tables_in_' . $this->database) . (isset($match[1]) ? ', table_type AS Table_type' : '');
+
+            return $this->savedDescription('SELECT ' . $fields . ' FROM ' . sprintf(self::FOR_SCHEMA, self::SAVED . 'tables') . ' ORDER BY table_name');
+        }
+
         $constraints = stripos($scan->skeleton, 'table_constraints') !== false;
         $source = $constraints ? 'table_constraints' : 'columns';
         $field = $constraints ? '(?:constraint_name|constraint_type|table_name)(?:\s+AS\s+[a-z_]\w*)?' : self::FIELD;
@@ -421,8 +428,13 @@ final class Schema
                 return null;
             }
         }
+        return $this->savedDescription('SELECT ' . $match[1] . ' FROM ' . sprintf(self::FOR_TABLE, self::SAVED . $source, $this->pdo->quote($table)) . $order);
+    }
+
+    private function savedDescription(string $query): ?Result
+    {
         try {
-            return Result::read($this->pdo->query('SELECT ' . $match[1] . ' FROM ' . sprintf(self::FOR_TABLE, self::SAVED . $source, $this->pdo->quote($table)) . $order));
+            return Result::read($this->pdo->query($query));
         } catch (\PDOException) {
             return null;
         }

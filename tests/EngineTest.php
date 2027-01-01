@@ -1551,6 +1551,33 @@ final class EngineTest extends TestCase
         self::assertNotEquals($answer->rows, $engine->query($question)->rows);
     }
 
+    public function testShowTablesCanReadTheSavedSchemaBeforeLoadingTheTranslator(): void
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'shim');
+        try {
+            $reference = Engine::open($path, ['database' => 'My-books', 'passthrough' => false]);
+            $reference->query('CREATE TABLE z (id INT)');
+            $reference->query('CREATE TABLE a (id INT)');
+            $db = Engine::open($path, ['database' => 'My-books', 'pragmas' => ['reverse_unordered_selects=ON']]);
+            foreach (['SHOW TABLES;', ' show  full tables '] as $sql) {
+                self::assertEquals($reference->query($sql), $db->query($sql));
+                self::assertEquals($reference->query($sql), $db->query($sql));
+            }
+            $columns = "SELECT column_name FROM information_schema.columns WHERE table_name = 'z' AND table_schema = 'My-books' ORDER BY ordinal_position";
+            self::assertSame([['id']], $db->query($columns)->rows);
+            self::assertNull((fn () => $this->translator)->call($db));
+            self::assertSame(['direct' => 3, 'translated' => 0, 'canned' => 2], $db->stats());
+            $db->query('CREATE TEMPORARY TABLE local_table (id INT)');
+            self::assertSame([['a'], ['z']], $db->query('SHOW TABLES')->rows);
+            self::assertSame([[2]], $db->query('SELECT FOUND_ROWS()')->rows);
+            self::assertSame([['z']], $db->query("SHOW TABLES LIKE 'z'")->rows);
+            $db->query('DROP TABLE a');
+            self::assertSame([['z', 'BASE TABLE']], $db->query('SHOW FULL TABLES')->rows);
+        } finally {
+            unlink($path);
+        }
+    }
+
     public function testOrderedColumnDescriptionsUseTheConfiguredDatabase(): void
     {
         $question = 'SELECT column_name, data_type, numeric_scale, column_default FROM information_schema.columns WHERE ';
