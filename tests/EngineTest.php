@@ -760,6 +760,26 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testDirectReplaceCountsConflictsOnceEvenAfterARetry(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE r (id INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(3) UNIQUE)');
+            $db->query("INSERT INTO r (code) VALUES ('a'), ('b')");
+            $db->query('START TRANSACTION');
+            $before = $db->stats()['direct'];
+            $result = $db->query("REPLACE INTO r (id, code) VALUES (1,'b')");
+            self::assertSame([3, 1], [$result->affectedRows, $result->insertId]);
+            self::assertSame($before + (int) $passthrough, $db->stats()['direct']);
+            self::assertSame([[3, 1]], $db->query('SELECT ROW_COUNT(), LAST_INSERT_ID()')->rows);
+            $result = $db->query("REPLACE INTO r (id, code) VALUES (1,'b'), (3,'abc  ')");
+            self::assertSame(3, $result->affectedRows);
+            self::assertSame([[1, 'b'], [3, 'abc']], $db->query('SELECT * FROM r ORDER BY id')->rows);
+            $db->query('ROLLBACK');
+            self::assertSame([[1, 'a'], [2, 'b']], $db->query('SELECT * FROM r ORDER BY id')->rows);
+        }
+    }
+
     public function testReplaceRestoresTheConnectionAfterAnErrorInsideATransaction(): void
     {
         foreach ([0, 1] as $recursive) {
@@ -1372,6 +1392,11 @@ final class EngineTest extends TestCase
             "INSERT INTO t (n, dt) VALUES ('a', DATE('2024-01-05'))" => false,
             "INSERT INTO t (n, dt) VALUES ('a')" => false,
             "INSERT INTO t (id, n) VALUES (50, 'x'), ('51', 'y'), (NULL, 'z');" => true,
+            "REPLACE INTO t (id, n) VALUES (1, 'a'), (2, 'b')" => true,
+            "REPLACE INTO t (n) VALUES ('a')" => true,
+            "REPLACE INTO t (id, n) VALUES (0, 'a')" => false,
+            "REPLACE INTO t (id, b) VALUES (1, 'bytes')" => false,
+            "REPLACE INTO t (id, dt3) VALUES (1, '2026-03-01 10:11:12')" => false,
             "INSERT INTO t (id, n) VALUES (0, 'x')" => false,
             "INSERT INTO t (id, n) VALUES (60, 'x'), (0, 'x')" => false,
             "INSERT INTO t (id, n) VALUES (-5, 'x')" => false,

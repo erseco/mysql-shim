@@ -97,7 +97,9 @@ final class PassthroughPolicyTest extends TestCase
         yield 'set' => ['SET NAMES utf8mb4'];
         yield 'transaction' => ['START TRANSACTION'];
         yield 'begin' => ['BEGIN'];
-        yield 'replace' => ['REPLACE INTO t (a) VALUES (1)'];
+        yield 'replace without columns' => ['REPLACE INTO t VALUES (1)'];
+        yield 'replace from a query' => ['REPLACE INTO t (a) SELECT 1'];
+        yield 'replace using a default' => ['REPLACE INTO t (a) VALUES (DEFAULT)'];
         yield 'with' => ['WITH x AS (SELECT 1) SELECT * FROM x'];
         yield 'keyword prefix is not a keyword' => ['SELECTED'];
         yield 'two statements' => ['SELECT 1; SELECT 2'];
@@ -199,6 +201,7 @@ final class PassthroughPolicyTest extends TestCase
     {
         yield 'insert' => ["INSERT INTO mdl_user (a, b) VALUES ('x', 5)", 'INSERT', 'mdl_user', ['a', 'b']];
         yield 'insert with backticks and case' => ["insert  into `Mdl_User`(`A` ,B)values('x',5)", 'INSERT', 'Mdl_User', ['a', 'b']];
+        yield 'replace' => ["replace into `Mdl_User` (`A`, b) values (1, 'one'), (2, 'two')", 'REPLACE', 'Mdl_User', ['a', 'b']];
         yield 'update' => ['UPDATE mdl_user SET a = 1', 'UPDATE', 'mdl_user', []];
         yield 'update with backticks' => ["update `Mdl_User`\nset a = 1", 'UPDATE', 'Mdl_User', []];
         yield 'delete' => ['DELETE FROM mdl_user WHERE id = 1', 'DELETE', 'mdl_user', []];
@@ -228,7 +231,7 @@ final class PassthroughPolicyTest extends TestCase
         yield 'update of two tables' => ['UPDATE', 'UPDATE a, b SET a.x = b.x'];
         yield 'delete with join' => ['DELETE', 'DELETE a FROM a JOIN b ON a.id = b.id'];
         yield 'not a write' => ['SELECT', 'SELECT 1'];
-        yield 'unknown kind' => ['REPLACE', 'REPLACE INTO mdl_user (a) VALUES (?)'];
+        yield 'unknown kind' => ['UPSERT', 'UPSERT INTO mdl_user (a) VALUES (?)'];
     }
 
     #[DataProvider('noTargetProvider')]
