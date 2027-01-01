@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 349 in another way than at least one of the two, in 66 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 347 in another way than at least one of the two, in 65 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -12,7 +12,6 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="unicode-equality"></a>`=`, `<>`, `IN`, `GROUP BY`, `DISTINCT`, `UNION` and unique keys take two texts for the same one only when they differ in the case of ASCII letters | 19 | Under "`LIKE` and `ORDER BY` ignore the case and the accents" |
 | <a id="letter-order"></a>`<`, `>`, `BETWEEN`, `MIN()` and `MAX()` put a letter with an accent, or one such as `ø`, after `z` | 1 | Under "With the option `mysql_collations`" |
 | <a id="trailing-spaces"></a>Spaces at the end of a text count in a comparison and in a unique key | 9 | Under "Trailing spaces count" |
-| <a id="column-limits"></a>A write can exceed the length of a `VARCHAR` after a NUL character | 1 | Under "A `CHAR` or `VARCHAR` is measured up to its first NUL character" |
 | <a id="copied-text"></a>MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine | 1 | Under "MySQL, and not MariaDB, answers 1265 and not 1406" |
 | <a id="cut-then-read"></a>When the mode is not strict and an `UPDATE` cuts a text to its column, the assignments after it read the whole text | 1 | Under "When the mode is not strict and an `UPDATE` cuts a text" |
 | <a id="number-as-text"></a>A number with decimals or an exponent that is written into a text column is measured, and kept, as SQLite writes it | 1 | Under "A text that is longer than its" |
@@ -545,17 +544,6 @@ Reasons: [cut-then-read](#cut-then-read).
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 15 <code>SELECT title, body FROM notes WHERE id = 4</code> | rows | <code>&#91;&#91;"longt","longt"]]</code> | <code>&#91;&#91;"longt","longt"]]</code> | <code>&#91;&#91;"longt","longtoolo"]]</code> |
-
-### limits: what is not measured
-
-Limits: the range of a number, the bytes of a TEXT and what a text has after a NUL character, which the engine does not look at, so that the baseline tells it.
-
-Reasons: [column-limits](#column-limits).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 12 <code>INSERT INTO codes VALUES (1, CONCAT('a', CHAR(0), 'bcdef'))</code> | answer | error 1406 (22001) | error 1406 (22001) | 1 affected, id 0 |
-| 13 <code>SELECT id, HEX(code) AS code FROM codes</code> | rows | <code>&#91;]</code> | <code>&#91;]</code> | <code>&#91;&#91;"1","61006263646566"]]</code> |
 
 ### limits: an ALTER TABLE on a table with CHECK constraints of its own
 
@@ -1198,7 +1186,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 349 statements, it then answers 125 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 347 statements, it then answers 125 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1229,7 +1217,6 @@ the collation that it has in MySQL. Of the 349 statements, it then answers 125 l
 | limits: spaces after the length are cut, and IGNORE cuts the rest | 2 | 0 | 2 |
 | limits: a text that is copied from a column into a shorter one | 5 | 0 | 5 |
 | limits: a text is cut to its column when the mode is not strict | 1 | 0 | 1 |
-| limits: what is not measured | 2 | 0 | 2 |
 | limits: an ALTER TABLE on a table with CHECK constraints of its own | 3 | 0 | 3 |
 | limits: a default that is longer than its column is refused | 3 | 0 | 3 |
 | limits: a number that is written into a text column | 3 | 0 | 3 |

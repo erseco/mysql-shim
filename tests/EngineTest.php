@@ -1401,6 +1401,8 @@ final class EngineTest extends TestCase
             "INSERT INTO t (id, n) VALUES (60, 'x'), (0, 'x')" => false,
             "INSERT INTO t (id, n) VALUES (-5, 'x')" => false,
             "INSERT INTO t (id, n) VALUES (1.4, 'x')" => false,
+            "INSERT INTO t (id, n) VALUES ('8.2', 'x')" => true,
+            "INSERT INTO t (id, n) VALUES ('8\n', 'x')" => false,
             "INSERT INTO t (id, n) VALUES (9223372036854775808, 'x')" => false,
             "INSERT INTO t (n, b) VALUES ('a', NULL)" => true,
             "INSERT INTO t (n, b) VALUES ('a', 'x')" => false,
@@ -4522,7 +4524,7 @@ final class EngineTest extends TestCase
             self::assertSame([$rows = str_starts_with($sql, 'UPDATE') ? 1 : 2, 0], [$engine->query($sql)->affectedRows, $engine->query($sql)->affectedRows], $sql);
             self::assertSame($sql, $translator->get_last_mysql_query());
             // SQLite works out the condition with the values of the statement.
-            self::assertStringContainsString("`note` IS (+(CAST('" . ($rows === 1 ? 'once' : 'twice') . "' AS TEXT))) COLLATE `BINARY`", implode('', array_column($translator->get_last_sqlite_queries(), 'sql')));
+            self::assertStringContainsString("`note` IS (+(mysql_store_chars(CAST('" . ($rows === 1 ? 'once' : 'twice') . "' AS TEXT), 20, 'note', 0))) COLLATE `BINARY`", implode('', array_column($translator->get_last_sqlite_queries(), 'sql')));
         }
         // And only the statement that asks for it gets one.
         $translator->query('UPDATE c SET v = v');

@@ -8,9 +8,8 @@ namespace MysqlSqliteBridge;
  * What fits a column. MySQL refuses a text that is longer than its column and a number that is out of the
  * range of its type, or cuts them when the mode is not strict. SQLite keeps whatever it is given.
  *
- * Column limits are CHECK constraints, which SQLite looks at by itself:
- * nothing is asked about the table when a row is written, and no PHP runs for it. The rows that are already
- * there are measured when an ALTER TABLE changes the type of their column.
+ * SQLite enforces CHECK constraints on the direct path. Translated writes also measure what follows
+ * a NUL in a string. ALTER TABLE measures the existing rows when a column changes type.
  */
 final class ColumnLimits
 {
@@ -291,6 +290,24 @@ final class ColumnLimits
         };
     }
 
+    /** SQLite's length() and substr() stop at NUL. Keep the original value whenever it fits. */
+    public static function characters(?string $value, int $length, string $column, int $truncate): ?string
+    {
+        if ($value === null || strlen($value) <= $length || mb_strlen($value, 'UTF-8') <= $length) {
+            return $value;
+        }
+        if (!$truncate && mb_strlen(rtrim($value, ' '), 'UTF-8') > $length) {
+            if (str_contains($value, "\0")) {
+                throw new QueryException("Data too long for column '$column'", '22001', 1406);
+            }
+
+            // Preserve the CHECK semantics of older files that have no length constraint.
+            return $value;
+        }
+
+        return mb_substr($value, 0, $length, 'UTF-8');
+    }
+
     /**
      * What the translator writes into a column: the value, cut to the length of the column when MySQL would
      * cut it. That is always when the mode is not strict. In strict mode the column refuses it, and the engine
@@ -301,6 +318,13 @@ final class ColumnLimits
     public static function cut(string $value, array $column, bool $strict, ?string $target = null): string
     {
         $forgiven = $strict ? self::$forgiven : self::EVERYTHING;
+        if (self::counts($column['DATA_TYPE']) === 'characters') {
+            $name = str_replace("'", "''", $column['COLUMN_NAME']);
+            $length = (int) $column['CHARACTER_MAXIMUM_LENGTH'];
+            $truncate = (int) ($forgiven === self::EVERYTHING);
+
+            return "mysql_store_chars($value, $length, '$name', $truncate)";
+        }
         $limit = $forgiven === null ? null : self::text($column['DATA_TYPE'], (int) $column['CHARACTER_MAXIMUM_LENGTH']);
         if ($limit === null && $forgiven === self::EVERYTHING && ($number = self::number($column)) !== null) {
             // In strict mode IGNORE can still supply a quoted number. MIN and MAX sort text after numbers.
