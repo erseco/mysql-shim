@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 264 in another way than at least one of the two, in 55 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 263 in another way than at least one of the two, in 55 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -977,7 +977,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 6 <code>SELECT COUNT(&#42;) AS found FROM (SELECT name FROM authors) AS s WHERE s.name = 'jose'</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"1"]]</code> |
-| 8 <code>SELECT id, CASE name WHEN 'jose' THEN 'same' ELSE 'other' END AS which FROM authors ORDER BY id</code> | rows | <code>&#91;&#91;"1","same"],&#91;"2","same"],&#91;"3","same"],&#91;"4","other"]]</code> | <code>&#91;&#91;"1","same"],&#91;"2","same"],&#91;"3","same"],&#91;"4","other"]]</code> | <code>&#91;&#91;"1","other"],&#91;"2","other"],&#91;"3","same"],&#91;"4","other"]]</code> |
 
 ### writes: what a DECIMAL still shows in another way
 
@@ -995,7 +994,7 @@ Reasons: [decimal-display](#decimal-display), [servers-disagree](#servers-disagr
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 264 statements, it then answers 98 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 263 statements, it then answers 97 like both servers, and 1 in another way that is not theirs either. It answers 0 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1052,7 +1051,7 @@ the collation that it has in MySQL. Of the 264 statements, it then answers 98 li
 | unicode: a table without a text column gets one [a date] | 3 | 3 | 0 |
 | unicode: a table without a text column gets one [JSON] | 3 | 3 | 0 |
 | unicode: a table without a text column gets one [dates and a number] | 3 | 3 | 0 |
-| unicode: what is computed from a text column | 2 | 2 | 0 |
+| unicode: what is computed from a text column | 1 | 1 | 0 |
 | writes: what a DECIMAL still shows in another way | 4 | 0 | 4 |
 
 The statements that the option answers in another way, and still not like the servers:

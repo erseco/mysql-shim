@@ -35,8 +35,9 @@
   - A table that was created without the option and has not been migrated.
   - Expressions that mix different collations. In a `SELECT`, `CONCAT()`, `TRIM()`,
     `COALESCE()`, `LOWER()`, `UPPER()` and related functions can keep the collation of the column they read.
-    The same applies to `STRCMP()`, `FIELD()` and `FIND_IN_SET()`, even without the option. `FIND_IN_SET()`
-    counts trailing spaces even when `=` ignores them. When `FIELD()` looks up a
+    The same applies to `STRCMP()`, `FIELD()`, `FIND_IN_SET()`, `NULLIF()` and a simple `CASE` with
+    text alternatives, even without the option. All the `WHEN` texts in that `CASE` share a
+    comparison. `FIND_IN_SET()` counts trailing spaces even when `=` ignores them. When `FIELD()` looks up a
     literal in binary columns, the bridge keeps MariaDB's byte comparison. MySQL uses the literal's collation.
   - Literals compared under a connection collation outside the supported families. For example,
     `SELECT 'José' = 'jose'` uses the connection collation. The bridge starts with `utf8mb4_general_ci`,

@@ -308,6 +308,35 @@ final class MysqlCollationsTest extends TestCase
     }
 
     #[DataProvider('paths')]
+    public function testTextChoicesUseOneComparisonForAllAlternatives(bool $passthrough): void
+    {
+        foreach ([false, true] as $mysql) {
+            $db = $this->open($passthrough, $mysql, true);
+            $db->query('CREATE TEMPORARY TABLE picks (id INT PRIMARY KEY, label VARCHAR(32) COLLATE utf8mb4_unicode_ci,
+                code VARCHAR(32) COLLATE utf8mb4_bin, nopad VARCHAR(32) COLLATE utf8mb4_0900_ai_ci)');
+            $db->query("INSERT INTO picks VALUES (1,'José','JOSE','José'), (2,'Jose ','Jose','Jose '),
+                (3,'josé','josé','josé'), (4,NULL,NULL,NULL), (5,'01','1','01')");
+            $a = "CASE label WHEN 'jose' THEN 1 ELSE 0 END";
+            $b = "CASE 'jose' WHEN label THEN 1 ELSE 0 END";
+            $c = "NULLIF(label,'JOSE')";
+            $d = "NULLIF('JOSE',label)";
+            $result = $db->query("SELECT $a, $b, $c, $d FROM picks ORDER BY id");
+            self::assertSame([$a, $b, $c, $d], $result->columns);
+            self::assertSame([[1, 1, null, null], [1, 1, null, null], [1, 1, null, null], [0, 0, null, 'JOSE'], [0, 0, '01', 'JOSE']], $result->rows);
+            self::assertSame([[0, 0, 'José', 'JOSE'], [2, 1, null, null], [2, 1, null, null], [0, 0, null, null], [0, 0, '01', '1']], self::rows(
+                $db,
+                "SELECT CASE label WHEN 'jose' THEN 1 WHEN code THEN 2 ELSE 0 END,
+                    CASE code WHEN label THEN 1 WHEN 'jose' THEN 2 ELSE 0 END, NULLIF(label,code), NULLIF(code,label) FROM picks ORDER BY id",
+            ));
+            self::assertSame([[0, null], [0, 'Jose '], [0, null], [0, null], [0, '01']], self::rows(
+                $db,
+                "SELECT CASE label WHEN 'jose' COLLATE utf8mb4_bin THEN 1 ELSE 0 END, NULLIF(nopad,'JOSE') FROM picks ORDER BY id",
+            ));
+            self::assertSame([[1, '01', 0]], self::rows($db, "SELECT CASE 'José' WHEN NULL THEN -1 WHEN 'jose' THEN 1 END, NULLIF('01','1'), CASE WHEN NULL THEN 1 ELSE 0 END"));
+        }
+    }
+
+    #[DataProvider('paths')]
     public function testComputedTextInheritsItsColumnsCollation(bool $passthrough): void
     {
         foreach ([false, true] as $mysql) {
