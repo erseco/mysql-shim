@@ -1655,6 +1655,58 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testRepeatedInsertsOnlyBindTextAndDiscardAFailedStatement(): void
+    {
+        $db = self::engine();
+        $db->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, label VARCHAR(50) UNIQUE, detail TEXT, n INT, opt INT)');
+        $schema = (fn () => $this->schema)->call($db);
+        $sql = "insert into t (label, detail, n, opt) values ('%s', '%s', -1, null)";
+        $first = $db->query(sprintf($sql, 'one', '003'));
+        self::assertCount(1, $schema->inserts);
+        $statement = current($schema->inserts);
+        $second = $db->query(sprintf($sql, "O''Neil", 'a\\nb?'));
+        self::assertSame($statement, current($schema->inserts));
+        self::assertSame([1, 2, 1], [$first->insertId, $second->insertId, $second->affectedRows]);
+        try {
+            $db->query(sprintf($sql, 'one', 'duplicate'));
+            self::fail('A duplicate was inserted');
+        } catch (QueryException $error) {
+            self::assertSame(1062, $error->errno);
+        }
+        self::assertSame([], $schema->inserts);
+        $db->query(sprintf($sql, 'three', ''));
+        self::assertNotSame($statement, current($schema->inserts));
+        self::assertSame(
+            [['one', '003', -1, null], ["O'Neil", "a\nb?", -1, null], ['three', '', -1, null]],
+            $db->query('SELECT label, detail, n, opt FROM t ORDER BY id')->rows,
+        );
+        $db->query('ALTER TABLE t ADD flag INT');
+        self::assertSame([], $schema->inserts);
+    }
+
+    public function testOnlySmallSingleRowsStayPrepared(): void
+    {
+        $db = self::engine();
+        $db->query('CREATE TABLE t (s TEXT, n INT)');
+        $schema = (fn () => $this->schema)->call($db);
+        $db->query('INSERT INTO t (n) VALUES (9)');
+        $db->query("INSERT INTO t (s) VALUES ('a'), ('b')");
+        $db->query("INSERT INTO t (s) VALUES (UPPER('c'))");
+        $one = "INSERT INTO t (s) VALUES ('%s');";
+        $max = 4096 - strlen(sprintf($one, ''));
+        $db->query(sprintf($one, str_repeat('x', $max + 1)));
+        self::assertSame([], $schema->inserts);
+        $db->query(sprintf($one, str_repeat('y', $max)));
+        self::assertCount(1, $schema->inserts);
+        for ($i = 1; $i <= 31; ++$i) {
+            $db->query("INSERT INTO t (s, n) VALUES ('value', $i)");
+        }
+        self::assertCount(32, $schema->inserts);
+        $db->query("INSERT INTO t (s, n) VALUES ('new', 32)");
+        self::assertCount(1, $schema->inserts);
+        self::assertSame([[38, 32]], $db->query('SELECT COUNT(*), MAX(n) FROM t')->rows);
+    }
+
     public function testASortedQueryOnlyReusesTheOrder(): void
     {
         foreach ([true, false] as $passthrough) {
