@@ -151,6 +151,10 @@ final class Engine
 
         $engine = new self($pdo, $factory, $options);
         $engine->ownsConnection = true;
+        // A simple name reaches the translator unchanged in the DSN.
+        if (preg_match('~^[\w-]+$~D', $database) === 1) {
+            $engine->schema->database = $database;
+        }
 
         return $engine;
     }
