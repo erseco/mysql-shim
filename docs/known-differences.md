@@ -34,15 +34,17 @@
     them, nor `uca1400_ai_ci` of MariaDB, which is also what MariaDB uses for `utf8mb4_0900_ai_ci`: here that
     name is the collation of MySQL.
   - A table that was created without the option and has not been migrated.
-  - What is computed from a column, as in `CONCAT(name, '') = 'jose'`, `TRIM(name)` or `COALESCE(name, '')`,
-    `STRCMP()`, `FIND_IN_SET()`, and `FIELD()` of a column with a `_bin` collation.
+  - `FIND_IN_SET()` and expressions that mix different collations. In a `SELECT`, `CONCAT()`, `TRIM()`,
+    `COALESCE()`, `LOWER()`, `UPPER()` and related functions can keep the collation of the column they read.
+    The same applies to `STRCMP()` and `FIELD()`, even without the option. When `FIELD()` looks up a
+    literal in binary columns, the bridge keeps MariaDB's byte comparison. MySQL uses the literal's collation.
   - A `UNION`, where each column compares as the one of the first query. `SELECT 'JOSE' UNION SELECT name FROM people`
     also gives `José`, because its first query has a literal, and the two queries the other way round give one of
     them.
-  - Two literals, as in `SELECT 'José' = 'jose'`, unless the statement names a collation. MySQL compares them
-    with the collation of the connection, which depends on how the application connects: PDO with
-    `charset=utf8mb4` gets `utf8mb4_general_ci` from MySQL 8.4, and `mysqli::set_charset()` gets
-    `utf8mb4_0900_ai_ci`.
+  - Literals compared under a connection collation outside the supported families. For example,
+    `SELECT 'José' = 'jose'` uses the connection collation. The bridge starts with `utf8mb4_general_ci`,
+    as PDO with `charset=utf8mb4` does on MySQL 8.4. Use `SET NAMES utf8mb4 COLLATE utf8mb4_0900_ai_ci`
+    to match the collation that `mysqli::set_charset()` selects.
   - A column with a `_bin` collation and one without, compared with each other: the one on the left decides, and
     MySQL compares both as the `_bin` one. With `name` in `utf8mb4_unicode_ci` and `code` in `utf8mb4_bin`,
     `code = name` finds the rows of MySQL, where the two only differ in spaces at the end. `name = code` also finds

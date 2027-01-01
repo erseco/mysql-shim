@@ -164,6 +164,15 @@ final class Accents
             // The collation that the pattern names comes first.
             $name = preg_match('~\G\s+COLLATE\s+' . self::COLLATION . '~i', $sql, $collation, 0, $end) === 1 ? $collation[1] : $before;
             $name = str_starts_with($name, "\0") ? $literals[(int) substr($name, 1)] : trim($name, '`');
+            if ($name === '' && str_starts_with($left, "\0") && str_starts_with($right, "\0")) {
+                $name = $schema->connectionCollation ?? '';
+                if (Collations::caseSensitive($name)) {
+                    $binary = $left . $like . 'BINARY ' . $right;
+                    $names[$binary] = $text;
+                    $result .= $binary;
+                    continue;
+                }
+            }
             $keep = $name !== '' && Collations::mindsAccents($name);
             // A name that the statement gives may be any of its columns.
             if ($name !== '' ? !$keep && !Collations::isFolded($name) : ($schema->has('binary', self::hasAlias($compared, $sql) ? Rewriter::names($sql) : $compared)

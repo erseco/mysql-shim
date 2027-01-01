@@ -66,7 +66,7 @@ return [
         'documented' => 'Affected rows are the rows that changed',
     ],
     'text-functions' => [
-        'title' => '`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte',
+        'title' => '`MIN()`, `MAX()` and `FIND_IN_SET()` can miss the collation of a text column',
         'documented' => null,
     ],
     'servers-disagree' => [

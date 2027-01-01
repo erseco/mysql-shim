@@ -79,6 +79,7 @@ final class Engine
             'SELECT COLUMN_NAME, DATA_TYPE, COALESCE(NUMERIC_SCALE, DATETIME_PRECISION), EXTRA FROM information_schema.columns'
             . ' WHERE table_schema = DATABASE() AND table_name = ' . $this->pdo->quote($table) . ' ORDER BY ORDINAL_POSITION',
         )->fetchAll(\PDO::FETCH_NUM), $this->parse(...), $this->value(...));
+        $this->schema->connectionCollation = 'utf8mb4_general_ci';
         // Until the translator is loaded and tells.
         $this->schema->zeroInDate = $this->sqlMode !== null && preg_match('~\b(?:NO_ZERO_IN_DATE|TRADITIONAL|DEFAULT)\b~i', $this->sqlMode) !== 1;
         $this->lexical = $this->sqlMode === null || preg_match('~\b(?:ANSI_QUOTES|PIPES_AS_CONCAT|ANSI)\b~i', $this->sqlMode) !== 1;
@@ -890,6 +891,9 @@ final class Engine
                 $this->readModes($translator);
                 $this->readForeignKeyChecks($translator, $skeleton);
                 $this->readAutocommit($translator, $skeleton);
+                if (preg_match('~\b(?:NAMES|collation_connection|character_set_connection)\b~i', $skeleton) === 1) {
+                    $this->schema->connectionCollation = (string) $translator->query('SELECT @@collation_connection')->fetchColumn();
+                }
             }
             if ($verb === 'SET' || $verb === 'USE') {
                 // The mode and the database count for what a table is said to have.
