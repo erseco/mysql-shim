@@ -127,11 +127,13 @@
 - A text that is longer than its `CHAR`, `VARCHAR`, `BINARY` or `VARBINARY` column is refused, or cut when the
   mode is not strict or the statement has `IGNORE`, as in MySQL. The message of the error names the column and
   not the row: it is `Data too long for column 'name'`, and MySQL adds ` at row 2`, which SQLite does not tell.
-  `LENGTH()`, `OCTET_LENGTH()` and `BIT_LENGTH()`
-  count the full value, including embedded NULs. `CHAR_LENGTH()` and `CHARACTER_LENGTH()` stop at
-  the first NUL in text. Writes to `CHAR` and `VARCHAR` through the bridge count characters on both sides
-  of a NUL. The SQLite constraint alone, including in an older file or a direct PDO write, stops at that
-  character. A numeric literal is formatted before measuring the text. A `VARCHAR(5)` accepts
+  `LENGTH()`, `OCTET_LENGTH()` and `BIT_LENGTH()` count the full value, including embedded NULs.
+  `CHAR_LENGTH()` and `CHARACTER_LENGTH()` count characters on both sides of a NUL in text
+  literals and columns, and bytes in binary columns and binary casts. An expression that mixes
+  bytes and text can still give a different length. Writes to `CHAR` and `VARCHAR` through the
+  bridge also count past a NUL. SQLite constraints on their own, including a `CHECK` that uses
+  `CHAR_LENGTH()`, stop at that character.
+  A numeric literal is formatted before measuring the text. A `VARCHAR(5)` accepts
   `1e3` as `1000` and refuses `100 / 4`, which MySQL 8.4 writes as `25.000000000`. The extra digits
   of a quotient are kept for decimal literals when the divisor without its point fits in a PHP integer
   multiplied by ten. Calculated operands still use the scale of a `SELECT` and SQLite precision.

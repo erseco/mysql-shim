@@ -155,6 +155,35 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testCharacterLengthsKeepCountingAfterAnEmbeddedNul(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE labels (id INT PRIMARY KEY, label VARCHAR(20) COLLATE utf8mb4_bin, data VARBINARY(20), n INT)');
+            $db->query("INSERT INTO labels VALUES (1,'é\\0海','é\\0海',0),(2,'x','x',0),(3,NULL,NULL,0)");
+            $result = $db->query('SELECT CHAR_LENGTH(label), CHARACTER_LENGTH(label), CHAR_LENGTH(data), LENGTH(label) FROM labels ORDER BY id');
+            self::assertSame(['CHAR_LENGTH(label)', 'CHARACTER_LENGTH(label)', 'CHAR_LENGTH(data)', 'LENGTH(label)'], $result->columns);
+            self::assertSame([[3, 3, 6, 6], [1, 1, 1, 1], [null, null, null, null]], $result->rows);
+            $before = $db->stats()['direct'];
+            self::assertSame([[3]], $db->query('SELECT CHAR_LENGTH(label) AS chars FROM labels WHERE id = 1')->rows);
+            self::assertSame($before + (int) $passthrough, $db->stats()['direct']);
+            self::assertSame([[1]], $db->query("SELECT id FROM labels WHERE CHARACTER_LENGTH(label) > '2'")->rows);
+            self::assertSame([[3], [2], [1]], $db->query('SELECT id FROM labels ORDER BY CHAR_LENGTH(label)')->rows);
+            $db->query('UPDATE labels SET n = CHAR_LENGTH(label)');
+            self::assertSame([[3], [1], [null]], $db->query('SELECT n FROM labels ORDER BY id')->rows);
+            self::assertSame([[3, 4, 6, 6, 6, 6]], $db->query(
+                "SELECT CHAR_LENGTH(UPPER(label)), CHARACTER_LENGTH(CONCAT(label, 'x')), CHAR_LENGTH(BINARY label),"
+                . " CHARACTER_LENGTH(CAST(label AS BINARY)), CHAR_LENGTH(X'C3A900E6B5B7'), CHAR_LENGTH(_binary'é\\0海') FROM labels WHERE id = 1",
+            )->rows);
+            self::assertSame([[0, 1, 6, 3, null, 12]], $db->query(
+                "SELECT CHAR_LENGTH(''), CHAR_LENGTH('\\0'), CHAR_LENGTH('A\\0é\\0😀\\0'), CHARACTER_LENGTH('é\\0😀'), CHAR_LENGTH(NULL), CHAR_LENGTH(123456789012)",
+            )->rows);
+            self::assertSame([[3, 1, 0]], $db->query(
+                "SELECT CHAR_LENGTH(CONCAT(IF(GET_LOCK('once',0), 'é\\0','x'), '風')), RELEASE_LOCK('once'), RELEASE_ALL_LOCKS()",
+            )->rows);
+        }
+    }
+
     public function testStringPositionsAndLengths(): void
     {
         foreach ([true, false] as $passthrough) {

@@ -50,6 +50,7 @@ final class Functions
         self::define($pdo, 'mysql_fold', static fn (mixed $value): mixed => Accents::fold($value), 1);
         self::define($pdo, 'mysql_fold', Collations::sortKey(...), 2);
         self::define($pdo, 'mysql_pattern', Collations::patternKey(...), 2);
+        self::define($pdo, 'mysql_char_length', static fn (?string $value): ?int => $value === null ? null : mb_strlen($value, 'UTF-8'), 1);
         $order = static function (mixed $value, ?int $id = null): mixed {
             // NOCASE compares only up to the first zero. Escape both bytes without changing their order.
             return is_string($value) ? str_replace(["\1", "\0"], ["\1\2", "\1\1"], $id === null ? Accents::fold($value) : Collations::sortKey($value, $id)) : $value;
