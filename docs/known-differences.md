@@ -442,7 +442,10 @@
   point, line or polygon, including holes. A line or polygon can be tested for containment only
   in one convex polygon without holes or repeated adjacent vertices. Other combinations that
   would require a full test of the edges give error 1235.
-- `ST_Buffer()`, `ST_Intersects()` and `ST_Disjoint()` work in the same two systems. `ST_Buffer()`
+- In 4326, `ST_Buffer()` takes a point and a radius in metres. The polygon starts at the
+  southern vertex and has 32 sides. Its coordinates can differ slightly from MySQL, especially
+  near the poles. The limits on point-in-polygon tests above still apply to this polygon.
+- In 0 and 3857, `ST_Buffer()`, `ST_Intersects()` and `ST_Disjoint()` are available. `ST_Buffer()`
   takes a point, and not a line or a polygon. A third argument is error 1582, as in MariaDB: MySQL
   builds the polygon of an `ST_Buffer_Strategy()` and says 1210 for anything else, as in
   `ST_Buffer(g, 1, 2)`. It gives the polygon of MySQL 8.4, with its 32 corners and

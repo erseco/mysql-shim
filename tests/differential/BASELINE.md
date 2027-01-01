@@ -13,7 +13,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="trailing-spaces"></a>Spaces at the end of a text count in a comparison and in a unique key | 7 | Under "Trailing spaces count" |
 | <a id="copied-text"></a>MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine | 1 | Under "MySQL, and not MariaDB, answers 1265 and not 1406" |
 | <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
-| <a id="spatial-functions"></a>`ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions are errors | 3 | Under "These fail with an error" |
+| <a id="spatial-functions"></a>`ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions are errors | 1 | Under "These fail with an error" |
 | <a id="fulltext-prefix"></a>A word with `*` counts the first, in alphabetical order, of the words of a row that start like it, and it is also found in a search that has a phrase | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-deleted-rows"></a>The weight of a word comes from the rows that have it now: InnoDB also counts a row that was deleted, and one as it was before an `UPDATE`, unless the search is one word | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
 | <a id="fulltext-first-rows"></a>A boolean search with a `LIMIT` and no order gives the best rows, as MariaDB does. MySQL sorts the first rows that its index gives | 1 | Under "`MATCH … AGAINST` searches and ranks as InnoDB does" |
@@ -516,13 +516,13 @@ Reasons: [unicode-equality](#unicode-equality).
 
 Omeka S 4.3.0 with Mapping 2.4.2: a feature next to the edge of the radius. MySQL draws the circle with 32 points and MariaDB with more.
 
-Reasons: [spatial-functions](#spatial-functions), [servers-disagree](#servers-disagree).
+Reasons: [servers-disagree](#servers-disagree).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 0 <code>SELECT ST&#95;GeometryType(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1)) AS kind, ST&#95;NumPoints(ST&#95;ExteriorRing(ST&#95;B…</code> | rows | <code>&#91;&#91;"POLYGON","33"]]</code> | <code>&#91;&#91;"POLYGON","127"]]</code> | <code>&#91;&#91;"POLYGON","33"]]</code> (as MySQL 8.4) |
 | 1 <code>SELECT ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText('POINT(0 0)'), 1), ST&#95;GeomFromText('POINT(0.9912 0.0976)')) AS …</code> | rows | <code>&#91;&#91;"0","1","0"]]</code> | <code>&#91;&#91;"1","1","0"]]</code> | <code>&#91;&#91;"0","1","0"]]</code> (as MySQL 8.4) |
-| 2 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 0)) AS no&#95;radius, ST&#95;SRID(ST&#95;Buffer(ST&#95;GeomFromText(…</code> | answer | <code>&#91;&#91;"POINT(1 2)","4326"]]</code> | <code>&#91;&#91;"POINT(1 2)","0"]]</code> | error 1235 (42000) |
+| 2 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), 0)) AS no&#95;radius, ST&#95;SRID(ST&#95;Buffer(ST&#95;GeomFromText(…</code> | rows | <code>&#91;&#91;"POINT(1 2)","4326"]]</code> | <code>&#91;&#91;"POINT(1 2)","0"]]</code> | <code>&#91;&#91;"POINT(1 2)","4326"]]</code> (as MySQL 8.4) |
 | 3 <code>SELECT ST&#95;AsText(ST&#95;Buffer(ST&#95;GeomFromText('POINT(1 2)'), -1)) AS negative</code> | answer | error 1210 (HY000) | <code>&#91;&#91;"GEOMETRYCOLLECTION EMPTY"]]</code> | error 1210 (HY000) (as MySQL 8.4) |
 | 4 <code>SELECT ST&#95;Intersects(ST&#95;GeomFromText('POINT(1 1)'), ST&#95;GeomFromText('POINT(1 1)', 4326)) AS two&#95;reference&#95;syst…</code> | answer | error 3033 (HY000) | <code>&#91;&#91;"1"]]</code> | error 3033 (HY000) (as MySQL 8.4) |
 
@@ -678,19 +678,17 @@ Reasons: [servers-disagree](#servers-disagree).
 
 ### spatial: features and a place in two reference systems
 
-Omeka S 4.3.0 with Mapping 2.4.2, whose features have no reference system, next to DataTypeGeometry 3.4.10, whose geographies have the number 4326. MySQL refuses to compare the two, and it measures the ones of 4326 on the ellipsoid, which the engine does not do.
+Omeka S 4.3.0 with Mapping 2.4.2, whose features have no reference system, next to DataTypeGeometry 3.4.10, whose geographies have the number 4326. MySQL refuses to compare the two and measures the radius around a point of SRID 4326 in metres on the ellipsoid.
 
-Reasons: [spatial-functions](#spatial-functions), [servers-disagree](#servers-disagree).
+Reasons: [servers-disagree](#servers-disagree).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 3 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?), ?), g) = 1 ORDER BY id ← &#91;"POINT(-16.2…</code> | answer | error 3033 (HY000) | <code>&#91;]</code> | error 3033 (HY000) (as MySQL 8.4) |
 | 4 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;GeomFromText(?), g) = 1 ORDER BY id ← &#91;"POINT(28.4636 -16.2518)"]</code> | answer | error 3033 (HY000) | <code>&#91;&#91;"1"]]</code> | error 3033 (HY000) (as MySQL 8.4) |
 | 5 <code>SELECT ST&#95;Intersects(ST&#95;GeomFromText('GEOMETRYCOLLECTION EMPTY'), ST&#95;GeomFromText('POINT(1 1)', 4326)) AS noth…</code> | answer | error 3033 (HY000) | <code>&#91;&#91;null]]</code> | error 3033 (HY000) (as MySQL 8.4) |
-| 8 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, 4326), ?), g) = 1 ORDER BY id ← &#91;"POINT(…</code> | error | <code>3033</code> | <code>—</code> | <code>1235</code> (as MariaDB 11.8) |
-| 8 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, 4326), ?), g) = 1 ORDER BY id ← &#91;"POINT(…</code> | state | <code>"HY000"</code> | <code>—</code> | <code>"42000"</code> (as MariaDB 11.8) |
-| 8 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, 4326), ?), g) = 1 ORDER BY id ← &#91;"POINT(…</code> | answer | error 3033 (HY000) | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1235 (42000) (as MySQL 8.4) |
-| 9 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, 4326), ?), g) = 1 ORDER BY id ← &#91;"POINT…</code> | answer | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 1235 (42000) |
+| 8 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, 4326), ?), g) = 1 ORDER BY id ← &#91;"POINT(…</code> | answer | error 3033 (HY000) | <code>&#91;&#91;"1"],&#91;"2"]]</code> | error 3033 (HY000) (as MySQL 8.4) |
+| 9 <code>SELECT id FROM places WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?, 4326), ?), g) = 1 ORDER BY id ← &#91;"POINT…</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"],&#91;"2"]]</code> | <code>&#91;&#91;"1"]]</code> (as MySQL 8.4) |
 | 12 <code>SELECT id FROM plane WHERE ST&#95;Intersects(ST&#95;Buffer(ST&#95;GeomFromText(?), ?), g) = 1 ORDER BY id ← &#91;"POINT(-16.25…</code> | answer | error 3037 (22023) | <code>&#91;]</code> | error 3037 (22023) (as MySQL 8.4) |
 
 ### spatial: DataTypeGeometry gives its geographies the reference system 4326
@@ -843,7 +841,7 @@ Reasons: [servers-disagree](#servers-disagree).
 
 ### spatial: the searches of DataTypeGeometry are refused
 
-Omeka S 4.3.0 with DataTypeGeometry 3.4.10, QueryGeometryTrait and ConfigForm, reduced to the tables they read; Cartography 3.4.5 searches its annotations with the same ones. On MySQL the geographies are of 4326 by then and are read latitude first, so that what the module asks longitude first finds nothing, and on MariaDB it finds rows. The engine has none of these functions and says so.
+Omeka S 4.3.0 with DataTypeGeometry 3.4.10, QueryGeometryTrait and ConfigForm, reduced to the tables they read; Cartography 3.4.5 searches its annotations with the same ones. On MySQL the geographies are of 4326 by then and are read latitude first, so that what the module asks longitude first finds nothing, and on MariaDB it finds rows. The bridge follows the axis order of MySQL.
 
 Reasons: [servers-disagree](#servers-disagree).
 
