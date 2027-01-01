@@ -226,10 +226,10 @@
   SQLite, the translator nor `Calls`. `CURRENT_USER` and `USER()` are two of them:
   the engine has no users.
 - `SET foreign_key_checks` inside a transaction takes effect when it ends.
-- A foreign key to a table that does not exist is taken, in `CREATE TABLE` and in `ALTER TABLE`. MySQL answers error 1824
-  and MariaDB 1005, unless `foreign_key_checks` is 0, so a schema that creates its tables in another order works here and
-  stops on a server. Until that table is there, an `INSERT`, a `DELETE` or an `UPDATE` of the key is error 1146, also when
-  the key is `NULL`.
+- A foreign key to a table that does not exist fails with error 1824 in `CREATE TABLE` and `ALTER TABLE`,
+  as in MySQL. MariaDB gives 1005. A schema import can create the child first with `foreign_key_checks = 0`.
+  Once checks resume, SQLite needs the parent table even for a `NULL` key. Until it exists, an `INSERT`,
+  `DELETE` or `UPDATE` of the key can give error 1146.
 - A session starts with `@@autocommit` and `@@foreign_key_checks` set to 1, `@@time_zone` set to
   `+00:00` and the UTF-8 settings of a PDO connection using `utf8mb4` and `utf8mb4_general_ci`.
   `SET NAMES` for UTF-8 sets the client, connection and results character sets and the connection

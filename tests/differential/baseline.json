@@ -9,11 +9,10 @@
         "8": {"answer":{"both":{"is":{"error":1064,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}}
     },
     "audit: a foreign key to a table that is made later": {
-        "0": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "1": {"rows":{"both":{"is":[["1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "0": {"error":{"both":{"is":1824,"unlike":["mariadb-11.8"]}}},
         "10": {"answer":{"both":{"is":{"error":1146,"state":"42S02","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "11": {"error":{"both":{"is":1146,"unlike":["mysql-8.4","mariadb-11.8"]}},"state":{"both":{"is":"42S02","unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "14": {"answer":{"both":{"is":{"affected":0,"id":0,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "14": {"error":{"both":{"is":1824,"unlike":["mariadb-11.8"]}}}
     },
     "audit: what a session answers about its variables": {
         "2": {"rows":{"both":{"is":[["utf8mb4_general_ci"]],"unlike":["mariadb-11.8"]}}},

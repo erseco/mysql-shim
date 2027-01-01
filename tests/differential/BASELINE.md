@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 359 in another way than at least one of the two, in 70 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 358 in another way than at least one of the two, in 70 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -31,7 +31,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 27 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
 | <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
-| <a id="missing-parent-table"></a>A foreign key to a table that does not exist is taken, in `CREATE TABLE` and in `ALTER TABLE`. Until that table is there, a row for the table with the key is error 1146, also when the key is `NULL` | 1 | Under "A foreign key to a table that does not exist" |
+| <a id="missing-parent-table"></a>A missing foreign key parent gives MySQL error 1824 instead of MariaDB error 1005. After an import with checks off, a row can give 1146 even if the key is `NULL` | 1 | Under "A foreign key to a table that does not exist" |
 | <a id="session-variables"></a>A system variable that no server has is `NULL` and can be set here. The servers return error 1193. The default connection collation follows MySQL with PDO and differs from MariaDB | 1 | Under "A system variable that the library does not keep" |
 | <a id="show-create-table"></a>`SHOW CREATE TABLE` leaves out the collation of a text column that has the one of its table | 1 | Under "`SHOW CREATE TABLE` leaves out the collation" |
 | <a id="decimal-digits"></a>A `DECIMAL` is a `REAL` of SQLite, which has 15 digits: a longer number is read, compared and added as the nearest one that fits | 1 | Under "A `DECIMAL` is read with the digits of its scale" |
@@ -251,12 +251,11 @@ Reasons: [missing-parent-table](#missing-parent-table).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 0 <code>CREATE TABLE order&#95;lines (id INT PRIMARY KEY, order&#95;id INT, CONSTRAINT lines&#95;order FOREIGN KEY (order&#95;id) REFE…</code> | answer | error 1824 (HY000) | error 1005 (HY000) | 0 affected, id 0 |
-| 1 <code>SELECT COUNT(&#42;) AS tables FROM information&#95;schema.tables WHERE table&#95;schema = DATABASE() AND table&#95;name = 'ord…</code> | rows | <code>&#91;&#91;"0"]]</code> | <code>&#91;&#91;"0"]]</code> | <code>&#91;&#91;"1"]]</code> |
+| 0 <code>CREATE TABLE order&#95;lines (id INT PRIMARY KEY, order&#95;id INT, CONSTRAINT lines&#95;order FOREIGN KEY (order&#95;id) REFE…</code> | error | <code>1824</code> | <code>1005</code> | <code>1824</code> (as MySQL 8.4) |
 | 10 <code>INSERT INTO notes VALUES (1, NULL)</code> | answer | 1 affected, id 0 | 1 affected, id 0 | error 1146 (42S02) |
 | 11 <code>INSERT INTO notes VALUES (2, 5)</code> | error | <code>1452</code> | <code>1452</code> | <code>1146</code> |
 | 11 <code>INSERT INTO notes VALUES (2, 5)</code> | state | <code>"23000"</code> | <code>"23000"</code> | <code>"42S02"</code> |
-| 14 <code>ALTER TABLE authors ADD COLUMN editor&#95;id INT, ADD CONSTRAINT authors&#95;editor FOREIGN KEY (editor&#95;id) REFERENCES…</code> | answer | error 1824 (HY000) | error 1005 (HY000) | 0 affected, id 0 |
+| 14 <code>ALTER TABLE authors ADD COLUMN editor&#95;id INT, ADD CONSTRAINT authors&#95;editor FOREIGN KEY (editor&#95;id) REFERENCES…</code> | error | <code>1824</code> | <code>1005</code> | <code>1824</code> (as MySQL 8.4) |
 
 ### audit: what a session answers about its variables
 
@@ -1246,13 +1245,13 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 359 statements, it then answers 125 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 358 statements, it then answers 125 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
 | audit: a time and an interval of days | 1 | 0 | 1 |
 | audit: what the audit found and is as it was | 4 | 0 | 4 |
-| audit: a foreign key to a table that is made later | 5 | 0 | 5 |
+| audit: a foreign key to a table that is made later | 4 | 0 | 4 |
 | audit: what a session answers about its variables | 3 | 0 | 3 |
 | audit: how SHOW CREATE TABLE writes a spatial index and a text column | 2 | 0 | 2 |
 | audit: what measures a geometry or builds one, asked one by one | 4 | 0 | 4 |

@@ -103,8 +103,7 @@ return [
         'documented' => '`GROUP BY … WITH ROLLUP` is refused',
     ],
     'missing-parent-table' => [
-        'title' => 'A foreign key to a table that does not exist is taken, in `CREATE TABLE` and in `ALTER TABLE`. Until that table is there, a row for the table with the key is error 1146,'
-            . ' also when the key is `NULL`',
+        'title' => 'A missing foreign key parent gives MySQL error 1824 instead of MariaDB error 1005. After an import with checks off, a row can give 1146 even if the key is `NULL`',
         'documented' => 'A foreign key to a table that does not exist',
     ],
     'session-variables' => [
