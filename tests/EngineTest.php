@@ -3409,6 +3409,19 @@ final class EngineTest extends TestCase
         self::assertSame([], $db->pdo()->query("SELECT seq FROM temp.sqlite_sequence WHERE name='t'")->fetchAll());
     }
 
+    public function testDisconnectSurvivesAFailedRollback(): void
+    {
+        require_once MYSQL_SHIM_TRANSLATOR;
+        $db = self::engine();
+        $translator = $this->createMock(\WP_MySQL_On_SQLite::class);
+        $translator->method('inTransaction')->willReturn(true);
+        $translator->expects(self::once())->method('query')->with('ROLLBACK')->willThrowException(new \PDOException('disk I/O error'));
+        (new \ReflectionProperty(Engine::class, 'translator'))->setValue($db, $translator);
+
+        unset($db);
+        gc_collect_cycles();
+    }
+
     public function testDisconnectBeforeTheTranslatorHasStarted(): void
     {
         $db = self::engine();
