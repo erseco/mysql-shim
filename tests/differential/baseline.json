@@ -166,8 +166,7 @@
         "14": {"rows":{"both":{"is":[["2","3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "15": {"rows":{"both":{"is":[["1","1"],["2","2"],["4","1"],["5","1"],["6","1"],["7","1"],["8","1"],["9","1"],["10","1"],["11","1"],["12","1"],["13","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "16": {"rows":{"both":{"is":[["12","12","12","13"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "17": {"rows":{"both":{"is":[["12"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "18": {"rows":{"both":{"is":[["2"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "17": {"rows":{"both":{"is":[["12"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "shared: texts are equal under the collation of their column [indexed]": {
         "2": {"rows":{"both":{"is":[["2"],["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
@@ -181,8 +180,7 @@
         "14": {"rows":{"both":{"is":[["2","3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "15": {"rows":{"both":{"is":[["1","1"],["2","2"],["4","1"],["5","1"],["6","1"],["7","1"],["8","1"],["9","1"],["10","1"],["11","1"],["12","1"],["13","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "16": {"rows":{"both":{"is":[["12","12","12","13"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "17": {"rows":{"both":{"is":[["12"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "18": {"rows":{"both":{"is":[["2"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "17": {"rows":{"both":{"is":[["12"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "shared: a unique key refuses what its collation takes for the same text": {
         "2": {"answer":{"both":{"is":{"affected":1,"id":2,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
@@ -398,13 +396,7 @@
     },
     "unicode: what is computed from a text column": {
         "6": {"rows":{"both":{"is":[["1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "7": {"rows":{"both":{"is":[["4"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "8": {"rows":{"both":{"is":[["1","other"],["2","other"],["3","same"],["4","other"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
-    "unicode: a text column next to one of another collation": {
-        "7": {"rows":{"both":{"is":[["4"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "10": {"rows":{"both":{"is":[["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "11": {"rows":{"both":{"is":[["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "writes: an UPDATE that may not give the same value twice counts the rows that it matches": {
         "14": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}

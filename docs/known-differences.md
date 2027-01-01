@@ -38,16 +38,15 @@
     The same applies to `STRCMP()`, `FIELD()` and `FIND_IN_SET()`, even without the option. `FIND_IN_SET()`
     counts trailing spaces even when `=` ignores them. When `FIELD()` looks up a
     literal in binary columns, the bridge keeps MariaDB's byte comparison. MySQL uses the literal's collation.
-  - A `UNION`, where each column compares as the one of the first query. `SELECT 'JOSE' UNION SELECT name FROM people`
-    also gives `José`, because its first query has a literal, and the two queries the other way round give one of
-    them.
   - Literals compared under a connection collation outside the supported families. For example,
     `SELECT 'José' = 'jose'` uses the connection collation. The bridge starts with `utf8mb4_general_ci`,
     as PDO with `charset=utf8mb4` does on MySQL 8.4. Use `SET NAMES utf8mb4 COLLATE utf8mb4_0900_ai_ci`
     to match the collation that `mysqli::set_charset()` selects.
-  - A `UNION` of a text column and a `_bin` column can still compare byte by byte, including trailing spaces.
-    For comparisons, joins and `IN (SELECT …)` with two columns, the bridge uses the binary collation of their
-    character set. Between `utf8mb4` and `latin1` or `ascii` it uses the supported `utf8mb4` collation.
+  - A `UNION` with a star in the first query, or two incompatible explicit collations. Otherwise
+    `SELECT 'JOSE' UNION SELECT name FROM people` compares with the collation of `name` in either order,
+    even without the option. For comparisons, joins, `IN (SELECT …)` and `UNION`, a binary collation
+    wins within one character set. Between `utf8mb4` and `latin1` or `ascii` the bridge uses the
+    supported `utf8mb4` collation.
     Incompatible nonbinary collations of the same character set still use the one on the left where MySQL
     would return error 1267.
   - A `CHECK` that names a collation, as in `CHECK (name COLLATE utf8mb4_unicode_ci <> 'x')`. It compares as MySQL

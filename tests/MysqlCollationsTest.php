@@ -167,6 +167,28 @@ final class MysqlCollationsTest extends TestCase
     }
 
     #[DataProvider('paths')]
+    public function testUnionTakesTheComparisonFromEitherSide(bool $passthrough): void
+    {
+        foreach ([false, true] as $mysql) {
+            $db = $this->open($passthrough, $mysql, true);
+            $db->query('CREATE TABLE people (id INT PRIMARY KEY, name VARCHAR(40), code VARCHAR(40) COLLATE utf8mb4_bin, old VARCHAR(40) CHARACTER SET latin1)'
+                . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+            $db->query("INSERT INTO people VALUES (1, 'José', 'jose', 'jose'), (2, 'jose ', 'jose ', 'José'), (3, 'JOSE', 'JOSE', 'JOSE'), (4, 'jose', 'José', 'x')");
+            $count = static fn (string $union): int => $db->query("SELECT COUNT(*) FROM ($union) u")->rows[0][0];
+            self::assertSame(1, $count("SELECT 'JOSE' AS n UNION SELECT name FROM people"));
+            self::assertSame(1, $count("SELECT LOWER(name) AS n FROM people UNION SELECT 'JOSE'"));
+            self::assertSame(1, $count("SELECT 'Jose' AS n UNION SELECT 'José' UNION SELECT 'jose '"));
+            self::assertSame(2, $count('SELECT old FROM people UNION SELECT name FROM people'));
+            self::assertSame(3, $count('SELECT name FROM people UNION SELECT code FROM people'));
+            self::assertSame(3, $count('SELECT code FROM people UNION SELECT name FROM people'));
+            self::assertSame(3, $count("SELECT name COLLATE utf8mb4_bin AS n FROM people UNION SELECT 'jose  '"));
+            self::assertSame(3, $count("SELECT 'JOSE' AS n UNION SELECT name COLLATE utf8mb4_bin FROM people"));
+            self::assertSame(4, $count("SELECT id, name FROM people UNION SELECT 2, 'JOSE'"));
+            self::assertSame(5, $count("SELECT 'JOSE' AS n UNION ALL SELECT name FROM people"));
+        }
+    }
+
+    #[DataProvider('paths')]
     public function testComparingTwoColumnsIsIndependentOfTheirOrder(bool $passthrough): void
     {
         foreach ([false, true] as $mysql) {

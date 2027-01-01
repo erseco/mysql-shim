@@ -140,7 +140,7 @@ return [
     ],
     'a text column next to one of another collation' => [
         'origin' => 'Shared: a comparison or a join of two columns that the application and one of its plugins declare with other collations',
-        'gaps' => ['unicode-equality', 'trailing-spaces'],
+        'gaps' => [],
         'steps' => [
             'CREATE TABLE people (id INT PRIMARY KEY, name VARCHAR(40), code VARCHAR(40) COLLATE utf8mb4_bin, old VARCHAR(40) CHARACTER SET latin1) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
             "INSERT INTO people VALUES (1, 'José', 'jose', 'jose'), (2, 'jose ', 'jose ', 'José'), (3, 'JOSE', 'JOSE', 'JOSE'), (4, 'jose', 'José', 'x')",
