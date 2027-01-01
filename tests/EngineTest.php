@@ -310,6 +310,45 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testCoalesceMeasuresAndSlicesTheSelectedString(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE pages (id INT PRIMARY KEY, title VARCHAR(32), raw BLOB)');
+            $db->query("INSERT INTO pages VALUES (1,'é\\0海',x'61'),(2,NULL,x'C3A900E6B5B7'),(3,NULL,NULL)");
+            self::assertSame([
+                [1, 3, 1, 'C3A9', 'E6B5B7', '00E6B5B7', '00'],
+                [2, 6, 6, 'C3', 'B7', 'A900', 'B5'],
+                [3, null, null, null, null, null, null],
+            ], $db->query('SELECT id, CHAR_LENGTH(COALESCE(title,raw)), CHARACTER_LENGTH(COALESCE(raw,title)),'
+                . ' HEX(LEFT(COALESCE(title,raw),1)), HEX(RIGHT(COALESCE(title,raw),1)),'
+                . ' HEX(SUBSTRING(COALESCE(title,raw) FROM 2 FOR 2)), HEX(SUBSTR(COALESCE(title,raw),-2,1)) FROM pages ORDER BY id')->rows);
+            self::assertSame([['00E6B5B7', 'C3A900'], ['B5B7', 'C3A9'], [null, null]], $db->query(
+                "SELECT HEX(SUBSTRING(COALESCE(title,raw),-2)), HEX(SUBSTRING(COALESCE(title,raw),1,'2x')) FROM pages ORDER BY id",
+            )->rows);
+            self::assertSame([[6, 7, 'FF61', 'C3A900', '6180']], $db->query(
+                "SELECT CHAR_LENGTH(COALESCE(_binary'a\\0é£',title)), CHAR_LENGTH(COALESCE(x'FF618063C3A900',title)),"
+                . " HEX(LEFT(IFNULL(x'FF618063C3A900',title),2)), HEX(RIGHT(IFNULL(x'FF618063C3A900',title),2)),"
+                . " HEX(SUBSTRING(IFNULL(x'FF618063C3A900',title),2,2)) FROM pages WHERE id = 1",
+            )->rows);
+            self::assertSame([['41', 'C3A900E6B5B7', 4, 2, 3]], $db->query(
+                "SELECT HEX(UPPER(COALESCE(CAST(raw AS CHAR),x'C3A9'))), HEX(LOWER(COALESCE(UPPER(title),x'C3A9'))),"
+                . " CHAR_LENGTH(CONCAT(UNHEX('C3A9'),CONVERT(title USING utf8mb4))), CHAR_LENGTH(CONCAT(UNHEX('C3A9'),CAST(id AS CHAR))),"
+                . " CHAR_LENGTH(CONCAT(x'C3A9',UPPER('a'))) FROM pages WHERE id = 1",
+            )->rows);
+            self::assertSame([[3, null, 0]], $db->query(
+                "SELECT CHAR_LENGTH(COALESCE(NULL,title,raw,GET_LOCK('miss',0))), RELEASE_LOCK('miss'), RELEASE_ALL_LOCKS() FROM pages WHERE id = 1",
+            )->rows);
+            self::assertSame([['FF', 0]], $db->query("SELECT HEX(LEFT(COALESCE(x'FF',GET_LOCK('second',0)),1)), RELEASE_ALL_LOCKS()")->rows);
+            self::assertSame([[2], [2], [null]], $db->query('SELECT CHAR_LENGTH(LEFT(COALESCE(title,raw),2)) FROM pages ORDER BY id')->rows);
+            self::assertSame([[1, 1, 3, 3, 'C3A9', '00E6B5B7'], [1, 1, 6, 6, 'C3', 'B5B7'], [null, null, 2, 4, 'C3', '3430']], $db->query(
+                'SELECT CHAR_LENGTH(LEFT(COALESCE(title,raw),1)), CHAR_LENGTH(RIGHT(COALESCE(title,raw),1)),'
+                . " CHAR_LENGTH(COALESCE(COALESCE(title,raw),x'C3A9')), CHAR_LENGTH(COALESCE(title,raw,1e15)),"
+                . " HEX(LEFT(COALESCE(NULL,COALESCE(title,raw),x'C3A9'),1)), HEX(RIGHT(COALESCE(title,raw,12.340),2)) FROM pages ORDER BY id",
+            )->rows);
+        }
+    }
+
     public function testHexAndBase64AsBinaryStrings(): void
     {
         foreach ([true, false] as $passthrough) {

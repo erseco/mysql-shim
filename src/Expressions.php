@@ -1557,7 +1557,10 @@ final class Expressions
         $binaryString = false;
         if (($word === 'CHAR_LENGTH' || $word === 'CHARACTER_LENGTH') && $only !== null) {
             // SQLite LENGTH stops at a NUL in text. A binary string counts every byte.
-            if ($only['binaryCast'] ?? false) {
+            if (isset($only['coalesced'])) {
+                $text = 'COALESCE(';
+                [$inner] = $this->coalesced($only['coalesced'], $word, []);
+            } elseif ($only['binaryCast'] ?? false) {
                 $text = 'OCTET_LENGTH(';
             } elseif (!isset($only['bytes']) && self::isText($arguments['kinds'][0])) {
                 $text = 'mysql_char_length(';
@@ -1612,7 +1615,10 @@ final class Expressions
                 if (!isset($first['name']) && in_array($arguments['kinds'][0], [self::UNKNOWN, self::MIXED], true)) {
                     $values[0] = 'CAST(' . $values[0] . ' AS CHAR)';
                 }
-                if ($word === 'RIGHT' && $binaryString) {
+                if (isset($first['coalesced']) && array_diff(array_slice($arguments['kinds'], 1), [self::NUMBER, self::LITERAL]) === []) {
+                    $text = 'COALESCE(';
+                    [$inner, $slices] = $this->coalesced($first['coalesced'], $word, array_slice($values, 1));
+                } elseif ($word === 'RIGHT' && $binaryString) {
                     $text = 'mysql_right_bytes(';
                     $inner = implode(', ', $values);
                 } elseif ($word !== 'RIGHT' && ($binaryString || self::isText($arguments['kinds'][0]))) {
@@ -1705,6 +1711,14 @@ final class Expressions
             return $value + ['binary' => true, 'binaryCast' => true, 'coercible' => true];
         }
         if ($arguments['binary']) {
+            if (isset($slices)) {
+                $value['coalesced'] = $slices;
+            } elseif ($word === 'COALESCE' && !in_array(null, $arguments['items'], true)) {
+                $value['coalesced'] = [];
+                foreach ($arguments['items'] as $item) {
+                    array_push($value['coalesced'], ...($item['coalesced'] ?? [$item]));
+                }
+            }
             $binaryString = match ($word) {
                 'CONCAT', 'CONCAT_WS', 'TRIM', 'LTRIM', 'RTRIM' => $this->binaryResult($arguments['items']),
                 'IF', 'IFNULL', 'COALESCE', 'NULLIF' => $this->binaryResult(self::chosen($word, $arguments['items'])),
@@ -1847,7 +1861,7 @@ final class Expressions
         $this->at = $close + 1;
         $asWritten = $text . $gap . $value['text'] . $rest . ')';
         if (preg_match('~^\s*(?:AS\b|,)\s*([a-z]+)\s*(?:\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\))?\s*(?:INTEGER\s*|INT\s*)?$~Di', $rest, $type) !== 1) {
-            return self::value($asWritten, self::TEXT) + (preg_match('~^\s*USING\s+binary\s*$~iD', $rest) === 1 ? ['binary' => true, 'binaryCast' => true] : []);
+            return self::value($asWritten, self::TEXT) + (preg_match('~^\s*USING\s+binary\s*$~iD', $rest) === 1 ? ['binary' => true, 'binaryCast' => true] : ['textCast' => true]);
         }
         $source = $this->plain($value['operand'] ?? self::value('(' . $value['text'] . ')', $value['kind']));
         $kind = $this->resolved($source);
@@ -1884,10 +1898,11 @@ final class Expressions
             case 'CHAR':
             case 'NCHAR':
                 $decimal = $this->decimalText($source, formatFloat: true);
-                if ($decimal !== null) {
-                    return self::value($length === '' ? $decimal : 'mysql_substring(' . $decimal . ', 1, ' . $length . ')', self::TEXT);
+                $result = $decimal ?? $asWritten;
+                if ($length !== '') {
+                    $result = 'mysql_substring(' . ($decimal ?? 'CAST(' . $value['text'] . ' AS CHAR)') . ', 1, ' . $length . ')';
                 }
-                return self::value($length === '' ? $asWritten : 'mysql_substring(CAST(' . $value['text'] . ' AS CHAR), 1, ' . $length . ')', self::TEXT);
+                return self::value($result, self::TEXT) + ['textCast' => true];
             default:
                 return self::value($asWritten, self::TEXT) + ['collated' => true, 'binary' => true, 'binaryCast' => $name === 'BINARY'];
         }
@@ -2351,6 +2366,28 @@ final class Expressions
         return [$left, $right];
     }
 
+    /** COALESCE returns the selected string in its own character set. Only distribute literal offsets. */
+    private function coalesced(array $items, string $word, array $positions): array
+    {
+        if ($word === 'LEFT') {
+            array_unshift($positions, '1');
+        }
+        $suffix = $positions === [] ? '' : ', ' . implode(', ', $positions);
+        $parts = [];
+        foreach ($items as $item) {
+            $binary = $this->binaryString($item);
+            $call = match ($word) {
+                'CHAR_LENGTH', 'CHARACTER_LENGTH' => $binary ? 'OCTET_LENGTH' : 'mysql_char_length',
+                'RIGHT' => $binary ? 'mysql_right_bytes' : 'mysql_right',
+                default => $binary ? 'mysql_substring_bytes' : 'mysql_substring',
+            };
+            $source = $this->decimalText($item, formatFloat: true) ?? 'CAST(' . $item['text'] . ' AS CHAR)';
+            $parts[] = self::value($call . '(' . $source . $suffix . ')', self::TEXT) + ['binaryCast' => $binary];
+        }
+
+        return [implode(', ', array_column($parts, 'text')), $parts];
+    }
+
     /** A binary column or cast wins over text, but a binary literal yields to a text column. */
     private function binaryResult(array $items): bool
     {
@@ -2364,7 +2401,7 @@ final class Expressions
                     return true;
                 }
                 $binary = true;
-            } elseif (isset($item['name']) && $this->resolved($item) === self::TEXT) {
+            } elseif (isset($item['textCast']) || ($item['comparison'] ?? '') !== '' || (isset($item['name']) && $this->resolved($item) === self::TEXT)) {
                 $text = true;
             }
         }

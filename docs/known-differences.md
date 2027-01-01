@@ -136,8 +136,12 @@
   returns just the first byte (`C3`). Binary strings keep their bytes through case conversion,
   concatenation and trimming. `UNHEX` accepts odd numbers of digits and returns `NULL` for invalid
   digits. `TO_BASE64` wraps at 76 characters. `FROM_BASE64` rejects incomplete groups.
-  Mixed expressions can still differ. For example, `CHAR_LENGTH(COALESCE(title, raw))` with
-  a text column and a binary column may count bytes even on a row that uses the text.
+  With a text column and a binary column, `CHAR_LENGTH(COALESCE(title, raw))` counts
+  characters on rows with a title and bytes on rows that fall back to the binary column.
+  This also works for slices with literal positions and lengths. A calculated length
+  may still make `LEFT(COALESCE(title, raw), n)` count bytes in a title.
+  A slice of malformed UTF-8 keeps the original bytes. Mixing such a binary literal
+  with text in `CONCAT` can return a string where MySQL reports error 3854.
   Writes to `CHAR` and `VARCHAR` through the bridge also count past a NUL. SQLite constraints
   on their own, including a `CHECK` that uses
   `CHAR_LENGTH()`, stop at that character.
