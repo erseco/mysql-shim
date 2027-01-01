@@ -27,10 +27,6 @@ return [
         'title' => 'MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine',
         'documented' => 'MySQL, and not MariaDB, answers 1265 and not 1406',
     ],
-    'cut-then-read' => [
-        'title' => 'When the mode is not strict and an `UPDATE` cuts a text to its column, the assignments after it read the whole text',
-        'documented' => 'When the mode is not strict and an `UPDATE` cuts a text',
-    ],
     'check-constraint-error' => [
         'title' => 'A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000',
         'documented' => 'A row that breaks a `CHECK` constraint',
@@ -66,7 +62,7 @@ return [
         'documented' => 'A `DECIMAL` is read with the digits of its scale',
     ],
     'affected-rows' => [
-        'title' => 'An `UPDATE` can count unchanged rows for variables and trailing spaces in a `CHAR`',
+        'title' => 'An `UPDATE` can count unchanged rows for variables',
         'documented' => 'Affected rows are the rows that changed',
     ],
     'text-functions' => [

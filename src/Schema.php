@@ -41,7 +41,7 @@ final class Schema
 
     /** @var array<string, array<string, string>> */
     private array $storage = [];
-    /** @var array<string, array<string, array{type: string, scale: int|null, extra: string}>> */
+    /** @var array<string, array<string, array{type: string, scale: int|null, extra: string, length?: int}>> */
     private array $columns = [];
     /** @var array<string, array<string, true>> */
     private array $binary = [];
@@ -222,13 +222,13 @@ final class Schema
     /**
      * What the translator wrote about the columns of a table.
      *
-     * @return array<string, array{type: string, scale: int|null, extra: string}>|null Null when it has not made its tables yet.
+     * @return array<string, array{type: string, scale: int|null, extra: string, length?: int}>|null Null when it has not made its tables yet.
      */
     private function records(string $from, string $table): ?array
     {
         try {
             return self::byName($this->pdo->query(
-                'SELECT column_name, data_type, COALESCE(numeric_scale, datetime_precision), extra FROM ' . sprintf(self::COLUMNS, $from, $this->pdo->quote($table)) . ' ORDER BY ordinal_position',
+                'SELECT column_name, data_type, COALESCE(numeric_scale, datetime_precision), extra, character_maximum_length FROM ' . sprintf(self::COLUMNS, $from, $this->pdo->quote($table)) . ' ORDER BY ordinal_position',
             )->fetchAll(\PDO::FETCH_NUM));
         } catch (\PDOException) {
             return null;
@@ -236,19 +236,24 @@ final class Schema
     }
 
     /**
-     * @param list<array{0: mixed, 1: mixed, 2: mixed, 3: mixed}> $columns
+     * @param list<array{0: mixed, 1: mixed, 2: mixed, 3: mixed, 4?: mixed}> $columns
      *
-     * @return array<string, array{type: string, scale: int|null, extra: string}>
+     * @return array<string, array{type: string, scale: int|null, extra: string, length?: int}>
      */
     private static function byName(array $columns): array
     {
         $byName = [];
-        foreach ($columns as [$name, $type, $scale, $extra]) {
-            $byName[strtolower((string) $name)] = [
+        foreach ($columns as $column) {
+            [$name, $type, $scale, $extra] = $column;
+            $name = strtolower((string) $name);
+            $byName[$name] = [
                 'type' => strtolower((string) $type),
                 'scale' => $scale === null ? null : (int) $scale,
                 'extra' => strtolower((string) $extra),
             ];
+            if (isset($column[4]) && ($type === 'varchar' || $type === 'char')) {
+                $byName[$name]['length'] = (int) $column[4];
+            }
         }
 
         return $byName;
@@ -309,7 +314,7 @@ final class Schema
     /**
      * The columns of a table in their order, by name in lower case.
      *
-     * @return array<string, array{type: string, scale: int|null, extra: string}> Empty for a table that is unknown.
+     * @return array<string, array{type: string, scale: int|null, extra: string, length?: int}> Empty for a table that is unknown.
      */
     public function columns(string $table): array
     {

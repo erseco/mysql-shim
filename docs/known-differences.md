@@ -167,8 +167,9 @@
 - MySQL, and not MariaDB, answers 1265 and not 1406 to a text that it copies from a column, or from the temporary
   table of a query, into a shorter column, also when only the spaces at its end do not fit. Here it is 1406, and
   those spaces are cut.
-- When the mode is not strict and an `UPDATE` cuts a text, the assignments after it in the same statement read
-  the whole text, and in MySQL the one that was cut.
+- Later assignments in a single-table `UPDATE` read a `CHAR` or `VARCHAR` value after the length limit.
+  `CHAR` writes and defaults discard trailing spaces. Existing rows are not rewritten when a file opens.
+  Other conversions such as truncating a `BLOB` can still leave later assignments reading the original value.
 - A table that an earlier version of this library created is not measured until it is made again: by an
   `ALTER TABLE` that changes its columns or its indexes, a `RENAME TABLE`, an `OPTIMIZE TABLE` or a `REPAIR TABLE`.
   The last two change nothing else. Until then it takes a text that is longer than its column, but for what
@@ -307,7 +308,7 @@
   An `UPDATE` with `ORDER BY` or `LIMIT` selects the matching rows before excluding unchanged ones.
   Some expressions remain outside this check, including `UPPER()` and `LOWER()` of a number, `ROUND()`
   of a `DOUBLE` and assignments to names in double quotes under `ANSI_QUOTES`. An `UPDATE` of several
-  tables or a database-qualified table still counts matches, as can a `CHAR` given trailing spaces.
+  tables or a database-qualified table still counts matches.
   For assignments that can be compared, the translator compares the bytes, dates, times and years as
   they will be stored, after conversion and truncation. `ALTER TABLE … MODIFY` and `CHANGE` convert
   dates, times and years as the rows are copied, before checking unique keys. A literal temporal

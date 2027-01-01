@@ -205,7 +205,8 @@ final class PassthroughPolicy
                 if ($type !== null && strcasecmp($value, 'NULL') !== 0 && $value !== '') {
                     $text = $value === '?' ? $scan->literals[$literal] : null;
                     $isKept = match ($type) {
-                        'char', 'varchar' => $text !== null || is_numeric($value) || strcasecmp(trim($value, '`'), $names[$i]) === 0,
+                        'char', 'varchar' => $text !== null ? $type === 'varchar' || !str_ends_with($text, ' ')
+                            : is_numeric($value) || strcasecmp(trim($value, '`'), $names[$i]) === 0,
                         'auto_increment' => preg_match('~^[1-9]\d{0,17}$~D', $text ?? $value) === 1,
                         default => $text !== null && Dates::toStore($type, $text) === $text && ($type !== 'timestamp' || Dates::inTimestampRange($text)),
                     };
