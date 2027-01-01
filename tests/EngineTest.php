@@ -3309,7 +3309,7 @@ final class EngineTest extends TestCase
         self::assertSame([], $engine->query("SELECT n FROM c WHERE code = 'g'")->rows);
     }
 
-    public function testOnlyABatchThatOmitsTheIdCanShareIt(): void
+    public function testTriggersAndAssignmentsToTheKeyKeepTheOriginalInsert(): void
     {
         $engine = self::engine();
         $engine->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, `ignore` VARCHAR(10) UNIQUE)');
@@ -4643,9 +4643,6 @@ final class EngineTest extends TestCase
     }
 
     /**
-     * Where the ids of the rows cannot be read in the statement, or some rows may not go in, the id is worked out as
-     * before: from the last one, as if every row had got its own.
-     *
      * @param array<string, mixed> $options
      */
     #[DataProvider('pathProvider')]
@@ -4656,8 +4653,8 @@ final class EngineTest extends TestCase
         $engine->query("INSERT INTO a (id, k) VALUES (100, 'h')");
         $last = static fn (): int => (int) $engine->query('SELECT LAST_INSERT_ID()')->rows[0][0];
         foreach ([
-            // Statement, the id for the driver, LAST_INSERT_ID(). In MySQL the function gives 202 after the first one.
-            ["INSERT INTO a (id, k) VALUES (200 + 1, 'i'), (NULL, 'j')", 202, 0],
+            // Statement, the id for the driver, LAST_INSERT_ID().
+            ["INSERT INTO a (id, k) VALUES (200 + 1, 'i'), (NULL, 'j')", 202, 202],
             ["INSERT INTO a (id, k) VALUES ('301', 'l'), (NULL, 'm')", 302, 302],
             // Rows that are not added: the first of the ones that are, as in MySQL.
             ["INSERT IGNORE INTO a (id, k) VALUES (NULL, 'p'), (400, 'q'), (NULL, 'h'), (NULL, 'r')", 304, 304],
@@ -4666,5 +4663,44 @@ final class EngineTest extends TestCase
             self::assertSame([$id, $function], [$engine->query($sql)->insertId, $last()], $sql);
         }
         self::assertSame([['s']], $engine->query('SELECT k FROM a WHERE id = LAST_INSERT_ID()')->rows);
+    }
+
+    public function testIgnoredIdsDoNotMoveTheRangeOrHideTheFirstGeneratedId(): void
+    {
+        $db = self::engine();
+        $db->query('CREATE TABLE t (id BIGINT AUTO_INCREMENT PRIMARY KEY, code INT UNIQUE)');
+        $db->query('INSERT INTO t VALUES (10,1)');
+        $added = $db->query('INSERT IGNORE INTO t VALUES (NULL,1),(100,1),(NULL,2)');
+        self::assertSame([1, 11], [$added->affectedRows, $added->insertId]);
+        self::assertSame(14, $db->query('INSERT INTO t VALUES (NULL,3)')->insertId);
+
+        $db->query('BEGIN');
+        $added = $db->query('INSERT IGNORE INTO t VALUES (NULL,1),(5,4),(NULL,1)');
+        self::assertSame([1, 15], [$added->affectedRows, $added->insertId]);
+        self::assertSame([[14]], $db->query('SELECT LAST_INSERT_ID()')->rows);
+        self::assertSame(18, $db->query('INSERT INTO t VALUES (NULL,5)')->insertId);
+        $db->query('COMMIT');
+        self::assertSame([[5], [10], [11], [14], [18]], $db->query('SELECT id FROM t ORDER BY id')->rows);
+
+        $added = $db->query('INSERT IGNORE INTO t VALUES (NULL,1), (NULL,1)');
+        self::assertSame([0, 0], [$added->affectedRows, $added->insertId]);
+        self::assertSame(21, $db->query('INSERT INTO t VALUES (NULL,6)')->insertId);
+        $db->query('INSERT INTO t VALUES (4294967296 + 1,7),(NULL,8)');
+        self::assertSame([[4294967298]], $db->query('SELECT LAST_INSERT_ID()')->rows);
+        self::assertSame(4294967300, $db->query('INSERT INTO t VALUES (NULL,9)')->insertId);
+    }
+
+    #[DataProvider('bothPaths')]
+    public function testTheFirstGeneratedIdOfTheRowsThatWereActuallyAdded(bool $direct): void
+    {
+        $db = self::engine(['passthrough' => $direct]);
+        $db->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(10) UNIQUE)');
+        $db->query("INSERT INTO t (id, code) VALUES (10, 'h')");
+        $added = $db->query("INSERT IGNORE INTO t (code, id) VALUES ('s', NULL), ('t', 5), ('h', NULL)");
+        self::assertSame([2, 11], [$added->affectedRows, $added->insertId]);
+        self::assertSame([['s']], $db->query('SELECT code FROM t WHERE id = LAST_INSERT_ID()')->rows);
+        $db->query("INSERT INTO t VALUES (ABS(-50), 'a'), (NULL, 'b'), (60, 'c')");
+        self::assertSame([[51]], $db->query('SELECT LAST_INSERT_ID()')->rows);
+        self::assertSame(74, $db->query("INSERT INTO t VALUES (70 + 3, 'd'), (60 + 12, 'e'), (NULL, 'f')")->insertId);
     }
 }

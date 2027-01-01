@@ -323,7 +323,7 @@ return [
     ],
     'the id after an INSERT of several rows that fails, or whose ids are not plain numbers' => [
         'origin' => 'MySQL manual, LAST_INSERT_ID(): after a statement that fails its value is undefined; here it is left as it was',
-        'gaps' => ['insert-id'],
+        'gaps' => [],
         'steps' => [
             $mixed('m'),
             "INSERT INTO m (id, k) VALUES (100, 'h')",

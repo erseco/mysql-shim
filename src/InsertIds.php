@@ -17,7 +17,9 @@ final class InsertIds
     private const LEAVES_GAPS = '~\b(?:DUPLICATE|IGNORE)\b~i';
 
     /** The state before a statement. */
-    private const NOTHING = ['given' => null, 'updated' => 0, 'same' => 0, 'deleted' => 0, 'row' => 0, 'seq' => 0];
+    private const NOTHING = ['given' => null, 'updated' => 0, 'same' => 0, 'deleted' => 0, 'row' => 0];
+
+    private ?InsertIdRange $range = null;
 
     /** What the function LAST_INSERT_ID() gives. It is shared with SQLite, so it holds nothing else. */
     private readonly \ArrayObject $last;
@@ -39,22 +41,19 @@ final class InsertIds
             return $id;
         }, 1, false);
         Functions::define($pdo, 'mysql_replaced_row', static fn (): int => ++$current['deleted'], 0, false);
+        $range = &$this->range;
         // Before PHP 8.4 SQLite receives only the low 32 bits of an integer returned by PHP.
-        Functions::define($pdo, 'mysql_next_id', static function () use ($current): string {
-            if ($current['seq'] === PHP_INT_MAX) {
-                throw new QueryException('Failed to read auto-increment value from storage engine', 'HY000', 1467);
-            }
-
-            return (string) ++$current['seq'];
-        }, 0, false);
-        Functions::define($pdo, 'mysql_skip_id', static function () use ($current): int {
-            --$current['seq'];
+        Functions::define($pdo, 'mysql_supplied_id', static function (?string $value) use (&$range): ?string {
+            return $range === null ? $value : (string) $range->next($value === null ? null : (int) $value);
+        }, 1, false);
+        Functions::define($pdo, 'mysql_skip_id', static function () use (&$range): int {
+            $range?->skip();
 
             return 0;
         }, 0, false);
         // True, so that it can be the condition to update a row: see ChangedRows::upsert().
-        Functions::define($pdo, 'mysql_updated_id', static function (mixed $id, mixed $isSame) use ($current): int {
-            --$current['seq'];
+        Functions::define($pdo, 'mysql_updated_id', static function (mixed $id, mixed $isSame) use ($current, &$range): int {
+            $range?->skip();
             ++$current['updated'];
             $current['same'] += (int) (bool) $isSame;
             $current['row'] = (int) $id;
@@ -66,6 +65,7 @@ final class InsertIds
     /** Forget the previous statement. */
     public function start(): void
     {
+        $this->range = null;
         $this->current->exchangeArray(self::NOTHING);
     }
 
@@ -171,12 +171,12 @@ final class InsertIds
     /**
      * In a list of VALUES an ignored or updated row leaves its id for the next row of the same list.
      *
-     * @return (\Closure(string): string)|null Runs inside the translator's transaction.
+     * @return (\Closure(string, \Closure(string): \PDOStatement): \PDOStatement)|null Runs inside the translator's transaction.
      */
     public function batch(ScannedSql $scan): ?\Closure
     {
         $sql = $scan->skeleton;
-        if (preg_match(self::LEAVES_GAPS, $sql) !== 1 || preg_match(self::TARGET, $sql, $match) !== 1 || !isset($match[2])) {
+        if (preg_match('~\)\s*,\s*\(~', $sql) !== 1 || preg_match(self::TARGET, $sql, $match) !== 1) {
             return null;
         }
         $parts = preg_split('~\bON\s+DUPLICATE\s+KEY\s+UPDATE\b~i', substr($sql, strlen($match[0])), 2) ?: [];
@@ -185,30 +185,44 @@ final class InsertIds
             return null;
         }
         $table = $match[1];
-        $key = self::generated($this->schema->columns($table));
-        if ($key === null || self::position($key, [], $match[2]) !== false
-            || preg_match('~\b' . preg_quote($key, '~') . '\b~i', $parts[1] ?? '') === 1) {
+        $columns = $this->schema->columns($table);
+        $key = self::generated($columns);
+        if ($key === null || preg_match('~\b' . preg_quote($key, '~') . '\b~i', $parts[1] ?? '') === 1) {
             return null;
         }
-        $column = SchemaChanges::quote($key);
-
         $upsert = isset($parts[1]);
+        $supplied = self::position($key, $columns, $match[2] ?? '') !== false;
+        if ($supplied ? $upsert : !$upsert && preg_match(self::LEAVES_GAPS, $match[0]) !== 1) {
+            return null;
+        }
 
-        return function (string $query) use ($table, $key, $column, $count, $upsert): string {
-            // Match the translator's column list, never a keyword inside data or a quoted identifier.
-            if (preg_match('~^(INSERT (OR IGNORE )?INTO `[\w$]+` \()((?:`[\w$]+`, )*`[\w$]+`\) SELECT )~i', $query, $head) !== 1 || (!$upsert && $head[2] === '')) {
-                return $query;
-            }
+        return function (string $query, \Closure $write) use ($table, $key, $count, $upsert, $supplied): \PDOStatement {
             // An INSERT trigger makes SQLite read all the values before it writes the first one.
             if ($this->hasTriggers()) {
-                return $query;
+                return $write($query);
             }
-            $this->current['seq'] = $this->reserve($table, $key, $count);
-            if (!$upsert) {
+            $column = SchemaChanges::quote($key);
+            $ignore = preg_match('~^INSERT OR IGNORE ~i', $query) === 1;
+            if (!$supplied) {
+                // Add the missing key to the translator's column list, never to the values.
+                if ((!$ignore && !$upsert) || preg_match('~^(INSERT (?:OR IGNORE )?INTO `[\w$]+` \()((?:`[\w$]+`, )*`[\w$]+`\) SELECT )~i', $query, $head) !== 1) {
+                    return $write($query);
+                }
+                $query = $head[1] . "$column, " . $head[2] . 'mysql_supplied_id(NULL), ' . substr($query, strlen($head[0]));
+            }
+            if ($ignore && !$upsert) {
                 $query .= " ON CONFLICT DO UPDATE SET $column = $column WHERE mysql_skip_id()";
             }
+            $range = $this->range = new InsertIdRange($this->reserve($table, $key, 0), $count);
+            $statement = $write($query);
+            // SQLite counts even a supplied id that IGNORE discarded. Correct it before releasing the write lock.
+            if ($ignore || $range->end > $range->last) {
+                $end = max($range->last, $range->end);
+                $db = $this->schema->isTemporary($table) ? 'temp' : 'main';
+                $this->pdo->exec("UPDATE $db.sqlite_sequence SET seq = $end WHERE name = " . $this->pdo->quote($table) . ' COLLATE NOCASE');
+            }
 
-            return $head[1] . "$column, " . $head[3] . 'mysql_next_id(), ' . substr($query, strlen($head[0]));
+            return $statement;
         };
     }
 
@@ -224,7 +238,9 @@ final class InsertIds
         $name = $this->pdo->quote($table) . ' COLLATE NOCASE';
         $max = 'SELECT MAX(' . SchemaChanges::quote($key) . ') FROM ' . SchemaChanges::quote($table);
         $seq = (int) $this->pdo->query("SELECT MAX(COALESCE((SELECT seq FROM $db.sqlite_sequence WHERE name = $name), 0), COALESCE(($max), 0))")->fetchColumn();
-        $this->advance($db, $name, $seq + min($count, PHP_INT_MAX - $seq));
+        if ($count > 0) {
+            $this->advance($db, $name, $seq + min($count, PHP_INT_MAX - $seq));
+        }
 
         return $seq;
     }
@@ -296,6 +312,10 @@ final class InsertIds
             return $this->given();
         }
         $id = (int) $this->pdo->lastInsertId();
+        $range = $this->range;
+        if ($range !== null && $range->first !== null) {
+            return $this->last['id'] = $range->first;
+        }
         $columns = $this->schema->columns($match[1]);
         $generated = self::generated($columns);
         if ($columns !== [] && $generated === null) {
@@ -309,10 +329,13 @@ final class InsertIds
 
             return $this->current['given'] ?? ($isReported ? $this->current['row'] : 0);
         }
+        if ($range !== null) {
+            // With no generated id, the driver gets the last attempted id, even from a skipped row.
+            return $this->current['given'] ?? $range->attempted;
+        }
         $position = $generated === null ? false : self::position($generated, $columns, $match[2] ?? '');
         if ($position !== false) {
             $rest = self::integers($rest, $scan->literals);
-            // One row has nothing to tell apart, and with rows that were not added it is not known which ones were.
             $own = $rows < 2 || preg_match(self::LEAVES_GAPS, $skeleton) === 1 ? [] : $this->own($position, $rest);
             if ($own !== [] && count($own) < $rows) {
                 // Some rows bring their id. The generated ones are higher than any other, and the first is the lowest.
@@ -320,15 +343,11 @@ final class InsertIds
                 $query = "SELECT MIN(id) FROM (SELECT $key AS id FROM `$match[1]` WHERE $key NOT IN (" . implode(', ', $own) . ') ORDER BY 1 DESC LIMIT ' . ($rows - count($own)) . ')';
 
                 $first = (int) $this->pdo->query($query)->fetchColumn();
-                $end = self::reservedThrough($first, $rows, $own);
-                if ($end !== null) {
-                    try {
-                        $db = $this->schema->isTemporary($match[1]) ? 'temp' : 'main';
-                        $this->advance($db, $this->pdo->quote($match[1]) . ' COLLATE NOCASE', $end);
-                    } catch (\PDOException) {
-                        // Never retry an insert that already succeeded if the counter is now locked.
-                    }
+                $range = new InsertIdRange($first - 1, $rows);
+                for ($i = 0; $i < $rows; ++$i) {
+                    $range->next($own[$i] ?? null);
                 }
+                $this->finish($match[1], $range);
 
                 return $this->last['id'] = $first;
             }
@@ -349,28 +368,16 @@ final class InsertIds
         return $this->last['id'] = $id - $added + 1;
     }
 
-    /**
-     * InnoDB reserves a number per row at the first generated id. After a jump beyond the range,
-     * it reserves the part still unused, including the rows before that first id.
-     *
-     * @param array<int, int> $own The supplied ids by position in the list.
-     */
-    private static function reservedThrough(int $first, int $rows, array $own): ?int
+    private function finish(string $table, InsertIdRange $range): void
     {
-        $last = $end = $first - 1;
-        $left = $rows;
-        for ($i = 0; $i < $rows; ++$i) {
-            if (isset($own[$i])) {
-                $last = max($last, $own[$i]);
-            } elseif (++$last > $end) {
-                $end = $last + min($left - 1, PHP_INT_MAX - $last);
-            }
-            if ($last >= $first) {
-                --$left;
+        if ($range->end > $range->last) {
+            try {
+                $db = $this->schema->isTemporary($table) ? 'temp' : 'main';
+                $this->advance($db, $this->pdo->quote($table) . ' COLLATE NOCASE', $range->end);
+            } catch (\PDOException) {
+                // Never retry an insert that already succeeded if the counter is now locked.
             }
         }
-
-        return $end > $last ? $end : null;
     }
 
     /**

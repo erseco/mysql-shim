@@ -77,11 +77,6 @@ return [
         'title' => 'An `UPDATE` can count unchanged rows for variables and trailing spaces in a `CHAR`',
         'documented' => 'Affected rows are the rows that changed',
     ],
-    'insert-id' => [
-        'title' => '`LAST_INSERT_ID()` can keep its value after an `INSERT` whose first row brings an id that is an expression, and it may be'
-            . ' the id of another row after an `INSERT IGNORE` of which some rows bring their own',
-        'documented' => 'The id of an `INSERT` is the first one that it generated',
-    ],
     'unused-ids' => [
         'title' => 'The servers keep the ids when the connection closes during a transaction',
         'documented' => 'The id of an `INSERT` is the first one that it generated',

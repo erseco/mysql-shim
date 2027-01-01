@@ -274,14 +274,14 @@
   undoes the rows. The engine detects this by a change in SQLite's last row id. If it already held that
   number from another table, the engine can miss the change.
 - With `INSERT IGNORE` and `ON DUPLICATE KEY UPDATE`, a row that was skipped or updated leaves its id for
-  the next row of the list. The next statement starts after the whole reservation. This applies to lists of
-  values with named columns that omit the id, without subqueries, triggers or assignments involving the id.
-  Other forms can leave gaps between rows. For a list of supplied integer ids and generated ids, the
-  reservation starts at the first generated id and covers the whole list. If a larger supplied id takes
-  a later row beyond this range, the unused part is reserved again. `INSERT IGNORE` can report the id
-  of another row. The engine can also miss a generated id
-  after one supplied as an expression such as `200 + 1`. When it looks up the first generated id after the
-  statement, it may see a row added by another connection outside a transaction.
+  the next row of the list. The next statement starts after the whole reservation. This applies to lists
+  of values without subqueries or triggers. For an upsert, it requires named columns that omit the id
+  and an update that does not use it. Other forms can leave gaps between rows.
+  A list mixing supplied and generated ids reserves one number per row at the first generated id.
+  If a larger supplied id takes a later row beyond this range, the unused part is reserved again.
+  In a translated `INSERT`, the bridge observes each computed id once and discards skipped rows.
+  On the direct path it looks up the first generated id after the statement, so outside a transaction
+  it may see a row added by another connection.
 - After an explicit `ROLLBACK` or `ROLLBACK TO SAVEPOINT`, the bridge restores the highest id of each
   auto-increment column. If the connection ends without a rollback, or another writer gets the file
   before the bridge can restore the counter, SQLite can give those ids to later rows.
