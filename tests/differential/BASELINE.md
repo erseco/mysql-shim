@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 392 in another way than at least one of the two, in 75 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 374 in another way than at least one of the two, in 72 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -25,9 +25,8 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="decimal-display"></a>A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does; next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="result-types"></a>A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables and trailing spaces in a `CHAR` | 1 | Under "Affected rows are the rows that changed" |
-| <a id="insert-id"></a>`LAST_INSERT_ID()` keeps its value after an `INSERT` of several rows that fails, or whose first row brings an id that is not a plain number, and it may be the id of another row after an `INSERT IGNORE` of which some rows bring their own | 2 | Under "The id of an `INSERT` is the first one that it generated" |
-| <a id="refused-row-id"></a>A row that a unique key refuses takes no `AUTO_INCREMENT` id, and the next row gets the one that the servers skip | 9 | Under "A row that a unique key refuses" |
-| <a id="unused-ids"></a>The ids that are taken and not used are not the same ones, so the next id may be another number: the servers lose some after rows that bring their own id and keep the ones of a `ROLLBACK`, and the engine loses the one of a row that is ignored or updated | 4 | Under "The id of an `INSERT` is the first one that it generated" |
+| <a id="insert-id"></a>`LAST_INSERT_ID()` can keep its value after an `INSERT` whose first row brings an id that is an expression, and it may be the id of another row after an `INSERT IGNORE` of which some rows bring their own | 1 | Under "The id of an `INSERT` is the first one that it generated" |
+| <a id="unused-ids"></a>The servers can reserve extra ids after rows that bring their own id and keep the ids of a `ROLLBACK` | 3 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 27 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
@@ -364,7 +363,7 @@ Reasons: [accents-by-name](#accents-by-name).
 
 FacturaScripts 2026.85, Core/Table/variantes.xml (uniq_variantes_referencia) and Variante::test(), with the collation of the installer.
 
-Reasons: [unicode-equality](#unicode-equality), [refused-row-id](#refused-row-id).
+Reasons: [unicode-equality](#unicode-equality).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
@@ -383,7 +382,7 @@ Reasons: [unicode-equality](#unicode-equality), [refused-row-id](#refused-row-id
 
 FacturaScripts 2026.85, Core/Table/variantes.xml (uniq_variantes_referencia) and Variante::test(), with the collation of the installer.
 
-Reasons: [unicode-equality](#unicode-equality), [refused-row-id](#refused-row-id).
+Reasons: [unicode-equality](#unicode-equality).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
@@ -398,15 +397,12 @@ Reasons: [unicode-equality](#unicode-equality), [refused-row-id](#refused-row-id
 
 FacturaScripts 2026.85, Core/Table/variantes.xml: referencia is character varying(30) and codbarras character varying(20).
 
-Reasons: [warnings](#warnings), [insert-id](#insert-id).
+Reasons: [warnings](#warnings).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 8 <code>INSERT INTO variantes (idproducto,referencia) VALUES (1,'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC ');</code> | id | <code>6</code> | <code>6</code> | <code>3</code> |
 | 9 <code>SHOW WARNINGS;</code> | rows | <code>&#91;&#91;"Note","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;&#91;"Note","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;]</code> |
-| 10 <code>INSERT IGNORE INTO variantes (idproducto,referencia) VALUES (1,'DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD');</code> | id | <code>7</code> | <code>7</code> | <code>4</code> |
 | 11 <code>SHOW WARNINGS;</code> | rows | <code>&#91;&#91;"Warning","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;&#91;"Warning","1265","Data truncated for column 'referencia' at row 1"]]</code> | <code>&#91;]</code> |
-| 12 <code>SELECT idvariante, referencia, CHAR&#95;LENGTH(referencia) AS chars, LENGTH(referencia) AS bytes FROM variantes OR…</code> | rows | <code>&#91;&#91;"1","REF-0001","8","8"],&#91;"2","ÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑ","30","60"],&#91;"6","CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC","30","30"],&#91;"7","DDDDDDDDDDDDDDDDDDDD…</code> | <code>&#91;&#91;"1","REF-0001","8","8"],&#91;"2","ÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑ","30","60"],&#91;"6","CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC","30","30"],&#91;"7","DDDDDDDDDDDDDDDDDDDD…</code> | <code>&#91;&#91;"1","REF-0001","8","8"],&#91;"2","ÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑ","30","60"],&#91;"3","CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC","30","30"],&#91;"4","DDDDDDDDDDDDDDDDDDDD…</code> |
 
 ### facturascripts: what does not fit is cut when the mode is not strict
 
@@ -747,7 +743,7 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 
 Shared: mdl_user.username, the titles of Omeka S vocabularies and the references of FacturaScripts are all unique texts.
 
-Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spaces), [refused-row-id](#refused-row-id).
+Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spaces).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
@@ -755,8 +751,7 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 3 <code>INSERT INTO tags (name, code) VALUES ('JOSÉ', 'c')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 3 |
 | 4 <code>INSERT INTO tags (name, code) VALUES ('José ', 'd')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 4 |
 | 8 <code>INSERT INTO tags (name, code) VALUES ('jose', 'g') ON DUPLICATE KEY UPDATE code = 'h'</code> | id | <code>1</code> | <code>1</code> | <code>2</code> |
-| 9 <code>REPLACE INTO tags (name, code) VALUES ('JOSEFA', 'i')</code> | id | <code>10</code> | <code>10</code> | <code>9</code> |
-| 11 <code>SELECT id, name, code FROM tags ORDER BY id</code> | rows | <code>&#91;&#91;"1","José","h"],&#91;"7","Pepe","f"],&#91;"10","JOSEFA","i"]]</code> | <code>&#91;&#91;"1","José","h"],&#91;"7","Pepe","f"],&#91;"10","JOSEFA","i"]]</code> | <code>&#91;&#91;"1","José","a"],&#91;"2","jose","h"],&#91;"3","JOSÉ","c"],&#91;"4","José ","d"],&#91;"7","Pepe","f"],&#91;"9","JOSEFA","i"]]</code> |
+| 11 <code>SELECT id, name, code FROM tags ORDER BY id</code> | rows | <code>&#91;&#91;"1","José","h"],&#91;"7","Pepe","f"],&#91;"10","JOSEFA","i"]]</code> | <code>&#91;&#91;"1","José","h"],&#91;"7","Pepe","f"],&#91;"10","JOSEFA","i"]]</code> | <code>&#91;&#91;"1","José","a"],&#91;"2","jose","h"],&#91;"3","JOSÉ","c"],&#91;"4","José ","d"],&#91;"7","Pepe","f"],&#91;"10","JOSEFA","i"]]</code> |
 
 ### shared: two literals are equal under the collation of the connection
 
@@ -770,32 +765,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 1 <code>SELECT 'José' = 'jose' COLLATE utf8mb4&#95;unicode&#95;ci AS accent, 'ß' = 'ss' COLLATE utf8mb4&#95;unicode&#95;ci AS sharp&#95;s,…</code> | rows | <code>&#91;&#91;"1","1","1","0","1","0"]]</code> | <code>&#91;&#91;"1","1","1","0","1","0"]]</code> | <code>&#91;&#91;"1","0","0","0","0","0"]]</code> |
 | 2 <code>SELECT 'José' LIKE 'jose' AS accent, 'Straße' LIKE 'strasse' AS sharp&#95;s, STRCMP('José', 'jose') AS compared, F…</code> | rows | <code>&#91;&#91;"1","0","0","2"]]</code> | <code>&#91;&#91;"1","0","0","2"]]</code> | direct: <code>&#91;&#91;"0","0","1","0"]]</code><br>translated: <code>&#91;&#91;"1","0","1","0"]]</code> |
 
-### shared: what a write tells its caller
-
-Shared: mysqli::$affected_rows and $insert_id, PDOStatement::rowCount() and LAST_INSERT_ID() after each kind of write.
-
-Reasons: [unused-ids](#unused-ids).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 18 <code>INSERT INTO counters (k, v) SELECT CONCAT(k, k), v FROM counters WHERE k IN ('a', 'b')</code> | id | <code>203</code> | <code>203</code> | <code>202</code> |
-| 19 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"203"]]</code> | <code>&#91;&#91;"203"]]</code> | <code>&#91;&#91;"202"]]</code> |
-| 20 <code>SELECT id, k, v FROM counters ORDER BY id</code> | rows | <code>&#91;&#91;"1","a","2"],&#91;"2","b","2"],&#91;"3","c","1"],&#91;"100","h","1"],&#91;"101","i","1"],&#91;"200","j","1"],&#91;"201","l","1"],&#91;"203","aa","2"],&#91;"204","bb","2"]]</code> | <code>&#91;&#91;"1","a","2"],&#91;"2","b","2"],&#91;"3","c","1"],&#91;"100","h","1"],&#91;"101","i","1"],&#91;"200","j","1"],&#91;"201","l","1"],&#91;"203","aa","2"],&#91;"204","bb","2"]]</code> | <code>&#91;&#91;"1","a","2"],&#91;"2","b","2"],&#91;"3","c","1"],&#91;"100","h","1"],&#91;"101","i","1"],&#91;"200","j","1"],&#91;"201","l","1"],&#91;"202","aa","2"],&#91;"203","bb","2"]]</code> |
-
-### shared: an upsert tells whether it inserted, changed or left the row
-
-Shared: INSERT … ON DUPLICATE KEY UPDATE, REPLACE and INSERT IGNORE, as the caches and the settings of the three applications write.
-
-Reasons: [unused-ids](#unused-ids).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 7 <code>INSERT INTO counters (k, v) VALUES ('a', 6), ('y', 9) ON DUPLICATE KEY UPDATE v = VALUES(v)</code> | id | <code>6</code> | <code>6</code> | <code>7</code> |
-| 8 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"6"]]</code> | <code>&#91;&#91;"6"]]</code> | <code>&#91;&#91;"7"]]</code> |
-| 18 <code>INSERT IGNORE INTO counters (k, v) VALUES ('b', 3), ('w', 3)</code> | id | <code>13</code> | <code>13</code> | <code>14</code> |
-| 19 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"13"]]</code> | <code>&#91;&#91;"13"]]</code> | <code>&#91;&#91;"14"]]</code> |
-| 20 <code>SELECT id, k, v FROM counters ORDER BY id</code> | rows | <code>&#91;&#91;"2","b","1"],&#91;"5","z","9"],&#91;"6","y","9"],&#91;"10","a","8"],&#91;"11","new","8"],&#91;"13","w","3"]]</code> | <code>&#91;&#91;"2","b","1"],&#91;"5","z","9"],&#91;"6","y","9"],&#91;"10","a","8"],&#91;"11","new","8"],&#91;"13","w","3"]]</code> | <code>&#91;&#91;"2","b","1"],&#91;"5","z","9"],&#91;"7","y","9"],&#91;"10","a","8"],&#91;"11","new","8"],&#91;"14","w","3"]]</code> |
-
 ### shared: an id that a transaction took is not given again
 
 Shared: a request that fails after an INSERT, and the next one.
@@ -806,14 +775,14 @@ Reasons: [unused-ids](#unused-ids).
 | --- | --- | --- | --- | --- |
 | 5 <code>INSERT INTO counters (k) VALUES ('c')</code> | id | <code>3</code> | <code>3</code> | <code>2</code> |
 | 6 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"2"]]</code> |
-| 8 <code>INSERT INTO counters (k) VALUES ('d')</code> | id | <code>5</code> | <code>5</code> | <code>3</code> |
-| 9 <code>SELECT id, k FROM counters ORDER BY id</code> | rows | <code>&#91;&#91;"1","a"],&#91;"3","c"],&#91;"5","d"]]</code> | <code>&#91;&#91;"1","a"],&#91;"3","c"],&#91;"5","d"]]</code> | <code>&#91;&#91;"1","a"],&#91;"2","c"],&#91;"3","d"]]</code> |
+| 8 <code>INSERT INTO counters (k) VALUES ('d')</code> | id | <code>5</code> | <code>5</code> | <code>4</code> |
+| 9 <code>SELECT id, k FROM counters ORDER BY id</code> | rows | <code>&#91;&#91;"1","a"],&#91;"3","c"],&#91;"5","d"]]</code> | <code>&#91;&#91;"1","a"],&#91;"3","c"],&#91;"5","d"]]</code> | <code>&#91;&#91;"1","a"],&#91;"2","c"],&#91;"4","d"]]</code> |
 
 ### shared: the database is the same after it is opened again
 
 Shared: a Playground keeps the SQLite file of a site in the browser, and reads it again at the next visit.
 
-Reasons: [unicode-equality](#unicode-equality), [refused-row-id](#refused-row-id).
+Reasons: [unicode-equality](#unicode-equality), [unused-ids](#unused-ids).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
@@ -1141,7 +1110,7 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 
 Moodle 5.2, xmldb and its temporary tables; Omeka S 4.2, the migrations of Doctrine; FacturaScripts 2026.85, DbUpdater.
 
-Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spaces), [servers-disagree](#servers-disagree), [refused-row-id](#refused-row-id).
+Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spaces), [servers-disagree](#servers-disagree).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
@@ -1156,14 +1125,14 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 17 <code>SELECT id FROM pages WHERE title = 'cafe ' ORDER BY id</code> | rows | <code>&#91;&#91;"1"]]</code> | <code>&#91;&#91;"1"]]</code> | <code>&#91;]</code> |
 | 18 <code>ALTER TABLE pages MODIFY title VARCHAR(40) COLLATE utf8mb4&#95;bin NOT NULL</code> | affected | <code>2</code> | <code>0</code> | <code>3</code> |
 | 19 <code>INSERT INTO pages (title, slug) VALUES ('cafe', 'again')</code> | answer | 1 affected, id 5 | 1 affected, id 5 | error 1062 (23000) |
-| 20 <code>INSERT INTO pages (title, slug) VALUES ('Café ', 'padded')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 4 |
-| 22 <code>SELECT id, title, slug FROM pages ORDER BY id</code> | rows | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"3","cafe","other"],&#91;"4","Café ","padded"]]</code> |
+| 20 <code>INSERT INTO pages (title, slug) VALUES ('Café ', 'padded')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 6 |
+| 22 <code>SELECT id, title, slug FROM pages ORDER BY id</code> | rows | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"3","cafe","other"],&#91;"6","Café ","padded"]]</code> |
 
 ### unicode: a table without a text column gets one [a date]
 
 Shared: a table of ids, dates or JSON that a later version of the application adds a name to, as the upgrades of the three do.
 
-Reasons: [unicode-equality](#unicode-equality), [refused-row-id](#refused-row-id).
+Reasons: [unicode-equality](#unicode-equality).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
@@ -1175,7 +1144,7 @@ Reasons: [unicode-equality](#unicode-equality), [refused-row-id](#refused-row-id
 
 Shared: a table of ids, dates or JSON that a later version of the application adds a name to, as the upgrades of the three do.
 
-Reasons: [unicode-equality](#unicode-equality), [refused-row-id](#refused-row-id).
+Reasons: [unicode-equality](#unicode-equality).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
@@ -1187,7 +1156,7 @@ Reasons: [unicode-equality](#unicode-equality), [refused-row-id](#refused-row-id
 
 Shared: a table of ids, dates or JSON that a later version of the application adds a name to, as the upgrades of the three do.
 
-Reasons: [unicode-equality](#unicode-equality), [refused-row-id](#refused-row-id).
+Reasons: [unicode-equality](#unicode-equality).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
@@ -1247,18 +1216,6 @@ Reasons: [letter-order](#letter-order).
 | 6 <code>SELECT id FROM letters WHERE newer BETWEEN 'n' AND 'p' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"],&#91;"5"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"],&#91;"5"]]</code> | <code>&#91;&#91;"2"],&#91;"3"],&#91;"5"]]</code> |
 | 7 <code>SELECT MIN(name) AS first, MAX(name) AS last, MIN(newer) AS newer&#95;first, MAX(newer) AS newer&#95;last FROM letters</code> | rows | <code>&#91;&#91;"æ","z","æ","z"]]</code> | <code>&#91;&#91;"æ","z","æ","z"]]</code> | <code>&#91;&#91;"e","ł","e","ł"]]</code> |
 
-### unicode: a row that a unique key refuses takes an id
-
-Shared: a row that is inserted after a unique key refused another one, which with the collations of MySQL happens where it did not.
-
-Reasons: [refused-row-id](#refused-row-id).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 3 <code>INSERT INTO codes (code) VALUES ('b')</code> | id | <code>3</code> | <code>3</code> | <code>2</code> |
-| 5 <code>INSERT INTO codes (code) VALUES ('c')</code> | id | <code>5</code> | <code>5</code> | <code>4</code> |
-| 6 <code>SELECT id, code FROM codes ORDER BY id</code> | rows | <code>&#91;&#91;"1","a"],&#91;"3","b"],&#91;"5","c"]]</code> | <code>&#91;&#91;"1","a"],&#91;"3","b"],&#91;"5","c"]]</code> | <code>&#91;&#91;"1","a"],&#91;"2","b"],&#91;"4","c"]]</code> |
-
 ### writes: an UPDATE that may not give the same value twice counts the rows that it matches
 
 The same manual page: each of these leaves its rows as they were, and the servers count none.
@@ -1279,8 +1236,6 @@ Reasons: [unused-ids](#unused-ids).
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
 | 3 <code>INSERT INTO m (k) VALUES ('l')</code> | id | <code>304</code> | <code>304</code> | <code>303</code> |
-| 7 <code>INSERT INTO n (k) VALUES ('h'), ('i') ON DUPLICATE KEY UPDATE v = 1</code> | id | <code>2</code> | <code>2</code> | <code>3</code> |
-| 11 <code>INSERT IGNORE INTO o (k) VALUES ('h'), ('i')</code> | id | <code>2</code> | <code>2</code> | <code>3</code> |
 
 ### writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers
 
@@ -1290,8 +1245,7 @@ Reasons: [insert-id](#insert-id).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 4 <code>SELECT LAST&#95;INSERT&#95;ID()</code> | rows | <code>&#91;&#91;"102"]]</code> | <code>&#91;&#91;"102"]]</code> | <code>&#91;&#91;"101"]]</code> |
-| 7 <code>SELECT LAST&#95;INSERT&#95;ID()</code> | rows | <code>&#91;&#91;"202"]]</code> | <code>&#91;&#91;"202"]]</code> | <code>&#91;&#91;"101"]]</code> |
+| 7 <code>SELECT LAST&#95;INSERT&#95;ID()</code> | rows | <code>&#91;&#91;"202"]]</code> | <code>&#91;&#91;"202"]]</code> | <code>&#91;&#91;"102"]]</code> |
 | 10 <code>INSERT IGNORE INTO o (id, k) VALUES (NULL, 's'), (5, 't'), (NULL, 'h')</code> | id | <code>11</code> | <code>11</code> | <code>5</code> |
 | 11 <code>SELECT id, k FROM o WHERE id = LAST&#95;INSERT&#95;ID()</code> | rows | <code>&#91;&#91;"11","s"]]</code> | <code>&#91;&#91;"11","s"]]</code> | <code>&#91;&#91;"5","t"]]</code> |
 
@@ -1326,7 +1280,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 392 statements, it then answers 131 like both servers, and 20 in another way that is not theirs either. It answers 6 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 374 statements, it then answers 138 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1341,9 +1295,9 @@ the collation that it has in MySQL. Of the 392 statements, it then answers 131 l
 | audit: a distance and a box on the globe, with the latitude first and the longitude first | 3 | 0 | 3 |
 | audit: a write that nobody commits with autocommit off | 1 | 0 | 1 |
 | audit: a name that is an alias too, and what comes after an operator that is a word | 4 | 2 | 2 |
-| facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 10 | 9 | 4 |
+| facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 10 | 10 | 0 |
 | facturascripts: the reference of a product is unique whatever its case and its accents [scan] | 6 | 6 | 0 |
-| facturascripts: a reference that is longer than its column | 5 | 0 | 5 |
+| facturascripts: a reference that is longer than its column | 2 | 0 | 2 |
 | facturascripts: what does not fit is cut when the mode is not strict | 1 | 0 | 1 |
 | facturascripts: the totals of an invoice | 1 | 0 | 1 |
 | facturascripts: amounts in DECIMAL columns keep their scale | 3 | 0 | 3 |
@@ -1370,10 +1324,8 @@ the collation that it has in MySQL. Of the 392 statements, it then answers 131 l
 | omeka: a property that is exactly a text, or is not [indexed] | 6 | 6 | 0 |
 | shared: texts are equal under the collation of their column [scan] | 15 | 15 | 0 |
 | shared: texts are equal under the collation of their column [indexed] | 15 | 15 | 0 |
-| shared: a unique key refuses what its collation takes for the same text | 6 | 4 | 4 |
+| shared: a unique key refuses what its collation takes for the same text | 5 | 5 | 0 |
 | shared: two literals are equal under the collation of the connection | 3 | 1 | 2 |
-| shared: what a write tells its caller | 3 | 0 | 3 |
-| shared: an upsert tells whether it inserted, changed or left the row | 5 | 0 | 5 |
 | shared: an id that a transaction took is not given again | 4 | 0 | 4 |
 | shared: the database is the same after it is opened again | 5 | 1 | 4 |
 | shared: the names and the types of the columns of a result | 2 | 0 | 2 |
@@ -1393,45 +1345,24 @@ the collation that it has in MySQL. Of the 392 statements, it then answers 131 l
 | unicode: each collation takes its own texts for the same one [scan] | 14 | 14 | 0 |
 | unicode: each collation takes its own texts for the same one [indexed] | 14 | 14 | 0 |
 | unicode: a collation that the statement names | 8 | 8 | 0 |
-| unicode: a table that changes keeps the collation of its columns | 13 | 10 | 3 |
-| unicode: a table without a text column gets one [a date] | 3 | 2 | 1 |
-| unicode: a table without a text column gets one [JSON] | 3 | 2 | 1 |
-| unicode: a table without a text column gets one [dates and a number] | 3 | 2 | 1 |
+| unicode: a table that changes keeps the collation of its columns | 13 | 12 | 1 |
+| unicode: a table without a text column gets one [a date] | 3 | 3 | 0 |
+| unicode: a table without a text column gets one [JSON] | 3 | 3 | 0 |
+| unicode: a table without a text column gets one [dates and a number] | 3 | 3 | 0 |
 | unicode: what is computed from a text column | 11 | 4 | 7 |
 | unicode: a text column next to one of another collation | 8 | 3 | 6 |
 | unicode: which letter comes first | 6 | 1 | 5 |
-| unicode: a row that a unique key refuses takes an id | 3 | 0 | 3 |
 | writes: an UPDATE that may not give the same value twice counts the rows that it matches | 2 | 0 | 2 |
-| writes: the ids that are taken and not used are not the same ones | 3 | 0 | 3 |
-| writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers | 4 | 0 | 4 |
+| writes: the ids that are taken and not used are not the same ones | 1 | 0 | 1 |
+| writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers | 3 | 0 | 3 |
 | writes: what a DECIMAL still shows in another way | 12 | 0 | 12 |
 
 The statements that the option answers in another way, and still not like the servers:
 
 | Scenario | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine | Engine with the option |
 | --- | --- | --- | --- | --- | --- | --- |
-| facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 5 <code>INSERT INTO variantes (codbarras,coste,idproducto,precio,referencia,st…</code> | id | <code>4</code> | <code>4</code> | As the servers | <code>2</code> |
-| facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 7 <code>INSERT INTO variantes (codbarras,coste,idproducto,precio,referencia,st…</code> | id | <code>6</code> | <code>6</code> | As the servers | <code>3</code> |
-| facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 8 <code>SELECT LAST&#95;INSERT&#95;ID() as num;</code> | rows | <code>&#91;&#91;"6"]]</code> | <code>&#91;&#91;"6"]]</code> | As the servers | <code>&#91;&#91;"3"]]</code> |
-| facturascripts: the reference of a product is unique whatever its case and its accents [unique] | 9 <code>SELECT idvariante, referencia FROM variantes ORDER BY idvariante ASC;</code> | rows | <code>&#91;&#91;"1","CAMISETA-ÑU"],&#91;"4","CAFÉ-01"],&#91;"6","CAFE-02"]]</code> | <code>&#91;&#91;"1","CAMISETA-ÑU"],&#91;"4","CAFÉ-01"],&#91;"6","CAFE-02"]]</code> | <code>&#91;&#91;"1","CAMISETA-ÑU"],&#91;"2","camiseta-ñu"],&#91;"3","Camiseta-Nu"],&#91;"4","CAFÉ-01"],&#91;"5","cafe-01"],&#91;"6","CAFE-02"]]</code> | <code>&#91;&#91;"1","CAMISETA-ÑU"],&#91;"2","CAFÉ-01"],&#91;"3","CAFE-02"]]</code> |
-| shared: a unique key refuses what its collation takes for the same text | 5 <code>INSERT INTO tags (name, code) VALUES ('Josefa', 'A')</code> | id | <code>5</code> | <code>5</code> | As the servers | <code>2</code> |
-| shared: a unique key refuses what its collation takes for the same text | 7 <code>INSERT IGNORE INTO tags (name, code) VALUES ('JOSE', 'e'), ('Pepe', 'f…</code> | id | <code>7</code> | <code>7</code> | As the servers | <code>4</code> |
-| shared: a unique key refuses what its collation takes for the same text | 9 <code>REPLACE INTO tags (name, code) VALUES ('JOSEFA', 'i')</code> | id | <code>10</code> | <code>10</code> | <code>9</code> | <code>6</code> |
-| shared: a unique key refuses what its collation takes for the same text | 11 <code>SELECT id, name, code FROM tags ORDER BY id</code> | rows | <code>&#91;&#91;"1","José","h"],&#91;"7","Pepe","f"],&#91;"10","JOSEFA","i"]]</code> | <code>&#91;&#91;"1","José","h"],&#91;"7","Pepe","f"],&#91;"10","JOSEFA","i"]]</code> | <code>&#91;&#91;"1","José","a"],&#91;"2","jose","h"],&#91;"3","JOSÉ","c"],&#91;"4","José ","d"],&#91;"7","Pepe","f"],&#91;"9","JOSEFA","i"]]</code> | <code>&#91;&#91;"1","José","h"],&#91;"4","Pepe","f"],&#91;"6","JOSEFA","i"]]</code> |
-| shared: the database is the same after it is opened again | 9 <code>INSERT INTO kept (name, code) VALUES ('Zoë', 'a')</code> | id | <code>5</code> | <code>5</code> | <code>4</code> | <code>3</code> |
-| shared: the database is the same after it is opened again | 10 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"5"]]</code> | <code>&#91;&#91;"5"]]</code> | <code>&#91;&#91;"4"]]</code> | <code>&#91;&#91;"3"]]</code> |
-| shared: the database is the same after it is opened again | 11 <code>SELECT id FROM kept WHERE name = 'pena' OR code = 'a' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"5"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"5"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"4"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> |
-| shared: the database is the same after it is opened again | 14 <code>SELECT id, name, SUM(amount) AS total FROM kept GROUP BY id, name ORDE…</code> | rows | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"3","jose","0.00"],&#91;"4","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"3","Zoë","0.00"]]</code> |
+| shared: the database is the same after it is opened again | 14 <code>SELECT id, name, SUM(amount) AS total FROM kept GROUP BY id, name ORDE…</code> | rows | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"3","jose","0.00"],&#91;"4","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"4","Zoë","0.00"]]</code> |
 | unicode: a table that changes keeps the collation of its columns | 18 <code>ALTER TABLE pages MODIFY title VARCHAR(40) COLLATE utf8mb4&#95;bin NOT NUL…</code> | affected | <code>2</code> | <code>0</code> | <code>3</code> | <code>2</code> (as MySQL 8.4) |
-| unicode: a table that changes keeps the collation of its columns | 19 <code>INSERT INTO pages (title, slug) VALUES ('cafe', 'again')</code> | id | <code>5</code> | <code>5</code> | As the servers | <code>3</code> |
-| unicode: a table that changes keeps the collation of its columns | 19 <code>INSERT INTO pages (title, slug) VALUES ('cafe', 'again')</code> | answer | 1 affected, id 5 | 1 affected, id 5 | error 1062 (23000) | As the servers |
-| unicode: a table that changes keeps the collation of its columns | 22 <code>SELECT id, title, slug FROM pages ORDER BY id</code> | rows | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"5","cafe","again"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"3","cafe","other"],&#91;"4","Café ","padded"]]</code> | <code>&#91;&#91;"1","Café","cafe"],&#91;"2","Té","te "],&#91;"3","cafe","again"]]</code> |
-| unicode: a table without a text column gets one [a date] | 3 <code>INSERT INTO onlydate (name) VALUES ('José')</code> | id | <code>3</code> | <code>3</code> | As the servers | <code>1</code> |
-| unicode: a table without a text column gets one [a date] | 3 <code>INSERT INTO onlydate (name) VALUES ('José')</code> | answer | 1 affected, id 3 | 1 affected, id 3 | error 1062 (23000) | As the servers |
-| unicode: a table without a text column gets one [JSON] | 3 <code>INSERT INTO onlydate (name) VALUES ('José')</code> | id | <code>3</code> | <code>3</code> | As the servers | <code>1</code> |
-| unicode: a table without a text column gets one [JSON] | 3 <code>INSERT INTO onlydate (name) VALUES ('José')</code> | answer | 1 affected, id 3 | 1 affected, id 3 | error 1062 (23000) | As the servers |
-| unicode: a table without a text column gets one [dates and a number] | 3 <code>INSERT INTO onlydate (name) VALUES ('José')</code> | id | <code>3</code> | <code>3</code> | As the servers | <code>1</code> |
-| unicode: a table without a text column gets one [dates and a number] | 3 <code>INSERT INTO onlydate (name) VALUES ('José')</code> | answer | 1 affected, id 3 | 1 affected, id 3 | error 1062 (23000) | As the servers |
 | unicode: what is computed from a text column | 11 <code>SELECT id, STRCMP(name, 'jose') AS compared, FIELD(name, 'x', 'JOSÉ') …</code> | rows | <code>&#91;&#91;"1","0","2"],&#91;"2","0","2"],&#91;"3","0","2"],&#91;"4","1","0"]]</code> | <code>&#91;&#91;"1","0","2"],&#91;"2","0","2"],&#91;"3","0","2"],&#91;"4","1","0"]]</code> | <code>&#91;&#91;"1","1","0"],&#91;"2","1","0"],&#91;"3","0","0"],&#91;"4","1","0"]]</code> | <code>&#91;&#91;"1","1","2"],&#91;"2","1","2"],&#91;"3","0","2"],&#91;"4","1","0"]]</code> |
 | unicode: a text column next to one of another collation | 2 <code>SELECT id FROM people WHERE name = code ORDER BY id</code> | rows | <code>&#91;&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"2"],&#91;"3"]]</code> | As the servers | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> |
 | unicode: a text column next to one of another collation | 4 <code>SELECT a.id, b.id FROM people a JOIN people b ON a.name = b.code ORDER…</code> | rows | <code>&#91;&#91;"1","4"],&#91;"2","1"],&#91;"2","2"],&#91;"3","3"],&#91;"4","1"],&#91;"4","2"]]</code> | <code>&#91;&#91;"1","4"],&#91;"2","1"],&#91;"2","2"],&#91;"3","3"],&#91;"4","1"],&#91;"4","2"]]</code> | <code>&#91;&#91;"1","4"],&#91;"2","2"],&#91;"3","1"],&#91;"3","3"],&#91;"4","1"],&#91;"4","3"]]</code> | <code>&#91;&#91;"1","1"],&#91;"1","2"],&#91;"1","3"],&#91;"1","4"],&#91;"2","1"],&#91;"2","2"],&#91;"2","3"],&#91;"2","4"],&#91;"3","1"],&#91;"3","2"],&#91;"3","3"],&#91;"3","4"],&#91;"4","1"],&#91;"4","2"],&#91;"4","3"]…</code> |

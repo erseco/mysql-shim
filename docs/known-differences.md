@@ -273,19 +273,18 @@
 - The id of an `INSERT` is the first one that it generated, as in MySQL, also when some of its rows bring
   their own id as a plain integer or a quoted integer. With `NO_AUTO_VALUE_ON_ZERO`, an explicit zero or
   `DEFAULT` for the id stores zero. A missing id or `NULL` still generates one.
-  The numbers may not be the ones of MySQL, because the ids that are taken and
-  not used are not the same: MySQL loses some after rows that bring their own id, and does not give again the
-  ones of a `ROLLBACK`. Here the id of a row that `INSERT IGNORE` skips or that `ON DUPLICATE KEY UPDATE` updates
-  is lost, and the ones of a `ROLLBACK` are given again. `LAST_INSERT_ID()` keeps its value after an `INSERT` of
-  several rows that fails, where MySQL leaves an id that no row has, and when the first row brings an id that
-  is an expression such as `200 + 1`. After an `INSERT IGNORE` of several rows of which some
-  bring their own id, the id may be the one of another row of the statement. When only some rows bring their
-  id, the first generated one is looked for in the table after the statement: outside a transaction, a row that
-  another connection adds at that moment may be taken for it.
-- A row that a unique key refuses with an error takes no `AUTO_INCREMENT` id: the next row gets the id that
-  MySQL skips. One that `INSERT IGNORE` leaves out does take it, as in MySQL. With the option `mysql_collations`
-  a unique key refuses rows that it took without it, so the ids that follow are no longer the ones of MySQL
-  there.
+  In an `INSERT ... VALUES` that omits the id, a duplicate key error still reserves the ids of the list.
+  A multi-row insert that fails after writing a row can also change `LAST_INSERT_ID()` even though SQLite
+  undoes the rows. The engine detects this by a change in SQLite's last row id. If it already held that
+  number from another table, the engine can miss the change.
+- With `INSERT IGNORE` and `ON DUPLICATE KEY UPDATE`, a row that was skipped or updated leaves its id for
+  the next row of the list. The next statement starts after the whole reservation. This applies to lists of
+  values with named columns that omit the id, without subqueries, triggers or assignments involving the id.
+  Other forms can leave gaps between rows. With a mix of supplied and generated ids, MySQL can reserve more
+  numbers, and `INSERT IGNORE` can report the id of another row. The engine can also miss a generated id
+  after one supplied as an expression such as `200 + 1`. When it looks up the first generated id after the
+  statement, it may see a row added by another connection outside a transaction.
+- SQLite can give the ids of a `ROLLBACK` to later rows. MySQL keeps those ids reserved.
 - Affected rows are the rows that changed, which is what MySQL counts unless the client asks for the rows that
   match: an `UPDATE` does not count a row that it leaves as it was, and `ON DUPLICATE KEY UPDATE` counts 1 for
   a row that it adds, 2 for one that it changes and 0 for one that it leaves. **This is a change:** an `UPDATE`

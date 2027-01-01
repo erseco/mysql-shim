@@ -3214,6 +3214,113 @@ final class EngineTest extends TestCase
     }
 
     /** SQLite skips an id for each row that it does not add, so only the row can tell. */
+    #[DataProvider('bothPaths')]
+    public function testARejectedInsertReservesItsGeneratedIds(bool $direct): void
+    {
+        $engine = self::engine(['passthrough' => $direct]);
+        $fail = static function (string $sql, int $errno = 1062) use ($engine): void {
+            try {
+                $engine->query($sql);
+                self::fail($sql);
+            } catch (QueryException $e) {
+                self::assertSame($errno, $e->errno, $sql);
+            }
+        };
+        $last = static fn (): int => (int) $engine->query('SELECT LAST_INSERT_ID()')->rows[0][0];
+        $engine->query('CREATE TABLE codes (id INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(8) UNIQUE)');
+        $engine->query("INSERT INTO codes (code) VALUES ('a')");
+        $engine->query('START TRANSACTION');
+        $fail("  insert into CODES (code) values ('a')");
+        self::assertSame(1, $last());
+        self::assertTrue($engine->inTransaction());
+        $fail("INSERT INTO codes VALUES (99, 'a')");
+        $fail("INSERT INTO codes (code) VALUES ('too long!')", 1406);
+        self::assertSame(3, $engine->query("INSERT INTO codes (code) VALUES ('b')")->insertId);
+        $fail("INSERT INTO codes (code) VALUES ('c'), ('a'), ('d')");
+        self::assertSame(4, $last());
+        $fail("INSERT INTO codes (code) VALUES ('a'), ('c')");
+        self::assertSame(4, $last());
+        $fail("INSERT INTO codes (code) VALUES ('f'), ('too long!')", 1406);
+        self::assertSame(9, $last());
+        $fail("UPDATE codes SET code = 'a' WHERE code = 'b'");
+        $engine->query('COMMIT');
+        self::assertSame(11, $engine->query("INSERT INTO codes (code) VALUES ('e')")->insertId);
+        self::assertEquals([[1], [3], [11]], $engine->query('SELECT id FROM codes ORDER BY id')->rows);
+
+        $engine->query('CREATE TEMPORARY TABLE codes (id INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(8) UNIQUE)');
+        $fail("INSERT INTO codes (code) VALUES ('x'), ('x')");
+        self::assertSame(3, $engine->query("INSERT INTO codes VALUES (NULL, 'y')")->insertId);
+        $fail("INSERT INTO codes VALUES (NULL, 'y')");
+        self::assertSame(5, $engine->query("INSERT INTO codes (code) VALUES ('z')")->insertId);
+        $engine->query('DROP TEMPORARY TABLE codes');
+        self::assertSame(12, $engine->query("INSERT INTO codes (code) VALUES ('g')")->insertId);
+    }
+
+    public function testALotOfIgnoredAndUpdatedRowsOnlyLeavesGapsAtTheEnd(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE c (n INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(30) UNIQUE, v INT DEFAULT 0)');
+        $engine->query("INSERT INTO c (code) VALUES ('a')");
+        $ignored = $engine->query("insert ignore into c (code) values ('a'), ('b'), ('b'), ('c')");
+        self::assertSame([2, 2], [$ignored->affectedRows, $ignored->insertId]);
+        $upsert = $engine->query("INSERT INTO c (code, v) VALUES ('a', 1), ('d', 2), ('c', 0), ('e', 3) ON DUPLICATE KEY UPDATE v = VALUES(v)");
+        self::assertSame([4, 6], [$upsert->affectedRows, $upsert->insertId]);
+        self::assertSame(10, $engine->query("INSERT INTO c (code) VALUES ('f')")->insertId);
+        self::assertEquals([[1, 'a', 1], [2, 'b', 0], [3, 'c', 0], [6, 'd', 2], [7, 'e', 3], [10, 'f', 0]], $engine->query('SELECT * FROM c ORDER BY n')->rows);
+        $engine->query('START TRANSACTION');
+        self::assertSame(11, $engine->query("INSERT IGNORE INTO c (code) VALUES ('a'), ('g')")->insertId);
+        $engine->query('ROLLBACK');
+        self::assertSame([], $engine->query("SELECT n FROM c WHERE code = 'g'")->rows);
+    }
+
+    public function testOnlyABatchThatOmitsTheIdCanShareIt(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, `ignore` VARCHAR(10) UNIQUE)');
+        $engine->query("INSERT INTO t (`ignore`) VALUES ('a')");
+        try {
+            $engine->query("INSERT INTO t (`ignore`) VALUES ('a'), ('b')");
+            self::fail('A column called ignore does not suppress errors.');
+        } catch (QueryException $error) {
+            self::assertSame(1062, $error->errno);
+        }
+        self::assertSame(1, $engine->query("INSERT IGNORE INTO t (`ignore`, id) VALUES ('a', 22), ('c', 33)")->affectedRows);
+        $engine->query("INSERT INTO t (`ignore`) VALUES ('a'), ('d') ON DUPLICATE KEY UPDATE id = 100");
+        self::assertEquals([[33], [100], [101]], $engine->query('SELECT id FROM t ORDER BY id')->rows);
+        $engine->pdo()->exec('CREATE TRIGGER listen AFTER INSERT ON t BEGIN SELECT 1; END');
+        $engine->query("INSERT IGNORE INTO t (`ignore`) VALUES ('a'), ('e'), ('f')");
+        self::assertEquals([[103], [104]], $engine->query("SELECT id FROM t WHERE `ignore` IN ('e','f') ORDER BY id")->rows);
+    }
+
+    public function testReadingTheTableInTheValuesKeepsTheOriginalStatement(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE tags (id INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(10) UNIQUE)');
+        $engine->query("INSERT INTO tags (code) VALUES ('a')");
+        $engine->query("INSERT IGNORE INTO tags (code) VALUES ('a'), ((select concat(code, code) from tags))");
+        self::assertEquals([[1, 'a'], [3, 'aa']], $engine->query('SELECT * FROM tags ORDER BY id')->rows);
+        $engine->query("INSERT IGNORE INTO tags VALUES (NULL, 'a'), (25, 'c')");
+        self::assertSame(26, $engine->query("INSERT IGNORE INTO tags (code) VALUES ('c'), ('d')")->insertId);
+        $engine->pdo()->exec('CREATE TEMP TRIGGER watch AFTER UPDATE ON tags BEGIN SELECT 1; END');
+        self::assertSame(29, $engine->query("INSERT IGNORE INTO tags (code) VALUES ('a'), ('e')")->insertId);
+    }
+
+    public function testTheLastSignedIdCanOnlyBeUsedOnce(): void
+    {
+        $engine = self::engine();
+        $engine->query('CREATE TABLE counters (id BIGINT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(20) UNIQUE)');
+        $engine->query("INSERT INTO counters (id, code) VALUES (9223372036854775806, 'a')");
+        self::assertSame(PHP_INT_MAX, $engine->query("INSERT IGNORE INTO counters (code) VALUES ('a'), ('b')")->insertId);
+        try {
+            $engine->query("INSERT IGNORE INTO counters (code) VALUES ('c'), ('d')");
+            self::fail('The sequence is full.');
+        } catch (QueryException $error) {
+            self::assertSame(1467, $error->errno);
+        }
+        self::assertSame(PHP_INT_MAX, $engine->pdo()->query("SELECT seq FROM sqlite_sequence WHERE name = 'counters'")->fetchColumn());
+        self::assertEquals([['a'], ['b']], $engine->query('SELECT code FROM counters ORDER BY id')->rows);
+    }
+
     public function testTheFirstIdAfterAGap(): void
     {
         $engine = self::engine();

@@ -17,7 +17,7 @@ final class InsertIds
     private const LEAVES_GAPS = '~\b(?:DUPLICATE|IGNORE)\b~i';
 
     /** The state before a statement. */
-    private const NOTHING = ['given' => null, 'updated' => 0, 'same' => 0, 'deleted' => 0, 'row' => 0];
+    private const NOTHING = ['given' => null, 'updated' => 0, 'same' => 0, 'deleted' => 0, 'row' => 0, 'seq' => 0];
 
     /** What the function LAST_INSERT_ID() gives. It is shared with SQLite, so it holds nothing else. */
     private readonly \ArrayObject $last;
@@ -39,8 +39,22 @@ final class InsertIds
             return $id;
         }, 1, false);
         Functions::define($pdo, 'mysql_replaced_row', static fn (): int => ++$current['deleted'], 0, false);
+        // Before PHP 8.4 SQLite receives only the low 32 bits of an integer returned by PHP.
+        Functions::define($pdo, 'mysql_next_id', static function () use ($current): string {
+            if ($current['seq'] === PHP_INT_MAX) {
+                throw new QueryException('Failed to read auto-increment value from storage engine', 'HY000', 1467);
+            }
+
+            return (string) ++$current['seq'];
+        }, 0, false);
+        Functions::define($pdo, 'mysql_skip_id', static function () use ($current): int {
+            --$current['seq'];
+
+            return 0;
+        }, 0, false);
         // True, so that it can be the condition to update a row: see ChangedRows::upsert().
         Functions::define($pdo, 'mysql_updated_id', static function (mixed $id, mixed $isSame) use ($current): int {
+            --$current['seq'];
             ++$current['updated'];
             $current['same'] += (int) (bool) $isSame;
             $current['row'] = (int) $id;
@@ -80,7 +94,7 @@ final class InsertIds
     {
         $target = SchemaChanges::quote($table);
         // Enabling recursive triggers would also change the behaviour of triggers installed through pdo().
-        if ($this->pdo->query("SELECT 1 FROM sqlite_master WHERE type = 'trigger' UNION ALL SELECT 1 FROM sqlite_temp_master WHERE type = 'trigger' LIMIT 1")->fetchColumn() !== false) {
+        if ($this->hasTriggers()) {
             $count = fn (): int => (int) $this->pdo->query("SELECT COUNT(*) FROM $target")->fetchColumn();
             $before = $count();
             $statement = $write();
@@ -121,6 +135,102 @@ final class InsertIds
         }
 
         return null;
+    }
+
+    /** InnoDB reserves the whole VALUES list when it attempts the first row. SQLite undoes even the reservation. */
+    public function refused(ScannedSql $scan, int $before, int $errno): void
+    {
+        if (preg_match(self::TARGET, $scan->skeleton, $match) !== 1) {
+            return;
+        }
+        $rest = substr($scan->skeleton, strlen($match[0]));
+        $count = count(self::rows($rest));
+        // A value that is too long in the first row fails before InnoDB sees it.
+        $started = $count > 1 && (int) $this->pdo->lastInsertId() !== $before;
+        if ($count === 0 || (!$started && $errno !== 1062)) {
+            return;
+        }
+
+        $table = $match[1];
+        $columns = $this->schema->columns($table);
+        $key = self::generated($columns);
+        if ($key === null) {
+            return;
+        }
+        $position = self::position($key, $columns, $match[2] ?? '');
+        if ($position !== false && ($count > 1 || $this->isGiven($key, $position, self::integers($rest, $scan->literals)))) {
+            return;
+        }
+
+        $seq = $this->reserve($table, $key, $count);
+        if ($started && $seq < PHP_INT_MAX) {
+            $this->last['id'] = $seq + 1;
+        }
+    }
+
+    /**
+     * In a list of VALUES an ignored or updated row leaves its id for the next row of the same list.
+     *
+     * @return (\Closure(string): string)|null Runs inside the translator's transaction.
+     */
+    public function batch(ScannedSql $scan): ?\Closure
+    {
+        $sql = $scan->skeleton;
+        if (preg_match(self::LEAVES_GAPS, $sql) !== 1 || preg_match(self::TARGET, $sql, $match) !== 1 || !isset($match[2])) {
+            return null;
+        }
+        $parts = preg_split('~\bON\s+DUPLICATE\s+KEY\s+UPDATE\b~i', substr($sql, strlen($match[0])), 2) ?: [];
+        $count = count(self::rows($parts[0] ?? ''));
+        if ($count < 2 || preg_match('~\b(?:SELECT\b|mysql_)~i', $sql) === 1) {
+            return null;
+        }
+        $table = $match[1];
+        $key = self::generated($this->schema->columns($table));
+        if ($key === null || self::position($key, [], $match[2]) !== false
+            || preg_match('~\b' . preg_quote($key, '~') . '\b~i', $parts[1] ?? '') === 1) {
+            return null;
+        }
+        $column = SchemaChanges::quote($key);
+
+        $upsert = isset($parts[1]);
+
+        return function (string $query) use ($table, $key, $column, $count, $upsert): string {
+            // Match the translator's column list, never a keyword inside data or a quoted identifier.
+            if (preg_match('~^(INSERT (OR IGNORE )?INTO `[\w$]+` \()((?:`[\w$]+`, )*`[\w$]+`\) SELECT )~i', $query, $head) !== 1 || (!$upsert && $head[2] === '')) {
+                return $query;
+            }
+            // An INSERT trigger makes SQLite read all the values before it writes the first one.
+            if ($this->hasTriggers()) {
+                return $query;
+            }
+            $this->current['seq'] = $this->reserve($table, $key, $count);
+            if (!$upsert) {
+                $query .= " ON CONFLICT DO UPDATE SET $column = $column WHERE mysql_skip_id()";
+            }
+
+            return $head[1] . "$column, " . $head[3] . 'mysql_next_id(), ' . substr($query, strlen($head[0]));
+        };
+    }
+
+    private function hasTriggers(): bool
+    {
+        return $this->pdo->query("SELECT 1 FROM sqlite_master WHERE type = 'trigger' UNION ALL SELECT 1 FROM sqlite_temp_master WHERE type = 'trigger' LIMIT 1")->fetchColumn() !== false;
+    }
+
+    /** Return the previous high water mark. Adding beyond SQLite's largest integer would store a float. */
+    private function reserve(string $table, string $key, int $count): int
+    {
+        $db = $this->schema->isTemporary($table) ? 'temp' : 'main';
+        $name = $this->pdo->quote($table) . ' COLLATE NOCASE';
+        $max = 'SELECT MAX(' . SchemaChanges::quote($key) . ') FROM ' . SchemaChanges::quote($table);
+        $seq = (int) $this->pdo->query("SELECT MAX(COALESCE((SELECT seq FROM $db.sqlite_sequence WHERE name = $name), 0), COALESCE(($max), 0))")->fetchColumn();
+        $end = $seq + min($count, PHP_INT_MAX - $seq);
+        if ($this->pdo->exec("UPDATE $db.sqlite_sequence SET seq = MAX(seq, $end) WHERE name = $name") === 0) {
+            // Even the first insert may fail when two of its rows have the same key.
+            $this->pdo->exec("INSERT INTO $db.sqlite_sequence SELECT name, $end FROM $db.sqlite_master WHERE type = 'table' AND name = $name AND NOT EXISTS (SELECT 1 FROM $db.sqlite_sequence WHERE name = $name)");
+        }
+
+        return $seq;
     }
 
     /** What LAST_INSERT_ID() gives. */
@@ -204,6 +314,17 @@ final class InsertIds
         }, $rest);
     }
 
+    /** @return list<string> The rows of a list of VALUES, without the outer parentheses. */
+    private static function rows(string $rest): array
+    {
+        if (preg_match('~^\s*VALUES?\s*(?:(\((?:[^()]++|(?1))*+\))[\s,;]*+)++\z~i', $rest) !== 1) {
+            return [];
+        }
+        preg_match_all('~\(((?:[^()]++|\((?1)\))*+)\)~', $rest, $rows);
+
+        return $rows[1];
+    }
+
     /**
      * The ids that the rows of a list of VALUES bring.
      *
@@ -211,12 +332,8 @@ final class InsertIds
      */
     private function own(int $position, string $rest): array
     {
-        if (preg_match('~^\s*VALUES?\s*((?:(\((?:[^()]++|(?2))*+\))[\s,;]*+)++)$~iD', $rest, $values) !== 1) {
-            return [];
-        }
-        preg_match_all('~\(((?:[^()]++|\((?1)\))*+)\)~', $values[1], $rows);
         $own = [];
-        foreach ($rows[1] as $row) {
+        foreach (self::rows($rest) as $row) {
             $value = trim(explode(',', (string) preg_replace('~\((?:[^()]++|(?R))*+\)~', '', $row))[$position] ?? '');
             if (preg_match('~^[+-]?\d+$~', $value) === 1 || strcasecmp($value, 'DEFAULT') === 0) {
                 if ($this->schema->zeroIsId || (int) $value !== 0) {

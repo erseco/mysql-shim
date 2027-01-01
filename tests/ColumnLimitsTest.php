@@ -482,15 +482,14 @@ final class ColumnLimitsTest extends TestCase
         $translated = $engine->stats()['translated'];
         $result = $engine->query("INSERT INTO t (code) VALUES ('a'), ('b    ') ON DUPLICATE KEY UPDATE hits = hits + 1");
         self::assertSame($translated + 1, $engine->stats()['translated']);
-        self::assertSame([[1, 'a', 1], [3, 'b  ', 0]], self::rows($engine, 'SELECT id, code, hits FROM t ORDER BY id'));
+        self::assertSame([[1, 'a', 1], [2, 'b  ', 0]], self::rows($engine, 'SELECT id, code, hits FROM t ORDER BY id'));
 
-        // What it answers is what the engine answers to the same statement when one run is enough: 3 rows, as in
-        // MySQL, and the id of the row that is new, which is 2 in MySQL.
+        // A retry must give the same count and new id as a single pass.
         $once = self::engine($passthrough);
         $once->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(3) NOT NULL, hits INT NOT NULL DEFAULT 0, UNIQUE KEY code_ux (code))');
         $once->query("INSERT INTO t (code) VALUES ('a')");
         $answer = $once->query("INSERT INTO t (code) VALUES ('a'), ('b  ') ON DUPLICATE KEY UPDATE hits = hits + 1");
-        self::assertSame([3, 3], [$answer->affectedRows, $answer->insertId]);
+        self::assertSame([3, 2], [$answer->affectedRows, $answer->insertId]);
         self::assertSame([$answer->affectedRows, $answer->insertId], [$result->affectedRows, $result->insertId]);
     }
 

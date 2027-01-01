@@ -77,11 +77,8 @@
         "15": {"rows":{"both":{"is":[["CAMISETA-ÑU","12.5"],["camiseta-ñu","0"],["Camiseta-Nu","0"],["CAFÉ-01","3.2"],["cafe-01","0"],["CAFE-02","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "facturascripts: a reference that is longer than its column": {
-        "8": {"id":{"both":{"is":3,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "9": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "10": {"id":{"both":{"is":4,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "11": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "12": {"rows":{"both":{"is":[["1","REF-0001","8","8"],["2","ÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑ","30","60"],["3","CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC","30","30"],["4","DDDDDDDDDDDDDDDDDDDDDDDDDDDDDD","30","30"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "11": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "facturascripts: what does not fit is cut when the mode is not strict": {
         "2": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}}
@@ -235,31 +232,18 @@
         "3": {"answer":{"both":{"is":{"affected":1,"id":3,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "4": {"answer":{"both":{"is":{"affected":1,"id":4,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "8": {"id":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "9": {"id":{"both":{"is":9,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "11": {"rows":{"both":{"is":[["1","José","a"],["2","jose","h"],["3","JOSÉ","c"],["4","José ","d"],["7","Pepe","f"],["9","JOSEFA","i"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "11": {"rows":{"both":{"is":[["1","José","a"],["2","jose","h"],["3","JOSÉ","c"],["4","José ","d"],["7","Pepe","f"],["10","JOSEFA","i"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "shared: two literals are equal under the collation of the connection": [
         {"rows":{"both":{"is":[["0","1","0","0","0","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         {"rows":{"both":{"is":[["1","0","0","0","0","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         {"rows":{"direct":{"is":[["0","0","1","0"]],"unlike":["mysql-8.4","mariadb-11.8"]},"translated":{"is":[["1","0","1","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     ],
-    "shared: what a write tells its caller": {
-        "18": {"id":{"both":{"is":202,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "19": {"rows":{"both":{"is":[["202"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "20": {"rows":{"both":{"is":[["1","a","2"],["2","b","2"],["3","c","1"],["100","h","1"],["101","i","1"],["200","j","1"],["201","l","1"],["202","aa","2"],["203","bb","2"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
-    "shared: an upsert tells whether it inserted, changed or left the row": {
-        "7": {"id":{"both":{"is":7,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "8": {"rows":{"both":{"is":[["7"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "18": {"id":{"both":{"is":14,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "19": {"rows":{"both":{"is":[["14"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "20": {"rows":{"both":{"is":[["2","b","1"],["5","z","9"],["7","y","9"],["10","a","8"],["11","new","8"],["14","w","3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "shared: an id that a transaction took is not given again": {
         "5": {"id":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "6": {"rows":{"both":{"is":[["2"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "8": {"id":{"both":{"is":3,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "9": {"rows":{"both":{"is":[["1","a"],["2","c"],["3","d"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "8": {"id":{"both":{"is":4,"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "9": {"rows":{"both":{"is":[["1","a"],["2","c"],["4","d"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "shared: the database is the same after it is opened again": {
         "7": {"answer":{"both":{"is":{"affected":1,"id":3,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
@@ -458,8 +442,8 @@
         "17": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "18": {"affected":{"both":{"is":3,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "19": {"answer":{"both":{"is":{"error":1062,"state":"23000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "20": {"answer":{"both":{"is":{"affected":1,"id":4,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "22": {"rows":{"both":{"is":[["1","Café","cafe"],["2","Té","te "],["3","cafe","other"],["4","Café ","padded"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "20": {"answer":{"both":{"is":{"affected":1,"id":6,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "22": {"rows":{"both":{"is":[["1","Café","cafe"],["2","Té","te "],["3","cafe","other"],["6","Café ","padded"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "unicode: a table without a text column gets one [a date]": {
         "2": {"answer":{"both":{"is":{"affected":2,"id":1,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
@@ -507,23 +491,15 @@
         "6": {"rows":{"both":{"is":[["2"],["3"],["5"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "7": {"rows":{"both":{"is":[["e","ł","e","ł"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
-    "unicode: a row that a unique key refuses takes an id": {
-        "3": {"id":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "5": {"id":{"both":{"is":4,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "6": {"rows":{"both":{"is":[["1","a"],["2","b"],["4","c"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "writes: an UPDATE that may not give the same value twice counts the rows that it matches": {
         "12": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "14": {"affected":{"both":{"is":1,"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "writes: the ids that are taken and not used are not the same ones": {
-        "3": {"id":{"both":{"is":303,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "7": {"id":{"both":{"is":3,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "11": {"id":{"both":{"is":3,"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "3": {"id":{"both":{"is":303,"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "writes: the id after an INSERT of several rows that fails, or whose ids are not plain numbers": {
-        "4": {"rows":{"both":{"is":[["101"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "7": {"rows":{"both":{"is":[["101"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "7": {"rows":{"both":{"is":[["102"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "10": {"id":{"both":{"is":5,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "11": {"rows":{"both":{"is":[["5","t"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },

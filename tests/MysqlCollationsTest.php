@@ -80,10 +80,10 @@ final class MysqlCollationsTest extends TestCase
 
         self::assertSame([[1]], self::rows($engine, "SELECT id FROM people WHERE name = 'jose'"));
         self::assertSame([[1]], self::rows($engine, "SELECT id FROM people WHERE name = 'JOSE  '"));
-        self::assertSame([[2], [3]], self::rows($engine, "SELECT id FROM people WHERE name <> 'JOSE' ORDER BY id"));
+        self::assertSame([[2], [6]], self::rows($engine, "SELECT id FROM people WHERE name <> 'JOSE' ORDER BY id"));
         self::assertSame([[1], [2]], self::rows($engine, "SELECT id FROM people WHERE name IN ('pena', 'josé') ORDER BY id"));
         self::assertSame([[2]], self::rows($engine, "SELECT id FROM people WHERE code = 'abc'"));
-        self::assertSame([[3]], self::rows($engine, "SELECT id FROM people WHERE code = 'ABC  '"));
+        self::assertSame([[6]], self::rows($engine, "SELECT id FROM people WHERE code = 'ABC  '"));
         // What is computed from a binary column is compared byte by byte too.
         self::assertSame([], self::rows($engine, "SELECT id FROM people WHERE CONCAT(code, '') = 'aBC'"));
         self::assertSame([[1, 1]], self::rows($engine, "SELECT COUNT(DISTINCT name), COUNT(*) FROM (SELECT name FROM people WHERE id = 1 UNION SELECT 'JOSE') u"));
@@ -468,7 +468,7 @@ final class MysqlCollationsTest extends TestCase
         self::assertSame([[1], [2]], self::rows($engine, "SELECT id FROM people WHERE name IN ('jose', 'PENA') ORDER BY id"));
         self::assertSame([[2]], self::rows($engine, "SELECT id FROM people WHERE code = 'a' AND n = 2"));
         self::assertSame(1062, self::refused($engine, "INSERT INTO people (name) VALUES ('JOSE')")->errno);
-        // The indexes, the foreign keys and the next id are the ones it had.
+        // The indexes and foreign keys survive the migration. The refused insert took id 5.
         self::assertSame($before, $indexes());
         self::assertSame(1452, self::refused($engine, "INSERT INTO pets VALUES (2, 9, '2020-01-02')")->errno);
         self::assertSame(1451, self::refused($engine, 'DELETE FROM people WHERE id = 2')->errno);
@@ -479,7 +479,7 @@ final class MysqlCollationsTest extends TestCase
         self::assertSame([[1, 'José'], [2, 'Rosé'], [3, 'Rosé']], self::rows($engine, 'SELECT * FROM toys ORDER BY id'));
         $engine->query("DELETE FROM people WHERE name = 'ROSE'");
         self::assertSame([[1, 'José']], self::rows($engine, 'SELECT * FROM toys'));
-        self::assertSame(5, $engine->query("INSERT INTO people (name) VALUES ('new')")->insertId);
+        self::assertSame(6, $engine->query("INSERT INTO people (name) VALUES ('new')")->insertId);
 
         // Release 0.3.0 can read it again.
         self::assertSame(['people', 'the`odd', 'toys'], $engine->migrateCollations(false));
@@ -487,7 +487,7 @@ final class MysqlCollationsTest extends TestCase
         self::assertSame([], $engine->migrateCollations(false));
         self::assertSame(self::RELEASE, Collations::columns($engine->pdo(), 'people'));
         self::assertSame([], self::rows($engine, "SELECT id FROM people WHERE name = 'jose'"));
-        self::assertSame(6, $engine->query("INSERT INTO people (name, code, n) VALUES ('JOSE', 'a', 2)")->insertId);
+        self::assertSame(7, $engine->query("INSERT INTO people (name, code, n) VALUES ('JOSE', 'a', 2)")->insertId);
         self::assertCount(4, self::rows($engine, 'SELECT id FROM people'));
         self::assertSame(1452, self::refused($engine, "INSERT INTO toys VALUES (4, 'pena')")->errno);
     }
