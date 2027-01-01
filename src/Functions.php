@@ -24,7 +24,7 @@ final class Functions
         'to_days' => 'toDays', 'to_seconds' => 'toSeconds', 'from_days' => 'fromDays',
         'date_format' => 'dateFormat', 'str_to_date' => 'strToDate', 'trim' => 'trim', 'soundex' => 'soundex',
         'format' => 'format', 'json_unquote' => 'jsonUnquote', 'round' => 'round', 'signed' => 'signed',
-        'substring' => 'substring', 'timediff' => 'timeDiff', 'timestamp' => 'timestamp',
+        'substring' => 'substring', 'substring_bytes' => 'substringBytes', 'right_bytes' => 'rightBytes', 'timediff' => 'timeDiff', 'timestamp' => 'timestamp',
     ];
 
     private const MAX_TIME = 3020399000000; // 838:59:59 in microseconds.
@@ -956,17 +956,27 @@ final class Functions
         return self::round($quoted);
     }
 
-    /** Position 0 is before the text, and one before the start of the text finds nothing. */
-    public static function substring(string $text, string $position, ?string $length = null): string
+    private static function rightBytes(string $value, string $length): string
     {
-        $start = (int) round((float) $position);
-        $length = $length === null ? null : (int) round((float) $length);
-        $size = mb_strlen($text, 'UTF-8');
-        if ($start === 0 || $start > $size || $start < -$size || ($length !== null && $length < 1)) {
+        return (int) $length > 0 ? substr($value, -(int) $length) : '';
+    }
+
+    private static function substringBytes(string $text, string $position, ?string $length = null): string
+    {
+        return self::substring($text, $position, $length, true);
+    }
+
+    /** Position 0 is before the text, and one before the start of the text finds nothing. */
+    public static function substring(string $text, string $position, ?string $length = null, bool $bytes = false): string
+    {
+        $start = round((float) $position);
+        if ($start === 0.0 || abs($start) > strlen($text) || (!$bytes && $start < 0 && -$start > mb_strlen($text, 'UTF-8'))) {
             return '';
         }
+        $offset = (int) ($start > 0 ? $start - 1 : $start);
+        $length = $length === null ? null : (int) max(0, min(strlen($text), round((float) $length)));
 
-        return mb_substr($text, $start > 0 ? $start - 1 : $start, $length, 'UTF-8');
+        return $bytes ? substr($text, $offset, $length) : mb_substr($text, $offset, $length, 'UTF-8');
     }
 
     /** Null when one is a time and the other has a date too. */

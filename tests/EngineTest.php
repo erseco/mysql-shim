@@ -210,6 +210,53 @@ final class EngineTest extends TestCase
         }
     }
 
+    public function testSubstringsReadPastNulsAndSplitBinaryValuesByByte(): void
+    {
+        foreach ([true, false] as $passthrough) {
+            $db = self::engine(['passthrough' => $passthrough]);
+            $db->query('CREATE TABLE pages (id INT PRIMARY KEY, title VARCHAR(40), raw VARBINARY(40))');
+            $db->query("INSERT INTO pages VALUES (1,'é\\0海x','é\\0海x'),(2,'a\\0漢','a\\0漢'),(3,NULL,NULL)");
+            $result = $db->query('SELECT id, LEFT(title,3), SUBSTRING(title FROM 2 FOR 2), SUBSTR(title,-3,2), MID(title,3,1),'
+                . ' CAST(title AS CHAR(3)) FROM pages ORDER BY id');
+            self::assertSame(['id', 'LEFT(title,3)', 'SUBSTRING(title FROM 2 FOR 2)', 'SUBSTR(title,-3,2)', 'MID(title,3,1)', 'CAST(title AS CHAR(3))'], $result->columns);
+            self::assertSame([
+                [1, "é\0海", "\0海", "\0海", '海', "é\0海"],
+                [2, "a\0漢", "\0漢", "a\0", '漢', "a\0漢"],
+                [3, null, null, null, null, null],
+            ], $result->rows);
+            self::assertSame([
+                [1, 'C3', 'B778', 'A900E6', 3, 'C3A900', 'B778'],
+                [2, '61', 'BCA2', '00E6BC', 3, '6100E6', 'BCA2'],
+                [3, null, null, null, null, null, null],
+            ], $db->query('SELECT id, HEX(LEFT(raw,1)), HEX(RIGHT(raw,2)), HEX(SUBSTRING(raw FROM 2 FOR 3)), CHAR_LENGTH(SUBSTR(raw,1,3)),'
+                . ' HEX(LEFT(CAST(title AS BINARY), 3)), HEX(RIGHT(BINARY title,2)) FROM pages ORDER BY id')->rows);
+            self::assertSame([['ab', 'bcd', 'b', 'c', 'ab', 'ab', 'cd']], $db->query(
+                "SELECT LEFT('abcd','2.8'),SUBSTR('abcd', '2.8'),MID('abcd',2.5e0,1),SUBSTR('abcd',2.5,1),"
+                . " SUBSTR('abcd',1,2.5e0),MID('abcd','1x','2x'),SUBSTRING('abcd' FROM -2 FOR 3)",
+            )->rows);
+            self::assertSame([], $db->query("SELECT id FROM pages WHERE LEFT('a\\0海ñ\\0a',3) = title ORDER BY id")->rows);
+            self::assertSame([['FF80', '00FE', '', '', '']], $db->query(
+                "SELECT HEX(LEFT(x'FF806100FE',2)), HEX(RIGHT(x'FF806100FE',2)), HEX(SUBSTR(x'FF806100FE',-6)),"
+                . " HEX(SUBSTRING(x'FF806100FE',0)), HEX(SUBSTRING(x'FF806100FE',1,-1))",
+            )->rows);
+            self::assertSame([["é\0海x", '', "é\0海x"]], $db->query(
+                "SELECT LEFT('é\\0海x',18446744073709551615), SUBSTR('é\\0海x',18446744073709551615), SUBSTR('é\\0海x',1,18446744073709551615)",
+            )->rows);
+            self::assertSame([['B778', 'E6B5B778', 'C3A900E6B5B778', 'C3A900E6B5B778', '']], $db->query(
+                "SELECT HEX(RIGHT(raw,'2e1')), HEX(RIGHT(title,'2e1')), HEX(RIGHT(raw,2147483648)),"
+                . ' HEX(SUBSTR(title,1,2147483648)), SUBSTR(title,2147483648,1) FROM pages WHERE id = 1',
+            )->rows);
+            foreach (["SUBSTRING('abcd' FROM 1,2)", "SUBSTRING('abcd',1 FOR 2)"] as $invalid) {
+                try {
+                    $db->query("SELECT $invalid");
+                    self::fail($invalid);
+                } catch (QueryException $error) {
+                    self::assertSame(1064, $error->errno);
+                }
+            }
+        }
+    }
+
     public function testStringPositionsAndLengths(): void
     {
         foreach ([true, false] as $passthrough) {

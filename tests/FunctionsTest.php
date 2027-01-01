@@ -358,6 +358,10 @@ final class FunctionsTest extends TestCase
         }
         self::assertNull(self::value("mysql_substring('a', NULL)"));
         self::assertNull(self::value("mysql_substring('a', '1', NULL)"));
+        self::assertSame('C3', self::value("hex(mysql_substring_bytes('é', -2, 1))"));
+        self::assertSame('', self::value("mysql_right_bytes('é', 0)"));
+        self::assertSame('A9', self::value("hex(mysql_right_bytes('é', 1))"));
+        self::assertNull(self::value("mysql_right_bytes('é', NULL)"));
     }
 
     public function testTimeDiff(): void
