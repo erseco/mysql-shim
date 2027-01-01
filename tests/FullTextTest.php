@@ -813,6 +813,29 @@ final class FullTextTest extends TestCase
         self::assertCount(1, $other->read);
     }
 
+    public function testExpandedTermsCountOncePerDocumentAndKeepTheirFrequency(): void
+    {
+        $pdo = mysql_shim_test_pdo();
+        $pdo->exec("CREATE TABLE t (a); INSERT INTO t VALUES ('apple pie'), ('apple'), ('kiwi')");
+        $score = static fn (string $text): float => FullText::match($pdo, 'apple', 'EXPAND', '0 s', 'SELECT a FROM t', $text);
+        self::assertSame(0.25865283608436584, $score('apple pie'));
+        self::assertSame(0.031008131802082062, $score('apple'));
+        self::assertSame(0.0, $score('kiwi'));
+        // A computed value or a changed row uses the same document frequencies as the stored rows.
+        self::assertSame(0.22764469683170319, $score('pie'));
+        self::assertSame(0.45528939366340637, $score('pie pie'));
+        self::assertSame(0.2896609604358673, $score('apple apple pie'));
+        self::assertSame(0.0, $score('nothing'));
+        $search = (new \ReflectionProperty(FullText::class, 'found'))->getValue()[$pdo]['0 s'];
+        self::assertSame(['pie' => true], $search['parsed']['expanded']);
+        self::assertSame(['apple' => true], $search['order']);
+        self::assertFalse($search['parsed']['marks']);
+
+        // MySQL adds bravo before zinc, even when it reads zinc first. The last digit depends on it.
+        $engine = self::engine(true, [[1, 'apple zinc', 'bravo'], [2, 'zinc', ''], [3, 'zinc', ''], [4, 'unrelated', ''], [5, 'missing', ''], [6, 'other', '']]);
+        self::assertSame([[1.301657795906067]], self::answer($engine, "SELECT MATCH(title,body) AGAINST ('apple' WITH QUERY EXPANSION) FROM ft WHERE id = 1"));
+    }
+
     public function testARowIsFoundWhateverItsBytes(): void
     {
         $pdo = mysql_shim_test_pdo();

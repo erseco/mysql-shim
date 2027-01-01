@@ -160,6 +160,11 @@ relevance of InnoDB needs: how often each word is in the row, and its rank. All 
 statement ends, and with a cursor. At its peak a search of the five above added 0.1 to 0.2 MB of PHP
 memory at 1,000 documents, 0.6 to 1.5 MB at 10,000, 1.6 to 8.3 MB at 50,000 and 4.6 to 17.8 MB at 100,000.
 
+For `WITH QUERY EXPANSION`, the first pass collects the new words. The second keeps eight bytes per
+matching document for each added word, four for the row number and four for how often it occurs. The
+engine adds their weights in word order so a change in the order of the documents does not change the
+rounding of the score.
+
 The peak depends on how many rows have the words. On a table of rows of one sentence, a `COUNT(*)` added:
 
 | Rows of the table | A word that one row in a thousand has | One that a tenth of the rows have | Three words that nine rows in ten have |

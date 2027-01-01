@@ -11,7 +11,7 @@ namespace MysqlSqliteBridge;
  * statement, and the search runs on what they have as InnoDB runs it on its index: the same grammar, the same three
  * passes over the terms with "+" and "-", and the same sum for the relevance, in single precision.
  *
- * @phpstan-type Search array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool, near?: array<int, array{array<string|int, int>, int}>, expanded?: array<string|int, int>}
+ * @phpstan-type Search array{nodes: list<array<string, mixed>>, root: list<int>, patterns: list<array{string, string, bool, string}>, marks: bool, exact: bool, near?: array<int, array{array<string|int, int>, int}>, expanded?: array<string|int, true>}
  */
 final class FullText
 {
@@ -193,12 +193,9 @@ final class FullText
         foreach ($parsed['patterns'] as [, , , $needle]) {
             unset($words[$needle]);
         }
-        ksort($words, SORT_STRING);
-        $pattern = count($parsed['patterns']);
-        foreach ($words as $word => $_) {
-            $parsed['expanded'][$word] = $pattern;
-            $parsed['root'][] = self::node($parsed, ['kind' => 'term', 'word' => (string) $word, 'pattern' => $pattern++]);
-            $parsed['marks'] = $parsed['marks'] || in_array($word, self::STOP_WORDS, true);
+        if ($words !== []) {
+            $parsed['expanded'] = $words;
+            $parsed['marks'] = $parsed['marks'] || array_intersect_key($words, array_flip(self::STOP_WORDS)) !== [];
         }
 
         return $parsed;
@@ -228,17 +225,13 @@ final class FullText
      */
     private static function search(iterable $table, array $parsed): array
     {
-        $rows = $ranks = [];
+        $rows = $ranks = $added = [];
         // The hashes of the rows that have a word of the search, one after another: only they have a number in it.
         $hashes = '';
         $total = 0;
         foreach ($table as $row) {
             $text = implode("\0", $row);
-            $found = self::patterns($parsed, $text);
-            foreach ($found as $pattern => $times) {
-                $rows[$pattern][strlen($hashes) >> 4] = $times;
-            }
-            if ($found === []) {
+            if (!self::patterns($parsed, $text, strlen($hashes) >> 4, $rows, $added)) {
                 // What put() does, without a call for each row of the table.
                 $hash = hash('xxh128', $text, true);
                 $start = ord($hash[0]) << 4 | ord($hash[1]) >> 4;
@@ -255,10 +248,14 @@ final class FullText
         $run = new self($parsed['nodes'], $rows);
         $ignored = false;
         $run->visit('', $parsed['root'], $ignored);
+        foreach ($added as $word => $hits) {
+            $run->count[$word] = strlen($hits) >> 3;
+        }
         // The inverse document frequency. Zero would hide a word that every row has.
         $weights = array_map(static fn (int $count): float => $count === 0 ? 0.0 : log10($count === $total ? 1.0001 : $total / $count), $run->count);
+        $scores = $run->expandedScores($added, $run->order, $weights);
         for ($row = strlen($hashes) >> 4; $row-- > 0;) {
-            self::put($ranks, substr($hashes, $row << 4, 16), isset($run->rank[$row]) ? $run->relevance($row, $run->order, $weights) : 0.0);
+            self::put($ranks, substr($hashes, $row << 4, 16), $scores[$row] ?? $run->relevance($row, $run->order, $weights));
         }
 
         return ['ranks' => $ranks, 'parsed' => $parsed, 'order' => $run->order, 'weights' => $weights];
@@ -271,23 +268,52 @@ final class FullText
      */
     private static function rankOf(array $found, string $text): float
     {
-        $run = self::inRow($found['parsed'], $text);
+        $added = [];
+        $run = self::inRow($found['parsed'], $text, $added);
+        $scores = $run->expandedScores($added, $found['order'], $found['weights']);
 
-        return isset($run->rank[0]) ? $run->relevance(0, $found['order'], $found['weights']) : 0.0;
+        return $scores[0] ?? $run->relevance(0, $found['order'], $found['weights']);
     }
 
-    /** @param Search $parsed */
-    private static function inRow(array $parsed, string $text): self
+    /**
+     * @param Search             $parsed
+     * @param array<string|int, string> $added
+     */
+    private static function inRow(array $parsed, string $text, array &$added = []): self
     {
         $rows = [];
-        foreach (self::patterns($parsed, $text) as $pattern => $times) {
-            $rows[$pattern][0] = $times;
-        }
+        self::patterns($parsed, $text, 0, $rows, $added);
         $run = new self($parsed['nodes'], $rows);
         $ignored = false;
         $run->visit('', $parsed['root'], $ignored);
 
         return $run;
+    }
+
+    /**
+     * Added words have no operators. Apply their weights in order without building sets of words for every row.
+     *
+     * @param array<string|int, string> $added
+     * @param array<string, true>    $order
+     * @param array<string, float>   $weights
+     *
+     * @return array<int, float>
+     */
+    private function expandedScores(array $added, array $order, array $weights): array
+    {
+        $scores = [];
+        ksort($added, SORT_STRING);
+        foreach ($added as $word => $packed) {
+            $weight = $weights[$word] ?? 0.0;
+            $hits = unpack('V*', $packed);
+            for ($i = 1; $i < count($hits); $i += 2) {
+                $row = $hits[$i];
+                $rank = $scores[$row] ?? $this->relevance($row, $order, $weights);
+                $scores[$row] = self::single($rank + self::single($hits[$i + 1] * $weight * $weight));
+            }
+        }
+
+        return $scores;
     }
 
     /**
@@ -298,6 +324,9 @@ final class FullText
      */
     private function relevance(int $row, array $order, array $weights): float
     {
+        if (!isset($this->rank[$row])) {
+            return 0.0;
+        }
         $rank = (float) $this->rank[$row];
         foreach (array_intersect_key($order, $this->wordsOf($this->words[$row])) as $word => $_) {
             $rank = self::single($rank + self::single($this->times($word, $row) * $weights[$word] * $weights[$word]));
@@ -328,10 +357,10 @@ final class FullText
      * of the words with it in alphabetical order, and how many of them there are.
      *
      * @param Search $parsed
-     *
-     * @return array<int, int|array{int, int}>
+     * @param array<int, array<int, int|array{int, int}>> $rows
+     * @param array<string|int, string> $added
      */
-    private static function patterns(array $parsed, string $text): array
+    private static function patterns(array $parsed, string $text, int $row, array &$rows, array &$added): bool
     {
         // Most texts have only ASCII. Their patterns need not know UTF-8, and then PHP does not check that the text is.
         $isAscii = preg_match('~[\x80-\xff]~', $text) !== 1;
@@ -370,13 +399,15 @@ final class FullText
                 $found[$n] = $times;
             }
         }
+        $more = false;
         if (isset($parsed['expanded'])) {
-            // Read the words once, even when many documents contributed terms.
+            // Expansion can match every word. Keep just eight bytes per hit for the row and frequency.
             preg_match_all('~' . ($parsed['marks'] ? '\x01?' : '') . self::WORD . '+~u', $text, $tokens);
-            foreach ($tokens[0] as $word) {
+            foreach (array_count_values($tokens[0]) as $word => $times) {
                 if (isset($parsed['expanded'][$word])) {
-                    $n = $parsed['expanded'][$word];
-                    $found[$n] = ($found[$n] ?? 0) + 1;
+                    $added[$word] ??= '';
+                    $added[$word] .= pack('V2', $row, $times);
+                    $more = true;
                 }
             }
         }
@@ -400,7 +431,11 @@ final class FullText
             }
         }
 
-        return $found;
+        foreach ($found as $pattern => $times) {
+            $rows[$pattern][$row] = $times;
+        }
+
+        return $more || $found !== [];
     }
 
     /**
