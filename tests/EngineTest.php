@@ -3409,6 +3409,62 @@ final class EngineTest extends TestCase
         self::assertSame([], $db->pdo()->query("SELECT seq FROM temp.sqlite_sequence WHERE name='t'")->fetchAll());
     }
 
+    public function testDisconnectBeforeTheTranslatorHasStarted(): void
+    {
+        $db = self::engine();
+        $connection = \WeakReference::create($db);
+        self::assertSame([[0]], $db->query('SELECT LAST_INSERT_ID()')->rows);
+        unset($db);
+        gc_collect_cycles();
+
+        self::assertNull($connection->get());
+    }
+
+    #[DataProvider('bothPaths')]
+    public function testDisconnectKeepsTheCounterOfAnUncommittedInsert(bool $direct): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'reopen');
+        try {
+            $db = Engine::open($file, ['passthrough' => $direct]);
+            $db->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, label VARCHAR(8))');
+            $db->query("INSERT INTO t (label) VALUES ('kept')");
+            $db->query('START TRANSACTION');
+            $db->query("INSERT INTO t (label) VALUES ('first'),('second')");
+            unset($db);
+            gc_collect_cycles();
+
+            $next = Engine::open($file, ['passthrough' => $direct]);
+            self::assertSame([[0]], $next->query('SELECT LAST_INSERT_ID()')->rows);
+            self::assertSame([[1, 'kept']], $next->query('SELECT * FROM t')->rows);
+            self::assertSame(4, $next->query("INSERT INTO t (label) VALUES ('next')")->insertId);
+        } finally {
+            unlink($file);
+        }
+    }
+
+    #[DataProvider('bothPaths')]
+    public function testAnExposedConnectionCanCommitAfterTheEngineIsGone(bool $supplied): void
+    {
+        $db = self::engine();
+        if ($supplied) {
+            $pdo = $db->pdo();
+            $db = new Engine($pdo, static function (\PDO $pdo): \WP_MySQL_On_SQLite {
+                require_once MYSQL_SHIM_TRANSLATOR;
+
+                return new \WP_MySQL_On_SQLite('mysql-on-sqlite:path=:memory:;dbname=moodle', null, null, ['sqlite_pdo' => $pdo]);
+            });
+        }
+        $db->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY)');
+        $db->query('BEGIN');
+        $db->query('INSERT INTO t VALUES (NULL)');
+        $pdo ??= $db->pdo();
+        unset($db);
+        gc_collect_cycles();
+
+        $pdo->exec('COMMIT');
+        self::assertSame(1, $pdo->query('SELECT id FROM t')->fetchColumn());
+    }
+
     public function testRollbackOnlyAdvancesChangedSequences(): void
     {
         $db = self::engine();

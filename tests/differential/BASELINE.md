@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 339 in another way than at least one of the two, in 61 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 336 in another way than at least one of the two, in 61 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -23,7 +23,6 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="decimal-display"></a>A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does; next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="result-types"></a>A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables and trailing spaces in a `CHAR` | 1 | Under "Affected rows are the rows that changed" |
-| <a id="unused-ids"></a>The servers keep the ids when the connection closes during a transaction | 1 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 27 | No |
 | <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
@@ -681,15 +680,12 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 
 Shared: a Playground keeps the SQLite file of a site in the browser, and reads it again at the next visit.
 
-Reasons: [unicode-equality](#unicode-equality), [unused-ids](#unused-ids).
+Reasons: [unicode-equality](#unicode-equality).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 7 <code>INSERT INTO kept (name) VALUES ('jose')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 3 |
-| 9 <code>INSERT INTO kept (name, code) VALUES ('Zoë', 'a')</code> | id | <code>5</code> | <code>5</code> | <code>4</code> |
-| 10 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"5"]]</code> | <code>&#91;&#91;"5"]]</code> | <code>&#91;&#91;"4"]]</code> |
-| 11 <code>SELECT id FROM kept WHERE name = 'pena' OR code = 'a' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"5"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"5"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"4"]]</code> |
-| 14 <code>SELECT id, name, SUM(amount) AS total FROM kept GROUP BY id, name ORDER BY id</code> | rows | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"3","jose","0.00"],&#91;"4","Zoë","0.00"]]</code> |
+| 7 <code>INSERT INTO kept (name) VALUES ('jose')</code> | answer | error 1062 (23000) | error 1062 (23000) | 1 affected, id 4 |
+| 14 <code>SELECT id, name, SUM(amount) AS total FROM kept GROUP BY id, name ORDER BY id</code> | rows | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"4","jose","0.00"],&#91;"5","Zoë","0.00"]]</code> |
 
 ### shared: the names and the types of the columns of a result
 
@@ -1140,7 +1136,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 339 statements, it then answers 125 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 336 statements, it then answers 126 like both servers, and 8 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1179,7 +1175,7 @@ the collation that it has in MySQL. Of the 339 statements, it then answers 125 l
 | shared: texts are equal under the collation of their column [indexed] | 14 | 14 | 0 |
 | shared: a unique key refuses what its collation takes for the same text | 5 | 5 | 0 |
 | shared: two literals are equal under the collation of the connection | 2 | 0 | 2 |
-| shared: the database is the same after it is opened again | 5 | 1 | 4 |
+| shared: the database is the same after it is opened again | 2 | 2 | 0 |
 | shared: the names and the types of the columns of a result | 2 | 0 | 2 |
 | spatial: the polygon around a point has 32 corners in MySQL | 5 | 0 | 5 |
 | spatial: the radius of a buffer | 10 | 0 | 10 |
@@ -1210,7 +1206,6 @@ The statements that the option answers in another way, and still not like the se
 
 | Scenario | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine | Engine with the option |
 | --- | --- | --- | --- | --- | --- | --- |
-| shared: the database is the same after it is opened again | 14 <code>SELECT id, name, SUM(amount) AS total FROM kept GROUP BY id, name ORDE…</code> | rows | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"5","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"3","jose","0.00"],&#91;"4","Zoë","0.00"]]</code> | <code>&#91;&#91;"1","José","12.50"],&#91;"2","Pena","0.10"],&#91;"4","Zoë","0.00"]]</code> |
 | unicode: a table that changes keeps the collation of its columns | 18 <code>ALTER TABLE pages MODIFY title VARCHAR(40) COLLATE utf8mb4&#95;bin NOT NUL…</code> | affected | <code>2</code> | <code>0</code> | <code>3</code> | <code>2</code> (as MySQL 8.4) |
 | unicode: what is computed from a text column | 11 <code>SELECT id, STRCMP(name, 'jose') AS compared, FIELD(name, 'x', 'JOSÉ') …</code> | rows | <code>&#91;&#91;"1","0","2"],&#91;"2","0","2"],&#91;"3","0","2"],&#91;"4","1","0"]]</code> | <code>&#91;&#91;"1","0","2"],&#91;"2","0","2"],&#91;"3","0","2"],&#91;"4","1","0"]]</code> | <code>&#91;&#91;"1","1","0"],&#91;"2","1","0"],&#91;"3","0","0"],&#91;"4","1","0"]]</code> | <code>&#91;&#91;"1","1","2"],&#91;"2","1","2"],&#91;"3","0","2"],&#91;"4","1","0"]]</code> |
 | unicode: a text column next to one of another collation | 2 <code>SELECT id FROM people WHERE name = code ORDER BY id</code> | rows | <code>&#91;&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"2"],&#91;"3"]]</code> | As the servers | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> |
