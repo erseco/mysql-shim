@@ -248,6 +248,23 @@ final class Collations
         return $asked;
     }
 
+    /** At equal coercibility a binary collation wins within its charset, and Unicode wins over latin1. */
+    public static function preferred(string $a, string $b): ?string
+    {
+        $left = strstr($a, '_', true);
+        $right = strstr($b, '_', true);
+        if ($left === $right) {
+            $binary = str_ends_with($a, '_bin');
+
+            return $binary === str_ends_with($b, '_bin') ? null : ($binary ? $a : $b);
+        }
+        if ($left === 'utf8mb4' && in_array($right, ['latin1', 'ascii'], true)) {
+            return $a;
+        }
+
+        return $right === 'utf8mb4' && in_array($left, ['latin1', 'ascii'], true) ? $b : null;
+    }
+
     /** A COLLATE in an expression does not change the order of a stored index or an existing CHECK. */
     public static function expression(string $name): ?string
     {

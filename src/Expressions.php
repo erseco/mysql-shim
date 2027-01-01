@@ -2364,6 +2364,12 @@ final class Expressions
         if ($names === [] && ($comparison = $this->textCollation([$left, ...$others])) !== null) {
             return $comparison;
         }
+        if (count($names) === 2 && ($a = $this->textName([$names[0]])) !== null && ($b = $this->textName([$names[1]])) !== null && $a !== $b) {
+            $comparison = self::comparisonName(Collations::preferred($a, $b));
+            if ($comparison !== null) {
+                return $comparison;
+            }
+        }
         if ($isBinary) {
             return $names !== [] && !$this->isBinary($names[0]) ? self::BYTES : $this->collation($names[0] ?? null);
         }
@@ -2424,7 +2430,11 @@ final class Expressions
 
     private function textCollation(array $items): ?string
     {
-        $name = $this->textName($items);
+        return self::comparisonName($this->textName($items));
+    }
+
+    private static function comparisonName(?string $name): ?string
+    {
         $collation = $name === null ? null : Collations::expression($name);
 
         return $collation !== null ? ' COLLATE ' . $collation : ($name === 'utf8mb4_0900_bin' ? self::BYTES : null);

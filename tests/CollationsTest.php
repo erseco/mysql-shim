@@ -14,6 +14,15 @@ use PHPUnit\Framework\TestCase;
 
 final class CollationsTest extends TestCase
 {
+    public function testColumnsWithoutAPreferredComparison(): void
+    {
+        self::assertNull(Collations::preferred('utf8mb4_general_ci', 'utf8mb4_unicode_ci'));
+        self::assertNull(Collations::preferred('utf8mb4_0900_bin', 'utf8mb4_bin'));
+        self::assertNull(Collations::preferred('latin1_bin', 'ascii_general_ci'));
+        self::assertNull(Collations::preferred('utf8mb4_unicode_ci', 'utf16_general_ci'));
+        self::assertNull(Collations::preferred('utf16_general_ci', 'utf8mb4_unicode_ci'));
+    }
+
     /** What the servers answer is in the script "collations by their name" of reference/scripts.php. */
     #[DataProvider('orders')]
     public function testOrders(string $name, string $expected): void
