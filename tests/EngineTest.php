@@ -1747,6 +1747,55 @@ final class EngineTest extends TestCase
         self::assertSame([[3, '0']], $db->query('SELECT * FROM t')->rows);
     }
 
+    public function testPreparedUpdatesCompareAndStoreTheCurrentValues(): void
+    {
+        $db = self::engine();
+        $db->query('CREATE TABLE t (id INT PRIMARY KEY, label VARCHAR(32) UNIQUE, details TEXT, n INT)');
+        $db->query("INSERT INTO t VALUES (1,'a',NULL,2), (2,'b',NULL,3), (-1,'z',NULL,4)");
+        $schema = (fn () => $this->schema)->call($db);
+
+        $first = "UPDATE t SET label = 'A', details = 'isn''t ?1', n = 3 WHERE id = 1";
+        $second = "UPDATE t SET label = '01', details = 'second', n = 3 WHERE id = 2";
+        self::assertSame(1, $db->query($first)->affectedRows);
+        self::assertCount(1, $schema->prepared);
+        $prepared = $schema->prepared;
+        self::assertSame(0, $db->query($first)->affectedRows);
+        self::assertSame(1, $db->query($second)->affectedRows);
+        self::assertSame(0, $db->query($second)->affectedRows);
+        self::assertSame(0, $db->query("UPDATE t SET label = 'C', details = 'none', n = 3 WHERE id = 0")->affectedRows);
+        self::assertSame(1, $db->query("UPDATE t SET label = 'c', details = '3', n = 3 WHERE id = -1")->affectedRows);
+        self::assertSame($prepared, $schema->prepared);
+        self::assertSame([[-1, 'c', '3', 3], [1, 'A', "isn't ?1", 3], [2, '01', 'second', 3]], $db->query('SELECT * FROM t ORDER BY id')->rows);
+
+        try {
+            $db->query("UPDATE t SET label = 'c', details = 'bad', n = 3 WHERE id = 2");
+            self::fail('Duplicate key');
+        } catch (QueryException $e) {
+            self::assertSame(1062, $e->errno);
+        }
+        self::assertSame([], $schema->prepared);
+        self::assertSame(0, $db->query($second)->affectedRows);
+        $db->query('ALTER TABLE t ADD COLUMN extra INT');
+        self::assertSame([], $schema->prepared);
+    }
+
+    public function testPreparedUpdatesLeaveGuardedAndLargeWritesAlone(): void
+    {
+        foreach ([['found_rows' => true], ['mysql_collations' => true], []] as $options) {
+            $db = self::engine($options);
+            $db->query('CREATE TABLE t (id INT PRIMARY KEY, label TEXT, UNIQUE KEY label (label(10)))');
+            $db->query("INSERT INTO t VALUES (1,'old')");
+            $schema = (fn () => $this->schema)->call($db);
+            $sql = "UPDATE t SET label = '%s' WHERE id = 1";
+            $fitting = str_repeat('x', 4096 - strlen(sprintf($sql, '')));
+            self::assertSame(1, $db->query(sprintf($sql, $fitting . 'x'))->affectedRows);
+            self::assertSame([], $schema->prepared);
+            self::assertSame(1, $db->query(sprintf($sql, $fitting))->affectedRows);
+            self::assertSame((int) ($options['found_rows'] ?? false), $db->query(sprintf($sql, $fitting))->affectedRows);
+            self::assertCount($options === [] ? 1 : 0, $schema->prepared);
+        }
+    }
+
     public function testOnlyBufferedReadsReuseThePreparedStatement(): void
     {
         $db = self::engine();

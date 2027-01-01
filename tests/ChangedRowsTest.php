@@ -90,6 +90,21 @@ final class ChangedRowsTest extends TestCase
         self::assertSame("NOT (`v` IS (+(`c`.`v` + 1)) COLLATE `BINARY` AND `note` IS (+('it''s')) COLLATE `BINARY`)", $condition([['v', '`c`.`v` + 1'], ['note', "'it''s'"]]));
     }
 
+    public function testOnlyAnIntegerEqualityAndPlainAssignmentsCanShareAnUpdate(): void
+    {
+        $schema = self::schema();
+        $update = "UPDATE c SET note = 'a', v = NULL WHERE `id` = -123456789;";
+        $compare = self::same('note', '?2') . ' AND ' . self::same('v', 'NULL');
+        self::assertSame(["UPDATE c SET note = ?2, v = NULL WHERE (`id` = ?1) AND NOT ($compare);", -123456789], ChangedRows::update(SqlScanner::scan($update), $schema, true));
+        foreach ([
+            "note = 'a'", "note = 'b' WHERE id = 1234567890", "note = 'd' WHERE id = '1'", 'v = v + 1 WHERE id = 1',
+            "note = CONCAT('x','y') WHERE id = 1", "note = 'c' WHERE id = 1 AND v = 2",
+        ] as $tail) {
+            $scan = SqlScanner::scan('UPDATE c SET ' . $tail);
+            self::assertSame(ChangedRows::update($scan, $schema), ChangedRows::update($scan, $schema, true), $tail);
+        }
+    }
+
     public function testTheTranslatorSelectsTheRowsBeforeExcludingUnchangedOnes(): void
     {
         foreach (['LIMIT 1', "WHERE k = 'a' limit 1", 'ORDER  BY id', "WHERE k = 'a' ORDER\nBY id"] as $end) {

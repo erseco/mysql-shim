@@ -720,9 +720,12 @@ final class Engine
             return null;
         }
         $names = [];
-        // MySQL does not count the rows that an UPDATE leaves as they were: see ChangedRows.
-        $changing = $kind === PassthroughPolicy::UPDATE && !$this->foundRows ? ChangedRows::update($scan, $this->schema) : null;
-        $sqlite = PassthroughPolicy::concatenated($changing ?? (string) $scan->sqlite, $names);
+        // A statement may also name a collation.
+        $guard = $kind !== PassthroughPolicy::SELECT && (Collations::areGiven($this->pdo) || ($kind !== PassthroughPolicy::INSERT && stripos($scan->skeleton, 'COLLATE') !== false));
+        // MySQL does not count the rows that an UPDATE leaves as they were.
+        $changing = $kind === PassthroughPolicy::UPDATE && !$this->foundRows ? ChangedRows::update($scan, $this->schema, !$guard && strlen($sql) <= 4096) : null;
+        $integer = is_array($changing) ? $changing : null;
+        $sqlite = is_array($changing) ? $changing[0] : PassthroughPolicy::concatenated($changing ?? (string) $scan->sqlite, $names);
         if ($sqlite === null) {
             return null;
         }
@@ -747,17 +750,19 @@ final class Engine
 
             return Result::done($this->ids->counted($rows, $this->foundRows), $this->ids->after($scan, $rows));
         }
-        $key = $integer = null;
-        // A statement may also name a collation.
-        if ($kind !== PassthroughPolicy::SELECT && (Collations::areGiven($this->pdo) || ($kind !== PassthroughPolicy::INSERT && stripos($scan->skeleton, 'COLLATE') !== false))) {
+        $key = null;
+        if ($guard) {
             $statement = $this->guarded($sqlite);
-        } elseif ($sqlite === $scan->sqlite && strlen($sqlite) <= 4096
-            && (PassthroughPolicy::bindsStrings($kind, $scan) || ($integer = PassthroughPolicy::integerFilter($kind, $scan)) !== null)) {
+        } elseif ($integer !== null || ($sqlite === $scan->sqlite && strlen($sqlite) <= 4096
+            && (PassthroughPolicy::bindsStrings($kind, $scan) || ($integer = PassthroughPolicy::integerFilter($kind, $scan)) !== null))) {
             $key = $integer[0] ?? $scan->skeleton;
             $statement = $this->schema->prepared[$key] ?? $this->pdo->prepare($key);
             unset($this->schema->prepared[$key]);
             if ($integer !== null) {
                 $statement->bindValue(1, $integer[1], \PDO::PARAM_INT);
+                foreach ($scan->literals as $i => $value) {
+                    $statement->bindValue($i + 2, $value);
+                }
             }
             $statement->execute($integer === null ? $scan->literals : null);
         } else {

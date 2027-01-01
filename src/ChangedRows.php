@@ -49,21 +49,31 @@ final class ChangedRows
      */
     private const WORDS = '~(?:\x00\d+\x00|\d[\w$.]*|(?:`[^`]+`|[A-Za-z_$\x80-\xff][\w$\x80-\xff]*)\s*\.)(*SKIP)(*FAIL)|`([^`]+)`|([A-Za-z_$\x80-\xff][\w$\x80-\xff]*)(\s*\()?~';
 
-    /** An UPDATE for SQLite that skips the rows that it would leave as they are. */
-    public static function update(ScannedSql $scan, Schema $schema): ?string
+    /**
+     * An UPDATE for SQLite that skips the rows that it would leave as they are.
+     *
+     * @return string|array{string, int}|null SQL, optionally with an integer filter before the string parameters.
+     */
+    public static function update(ScannedSql $scan, Schema $schema, bool $prepare = false): string|array|null
     {
         $read = self::read($scan, $schema);
         if ($read === null) {
             return null;
         }
         [$match, $assignments] = $read;
-        $where = ($match[5] ?? '') === '' ? '' : '(' . $match[5] . ') AND ';
+        $where = $match[5] ?? '';
+        if ($prepare && preg_match('~^\s*((?:`\w+`|\w+)\s*=\s*)(-?\d{1,9})\s*$~D', $where, $key) === 1
+            && preg_match('~^\s*(?:' . self::NAME . '\s*=\s*(?:-?\d+|NULL|\x00\d+\x00)\s*(?:,\s*|$))+$~iD', $match[4]) === 1) {
+            $filter = (int) $key[2];
+            $where = $key[1] . '?1';
+        }
+        $sql = $match[1] . $match[4] . ' WHERE ' . ($where === '' ? '' : "($where) AND ") . 'NOT (' . self::same($assignments) . ')' . $match[6];
+        // Reuse each value in SET and in the test for an unchanged row.
+        $sqlite = (string) preg_replace_callback('~\x00(\d+)\x00~', isset($filter)
+            ? static fn (array $m): string => '?' . ((int) $m[1] + 2)
+            : static fn (array $m): string => "'" . str_replace("'", "''", $scan->literals[(int) $m[1]]) . "'", $sql);
 
-        return (string) preg_replace_callback(
-            '~\x00(\d+)\x00~',
-            static fn (array $m): string => "'" . str_replace("'", "''", $scan->literals[(int) $m[1]]) . "'",
-            $match[1] . $match[4] . ' WHERE ' . $where . 'NOT (' . self::same($assignments) . ')' . $match[6],
-        );
+        return isset($filter) ? [$sqlite, $filter] : $sqlite;
     }
 
     /**

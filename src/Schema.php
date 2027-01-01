@@ -68,7 +68,7 @@ final class Schema
      * @var array<string, array{string, list<bool>, list<int|string|null>, array<string, string>}>
      */
     public array $plain = [];
-    /** @var array<string, \PDOStatement> Prepared reads and inserts keyed by the exact SQL with placeholders. */
+    /** @var array<string, \PDOStatement> Prepared statements keyed by the exact SQL with placeholders. */
     public array $prepared = [];
     /** @var array<string, string> A numbered ORDER BY rewrite by exact skeleton. */
     public array $orders = [];
