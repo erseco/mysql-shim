@@ -101,7 +101,7 @@
   SQLite outside the bridge get defaults with millisecond precision padded with zeros.
   In queries, `NOW(p)`, `CURTIME(p)` and their aliases share the same UTC time with up to six
   fractional digits. `SYSDATE(p)` reads the clock at each call. These explicit precisions require
-  expression rewriting, which is off in ANSI mode. With string inputs, `TIMEDIFF()`,
+  expression rewriting. With string inputs, `TIMEDIFF()`,
   two-argument `TIMESTAMP()` and `TIMESTAMPDIFF()` can use all six digits.
   `TIMESTAMPDIFF(MICROSECOND, a, b)` gives a signed integer, and larger units count only whole intervals.
 - `YEAR()` returns an integer, as it does with PDO on MySQL and MariaDB. The comparison with
@@ -211,9 +211,8 @@
   `IF(price > 0, price, 0)` gives `0.00` where MySQL gives `0`; `ROUND(price, 4)` of a
   `DECIMAL(10,2)` gives `53.97`, as MySQL does, and MariaDB gives `53.9700`. A text alternative
   keeps each decimal's own scale in `IFNULL(price, 'n/a')`, `IF()`, `COALESCE()`, `CASE` and
-  explicit values of a `UNION`. With `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode`, or
-  with an executable comment `/*! … */` in the statement, no scale is shown, and it is the number
-  `1.5`.
+  explicit values of a `UNION`. When an executable comment `/*! … */` or a change in quoting
+  prevents rewriting the statement, the result can still be the number `1.5`.
 - JSON is written without white space, and `->` compares its result as JSON text.
 - `UNION` may keep the last of two texts that are equal except for the case.
 - A string is a number for a comparison only when all of it is one. MySQL also
@@ -242,12 +241,11 @@
   the variables in the connection's `variables` option in any order, with or without aliases.
   The two token sizes are global. Asking for either with `@@SESSION` or `@@LOCAL` gives error 1238.
   Mixing these settings with other expressions or reading them from a table can still give `NULL`.
-- With `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode`, and so with `ANSI`, a statement goes to the translator
-  as it is written, and much of this list does not describe it: `LIKE` and `ORDER BY` tell the accents apart, a
-  date is not equal to a number, nor an `ENUM` to its position, a division of two integer columns has no decimals, an
-  `UPDATE` reads the old value of a column that it has just assigned, and `DIV` or
-  `GROUP_CONCAT(… SEPARATOR …)` are syntax errors. With `ANSI_QUOTES` alone, `||` joins two texts, and in MySQL
-  it is `OR`.
+- With `ANSI_QUOTES` or `PIPES_AS_CONCAT` in `sql_mode`, including `ANSI`, a `SELECT` still uses the
+  usual expression rules unless it contains a double quote with `ANSI_QUOTES` or a `||` operator with
+  `PIPES_AS_CONCAT`. In those cases the translator reads it as written, so integer division can lose
+  its decimals and `DIV` can fail. Writes also go to the translator as written. An `UPDATE` then
+  reads the old value of a column it has just assigned.
 - `SHOW WARNINGS` lists text and binary truncations in `INSERT` and `REPLACE`, and the last query error.
   `SHOW ERRORS` lists just the error. Both keep up to 64 messages per connection. Their `COUNT(*)` forms
   and `@@warning_count` and `@@error_count` give the counts before that limit. Reading the variables
