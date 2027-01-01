@@ -50,7 +50,7 @@ final class PassthroughPolicy
         'VALUES' => true, 'WHEN' => true, 'WHERE' => true,
         'ABS' => true, 'AVG' => true, 'COALESCE' => true, 'CONCAT' => true, 'COUNT' => true, 'IFNULL' => true,
         'LOWER' => true, 'LTRIM' => true, 'MAX' => true, 'MIN' => true, 'MYSQL_AVG_DOUBLE' => true, 'MYSQL_COMPARE' => true, 'MYSQL_DECIMAL_TEXT' => true, 'MYSQL_DOUBLE_TEXT' => true, 'MYSQL_EXACT' => true, 'MYSQL_FOLD' => true, 'MYSQL_PATTERN' => true, 'MYSQL_POSITION' => true, 'MYSQL_SUM_DOUBLE' => true, 'NULLIF' => true,
-        'MYSQL_CHAR_LENGTH' => true, 'MYSQL_RIGHT_BYTES' => true, 'MYSQL_SUBSTRING' => true, 'MYSQL_SUBSTRING_BYTES' => true,
+        'MYSQL_CHAR_LENGTH' => true, 'MYSQL_GROUP_KEY' => true, 'MYSQL_RIGHT_BYTES' => true, 'MYSQL_SUBSTRING' => true, 'MYSQL_SUBSTRING_BYTES' => true,
         'QUOTE' => true, 'REPLACE' => true, 'RTRIM' => true, 'SUBSTR' => true, 'SUBSTRING' => true,
         'SUM' => true, 'TRIM' => true, 'UPPER' => true,
     ];
