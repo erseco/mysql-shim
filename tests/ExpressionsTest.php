@@ -1014,13 +1014,15 @@ final class ExpressionsTest extends TestCase
     public function testOnlyReadingNeedsTheComparatorOfAnExpression(): void
     {
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
-        $engine->query('CREATE TABLE a (x VARCHAR(8))');
+        $engine->query('CREATE TABLE a (x VARCHAR(8), n INT)');
         $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
         $scan = SqlScanner::scan('  SeLeCt x AS name FROM a GROUP BY x COLLATE utf8mb4_unicode_ci');
         self::assertTrue(Rewriter::hasExpressions($scan, $schema));
         self::assertFalse(Rewriter::hasExpressions($scan));
         self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan('DELETE FROM a WHERE x COLLATE utf8mb4_unicode_ci IS NULL'), $schema));
-        self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan('SELECT x FROM a GROUP BY x'), $schema));
+        self::assertTrue(Rewriter::hasExpressions(SqlScanner::scan('SELECT x FROM a GROUP BY x'), $schema));
+        self::assertTrue(Rewriter::hasExpressions(SqlScanner::scan('SELECT DISTINCT x FROM a'), $schema));
+        self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan('SELECT n FROM a GROUP BY n'), $schema));
         $sql = 'SELECT x FROM a ORDER BY x COLLATE utf8mb4_spanish_ci';
         self::assertSame($sql, self::rewrite($sql));
     }
@@ -1068,7 +1070,7 @@ final class ExpressionsTest extends TestCase
             "n > 5 AND %s = 'x'", "s LIKE 'a' AND 'x' = %s", "%s = _binary'x'", "b'1' = %s", 's LIKE %s', 's not rlike %s',
             "%s LIKE 'a%%'", "%s NOT LIKE 'a%%'", "%s\nLIKE 'a'", "%s REGEXP 'a'", '%s NOT RLIKE s', "'a' LIKE %s", '%s IS NULL'];
         $queries = ['SELECT id FROM t WHERE %s', "SELECT id FROM t WHERE n = 1 AND (%s OR s = 'x')", 'DELETE FROM t WHERE %s', 'UPDATE t SET n = 1 WHERE %s', 'SELECT t.id FROM t JOIN t q ON %s',
-            'SELECT COUNT(*) FROM (SELECT id FROM t WHERE %s) x', 'SELECT COUNT(*) AS k FROM (SELECT s FROM t GROUP BY s) x', 'SELECT q.id FROM (SELECT b AS s, id FROM t) q WHERE %s', 'SELECT id FROM t WHERE id IN (SELECT n FROM t WHERE %s)'];
+            'SELECT COUNT(*) FROM (SELECT id FROM t WHERE %s) x', 'SELECT COUNT(*) AS k FROM (SELECT n FROM t GROUP BY n) x', 'SELECT q.id FROM (SELECT b AS s, id FROM t) q WHERE %s', 'SELECT id FROM t WHERE id IN (SELECT n FROM t WHERE %s)'];
         $wrong = [];
         $passes = $total = 0;
         foreach ($queries as $query) {
@@ -1086,8 +1088,10 @@ final class ExpressionsTest extends TestCase
         }
         self::assertSame([], $wrong);
         self::assertLessThan($total * 0.75, $passes);
+        // Grouping a text changes the number of rows even when no one uses the values.
+        self::assertTrue(Rewriter::hasExpressions(SqlScanner::scan('SELECT COUNT(*) AS k FROM (SELECT s FROM t GROUP BY s) x;'), $schema));
 
-        foreach (["UPDATE t SET n = 5, s = 'x', d = 7, b = NULL WHERE id = 1", "SELECT id FROM t WHERE n > 5 AND s LIKE 'a%'", 'SELECT COUNT(*) AS k FROM (SELECT s FROM t GROUP BY s) x;', 'SELECT id FROM t WHERE d BETWEEN 1 AND 5 AND n < id',
+        foreach (["UPDATE t SET n = 5, s = 'x', d = 7, b = NULL WHERE id = 1", "SELECT id FROM t WHERE n > 5 AND s LIKE 'a%'", 'SELECT COUNT(*) AS k FROM (SELECT n FROM t GROUP BY n) x;', 'SELECT id FROM t WHERE d BETWEEN 1 AND 5 AND n < id',
             "SELECT b, h FROM t WHERE s LIKE 'a%' AND t.s NOT LIKE s",  'SELECT id FROM t WHERE id = 100115'] as $sql) {
             self::assertFalse(Rewriter::hasExpressions(SqlScanner::scan($sql), $schema), $sql);
         }

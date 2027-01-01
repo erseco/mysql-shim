@@ -12,8 +12,8 @@ declare(strict_types=1);
  */
 return [
     'unicode-equality' => [
-        'title' => '`=`, `<>`, `IN`, `GROUP BY`, `DISTINCT`, `UNION` and unique keys take two texts for the same one only when they differ in the case of ASCII letters',
-        'documented' => '`LIKE` and `ORDER BY` ignore the case and the accents',
+        'title' => '`=`, `<>`, `IN` and unique keys on ordinary text columns can still compare only the case of ASCII letters',
+        'documented' => '`LIKE` ignores case and accents',
     ],
     'trailing-spaces' => [
         'title' => 'Spaces at the end of a text count in a comparison and in a unique key',

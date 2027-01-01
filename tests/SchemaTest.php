@@ -170,6 +170,8 @@ final class SchemaTest extends TestCase
         $schema->forget();
         self::assertSame(["enum('it''s','a,b','')", "set('x','y')", null, null], [$schema->list('T', 'kind'), $schema->list('t', 'BITS'), $schema->list('t', 'name'), $schema->list('t', 'nope')]);
         self::assertSame([true, true, false], [$schema->has('list', ['kind']), $schema->has('list', ['bits', 'x']), $schema->has('list', ['id', 'name'])]);
+        self::assertTrue($schema->has('collated', ['name']));
+        self::assertFalse($schema->has('collated', ['id', 'kind', 'bits']));
         self::assertTrue($schema->hasLists());
 
         // The table that hides it.

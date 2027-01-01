@@ -168,8 +168,8 @@ final class Schema
      * It is all the tables, and not the ones of the statement: a view, or a table that others made, is often a copy of one.
      * refresh() comes first, once for each statement.
      *
-     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'decimal'|'list'|'priced' $kind A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE;
-     *                                                                                           a DECIMAL; an ENUM or a SET. And "priced" is for the names of the tables that have a DECIMAL.
+     * @param 'date'|'text'|'binary'|'number'|'bytes'|'double'|'decimal'|'list'|'priced'|'collated' $kind A date or a time; what is not a number; what has a binary collation; a number; a BLOB; a DOUBLE;
+     *                                                                                           a DECIMAL; an ENUM or a SET; a table with a DECIMAL; a text outside a list.
      * @param list<string>                                                      $names In lower case.
      */
     public function has(string $kind, array $names): bool
@@ -195,7 +195,7 @@ final class Schema
      */
     private function named(): array
     {
-        $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'decimal' => [], 'list' => [], 'priced' => []];
+        $found = ['date' => [], 'text' => [], 'binary' => [], 'number' => [], 'bytes' => [], 'double' => [], 'decimal' => [], 'list' => [], 'priced' => [], 'collated' => []];
         foreach ([self::SAVED, ...($this->isTemporary(substr(self::SAVED_TEMPORARY, 5) . 'columns') ? [self::SAVED_TEMPORARY] : [])] as $from) {
             // One text for each column: SQLite gives it to PHP in less time than four values, and the equal ones are one key.
             $columns = $this->pdo->query("SELECT data_type || '\x01' || COALESCE(SUBSTR(collation_name, -4), '') || '\x01' || CASE data_type WHEN 'decimal' THEN table_name ELSE '' END || '\x01' || column_name FROM {$from}columns");
@@ -210,6 +210,8 @@ final class Schema
                 }
                 if ($type === 'enum' || $type === 'set') {
                     $found['list'][$name] = true;
+                } elseif ($collation !== '') {
+                    $found['collated'][$name] = true;
                 }
                 if ($collation === '_bin') {
                     $found['binary'][$name] = true;

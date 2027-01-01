@@ -48,7 +48,6 @@
         "10": {"rows":{"both":{"is":[[null,"0","1","3","0","Camiseta-Nu","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "11": {"rows":{"both":{"is":[["cafe-01"],["CAFE-02"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "12": {"rows":{"both":{"is":[["CAMISETA-ÑU"],["camiseta-ñu"],["Camiseta-Nu"],["CAFÉ-01"],["CAFE-02"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "13": {"rows":{"both":{"is":[["6"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "14": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "15": {"rows":{"both":{"is":[["CAMISETA-ÑU","12.5"],["camiseta-ñu","0"],["Camiseta-Nu","0"],["CAFÉ-01","3.2"],["cafe-01","0"],["CAFE-02","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
@@ -56,7 +55,6 @@
         "10": {"rows":{"both":{"is":[[null,"0","1","3","0","Camiseta-Nu","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "11": {"rows":{"both":{"is":[["cafe-01"],["CAFE-02"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "12": {"rows":{"both":{"is":[["CAMISETA-ÑU"],["camiseta-ñu"],["Camiseta-Nu"],["CAFÉ-01"],["CAFE-02"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "13": {"rows":{"both":{"is":[["6"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "14": {"affected":{"both":{"is":0,"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "15": {"rows":{"both":{"is":[["CAMISETA-ÑU","12.5"],["camiseta-ñu","0"],["Camiseta-Nu","0"],["CAFÉ-01","3.2"],["cafe-01","0"],["CAFE-02","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
@@ -142,17 +140,13 @@
         "4": {"rows":{"both":{"is":[["1"],["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "5": {"rows":{"both":{"is":[["2"],["4"],["5"],["6"],["7"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "6": {"rows":{"both":{"is":[["5"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "7": {"rows":{"both":{"is":[["1"],["2"],["3"],["4"],["6"],["7"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "9": {"rows":{"both":{"is":[["Jose","2"],["José","1"],["Josefa","1"],["Strasse","1"],["Straße","1"],[null,"1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "10": {"rows":{"both":{"is":[["5"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "7": {"rows":{"both":{"is":[["1"],["2"],["3"],["4"],["6"],["7"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "omeka: a property that is exactly a text, or is not [indexed]": {
         "4": {"rows":{"both":{"is":[["1"],["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "5": {"rows":{"both":{"is":[["2"],["4"],["5"],["6"],["7"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "6": {"rows":{"both":{"is":[["5"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "7": {"rows":{"both":{"is":[["1"],["2"],["3"],["4"],["6"],["7"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "9": {"rows":{"both":{"is":[["Jose","2"],["José","1"],["Josefa","1"],["Strasse","1"],["Straße","1"],[null,"1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "10": {"rows":{"both":{"is":[["5"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "7": {"rows":{"both":{"is":[["1"],["2"],["3"],["4"],["6"],["7"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "shared: texts are equal under the collation of their column [scan]": {
         "2": {"rows":{"both":{"is":[["2"],["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
@@ -163,10 +157,7 @@
         "7": {"rows":{"both":{"is":[["8"],["10"],["12"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "9": {"rows":{"both":{"is":[["2"],["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "10": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "14": {"rows":{"both":{"is":[["2","3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "15": {"rows":{"both":{"is":[["1","1"],["2","2"],["4","1"],["5","1"],["6","1"],["7","1"],["8","1"],["9","1"],["10","1"],["11","1"],["12","1"],["13","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "16": {"rows":{"both":{"is":[["12","12","12","13"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "17": {"rows":{"both":{"is":[["12"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "14": {"rows":{"both":{"is":[["2","3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "shared: texts are equal under the collation of their column [indexed]": {
         "2": {"rows":{"both":{"is":[["2"],["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
@@ -177,10 +168,7 @@
         "7": {"rows":{"both":{"is":[["8"],["10"],["12"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "9": {"rows":{"both":{"is":[["2"],["3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "10": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "14": {"rows":{"both":{"is":[["2","3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "15": {"rows":{"both":{"is":[["1","1"],["2","2"],["4","1"],["5","1"],["6","1"],["7","1"],["8","1"],["9","1"],["10","1"],["11","1"],["12","1"],["13","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "16": {"rows":{"both":{"is":[["12","12","12","13"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "17": {"rows":{"both":{"is":[["12"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
+        "14": {"rows":{"both":{"is":[["2","3"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "shared: a unique key refuses what its collation takes for the same text": {
         "2": {"answer":{"both":{"is":{"affected":1,"id":2,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
@@ -343,9 +331,6 @@
         "10": {"rows":{"both":{"is":[["6"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "13": {"rows":{"both":{"is":[["9"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "14": {"rows":{"both":{"is":[["6"],["7"],["8"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "15": {"rows":{"both":{"is":[["9","9","9","9","9"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "16": {"rows":{"both":{"is":[["1","1"],["2","1"],["3","1"],["4","1"],["5","1"],["6","1"],["7","1"],["8","1"],["9","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "17": {"rows":{"both":{"is":[["1","1"],["2","1"],["3","1"],["4","1"],["5","1"],["6","1"],["7","1"],["8","1"],["9","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "18": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "unicode: each collation takes its own texts for the same one [indexed]": {
@@ -359,9 +344,6 @@
         "10": {"rows":{"both":{"is":[["6"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "13": {"rows":{"both":{"is":[["9"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "14": {"rows":{"both":{"is":[["6"],["7"],["8"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "15": {"rows":{"both":{"is":[["9","9","9","9","9"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "16": {"rows":{"both":{"is":[["1","1"],["2","1"],["3","1"],["4","1"],["5","1"],["6","1"],["7","1"],["8","1"],["9","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "17": {"rows":{"both":{"is":[["1","1"],["2","1"],["3","1"],["4","1"],["5","1"],["6","1"],["7","1"],["8","1"],["9","1"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "18": {"rows":{"both":{"is":[],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
     "unicode: a table that changes keeps the collation of its columns": {

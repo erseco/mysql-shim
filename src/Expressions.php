@@ -646,7 +646,10 @@ final class Expressions
                 $value = $this->expression();
                 if (preg_match('~^\d+$~D', $value['text']) === 1) {
                     // The position of a value that is selected.
-                    return [$value['text'] . ($this->selected[(int) $value['text'] - 1] ?? ''), $value];
+                    $at = (int) $value['text'] - 1;
+                    $comparison = $this->clause === 'BY' ? $this->textCollation([$this->scopes[$this->scope]['items'][$at][1] ?? null]) : null;
+
+                    return [$value['text'] . ($comparison ?? $this->selected[$at] ?? ''), $value];
                 }
                 if ($value['operand'] !== null) {
                     if (isset($value['operand']['name']) && $this->clause === 'ORDER BY') {
@@ -1501,7 +1504,7 @@ final class Expressions
         $inner = $arguments['text'];
         $only = count($arguments['items']) === 1 ? $arguments['items'][0] : null;
         $extreme = $word === 'MIN' || $word === 'MAX';
-        if (($isDistinct || $extreme) && ($compare = ($extreme ? $this->textOrder([$only]) : null) ?? $this->collation($only)) !== '') {
+        if (($isDistinct || $extreme) && ($compare = ($extreme ? $this->textOrder([$only]) : $this->textCollation([$only])) ?? $this->collation($only)) !== '') {
             $inner = rtrim($inner, " \t\r\n") . $compare;
         } elseif ($isDistinct && $word === 'COUNT' && count($arguments['items']) > 1 && !in_array(null, $arguments['items'], true)) {
             // SQLite only counts one value: the rows where none is NULL, joined.
@@ -2451,7 +2454,9 @@ final class Expressions
     /** @param array{text: string, operand: array|null} $value */
     private function collate(array $value): string
     {
-        return $value['text'] . $this->collation($value['operand']);
+        $group = $this->clause === 'BY' || ($this->clause === 'SELECT' && $this->union === null);
+
+        return $value['text'] . (($group ? $this->textCollation([$value['operand']]) : null) ?? $this->collation($value['operand']));
     }
 
     /** What to add to a value so that SQLite compares it as MySQL: only a text needs it, and not all of them. */
