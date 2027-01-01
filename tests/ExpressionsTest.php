@@ -1072,6 +1072,36 @@ final class ExpressionsTest extends TestCase
         }
     }
 
+    public function testTheQuickTestOnlyConsidersCollationsOfPossibleJoinAndGroupKeys(): void
+    {
+        $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
+        $schema = new Schema($engine->pdo(), static fn (string $table): array => []);
+        self::assertTrue($schema->needsCollation(['a'], ['id'], true));
+
+        $engine->query('CREATE TABLE a (id INT, title TEXT, n INT) DEFAULT CHARSET=utf8mb4');
+        $engine->query('CREATE TABLE b (id INT, title TEXT, code TEXT COLLATE utf8mb4_bin) DEFAULT CHARSET=utf8mb4');
+        $engine->query('CREATE TABLE keys1 (id VARCHAR(30) COLLATE utf8mb4_bin, oldname TEXT CHARACTER SET latin1)');
+        foreach ([
+            'SELECT a.title FROM a GROUP BY a.id' => false,
+            'SELECT b.title FROM b GROUP BY B.ID ORDER BY b.title' => false,
+            'SELECT a.title FROM a group by a.id' => false,
+            'SELECT a.title FROM a GROUP BY a.TITLE' => true,
+            'SELECT a.title FROM a GROUP BY a.id, a.title' => true,
+            'SELECT DISTINCT a.title FROM a GROUP BY a.id' => true,
+            'SELECT a.title AS id FROM a GROUP BY id' => true,
+            'SELECT * FROM a JOIN b ON a.id = b.id' => false,
+            'SELECT b.code FROM a JOIN b ON a.title = b.title' => false,
+            'SELECT * FROM a JOIN b ON b.code = a.n' => false,
+            'SELECT * FROM a JOIN b ON a.n = b.code' => false,
+            'SELECT * FROM a JOIN b ON a.title = b.code' => true,
+            'SELECT * FROM a JOIN keys1 k ON k.id = a.title' => true,
+            'SELECT * FROM a JOIN keys1 k ON a.title = k.oldname' => true,
+            'SELECT * FROM a WHERE title IN (SELECT oldname FROM keys1)' => true,
+        ] as $sql => $expected) {
+            self::assertSame($expected, Rewriter::hasExpressions(SqlScanner::scan($sql), $schema), $sql);
+        }
+    }
+
     /** The same with the columns whose type counts, next to the ones whose type does not. */
     public function testTheQuickTestKnowsWhichColumnsMatter(): void
     {
