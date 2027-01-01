@@ -225,9 +225,10 @@
   numeric prefix. For example, `'12abc' = 12` and `'abc' = 0` are true. Two strings still compare as text.
   Comparisons with a numeric column and comparisons in writes may require a fully numeric string.
   A partial number does not generate MySQL's truncation warning.
-- Two columns of different types that are not dates, and a text column with `=`, `<>` or `IN` and a
-  number (`code = 5` does not find `'05'`), are compared by SQLite's rules, so
-  that indexes can be used.
+- In a `SELECT`, `code = 5` and `code IN (5, 6)` can find `'05'`, `' 5'` and `'5x'` in a text column.
+  Converting each row to a number prevents an index lookup on that column. To look up the exact text
+  with the index, use `code = '5'`. Lists mixing numbers and strings, comparisons between columns of
+  different types other than dates, and equality in writes still follow SQLite's rules in some cases.
 - `GROUP BY … WITH ROLLUP` is refused. So is a function that is in neither
   SQLite, the translator nor `Calls`. `CURRENT_USER` and `USER()` are two of them:
   the engine has no users.
