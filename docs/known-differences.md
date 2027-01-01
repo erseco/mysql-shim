@@ -433,6 +433,11 @@
   The bounds include the curvature of the edges between equal latitudes. Rounding can put
   a point on the eastern edge just inside or outside in MySQL. The bridge counts it as a
   boundary point. Other geographic bounding boxes give error 1235.
+- In 4326, `ST_Contains()`, `ST_Within()`, `ST_Intersects()` and `ST_Disjoint()` also test a
+  point against one polygon, including holes. The polygon must span less than 180 degrees
+  of longitude without crossing the date line or reaching the poles. The edges follow
+  geodesics. Close to a vertex, answers can differ. Tests against MySQL found this within
+  about 11 cm of a concave corner on the same meridian.
 - In 0 and 3857, `ST_Contains()` and `ST_Within()` test points and multipoints against a single
   point, line or polygon, including holes. A line or polygon can be tested for containment only
   in one convex polygon without holes or repeated adjacent vertices. Other combinations that
