@@ -106,6 +106,9 @@ final class SchemaTest extends TestCase
         self::assertSame([false, true, false], array_map(static fn (string $column): bool => $schema->isBinary('U', $column), ['id', 'a', 'b']));
         self::assertSame([false, true, false, true, true], array_map(static fn (string $column): bool => $schema->isBinary('v', $column), ['id', 'raw', 'note', 'body', 'place']));
         self::assertFalse($schema->isBinary('nope', 'a'));
+        self::assertSame('NOCASE', $schema->comparison('t', 'A'));
+        self::assertSame('BINARY', $schema->comparison('v', 'body'));
+        self::assertNull($schema->comparison('t', 'id'));
 
         // The table that hides it.
         $engine->query('CREATE TEMPORARY TABLE t (a VARCHAR(9) COLLATE utf8mb4_bin, b VARCHAR(9))');

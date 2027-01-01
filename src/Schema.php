@@ -43,8 +43,8 @@ final class Schema
     private array $storage = [];
     /** @var array<string, array<string, array{type: string, scale: int|null, extra: string, length?: int, collation?: string}>> */
     private array $columns = [];
-    /** @var array<string, array<string, true>> */
-    private array $binary = [];
+    /** @var array<string, array<string, string>> */
+    private array $comparisons = [];
     /** @var array<string, array<string, string>> Empty for a column that is neither an ENUM nor a SET. */
     private array $lists = [];
     /** @var array<string, array<string, true>>|null The columns of all the tables, by kind: see has(). */
@@ -305,16 +305,25 @@ final class Schema
      */
     public function isBinary(string $table, string $column): bool
     {
-        if (!isset($this->binary[$table])) {
+        return in_array($this->comparison($table, $column), ['BINARY', 'RTRIM'], true);
+    }
+
+    /** The comparison of a stored column and its indexes, which may differ from the one declared in MySQL. */
+    public function comparison(string $table, string $column): ?string
+    {
+        if (!isset($this->comparisons[$table])) {
             $definition = $this->pdo->query(
                 'SELECT sql FROM (SELECT sql, name, type, 0 AS n FROM sqlite_temp_master UNION ALL SELECT sql, name, type, 1 FROM sqlite_master)'
                 . " WHERE type = 'table' AND name = " . $this->pdo->quote($table) . ' COLLATE NOCASE ORDER BY n LIMIT 1',
             )->fetchColumn();
-            preg_match_all('~^\s*[`"]([^`"]+)[`"]\s+(?:BLOB\b|TEXT\b[^\n]*?\sCOLLATE\s+(?:BINARY|RTRIM)\b)~mi', (string) $definition, $columns);
-            $this->binary[$table] = array_change_key_case(array_fill_keys($columns[1], true));
+            preg_match_all('~^\s*[`"]([^`"]+)[`"]\s+(?:BLOB\b|TEXT\b[^\n]*?\sCOLLATE\s+(\w+))~mi', (string) $definition, $columns, PREG_SET_ORDER);
+            $this->comparisons[$table] = [];
+            foreach ($columns as $match) {
+                $this->comparisons[$table][strtolower($match[1])] = strtoupper($match[2] ?? 'BINARY');
+            }
         }
 
-        return isset($this->binary[$table][strtolower($column)]);
+        return $this->comparisons[$table][strtolower($column)] ?? null;
     }
 
     /**
@@ -428,7 +437,7 @@ final class Schema
     {
         $this->storage = [];
         $this->columns = [];
-        $this->binary = [];
+        $this->comparisons = [];
         $this->lists = [];
         $this->names = null;
         $this->fulltext = [];

@@ -99,6 +99,12 @@ names of MySQL, with and without it. [Known differences](known-differences.md) l
 change, and [decision record 6](adr/0006-give-text-columns-their-collation-on-request.md) says why it is not the
 default: every comparison of two texts of such a column is a call of PHP.
 
+When reading a supported text column, `GROUP BY`, `SELECT DISTINCT`, `COUNT(DISTINCT name)` and
+`UNION` can use its MySQL comparison even on a table written without the option. For a plain column
+stored with `NOCASE`, grouping and counting distinct values can compute one key per row. When the
+index itself has the MySQL collation, SQLite can group by the indexed column directly. None of these
+reads changes the table or which rows a unique key accepts.
+
 Give the option to `Engine::open()`, in `driverOptions` with Doctrine, or in `mysqli::$options` with the
 [global `mysqli` class](../README.md#like-mysqli). It counts for the tables that are created with it, so it has to be
 there before the application creates its own.

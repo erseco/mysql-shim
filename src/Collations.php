@@ -148,6 +148,16 @@ final class Collations
         foreach (self::COMMON as $name) {
             self::define($pdo, $name, self::comparison($name, $mysql));
         }
+        // GROUP BY can build one key per row instead of comparing pairs in PHP during a sort.
+        Functions::define($pdo, 'mysql_group_key', static function (mixed $value, int $id): mixed {
+            static $keys = [];
+            if (!is_string($value) || !isset(self::ORDER[$id])) {
+                return $value;
+            }
+            $key = $keys[$id] ??= self::remembered(self::keyOf(self::FAMILIES[self::ORDER[$id]]));
+
+            return $key($value);
+        }, 2);
         // Range comparisons and MIN/MAX must return the original text, not its sorting key.
         foreach (array_keys(self::ORDER) as $id) {
             $key = self::remembered(static fn (string $text): string => self::sortKey($text, $id));

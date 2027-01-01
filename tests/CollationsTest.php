@@ -273,6 +273,15 @@ final class CollationsTest extends TestCase
         yield 'utf8mb4_0900_ai_ci' => ['0900_ai_ci', '60eeb496c2deb1b2'];
     }
 
+    public function testGroupingKeysBelongToTheirOwnFamily(): void
+    {
+        $pdo = mysql_shim_test_pdo();
+        Collations::register($pdo);
+        $sql = "SELECT mysql_group_key(NULL, 224), mysql_group_key(7, 224), mysql_group_key('A ', 99),"
+            . " mysql_group_key('A ', 255), mysql_group_key('A ', 224), mysql_group_key('ß', 224), mysql_group_key('ß', 45)";
+        self::assertSame([null, 7, 'A ', 'a ', 'a', 'ss', 's'], $pdo->query($sql)->fetch(\PDO::FETCH_NUM));
+    }
+
     public function testTheKeyOfAText(): void
     {
         $keys = static fn (string $family, string ...$texts): array => array_map(Collations::keyOf($family), $texts);
