@@ -226,12 +226,6 @@
         "0": {"rows":{"both":{"is":[["0","1","0","0","0","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "2": {"rows":{"direct":{"is":[["0","0","1","0"]],"unlike":["mysql-8.4","mariadb-11.8"]},"translated":{"is":[["1","0","1","0"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
     },
-    "shared: an id that a transaction took is not given again": {
-        "5": {"id":{"both":{"is":2,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "6": {"rows":{"both":{"is":[["2"]],"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "8": {"id":{"both":{"is":4,"unlike":["mysql-8.4","mariadb-11.8"]}}},
-        "9": {"rows":{"both":{"is":[["1","a"],["2","c"],["4","d"]],"unlike":["mysql-8.4","mariadb-11.8"]}}}
-    },
     "shared: the database is the same after it is opened again": {
         "7": {"answer":{"both":{"is":{"affected":1,"id":3,"tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
         "9": {"id":{"both":{"is":4,"unlike":["mysql-8.4","mariadb-11.8"]}}},

@@ -833,6 +833,11 @@ final class Engine
 
                 return $this->changes->run($translator, $verb, $sql, $skeleton);
             }
+            if ($verb === 'ROLLBACK' && $translator->inTransaction()) {
+                $this->ids->rollback($translator, $sql);
+
+                return Result::done();
+            }
             if (self::changesTransaction($translator, $skeleton)) {
                 return Result::done();
             }
@@ -887,12 +892,12 @@ final class Engine
     private static function changesTransaction(\WP_MySQL_On_SQLite $translator, string $skeleton): bool
     {
         $statement = strtoupper(trim($skeleton, " \t\r\n;"));
-        if (!in_array($statement, ['START TRANSACTION', 'BEGIN', 'COMMIT', 'ROLLBACK'], true)) {
+        if (!in_array($statement, ['START TRANSACTION', 'BEGIN', 'COMMIT'], true)) {
             return false;
         }
         if ($translator->inTransaction()) {
             try {
-                $statement === 'ROLLBACK' ? $translator->rollBack() : $translator->commit();
+                $translator->commit();
             } catch (\PDOException) {
                 // The statement also undoes a transaction that cannot be committed.
                 return false;
