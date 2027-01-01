@@ -19,8 +19,8 @@ final class Schema
     private const SAVED = 'main._wp_sqlite_mysql_information_schema_';
     private const SAVED_TEMPORARY = 'temp._wp_sqlite_mysql_information_schema_tmp_';
 
-    /** The columns of a table there. All have the same schema, and without it SQLite does not use the index. */
-    private const COLUMNS = '%1$scolumns WHERE table_schema = (SELECT table_schema FROM %1$scolumns LIMIT 1) AND table_name = %2$s';
+    /** All tables have the same schema, and without it SQLite does not use the index. */
+    private const FOR_TABLE = '%1$s WHERE table_schema = (SELECT table_schema FROM %1$s LIMIT 1) AND table_name = %2$s';
 
     /** Fields stored as they appear in information_schema. TABLE_SCHEMA is a placeholder for the connection's database. */
     private const FIELD = '(?:table_catalog|table_name|column_name|ordinal_position|column_default|is_nullable|data_type|character_maximum_length|character_octet_length|numeric_precision|numeric_scale|datetime_precision|character_set_name|collation_name|column_type|column_key|extra|privileges|column_comment|generation_expression|srs_id)';
@@ -159,7 +159,7 @@ final class Schema
         }
         $from = $this->isTemporary($table) ? self::SAVED_TEMPORARY : self::SAVED;
 
-        return (string) $this->pdo->query('SELECT column_type FROM ' . sprintf(self::COLUMNS, $from, $this->pdo->quote($table)) . ' AND column_name = ' . $this->pdo->quote($column))->fetchColumn();
+        return (string) $this->pdo->query('SELECT column_type FROM ' . sprintf(self::FOR_TABLE, $from . 'columns', $this->pdo->quote($table)) . ' AND column_name = ' . $this->pdo->quote($column))->fetchColumn();
     }
 
     /**
@@ -257,7 +257,7 @@ final class Schema
     {
         try {
             return self::byName($this->pdo->query(
-                'SELECT column_name, data_type, COALESCE(numeric_scale, datetime_precision), extra, character_maximum_length, collation_name FROM ' . sprintf(self::COLUMNS, $from, $this->pdo->quote($table)) . ' ORDER BY ordinal_position',
+                'SELECT column_name, data_type, COALESCE(numeric_scale, datetime_precision), extra, character_maximum_length, collation_name FROM ' . sprintf(self::FOR_TABLE, $from . 'columns', $this->pdo->quote($table)) . ' ORDER BY ordinal_position',
             )->fetchAll(\PDO::FETCH_NUM));
         } catch (\PDOException) {
             return null;
@@ -388,14 +388,19 @@ final class Schema
             && preg_match('~\bFROM\b(?:(?!\b(?:WHERE|GROUP|HAVING|ORDER|LIMIT)\b)[^,])*+,|\b(?!(?:IN|AND|OR|NOT|WHERE|ON|DATABASE|SCHEMA|COUNT|MIN|MAX|LOWER|UPPER|CONCAT|GROUP_CONCAT|IF|IFNULL|COALESCE)\b)\w+\s*\(~i', $skeleton) !== 1;
     }
 
-    /** Read a single table's fields in declaration order, using the same index as records(). */
+    /** Read the saved columns or constraint keys of one table with the same index as records(). */
     public function description(ScannedSql $scan): ?Result
     {
+        $constraints = stripos($scan->skeleton, 'table_constraints') !== false;
+        $source = $constraints ? 'table_constraints' : 'columns';
+        $field = $constraints ? '(?:constraint_name|constraint_type|table_name)(?:\s+AS\s+[a-z_]\w*)?' : self::FIELD;
+        $order = $constraints ? '' : ' ORDER BY ordinal_position';
         $current = count($scan->literals) === 1;
         $database = 'table_schema\s*=\s*' . ($current ? '(?:DATABASE|SCHEMA)\(\s*\)' : '\?');
         if ((!$current && count($scan->literals) !== 2) || $scan->sqlite === null || preg_match(
-            '~^\s*SELECT\s+(' . self::FIELD . '(?:\s*,\s*' . self::FIELD . ')*)\s+FROM\s+information_schema\.columns\s+WHERE\s+'
-            . '(?:(table_name)\s*=\s*\?\s+AND\s+' . $database . '|' . $database . '\s+AND\s+table_name\s*=\s*\?)\s+ORDER\s+BY\s+ordinal_position\s*;?\s*$~iD',
+            '~^\s*SELECT\s+(' . $field . '(?:\s*,\s*' . $field . ')*)\s+FROM\s+information_schema\.' . $source . '\s+WHERE\s+'
+            . '(?:(table_name)\s*=\s*\?\s+AND\s+' . $database . '|' . $database . '\s+AND\s+table_name\s*=\s*\?)'
+            . ($constraints ? '' : '\s+ORDER\s+BY\s+ordinal_position') . '\s*;?\s*$~iD',
             $scan->skeleton,
             $match,
         ) !== 1) {
@@ -409,7 +414,7 @@ final class Schema
             }
         }
         try {
-            return Result::read($this->pdo->query('SELECT ' . $match[1] . ' FROM ' . sprintf(self::COLUMNS, self::SAVED, $this->pdo->quote($table)) . ' ORDER BY ordinal_position'));
+            return Result::read($this->pdo->query('SELECT ' . $match[1] . ' FROM ' . sprintf(self::FOR_TABLE, self::SAVED . $source, $this->pdo->quote($table)) . $order));
         } catch (\PDOException) {
             return null;
         }

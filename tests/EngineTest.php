@@ -1528,6 +1528,41 @@ final class EngineTest extends TestCase
         self::assertSame(5, $db->stats()['direct']);
     }
 
+    public function testConstraintNamesAndTypesUseTheSavedKeysOfOneTable(): void
+    {
+        $db = self::engine(['database' => 'Books']);
+        $reference = self::engine(['database' => 'Books', 'passthrough' => false]);
+        $query = 'SELECT CONSTRAINT_NAME as name, CONSTRAINT_TYPE as type FROM information_schema.table_constraints '
+            . "WHERE table_schema = schema() AND table_name = 'items';";
+        foreach ([$db, $reference] as $engine) {
+            $engine->query('CREATE TABLE items (id INT PRIMARY KEY, code VARCHAR(8) UNIQUE, n INT, CONSTRAINT pos CHECK (n > 0))');
+            $engine->query('CREATE TABLE other (id INT PRIMARY KEY)');
+        }
+        $expected = $reference->query($query);
+        self::assertSame(['name', 'type'], $expected->columns);
+        self::assertCount(3, $expected->rows);
+        self::assertEquals($expected, $db->query($query));
+        self::assertEquals($expected, $db->query($query));
+        foreach ([$db, $reference] as $engine) {
+            $engine->query('ALTER TABLE items ADD UNIQUE KEY by_n (n)');
+            $engine->query('CREATE TEMPORARY TABLE items (x INT PRIMARY KEY)');
+        }
+        self::assertCount(4, $db->query($query)->rows);
+        foreach ([
+            $query,
+            "select table_name, constraint_name from INFORMATION_SCHEMA.TABLE_CONSTRAINTS where table_name = 'ITEMS' and table_schema = 'Books'",
+            str_replace('items', 'missing', $query),
+            str_replace('schema()', 'DATABASE()', $query),
+            str_replace('schema()', "'elsewhere'", $query),
+            str_replace('CONSTRAINT_NAME', 'CONSTRAINT_SCHEMA', $query),
+            str_replace(';', ' ORDER BY constraint_name DESC', $query),
+            str_replace(';', " AND constraint_type = 'UNIQUE'", $query),
+        ] as $sql) {
+            self::assertEquals($reference->query($sql), $db->query($sql), $sql);
+        }
+        self::assertSame([5, 2], [$db->stats()['direct'], $db->stats()['canned']]);
+    }
+
     public function testOrderedDescriptionsCanReferToTheCurrentDatabase(): void
     {
         $db = self::withUsers(['database' => 'Books']);
