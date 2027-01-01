@@ -1490,6 +1490,42 @@ final class EngineTest extends TestCase
         self::assertNotEquals($answer->rows, $engine->query($question)->rows);
     }
 
+    public function testOrderedColumnDescriptionsUseTheConfiguredDatabase(): void
+    {
+        $question = 'SELECT column_name, data_type, numeric_scale, column_default FROM information_schema.columns WHERE ';
+        $order = ' ORDER BY ordinal_position;';
+        $for = $question . "table_name = 'mdl_user' AND table_schema = 'Books'" . $order;
+        $reference = self::withUsers(['database' => 'Books', 'passthrough' => false]);
+        $expected = $reference->query($for);
+        self::assertSame(['id', 'name', 'note', 'score', 'age'], array_column($expected->rows, 0));
+        self::assertSame(0, $reference->stats()['direct']);
+
+        $db = self::withUsers(['database' => 'Books']);
+        self::assertEquals($expected, $db->query($for));
+        self::assertEquals($expected, $db->query($for));
+        self::assertEquals($expected, $db->query($question . "table_schema='Books' AND table_name='MDL_USER'" . $order));
+        self::assertSame([2, 1], [$db->stats()['direct'], $db->stats()['canned']]);
+
+        $db->query('ALTER TABLE mdl_user ADD bio TEXT');
+        self::assertSame('bio', $db->query($for)->rows[5][0]);
+        $reference->query('ALTER TABLE mdl_user ADD bio TEXT');
+        $db->query('CREATE TEMPORARY TABLE mdl_user (hidden TEXT)');
+        self::assertSame('bio', $db->query($for)->rows[5][0]);
+        foreach ([
+            str_replace('Books', 'books', $for),
+            str_replace('column_name', 'table_schema', $for),
+            str_replace('mdl_user', "mdl_user'' OR 1 = 1", $for),
+            str_replace('mdl_user', 'mdl_user\\0x', $for),
+            str_replace($order, ' ORDER BY ordinal_position DESC', $for),
+            str_replace($order, " AND column_name = 'age'", $for),
+        ] as $other) {
+            self::assertEquals($reference->query($other), $db->query($other));
+        }
+        $db->query('USE information_schema');
+        $db->query($for);
+        self::assertSame(5, $db->stats()['direct']);
+    }
+
     public function testWhatATableIsLikeAfterARollback(): void
     {
         $engine = self::engine();

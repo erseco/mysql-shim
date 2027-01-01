@@ -272,6 +272,14 @@ final class Engine
             $known = true;
             $answer = $this->schema->remember($sql, function () use ($sql, $scan, &$known): Result {
                 $known = false;
+                if ($this->passthrough && $this->lexical && !$this->informationSchema) {
+                    $description = $this->schema->description($scan);
+                    if ($description !== null) {
+                        ++$this->stats['direct'];
+
+                        return $description;
+                    }
+                }
 
                 return $this->run($sql, $scan);
             });
