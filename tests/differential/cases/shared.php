@@ -132,7 +132,7 @@ return [
     ],
     'an id that a transaction took is not given again' => [
         'origin' => 'Shared: a request that fails after an INSERT, and the next one',
-        'gaps' => ['unused-ids'],
+        'gaps' => [],
         'steps' => [
             $counters,
             "INSERT INTO counters (k) VALUES ('a')",

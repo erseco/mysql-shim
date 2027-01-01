@@ -3,7 +3,7 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 357 in another way than at least one of the two, in 69 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 353 in another way than at least one of the two, in 68 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
@@ -26,7 +26,7 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="result-types"></a>A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables and trailing spaces in a `CHAR` | 1 | Under "Affected rows are the rows that changed" |
 | <a id="insert-id"></a>`LAST_INSERT_ID()` can keep its value after an `INSERT` whose first row brings an id that is an expression, and it may be the id of another row after an `INSERT IGNORE` of which some rows bring their own | 1 | Under "The id of an `INSERT` is the first one that it generated" |
-| <a id="unused-ids"></a>The servers can reserve extra ids after rows that bring their own id and keep the ids of a `ROLLBACK` | 3 | Under "The id of an `INSERT` is the first one that it generated" |
+| <a id="unused-ids"></a>The servers can reserve extra ids after rows that bring their own id and keep ids when the connection closes during a transaction | 2 | Under "The id of an `INSERT` is the first one that it generated" |
 | <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
 | <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 27 | No |
 | <a id="warnings"></a>`SHOW WARNINGS` never has rows | 3 | No |
@@ -736,19 +736,6 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 | 0 <code>SELECT 'José' = 'jose' AS accent, 'a' = 'A' AS letter&#95;case, 'ß' = 'ss' AS sharp&#95;s, 'œ' = 'oe' AS ligature, 'ı'…</code> | rows | <code>&#91;&#91;"1","1","0","0","1","1"]]</code> | <code>&#91;&#91;"1","1","1","1","0","1"]]</code> | <code>&#91;&#91;"0","1","0","0","0","0"]]</code> |
 | 2 <code>SELECT 'José' LIKE 'jose' AS accent, 'Straße' LIKE 'strasse' AS sharp&#95;s, STRCMP('José', 'jose') AS compared, F…</code> | rows | <code>&#91;&#91;"1","0","0","2"]]</code> | <code>&#91;&#91;"1","0","0","2"]]</code> | direct: <code>&#91;&#91;"0","0","1","0"]]</code><br>translated: <code>&#91;&#91;"1","0","1","0"]]</code> |
 
-### shared: an id that a transaction took is not given again
-
-Shared: a request that fails after an INSERT, and the next one.
-
-Reasons: [unused-ids](#unused-ids).
-
-| Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
-| --- | --- | --- | --- | --- |
-| 5 <code>INSERT INTO counters (k) VALUES ('c')</code> | id | <code>3</code> | <code>3</code> | <code>2</code> |
-| 6 <code>SELECT LAST&#95;INSERT&#95;ID() AS id</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"2"]]</code> |
-| 8 <code>INSERT INTO counters (k) VALUES ('d')</code> | id | <code>5</code> | <code>5</code> | <code>4</code> |
-| 9 <code>SELECT id, k FROM counters ORDER BY id</code> | rows | <code>&#91;&#91;"1","a"],&#91;"3","c"],&#91;"5","d"]]</code> | <code>&#91;&#91;"1","a"],&#91;"3","c"],&#91;"5","d"]]</code> | <code>&#91;&#91;"1","a"],&#91;"2","c"],&#91;"4","d"]]</code> |
-
 ### shared: the database is the same after it is opened again
 
 Shared: a Playground keeps the SQLite file of a site in the browser, and reads it again at the next visit.
@@ -1234,7 +1221,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 357 statements, it then answers 125 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 353 statements, it then answers 125 like both servers, and 9 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1278,7 +1265,6 @@ the collation that it has in MySQL. Of the 357 statements, it then answers 125 l
 | shared: texts are equal under the collation of their column [indexed] | 14 | 14 | 0 |
 | shared: a unique key refuses what its collation takes for the same text | 5 | 5 | 0 |
 | shared: two literals are equal under the collation of the connection | 2 | 0 | 2 |
-| shared: an id that a transaction took is not given again | 4 | 0 | 4 |
 | shared: the database is the same after it is opened again | 5 | 1 | 4 |
 | shared: the names and the types of the columns of a result | 2 | 0 | 2 |
 | spatial: the polygon around a point has 32 corners in MySQL | 5 | 0 | 5 |

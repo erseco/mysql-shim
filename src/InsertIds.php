@@ -224,13 +224,56 @@ final class InsertIds
         $name = $this->pdo->quote($table) . ' COLLATE NOCASE';
         $max = 'SELECT MAX(' . SchemaChanges::quote($key) . ') FROM ' . SchemaChanges::quote($table);
         $seq = (int) $this->pdo->query("SELECT MAX(COALESCE((SELECT seq FROM $db.sqlite_sequence WHERE name = $name), 0), COALESCE(($max), 0))")->fetchColumn();
-        $end = $seq + min($count, PHP_INT_MAX - $seq);
+        $this->advance($db, $name, $seq + min($count, PHP_INT_MAX - $seq));
+
+        return $seq;
+    }
+
+    private function advance(string $db, string $name, int $end): void
+    {
         if ($this->pdo->exec("UPDATE $db.sqlite_sequence SET seq = MAX(seq, $end) WHERE name = $name") === 0) {
             // Even the first insert may fail when two of its rows have the same key.
             $this->pdo->exec("INSERT INTO $db.sqlite_sequence SELECT name, $end FROM $db.sqlite_master WHERE type = 'table' AND name = $name AND NOT EXISTS (SELECT 1 FROM $db.sqlite_sequence WHERE name = $name)");
         }
+    }
 
-        return $seq;
+    /** SQLite rolls back sqlite_sequence along with the rows. InnoDB only rolls back the rows. */
+    public function rollback(\WP_MySQL_On_SQLite $translator, string $sql): void
+    {
+        $before = ['temp' => $this->sequences('temp'), 'main' => $this->sequences('main')];
+        $translator->query($sql);
+
+        // Do not wait for another connection after releasing the write lock.
+        $timeout = (int) $this->pdo->query('PRAGMA busy_timeout')->fetchColumn();
+        try {
+            $this->pdo->exec('PRAGMA busy_timeout = 0');
+            foreach ($before as $db => $tables) {
+                if ($tables === []) {
+                    continue;
+                }
+                $after = $this->sequences($db);
+                foreach ($tables as $table => $end) {
+                    if ($end > ($after[$table] ?? 0)) {
+                        $this->advance($db, $this->pdo->quote((string) $table), (int) $end);
+                    }
+                }
+            }
+        } catch (\PDOException) {
+            // The rollback succeeded even if the counters cannot be saved.
+        } finally {
+            $this->pdo->exec('PRAGMA busy_timeout = ' . $timeout);
+        }
+    }
+
+    /** @return array<string, int> */
+    private function sequences(string $db): array
+    {
+        try {
+            return $this->pdo->query("SELECT name, seq FROM $db.sqlite_sequence")->fetchAll(\PDO::FETCH_KEY_PAIR);
+        } catch (\PDOException) {
+            // No table in this database has had an AUTO_INCREMENT yet.
+            return [];
+        }
     }
 
     /** What LAST_INSERT_ID() gives. */

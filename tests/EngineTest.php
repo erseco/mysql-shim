@@ -3357,6 +3357,102 @@ final class EngineTest extends TestCase
         self::assertEquals([['a'], ['b']], $engine->query('SELECT code FROM counters ORDER BY id')->rows);
     }
 
+    #[DataProvider('bothPaths')]
+    public function testExplicitRollbackKeepsTheIdsButNotTheRows(bool $direct): void
+    {
+        $db = self::engine(['passthrough' => $direct]);
+        $db->query('CREATE TABLE t (id BIGINT AUTO_INCREMENT PRIMARY KEY, code INT)');
+        $db->query('CREATE TEMPORARY TABLE work (id INT AUTO_INCREMENT PRIMARY KEY)');
+        $db->query('INSERT INTO t (code) VALUES (10)');
+        $db->query('START TRANSACTION');
+        $db->query('INSERT INTO t (code) VALUES (20),(30)');
+        $db->query('INSERT INTO work VALUES (NULL)');
+        $db->query('SAVEPOINT one');
+        $db->query('INSERT INTO work VALUES (40)');
+        $db->query('ROLLBACK TO SAVEPOINT one');
+        self::assertTrue($db->inTransaction());
+        self::assertSame([[1]], $db->query('SELECT * FROM work')->rows);
+        self::assertSame(41, $db->query('INSERT INTO work VALUES (NULL)')->insertId);
+
+        $db->query('rollback;');
+        self::assertFalse($db->inTransaction());
+        self::assertSame([[41]], $db->query('SELECT LAST_INSERT_ID()')->rows);
+        self::assertSame([[1, 10]], $db->query('SELECT * FROM t')->rows);
+        self::assertSame([], $db->query('SELECT * FROM work')->rows);
+        self::assertSame(4, $db->query('INSERT INTO t (code) VALUES (40)')->insertId);
+        self::assertSame(42, $db->query('INSERT INTO work VALUES (NULL)')->insertId);
+
+        $db->query('BEGIN');
+        $db->query('CREATE TEMPORARY TABLE t (id INT AUTO_INCREMENT PRIMARY KEY)');
+        $db->query('INSERT INTO t VALUES (500)');
+        $db->query('ROLLBACK');
+        self::assertSame(5, $db->query('INSERT INTO t (code) VALUES (50)')->insertId);
+        self::assertSame([], $db->pdo()->query("SELECT seq FROM temp.sqlite_sequence WHERE name='t'")->fetchAll());
+    }
+
+    public function testRollbackOnlyAdvancesChangedSequences(): void
+    {
+        $db = self::engine();
+        $db->query('CREATE TEMPORARY TABLE work (id INT AUTO_INCREMENT PRIMARY KEY)');
+        $db->query('BEGIN');
+        $db->query('INSERT INTO work VALUES (NULL)');
+        $db->query('ROLLBACK');
+        self::assertSame(2, $db->query('INSERT INTO work VALUES (NULL)')->insertId);
+
+        $db->query('BEGIN');
+        $changes = static fn (): int => $db->pdo()->query('SELECT total_changes()')->fetchColumn();
+        $before = $changes();
+        $db->query('ROLLBACK');
+        self::assertSame($before, $changes());
+    }
+
+    public function testRollbackDoesNotWaitForAReaderToRestoreAnId(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'rollback');
+        try {
+            $db = Engine::open($file, ['pragmas' => ['journal_mode = DELETE', 'busy_timeout = 1500']]);
+            $db->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY)');
+            $reader = new \PDO('sqlite:' . $file);
+            $reader->beginTransaction();
+            $reader->query('SELECT * FROM t');
+            $db->query('BEGIN');
+            $db->query('INSERT INTO t VALUES (NULL)');
+            $start = hrtime(true);
+            $db->query('ROLLBACK');
+            self::assertLessThan(1e9, hrtime(true) - $start);
+            self::assertFalse($db->inTransaction());
+            self::assertSame(1500, $db->pdo()->query('PRAGMA busy_timeout')->fetchColumn());
+            $reader->rollBack();
+            self::assertSame([], $db->query('SELECT * FROM t')->rows);
+            self::assertSame(1, $db->query('INSERT INTO t VALUES (NULL)')->affectedRows);
+        } finally {
+            unlink($file);
+        }
+    }
+
+    public function testRolledBackIdsStayReservedOnDisk(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'rollback');
+        try {
+            $db = Engine::open($file);
+            $db->query('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY)');
+            $db->query("SET sql_mode = 'NO_AUTO_VALUE_ON_ZERO'");
+            $db->query('BEGIN');
+            $db->query('INSERT INTO t VALUES (0)');
+            $db->query('ROLLBACK');
+            self::assertSame([], $db->pdo()->query("SELECT seq FROM sqlite_sequence WHERE name='t'")->fetchAll());
+
+            $db->query('BEGIN');
+            $db->query('INSERT INTO t VALUES (NULL)');
+            $db->query('ROLLBACK');
+            $next = Engine::open($file);
+            self::assertSame([], $next->query('SELECT * FROM t')->rows);
+            self::assertSame(2, $next->query('INSERT INTO t VALUES (NULL)')->insertId);
+        } finally {
+            unlink($file);
+        }
+    }
+
     public function testTheFirstIdAfterAGap(): void
     {
         $engine = self::engine();

@@ -280,7 +280,9 @@
   numbers, and `INSERT IGNORE` can report the id of another row. The engine can also miss a generated id
   after one supplied as an expression such as `200 + 1`. When it looks up the first generated id after the
   statement, it may see a row added by another connection outside a transaction.
-- SQLite can give the ids of a `ROLLBACK` to later rows. MySQL keeps those ids reserved.
+- After an explicit `ROLLBACK` or `ROLLBACK TO SAVEPOINT`, the bridge restores the highest id of each
+  auto-increment column. If the connection ends without a rollback, or another writer gets the file
+  before the bridge can restore the counter, SQLite can give those ids to later rows.
 - Affected rows are the rows that changed, which is what MySQL counts unless the client asks for the rows that
   match: an `UPDATE` does not count a row that it leaves as it was, and `ON DUPLICATE KEY UPDATE` counts 1 for
   a row that it adds, 2 for one that it changes and 0 for one that it leaves. **This is a change:** an `UPDATE`

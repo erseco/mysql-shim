@@ -83,7 +83,7 @@ return [
         'documented' => 'The id of an `INSERT` is the first one that it generated',
     ],
     'unused-ids' => [
-        'title' => 'The servers can reserve extra ids after rows that bring their own id and keep the ids of a `ROLLBACK`',
+        'title' => 'The servers can reserve extra ids after rows that bring their own id and keep ids when the connection closes during a transaction',
         'documented' => 'The id of an `INSERT` is the first one that it generated',
     ],
     'text-functions' => [
