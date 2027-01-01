@@ -50,6 +50,16 @@ final class ExpressionsTest extends TestCase
         return Rewriter::rewrite($sql, SqlScanner::scan($sql), self::schema(), $roundIntegers);
     }
 
+    public function testTheConnectionCollationIsLocalToSelectComparisons(): void
+    {
+        $schema = self::schema();
+        $schema->connectionCollation = 'utf8mb4_general_ci';
+        $rewrite = static fn (string $sql): string => Rewriter::rewrite($sql, SqlScanner::scan($sql), $schema);
+        self::assertSame(" SELECT 'É' COLLATE mysql_general_ci = 'e' AS b", $rewrite(" SELECT 'É' = 'e' AS b"));
+        self::assertSame("UPDATE a SET x = 'seen' WHERE 'É' COLLATE NOCASE = 'e'", $rewrite("UPDATE a SET x = 'seen' WHERE 'É' = 'e'"));
+        self::assertSame("SELECT GREATEST('é','e') AS name", $rewrite("SELECT GREATEST('é','e') AS name"));
+    }
+
     /** @return iterable<string, array{string, string}> */
     public static function typedProvider(): iterable
     {

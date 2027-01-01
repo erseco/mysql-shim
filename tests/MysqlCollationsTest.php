@@ -149,6 +149,47 @@ final class MysqlCollationsTest extends TestCase
         self::assertSame('NOCASE', $collation(['mysql_collation' => true]));
     }
 
+    #[DataProvider('paths')]
+    public function testLiteralsFollowChangesOfConnectionCollation(bool $passthrough): void
+    {
+        $db = $this->open($passthrough, false, true);
+        $sql = " SELECT 'José' = 'jose', 'é' LIKE 'e', 'ß' = 'ss', 'z ' = 'z', STRCMP('José','jose'), FIELD('JOSÉ','x','jose')";
+        self::assertSame([[1, 1, 0, 1, 0, 2]], self::rows($db, $sql));
+        $db->query('set names utf8mb4 collate utf8mb4_0900_ai_ci');
+        self::assertSame([[1, 1, 1, 0, 0, 2]], self::rows($db, $sql));
+        $db->query('SET NAMES utf8mb4 COLLATE utf8mb4_bin');
+        self::assertSame([[0, 0, 0, 1, -1, 0]], self::rows($db, $sql));
+        self::assertSame([[0, 1, 1]], self::rows($db, "SELECT 'A' LIKE 'a', 'A' NOT LIKE 'a', 'ß' = 'ss' COLLATE utf8mb4_unicode_ci"));
+        $db->query('SET NAMES utf8mb4 COLLATE utf8mb4_0900_bin');
+        self::assertSame([[0, 0]], self::rows($db, "SELECT 'A' = 'a', 'z ' = 'z'"));
+        self::assertSame([[1, 0]], self::rows($db, "SELECT FIELD('É' COLLATE utf8mb4_bin,'É ','é'), STRCMP('a' COLLATE utf8mb4_bin,'a ')"));
+        self::refused($db, 'SELECT STRCMP()');
+    }
+
+    #[DataProvider('paths')]
+    public function testComputedTextInheritsItsColumnsCollation(bool $passthrough): void
+    {
+        foreach ([false, true] as $mysql) {
+            $db = $this->open($passthrough, $mysql, true);
+            $db->query('CREATE TEMPORARY TABLE names42 (id INT PRIMARY KEY, label VARCHAR(20) COLLATE utf8mb4_unicode_ci, code VARCHAR(20) COLLATE utf8mb4_bin)');
+            $db->query("INSERT INTO names42 VALUES (1,'Straße', 'Abc'),(2,'josé ', 'abc'),(3,NULL, 'x')");
+            $db->query('SET NAMES utf8mb4 COLLATE utf8mb4_bin');
+            self::assertSame([[1, 1, 0, 0, 1, 0, 2], [2, 0, 1, 1, 0, 2, 0], [3, null, null, 0, null, 0, 1]], self::rows(
+                $db,
+                "SELECT id, CONCAT(label,'') = 'Strasse', TRIM(label) = 'jose', COALESCE(label, '') = 'jose', STRCMP(label,'jose'), FIELD(label,'x','José'), FIELD(code,'x  ','Abc ') FROM names42 ORDER BY id",
+            ));
+            self::assertSame([[1, 1, 0, 0, 2, 0, 1]], self::rows(
+                $db,
+                "SELECT CONCAT(label,label)='strassestrasse', 'strasse' BETWEEN 's' AND TRIM(label), FIELD('strasse',label), STRCMP('strasse',label),"
+                . " FIELD(label,code,'strasse'), CONCAT(label,code)='strasseabc', CONCAT(label,LOWER(''))='strasse' FROM names42 WHERE id = 1",
+            ));
+            $item = "LOWER(TRIM(label)) = 'strasse'";
+            $result = $db->query("SELECT $item FROM names42 WHERE id = 1");
+            self::assertSame([$item], $result->columns);
+            self::assertSame([[1]], $result->rows);
+        }
+    }
+
     /** A statement can name a collation independently of how the table was created. */
     #[DataProvider('paths')]
     public function testACollationThatAStatementNames(bool $passthrough): void

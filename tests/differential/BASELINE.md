@@ -3,15 +3,15 @@
 `php tests/differential/baseline.php --write` wrote this from `cases/`, `answers/` and the engine. Do not edit it:
 `README.md` tells how it is made and what each part of an answer is.
 
-The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 334 in another way than at least one of the two, in 60 scenarios. It answers every other one as both do, with and without its direct path.
+The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ubu2404). Of 2368 statements in 128 scenarios, the engine answers 328 in another way than at least one of the two, in 60 scenarios. It answers every other one as both do, with and without its direct path.
 
 ## By reason
 
 | Reason | Scenarios | Told in `docs/known-differences.md` |
 | --- | ---: | --- |
-| <a id="unicode-equality"></a>`=`, `<>`, `IN`, `GROUP BY`, `DISTINCT`, `UNION` and unique keys take two texts for the same one only when they differ in the case of ASCII letters | 19 | Under "`LIKE` and `ORDER BY` ignore the case and the accents" |
+| <a id="unicode-equality"></a>`=`, `<>`, `IN`, `GROUP BY`, `DISTINCT`, `UNION` and unique keys take two texts for the same one only when they differ in the case of ASCII letters | 18 | Under "`LIKE` and `ORDER BY` ignore the case and the accents" |
 | <a id="letter-order"></a>`<`, `>`, `BETWEEN`, `MIN()` and `MAX()` put a letter with an accent, or one such as `ø`, after `z` | 1 | Under "With the option `mysql_collations`" |
-| <a id="trailing-spaces"></a>Spaces at the end of a text count in a comparison and in a unique key | 9 | Under "Trailing spaces count" |
+| <a id="trailing-spaces"></a>Spaces at the end of a text count in a comparison and in a unique key | 8 | Under "Trailing spaces count" |
 | <a id="copied-text"></a>MySQL answers 1265, and not 1406, to a text that it copies from a column, or from the temporary table of a query, into a shorter column, also when only the spaces at its end do not fit. MariaDB answers as for any other text, and so does the engine | 1 | Under "MySQL, and not MariaDB, answers 1265 and not 1406" |
 | <a id="check-constraint-error"></a>A row that breaks a `CHECK` constraint gives MySQL error 3819 with HY000, and MariaDB gives 4025 with 23000 | 1 | Under "A row that breaks a `CHECK` constraint" |
 | <a id="spatial-functions"></a>`ST_Buffer()` of anything but a point and, outside SRIDs 0 and 3857, the planar functions are errors | 5 | Under "These fail with an error" |
@@ -22,8 +22,8 @@ The answers are those of MySQL 8.4 (8.4.13) and MariaDB 11.8 (11.8.10-MariaDB-ub
 | <a id="decimal-display"></a>A `DECIMAL` with more than 15 digits is the number that SQLite keeps. `IF()` and `CASE` show every row with their longest scale, as MariaDB does; next to a text in `IFNULL()`, `IF()`, `CASE` or a `UNION`, and as a subquery in a calculation, it is a number; and with `ANSI_QUOTES` or an executable comment it is a number without its scale | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="result-types"></a>A `DECIMAL` without digits after the point, and what the servers compute as one, such as the `SUM()` of integers and `ROUND(x)`, is a number in PHP and not a text | 3 | Under "A `DECIMAL` is read with the digits of its scale" |
 | <a id="affected-rows"></a>An `UPDATE` can count unchanged rows for variables | 1 | Under "Affected rows are the rows that changed" |
-| <a id="text-functions"></a>`STRCMP()`, `FIELD()`, `MIN()` and `MAX()` of a text, and a `LIKE` between two literals on the direct path, compare byte by byte | 4 | No |
-| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 27 | No |
+| <a id="text-functions"></a>`MIN()`, `MAX()` and `FIND_IN_SET()` can miss the collation of a text column | 3 | No |
+| <a id="servers-disagree"></a>MySQL and MariaDB do not give the same answer, and the engine gives the one of MySQL | 28 | No |
 | <a id="current-user"></a>`CURRENT_USER` is an error, with and without parentheses: the engine has no users | 1 | Under "`GROUP BY … WITH ROLLUP` is refused" |
 | <a id="missing-parent-table"></a>A missing foreign key parent gives MySQL error 1824 instead of MariaDB error 1005. After an import with checks off, a row can give 1146 even if the key is `NULL` | 1 | Under "A foreign key to a table that does not exist" |
 | <a id="session-variables"></a>A system variable that no server has is `NULL` and can be set here. The servers return error 1193. The default connection collation follows MySQL with PDO and differs from MariaDB | 1 | Under "A system variable that the library does not keep" |
@@ -658,12 +658,11 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 
 Shared: a comparison without a column, which MySQL 8.4 makes with utf8mb4_general_ci when PDO asks for utf8mb4, and MariaDB 11.8 with utf8mb4_uca1400_ai_ci.
 
-Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spaces), [text-functions](#text-functions).
+Reasons: [servers-disagree](#servers-disagree).
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 0 <code>SELECT 'José' = 'jose' AS accent, 'a' = 'A' AS letter&#95;case, 'ß' = 'ss' AS sharp&#95;s, 'œ' = 'oe' AS ligature, 'ı'…</code> | rows | <code>&#91;&#91;"1","1","0","0","1","1"]]</code> | <code>&#91;&#91;"1","1","1","1","0","1"]]</code> | <code>&#91;&#91;"0","1","0","0","0","0"]]</code> |
-| 2 <code>SELECT 'José' LIKE 'jose' AS accent, 'Straße' LIKE 'strasse' AS sharp&#95;s, STRCMP('José', 'jose') AS compared, F…</code> | rows | <code>&#91;&#91;"1","0","0","2"]]</code> | <code>&#91;&#91;"1","0","0","2"]]</code> | direct: <code>&#91;&#91;"0","0","1","0"]]</code><br>translated: <code>&#91;&#91;"1","0","1","0"]]</code> |
+| 0 <code>SELECT 'José' = 'jose' AS accent, 'a' = 'A' AS letter&#95;case, 'ß' = 'ss' AS sharp&#95;s, 'œ' = 'oe' AS ligature, 'ı'…</code> | rows | <code>&#91;&#91;"1","1","0","0","1","1"]]</code> | <code>&#91;&#91;"1","1","1","1","0","1"]]</code> | <code>&#91;&#91;"1","1","0","0","1","1"]]</code> (as MySQL 8.4) |
 
 ### shared: the database is the same after it is opened again
 
@@ -1039,16 +1038,11 @@ Reasons: [unicode-equality](#unicode-equality), [trailing-spaces](#trailing-spac
 
 | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine |
 | --- | --- | --- | --- | --- |
-| 2 <code>SELECT id FROM authors WHERE CONCAT(name, '') = 'jose' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> |
-| 3 <code>SELECT id FROM authors WHERE TRIM(name) = 'JOSÉ' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;]</code> |
-| 4 <code>SELECT id FROM authors WHERE COALESCE(name, '') = 'jose' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> |
 | 6 <code>SELECT COUNT(&#42;) AS found FROM (SELECT name FROM authors) AS s WHERE s.name = 'jose'</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"1"]]</code> |
 | 7 <code>SELECT COUNT(&#42;) AS names FROM (SELECT name FROM authors UNION SELECT name FROM authors) AS u</code> | rows | <code>&#91;&#91;"2"]]</code> | <code>&#91;&#91;"2"]]</code> | <code>&#91;&#91;"4"]]</code> |
 | 8 <code>SELECT id, CASE name WHEN 'jose' THEN 'same' ELSE 'other' END AS which FROM authors ORDER BY id</code> | rows | <code>&#91;&#91;"1","same"],&#91;"2","same"],&#91;"3","same"],&#91;"4","other"]]</code> | <code>&#91;&#91;"1","same"],&#91;"2","same"],&#91;"3","same"],&#91;"4","other"]]</code> | <code>&#91;&#91;"1","other"],&#91;"2","other"],&#91;"3","same"],&#91;"4","other"]]</code> |
 | 9 <code>SELECT id FROM authors WHERE name &gt; 'josd' AND name &lt; 'josf' ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"2"],&#91;"3"]]</code> |
-| 11 <code>SELECT id, STRCMP(name, 'jose') AS compared, FIELD(name, 'x', 'JOSÉ') AS position FROM authors ORDER BY id</code> | rows | <code>&#91;&#91;"1","0","2"],&#91;"2","0","2"],&#91;"3","0","2"],&#91;"4","1","0"]]</code> | <code>&#91;&#91;"1","0","2"],&#91;"2","0","2"],&#91;"3","0","2"],&#91;"4","1","0"]]</code> | <code>&#91;&#91;"1","1","0"],&#91;"2","1","0"],&#91;"3","0","0"],&#91;"4","1","0"]]</code> |
 | 12 <code>SELECT id FROM authors WHERE FIND&#95;IN&#95;SET(name, 'x,JOSÉ') ORDER BY id</code> | rows | <code>&#91;&#91;"1"],&#91;"3"]]</code> | <code>&#91;&#91;"1"],&#91;"3"]]</code> | <code>&#91;&#91;"1"]]</code> |
-| 13 <code>SELECT id, FIELD(code, 'x ', 'Abc ') AS position FROM authors ORDER BY id</code> | rows | <code>&#91;&#91;"1","2"],&#91;"2","0"],&#91;"3","0"],&#91;"4","1"]]</code> | <code>&#91;&#91;"1","2"],&#91;"2","0"],&#91;"3","0"],&#91;"4","1"]]</code> | <code>&#91;&#91;"1","0"],&#91;"2","0"],&#91;"3","0"],&#91;"4","0"]]</code> |
 | 16 <code>SELECT id FROM authors ORDER BY name, id</code> | rows | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"1"],&#91;"3"],&#91;"2"],&#91;"4"]]</code> |
 
 ### unicode: a text column next to one of another collation
@@ -1124,7 +1118,7 @@ Reasons: [decimal-display](#decimal-display), [result-types](#result-types), [se
 ## With the collations of MySQL
 
 `collations.json` tells the same as `baseline.json` for an engine that was opened with the option `mysql_collations`, which gives a text column
-the collation that it has in MySQL. Of the 334 statements, it then answers 126 like both servers, and 8 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
+the collation that it has in MySQL. Of the 328 statements, it then answers 126 like both servers, and 7 in another way that is not theirs either. It answers 1 in another way than them that it answered like them without the option.
 
 | Scenario | Statements that differ | Of them, like the servers with the option | That differ with the option |
 | --- | ---: | ---: | ---: |
@@ -1161,7 +1155,7 @@ the collation that it has in MySQL. Of the 334 statements, it then answers 126 l
 | shared: texts are equal under the collation of their column [scan] | 14 | 14 | 0 |
 | shared: texts are equal under the collation of their column [indexed] | 14 | 14 | 0 |
 | shared: a unique key refuses what its collation takes for the same text | 5 | 5 | 0 |
-| shared: two literals are equal under the collation of the connection | 2 | 0 | 2 |
+| shared: two literals are equal under the collation of the connection | 1 | 0 | 1 |
 | shared: the database is the same after it is opened again | 2 | 2 | 0 |
 | shared: the names and the types of the columns of a result | 2 | 0 | 2 |
 | spatial: the polygon around a point has 32 corners in MySQL | 5 | 0 | 5 |
@@ -1183,7 +1177,7 @@ the collation that it has in MySQL. Of the 334 statements, it then answers 126 l
 | unicode: a table without a text column gets one [a date] | 3 | 3 | 0 |
 | unicode: a table without a text column gets one [JSON] | 3 | 3 | 0 |
 | unicode: a table without a text column gets one [dates and a number] | 3 | 3 | 0 |
-| unicode: what is computed from a text column | 11 | 4 | 7 |
+| unicode: what is computed from a text column | 6 | 4 | 2 |
 | unicode: a text column next to one of another collation | 8 | 3 | 6 |
 | unicode: which letter comes first | 6 | 1 | 5 |
 | writes: an UPDATE that may not give the same value twice counts the rows that it matches | 1 | 0 | 1 |
@@ -1194,7 +1188,6 @@ The statements that the option answers in another way, and still not like the se
 | Scenario | Statement | Part | MySQL 8.4 | MariaDB 11.8 | Engine | Engine with the option |
 | --- | --- | --- | --- | --- | --- | --- |
 | unicode: a table that changes keeps the collation of its columns | 18 <code>ALTER TABLE pages MODIFY title VARCHAR(40) COLLATE utf8mb4&#95;bin NOT NUL…</code> | affected | <code>2</code> | <code>0</code> | <code>3</code> | <code>2</code> (as MySQL 8.4) |
-| unicode: what is computed from a text column | 11 <code>SELECT id, STRCMP(name, 'jose') AS compared, FIELD(name, 'x', 'JOSÉ') …</code> | rows | <code>&#91;&#91;"1","0","2"],&#91;"2","0","2"],&#91;"3","0","2"],&#91;"4","1","0"]]</code> | <code>&#91;&#91;"1","0","2"],&#91;"2","0","2"],&#91;"3","0","2"],&#91;"4","1","0"]]</code> | <code>&#91;&#91;"1","1","0"],&#91;"2","1","0"],&#91;"3","0","0"],&#91;"4","1","0"]]</code> | <code>&#91;&#91;"1","1","2"],&#91;"2","1","2"],&#91;"3","0","2"],&#91;"4","1","0"]]</code> |
 | unicode: a text column next to one of another collation | 2 <code>SELECT id FROM people WHERE name = code ORDER BY id</code> | rows | <code>&#91;&#91;"2"],&#91;"3"]]</code> | <code>&#91;&#91;"2"],&#91;"3"]]</code> | As the servers | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> |
 | unicode: a text column next to one of another collation | 4 <code>SELECT a.id, b.id FROM people a JOIN people b ON a.name = b.code ORDER…</code> | rows | <code>&#91;&#91;"1","4"],&#91;"2","1"],&#91;"2","2"],&#91;"3","3"],&#91;"4","1"],&#91;"4","2"]]</code> | <code>&#91;&#91;"1","4"],&#91;"2","1"],&#91;"2","2"],&#91;"3","3"],&#91;"4","1"],&#91;"4","2"]]</code> | <code>&#91;&#91;"1","4"],&#91;"2","2"],&#91;"3","1"],&#91;"3","3"],&#91;"4","1"],&#91;"4","3"]]</code> | <code>&#91;&#91;"1","1"],&#91;"1","2"],&#91;"1","3"],&#91;"1","4"],&#91;"2","1"],&#91;"2","2"],&#91;"2","3"],&#91;"2","4"],&#91;"3","1"],&#91;"3","2"],&#91;"3","3"],&#91;"3","4"],&#91;"4","1"],&#91;"4","2"],&#91;"4","3"]…</code> |
 | unicode: a text column next to one of another collation | 6 <code>SELECT id FROM people WHERE name IN (SELECT code FROM people WHERE id …</code> | rows | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"]]</code> | <code>&#91;&#91;"3"],&#91;"4"]]</code> | <code>&#91;&#91;"1"],&#91;"2"],&#91;"3"],&#91;"4"]]</code> |

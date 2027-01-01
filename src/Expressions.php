@@ -1343,7 +1343,7 @@ final class Expressions
             $name = $this->at < $this->count ? $this->tokens[$this->at++] : '';
             // Equality keys can put letters such as ñ out of order. Writes keep any comparator supplied by the caller.
             $given = str_starts_with($name, "\0") ? $this->literals[self::index($name)] : trim($name, '`');
-            $comparison = $this->schema !== null && $this->clause !== 'ORDER BY' && $this->word($this->types[0] === 'space' ? 1 : 0) === 'SELECT'
+            $comparison = $this->clause !== 'ORDER BY' && $this->readsText()
                 ? Collations::expression($given) : null;
             $term = self::value($text . ($comparison ?? $name), self::TEXT) + ['collated' => true, 'named' => true, 'binary' => Collations::caseSensitive($given)];
         }
@@ -1525,12 +1525,21 @@ final class Expressions
                 }
             }
         }
-        if ($arguments['binary'] && isset(self::COMPARING[$word]) && !in_array(null, $arguments['items'], true)) {
-            $values = array_column($arguments['items'], 'text');
-            if (preg_match('~\sCOLLATE\s+\S+$~Di', $values[0]) !== 1) {
-                $values[0] .= self::BYTES;
+        if (isset(self::COMPARING[$word]) && $arguments['items'] !== [] && !in_array(null, $arguments['items'], true)) {
+            $comparison = match ($word) {
+                // Keep MariaDB's byte comparison for a literal searched in binary columns.
+                'FIELD' => $arguments['binary'] && $arguments['items'][0]['kind'] === self::LITERAL
+                    ? null : $this->textCollation([$arguments['items'][0]]),
+                'STRCMP' => $this->textCollation($arguments['items']),
+                default => null,
+            };
+            if ($comparison !== null || $arguments['binary']) {
+                $values = array_column($arguments['items'], 'text');
+                if (!isset($arguments['items'][0]['named'])) {
+                    $values[0] .= $comparison ?? self::BYTES;
+                }
+                $inner = implode(', ', $values);
             }
-            $inner = implode(', ', $values);
         }
         $text .= $inner . $this->tokens[$this->at++];
         if (isset(self::CLOCK[$word]) && ctype_digit($digits = trim($inner, " \t\r\n"))) {
@@ -1601,6 +1610,10 @@ final class Expressions
         if ($word === 'POINT' || preg_match('~^ST_\w*(?:FROMTE?XT|ASBINARY|ASWKB|BUFFER|EXTERIORRING|ENVELOPE|CONVEXHULL|CENTROID|COLLECT)$~D', $word) === 1 || ($word === 'ST_SRID' && count($arguments['items']) === 2)) {
             // Bytes: see Calls.
             return $value + ['collated' => true, 'binary' => true, 'bytes' => true];
+        }
+
+        if ($this->schema !== null && in_array($word, ['CONCAT', 'CONCAT_WS', 'TRIM', 'LTRIM', 'RTRIM', 'COALESCE', 'IFNULL', 'LOWER', 'LCASE', 'UPPER', 'UCASE'], true)) {
+            $value['comparison'] = $this->inherited($arguments['items'], $this->schema);
         }
 
         return $value + ['binary' => $arguments['binary'] && $kind !== self::NUMERIC && !isset(self::DIGESTS[$word])];
@@ -2337,12 +2350,62 @@ final class Expressions
                 $names[] = $value;
             }
         }
+        if ($names === [] && ($comparison = $this->textCollation([$left, ...$others])) !== null) {
+            return $comparison;
+        }
         if ($isBinary) {
             return $names !== [] && !$this->isBinary($names[0]) ? self::BYTES : $this->collation($names[0] ?? null);
         }
 
         // What a subquery computes has no collation of its own.
         return !in_array(self::NAME, array_map($this->kind(...), $names), true) ? $this->collation($left) : '';
+    }
+
+    /** A column outweighs literals. An empty name means only literals, null an unknown or mixed collation. */
+    private function inherited(array $items, Schema $schema): ?string
+    {
+        $name = '';
+        foreach ($items as $item) {
+            if ($item === null) {
+                return null;
+            }
+            foreach ($this->sources($item) as $source) {
+                if ($source['kind'] === self::LITERAL || $source['kind'] === self::NULL) {
+                    continue;
+                }
+                $next = isset($source['table'])
+                    ? $schema->columns($source['table'])[$source['column']]['collation'] ?? null
+                    : ($source['comparison'] ?? null);
+                if ($next === null || ($name !== '' && $next !== '' && $name !== $next)) {
+                    return null;
+                }
+                if ($next !== '') {
+                    $name = $next;
+                }
+            }
+        }
+
+        return $name;
+    }
+
+    /** @phpstan-assert-if-true Schema $this->schema */
+    private function readsText(): bool
+    {
+        return $this->schema !== null && $this->word($this->types[0] === 'space' ? 1 : 0) === 'SELECT';
+    }
+
+    private function textCollation(array $items): ?string
+    {
+        if (!$this->readsText()) {
+            return null;
+        }
+        $name = $this->inherited($items, $this->schema);
+        if ($name === '') {
+            $name = $this->schema->connectionCollation;
+        }
+        $collation = $name === null ? null : Collations::expression($name);
+
+        return $collation !== null ? ' COLLATE ' . $collation : ($name === 'utf8mb4_0900_bin' ? self::BYTES : null);
     }
 
     /** @param array{text: string, operand: array|null} $value */
