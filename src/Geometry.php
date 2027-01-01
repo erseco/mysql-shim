@@ -277,8 +277,7 @@ final class Geometry
     /**
      * The polygon that MySQL has for the circle around a point: 32 corners, and not the 126 of MariaDB.
      *
-     * ponytail: a point of the plane only. The buffer of a line or of a polygon, the strategies of
-     * ST_Buffer_Strategy() and the metres of a geographic reference system are refused.
+     * The radius is in metres for WGS 84, in coordinate units for the plane.
      */
     private static function buffer(?string $value, mixed $radius): ?string
     {
@@ -294,24 +293,71 @@ final class Geometry
         if (!self::finite($parts)) {
             throw self::invalid();
         }
-        if ($kind !== 'POINT' || !in_array(self::number($value, 0), self::CARTESIAN, true)) {
-            throw self::unsupported('ST_Buffer() of a ' . $kind . ' in the reference system ' . self::number($value, 0));
+        $srid = self::number($value, 0);
+        $geographic = $srid === self::LATITUDE_FIRST;
+        if ($kind !== 'POINT' || (!$geographic && !in_array($srid, self::CARTESIAN, true))) {
+            throw self::unsupported("ST_Buffer() of a $kind in the reference system $srid");
         }
         if ($radius < 0) {
             throw new \PDOException('Incorrect arguments to st_buffer');
         }
-        $ring = array_map(static fn (array $corner): array => [$parts[0][0] + $radius * $corner[0], $parts[0][1] + $radius * $corner[1]], self::CIRCLE);
+        $ring = $geographic ? self::geographicCircle($parts[0], $radius)
+            : array_map(static fn (array $corner): array => [$parts[0][0] + $radius * $corner[0], $parts[0][1] + $radius * $corner[1]], self::CIRCLE);
         $ring[] = $ring[0];
         // Boost keeps a ring whose area is larger than nothing, which starts at a radius of 8.435e-9, and MySQL has
         // nothing to give without it. An area that is not a number, as so far away that the sums overflow, is not larger.
         // Written without a negation: the optimizer of PHP 8.5 takes "not larger" for "smaller or equal", which a NAN is not.
         // Nor is there a polygon when a corner is beyond the doubles: its bytes would be refused by what reads them.
-        $area = self::area($ring);
-        if (!self::finite($ring) || is_nan($area) || $area <= PHP_FLOAT_EPSILON) {
+        $area = $geographic ? null : self::area($ring);
+        $empty = $area === null ? $ring[0] === $ring[16] : is_nan($area) || $area <= PHP_FLOAT_EPSILON;
+        if (!self::finite($ring) || $empty) {
             throw new \PDOException('Unknown GIS error occurred in function st_buffer.');
         }
 
         return substr($value, 0, 4) . self::binary(['POLYGON', [$ring]]);
+    }
+
+    /**
+     * Thomas's first-order direct solution on WGS 84, with the arc measured from the equator.
+     * MySQL starts at the southern vertex and walks eastward.
+     *
+     * @param array{float, float} $point
+     *
+     * @return list<array{float, float}>
+     */
+    private static function geographicCircle(array $point, float $radius): array
+    {
+        self::geographic($point, 'st_buffer');
+        $ratio = 1 - self::FLATTENING;
+        $latitude = atan($ratio * tan($point[1] * self::DEGREE));
+        $cos = cos($latitude);
+        $sin = sin($latitude);
+        $ring = [];
+        for ($i = 0; $i < 32; ++$i) {
+            $bearing = (16 - $i) * (M_PI / 16);
+            $east = sin($bearing);
+            $north = cos($bearing);
+            $equatorial = $cos * $east;
+            $start = atan2($sin, $cos * $north);
+            $factor = self::FLATTENING * (1 - $equatorial * $equatorial) / 2;
+            $scale = $ratio + $factor;
+            $distance = $radius / (6378137 * $scale);
+            $correction = $factor / $scale;
+            $arc = $distance + $correction * sin($distance) * cos(2 * $start + $distance) * (1 + $correction * cos(2 * ($start + $distance)));
+
+            $along = sin($arc);
+            $across = cos($arc);
+            $y = atan2($sin * $across + $cos * $along * $north, $ratio * hypot($equatorial, $sin * $along - $cos * $across * $north));
+            $angle = atan2($along * $east, $cos * $across - $sin * $along * $north);
+            $x = $point[0] + ($angle - self::FLATTENING * $equatorial * $arc) / self::DEGREE;
+            if (abs($x) > 180) {
+                $halfTurn = $x > 0 ? 180 : -180;
+                $x = fmod($x + $halfTurn, 360) - $halfTurn;
+            }
+            $ring[] = [$x, $y / self::DEGREE];
+        }
+
+        return $ring;
     }
 
     /**

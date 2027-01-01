@@ -221,8 +221,8 @@ return [
         ]),
     ],
     'features and a place in two reference systems' => [
-        'origin' => 'Omeka S 4.3.0 with Mapping 2.4.2, whose features have no reference system, next to DataTypeGeometry 3.4.10, whose geographies have the number 4326. MySQL refuses to compare the two, and it measures the ones of 4326 on the ellipsoid, which the engine does not do',
-        'gaps' => ['spatial-functions', 'servers-disagree'],
+        'origin' => 'Omeka S 4.3.0 with Mapping 2.4.2, whose features have no reference system, next to DataTypeGeometry 3.4.10, whose geographies have the number 4326. MySQL refuses to compare the two and measures the radius around a point of SRID 4326 in metres on the ellipsoid',
+        'gaps' => ['servers-disagree'],
         'steps' => [
             'CREATE TABLE places (id INT AUTO_INCREMENT PRIMARY KEY, g GEOMETRY NOT NULL)',
             ['INSERT INTO places (g) VALUES (ST_GeomFromText(?, 4326)), (ST_GeomFromText(?, 4326))', ['POINT(28.4636 -16.2518)', 'POINT(40.42 -3.7)']],
@@ -367,7 +367,7 @@ return [
         ], ['points_of_points', 'points_of_a_line', 'points_of_a_polygon', 'polygons_of_a_collection', 'polygons_of_a_line'])),
     ],
     'the searches of DataTypeGeometry are refused' => [
-        'origin' => 'Omeka S 4.3.0 with DataTypeGeometry 3.4.10, QueryGeometryTrait and ConfigForm, reduced to the tables they read; Cartography 3.4.5 searches its annotations with the same ones. On MySQL the geographies are of 4326 by then and are read latitude first, so that what the module asks longitude first finds nothing, and on MariaDB it finds rows. The engine has none of these functions and says so',
+        'origin' => 'Omeka S 4.3.0 with DataTypeGeometry 3.4.10, QueryGeometryTrait and ConfigForm, reduced to the tables they read; Cartography 3.4.5 searches its annotations with the same ones. On MySQL the geographies are of 4326 by then and are read latitude first, so that what the module asks longitude first finds nothing, and on MariaDB it finds rows. The bridge follows the axis order of MySQL',
         'gaps' => ['servers-disagree'],
         'steps' => [
             $geographies,

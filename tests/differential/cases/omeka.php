@@ -78,7 +78,7 @@ return [
     ],
     'the buffer of a point is not the same polygon in MySQL and in MariaDB' => [
         'origin' => 'Omeka S 4.3.0 with Mapping 2.4.2: a feature next to the edge of the radius. MySQL draws the circle with 32 points and MariaDB with more',
-        'gaps' => ['spatial-functions', 'servers-disagree'],
+        'gaps' => ['servers-disagree'],
         'steps' => [
             "SELECT ST_GeometryType(ST_Buffer(ST_GeomFromText('POINT(0 0)'), 1)) AS kind, ST_NumPoints(ST_ExteriorRing(ST_Buffer(ST_GeomFromText('POINT(0 0)'), 1))) AS points",
             // Between two of the 32 corners, at 0.996 of the radius; on a corner; and outside.

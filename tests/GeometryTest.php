@@ -1295,6 +1295,41 @@ final class GeometryTest extends TestCase
         self::assertSame($expected, array_combine(array_keys($expected), $engine->query('SELECT ' . implode(', ', array_keys($expected)))->rows[0]));
     }
 
+    #[DataProvider('bothPaths')]
+    public function testGeographicBuffers(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        foreach ([
+            ['28.467178 -16.2507843', 20000, 4, -16.106553219274225, 28.33949474653688],
+            ['1 2', 1, 4, 2.000006353009393, 0.9999936051616463],
+            ['78 9', 100, 4, 9.003045208282128, 77.99936663159342],
+            ['-33 56', 100000, 4, 56.762142063801484, -33.63522747849916],
+            ['0 179.99', 3000, 8, -179.98305054147676, 0.0],
+            ['0 -179.99', 3000, 24, 179.98305054147676, 0.0],
+            ['30 90', 1000000, 4, 96.90799761872256, 23.438308898469963],
+        ] as [$coordinates, $radius, $corner, $longitude, $latitude]) {
+            $buffer = "ST_Buffer(ST_GeomFromText('POINT($coordinates)',4326),$radius)";
+            [[$type, $srid, $count, $json]] = $db->query("SELECT ST_GeometryType($buffer), ST_SRID($buffer),
+                ST_NumPoints(ST_ExteriorRing($buffer)), ST_AsGeoJSON($buffer)")->rows;
+            self::assertSame(['POLYGON', 4326, 33], [$type, $srid, $count]);
+            $ring = json_decode($json, true, 512, JSON_THROW_ON_ERROR)['coordinates'][0];
+            self::assertCount(33, $ring);
+            self::assertSame($ring[0], $ring[32]);
+            self::assertEqualsWithDelta($longitude, $ring[$corner][0], 1e-10);
+            self::assertEqualsWithDelta($latitude, $ring[$corner][1], 1e-10);
+        }
+
+        $centre = "ST_GeomFromText('POINT(28.467178 -16.2507843)',4326)";
+        $buffer = "ST_Buffer($centre,20000)";
+        self::assertSame([[1, 0, 'POINT']], $db->query("SELECT
+            ST_Intersects($buffer,ST_GeomFromText('POINT(28.4636 -16.2518)',4326)),
+            ST_Contains($buffer,ST_GeomFromText('POINT(28.7 -16.2518)',4326)),
+            ST_GeometryType(ST_Buffer($centre,0))")->rows);
+        $this->assertRefused("SELECT ST_Intersects($buffer,Point(1,2))", 3033, 'HY000', $passthrough);
+        $this->assertRefused("SELECT ST_Buffer($centre,-1)", 1210, 'HY000', $passthrough);
+        $this->assertRefused("SELECT ST_Buffer(x'E6100000010100000000000000001069400000000000002440',10)", 3731, '22S02', $passthrough);
+    }
+
     /** MySQL goes around the point against the clock, from the right. The first half carries the rounding of Boost. */
     #[DataProvider('bothPaths')]
     public function testTheCornersOfABuffer(bool $passthrough): void
@@ -1734,8 +1769,8 @@ final class GeometryTest extends TestCase
             "ST_Buffer(ST_GeomFromText('LINESTRING(0 0,1 1)'), 1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a LINESTRING in the reference system 0'",
             "ST_Buffer($polygon, 1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a POLYGON in the reference system 0'",
             "ST_Buffer(ST_GeomFromText('MULTIPOINT((1 2))'), 1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a MULTIPOINT in the reference system 0'",
-            "ST_Buffer(ST_GeomFromText('POINT(1 2)', 4326), 1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a POINT in the reference system 4326'",
-            "ST_Buffer(ST_GeomFromText('POINT(1 2)', 4326), -1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a POINT in the reference system 4326'",
+            "ST_Buffer(ST_GeomFromText('POINT(1 2)', 4269), 1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a POINT in the reference system 4269'",
+            "ST_Buffer(ST_GeomFromText('LINESTRING(1 2,3 4)', 4326), 1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a LINESTRING in the reference system 4326'",
             "ST_Intersects(ST_GeomFromText('POINT(1 2)', 4326), ST_GeomFromText('LINESTRING(1 2,3 4)', 4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Intersects() in the reference system 4326'",
             "ST_Intersects(ST_GeomFromText('POINT(1 2)', 4269), ST_GeomFromText('POINT(1 2)', 4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_Intersects() in the reference system 4269'",
         ];

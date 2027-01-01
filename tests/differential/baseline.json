@@ -121,7 +121,7 @@
     "omeka: the buffer of a point is not the same polygon in MySQL and in MariaDB": [
         {"rows":{"both":{"is":[["POLYGON","33"]],"unlike":["mariadb-11.8"]}}},
         {"rows":{"both":{"is":[["0","1","0"]],"unlike":["mariadb-11.8"]}}},
-        {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        {"rows":{"both":{"is":[["POINT(1 2)","4326"]],"unlike":["mariadb-11.8"]}}},
         {"answer":{"both":{"is":{"error":1210,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
         {"answer":{"both":{"is":{"error":3033,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}}
     ],
@@ -202,8 +202,8 @@
         "3": {"answer":{"both":{"is":{"error":3033,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
         "4": {"answer":{"both":{"is":{"error":3033,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
         "5": {"answer":{"both":{"is":{"error":3033,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
-        "8": {"error":{"both":{"is":1235,"unlike":["mysql-8.4"]}},"state":{"both":{"is":"42000","unlike":["mysql-8.4"]}},"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mariadb-11.8"]}}},
-        "9": {"answer":{"both":{"is":{"error":1235,"state":"42000","tx":false},"unlike":["mysql-8.4","mariadb-11.8"]}}},
+        "8": {"answer":{"both":{"is":{"error":3033,"state":"HY000","tx":false},"unlike":["mariadb-11.8"]}}},
+        "9": {"rows":{"both":{"is":[["1"]],"unlike":["mariadb-11.8"]}}},
         "12": {"answer":{"both":{"is":{"error":3037,"state":"22023","tx":false},"unlike":["mariadb-11.8"]}}}
     },
     "spatial: DataTypeGeometry gives its geographies the reference system 4326": {
