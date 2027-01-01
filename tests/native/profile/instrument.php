@@ -184,6 +184,7 @@ if ($detail) {
         'roundOrAssign' => 'preg_match(self::ASSIGNED, $skeleton) === 1)) {',
         'aggregate' => 'self::names(implode(\' \', $added[1])))) {',
         'dateOrDecimal' => match (true) {
+            str_contains(file_get_contents($target . '/src/Rewriter.php'), 'self::needsLiterals($scan, $writes,') => 'if (self::needsLiterals($scan, $writes, $schema)) {',
             method_exists(MysqlSqliteBridge\Rewriter::class, 'needsLiterals') => 'if (self::needsLiterals($scan, $writes)) {',
             isset($methods['Rewriter']['shape']) => '($writes && preg_grep(self::DECIMAL, $scan->literals) !== [])) {',
             default => '\d+)$~Di\', $literal) === 1)) {',
