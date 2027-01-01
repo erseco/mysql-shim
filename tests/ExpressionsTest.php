@@ -632,7 +632,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'nullif of several types' => [
             "SELECT NULLIF(n + 1, 'a') > '5', NULLIF(CONCAT(x), 1) > 5, NULLIF(n, n) FROM a",
-            "SELECT CASE WHEN n + 1 = 'a' THEN NULL ELSE n + 1 END > 5 AS `NULLIF(n + 1, 'a') > '5'`, CASE WHEN CONCAT(x) + 0 = 1 THEN NULL ELSE CONCAT(x) END + 0 > 5 AS `NULLIF(CONCAT(x), 1) > 5`, NULLIF(n, n) FROM a",
+            "SELECT CASE WHEN n + 1 = 'a' + 0 THEN NULL ELSE n + 1 END > 5 AS `NULLIF(n + 1, 'a') > '5'`, CASE WHEN CONCAT(x) + 0 = 1 THEN NULL ELSE CONCAT(x) END + 0 > 5 AS `NULLIF(CONCAT(x), 1) > 5`, NULLIF(n, n) FROM a",
         ];
         yield 'functions of strings and numbers' => [
             "SELECT CONCAT(x, n) > 5, LENGTH(x) > '5', NOPE(x) > '5', NOPE(x) > 5, NOW() > '5' FROM a",
@@ -680,7 +680,7 @@ final class ExpressionsTest extends TestCase
         ];
         yield 'range of a string' => [
             "SELECT 1 FROM a WHERE '5' BETWEEN n AND 10 AND '5' BETWEEN '1' AND x AND '5' BETWEEN 1 AND x AND 'a' BETWEEN 1 AND x",
-            "SELECT 1 FROM a WHERE 5 BETWEEN n AND 10 AND '5' BETWEEN '1' AND x AND 5 BETWEEN 1 AND x + 0 AND 'a' BETWEEN 1 AND x",
+            "SELECT 1 FROM a WHERE 5 BETWEEN n AND 10 AND '5' BETWEEN '1' AND x AND 5 BETWEEN 1 AND x + 0 AND 'a' + 0 BETWEEN 1 AND x + 0",
         ];
         yield 'range with columns' => [
             "SELECT 1 FROM a WHERE n + 1 BETWEEN x AND 100 AND n BETWEEN x AND lt AND x BETWEEN 1 AND CONCAT(x, 0) AND n + 1 BETWEEN n AND '7'",

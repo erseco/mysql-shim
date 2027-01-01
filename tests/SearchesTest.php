@@ -304,10 +304,10 @@ final class SearchesTest extends TestCase
             'SELECT id FROM f WHERE <A> AND n = 1 EXCEPT SELECT 0',
             'SELECT id FROM f WHERE <A> AND n = 1 INTERSECT SELECT 0',
             'SELECT id FROM f WHERE NOT (NOT <A>)',
-            "SELECT id FROM f WHERE <A> > 'x'",
         ] as $sql) {
             yield $sql => [$sql];
         }
+        yield 'compare a score with text' => ["SELECT id FROM f WHERE <A> > 'x'", "SELECT id FROM f WHERE <A> > 'x' + 0"];
         yield 'logical xor' => ['SELECT id FROM f WHERE id = 3 XOR n = 1 AND <A>', 'SELECT id FROM f WHERE ((NOT (id = 3)) <> (NOT (n = 1 AND <A>)))'];
         yield 'a straight join' => ['SELECT f.id FROM g STRAIGHT_JOIN f ON g.id = f.id WHERE <A>', 'SELECT f.id FROM g JOIN f ON g.id = f.id WHERE <A>'];
     }

@@ -4317,6 +4317,31 @@ final class EngineTest extends TestCase
         }
     }
 
+    #[DataProvider('pathProvider')]
+    public function testSelectComparesNumericExpressionsWithThePrefixOfAString(array $options): void
+    {
+        $db = self::engine($options);
+        self::assertAnswers($db, [
+            "  select 12 = '12abc', 0 = 'abc', 'abc' = 0, '05' = 5, '5x' = 5, 'abc' = '0'" => [[1, 1, 1, 1, 1, 0]],
+            "SELECT '+1.5e2 kg' = 150, 2.5 = '2.5 years', '12a' < 13, '12a' <=> 12, 12 <> '12abc', '5x' > '5'" => [[1, 1, 1, 1, 0, 1]],
+            "SELECT 2 + 3 = '5x', LENGTH('abc') = '3xyz', '4x' BETWEEN 3 AND 6, 12 NOT BETWEEN '11x' AND '15x'" => [[1, 1, 1, 0]],
+            "SELECT CASE 0 WHEN 'abc' THEN 3 ELSE 4 END, CASE ' 5kg' WHEN 5 THEN 6 ELSE 7 END, NULLIF('3x', 3), NULLIF(0, 'abc')" => [[3, 6, null, null]],
+            "SELECT 5 IN ('5x', '6abc'), 0 IN ('abc', NULL), 4 NOT IN ('abc', NULL), '5x' IN (5, 6), 'abc' IN (0), NULL = 'abc'" => [[1, 1, null, 1, 1, null]],
+            "SELECT 0 = '', '1e+' = 1, ' -2e-2x' = -0.02, 0 = '0x11', -0.001 = '-.001x', 'null' <=> NULL, 5 IN (' 5 ', NULL)" => [[1, 1, 1, 1, 1, 0, 1]],
+        ]);
+        $db->query('CREATE TABLE u (day DATE)');
+        $db->query("INSERT INTO u VALUES ('2024-01-03')");
+        self::assertAnswers($db, [
+            "SELECT '2024-02-29' BETWEEN day AND 20240510, '2024-02-29' BETWEEN 2023 AND day, '20240106x' BETWEEN day AND 20240107, '2024-02-29' BETWEEN 1 AND 3000, 'abc' BETWEEN 1 AND day, '20240104' NOT BETWEEN 20240102 AND day FROM u" => [[0, 1, 1, 1, 0, 1]],
+        ]);
+
+        $db->query('CREATE TABLE t (n INT)');
+        $db->query('INSERT INTO t VALUES (1)');
+        foreach (["0 = 'abc'", "0 IN ('abc')", "'abc' IN (0)", "n IN (SELECT 1 WHERE 0 = 'abc')"] as $test) {
+            self::assertSame(0, $db->query("DELETE FROM t WHERE $test")->affectedRows);
+        }
+    }
+
     /** Every text is what MySQL 8.4 and MariaDB 11.8 give: tests/differential/cases/writes.php has these statements. */
     #[DataProvider('pathProvider')]
     public function testADecimalColumnIsReadWithTheDigitsOfItsScale(array $options): void
