@@ -662,7 +662,9 @@ final class Expressions
                     $value['text'] = $value['operand']['text'];
                 }
 
-                return [$this->collate($value), $value];
+                $key = $this->clause === 'BY' ? $this->groupKey($value['operand']) : null;
+
+                return [$key ?? $this->collate($value), $value];
             default:
                 $value = $this->expression();
 
@@ -1504,7 +1506,9 @@ final class Expressions
         $inner = $arguments['text'];
         $only = count($arguments['items']) === 1 ? $arguments['items'][0] : null;
         $extreme = $word === 'MIN' || $word === 'MAX';
-        if (($isDistinct || $extreme) && ($compare = ($extreme ? $this->textOrder([$only]) : $this->textCollation([$only])) ?? $this->collation($only)) !== '') {
+        if ($isDistinct && $word === 'COUNT' && ($key = $this->groupKey($only)) !== null) {
+            $inner = $key;
+        } elseif (($isDistinct || $extreme) && ($compare = ($extreme ? $this->textOrder([$only]) : $this->textCollation([$only])) ?? $this->collation($only)) !== '') {
             $inner = rtrim($inner, " \t\r\n") . $compare;
         } elseif ($isDistinct && $word === 'COUNT' && count($arguments['items']) > 1 && !in_array(null, $arguments['items'], true)) {
             // SQLite only counts one value: the rows where none is NULL, joined.
@@ -2430,6 +2434,20 @@ final class Expressions
         $name = $this->inherited($items, $this->schema);
 
         return $name === '' ? $this->schema->connectionCollation : $name;
+    }
+
+    /** Use an existing index when it already compares with the column's MySQL collation. */
+    private function groupKey(?array $value): ?string
+    {
+        if (!isset($value['name']) || ($id = Collations::orderId($this->textName([$value]))) === null) {
+            return null;
+        }
+        $sources = $this->sources($value);
+        if (count($sources) !== 1 || !isset($sources[0]['table']) || $this->schema?->comparison($sources[0]['table'], $sources[0]['column']) !== 'NOCASE') {
+            return null;
+        }
+
+        return 'mysql_group_key(' . $value['text'] . ', ' . $id . ')';
     }
 
     private function textOrder(array $items): ?string

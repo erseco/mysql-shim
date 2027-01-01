@@ -1011,6 +1011,20 @@ final class ExpressionsTest extends TestCase
         }
     }
 
+    public function testGroupingUsesAKeyOnlyWithAnIncompatibleStorageOrder(): void
+    {
+        foreach ([false, true] as $mysql) {
+            $db = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR, 'mysql_collations' => $mysql]);
+            $db->query('CREATE TABLE labels (label VARCHAR(20) COLLATE utf8mb4_unicode_ci, KEY ix (label))');
+            $schema = new Schema($db->pdo(), static fn (): array => []);
+            $key = $mysql ? 'label COLLATE mysql_unicode_ci' : 'mysql_group_key(label, 224)';
+            self::assertSame("SELECT label FROM labels GROUP BY $key", self::expressions(SqlScanner::scan('SELECT label FROM labels GROUP BY label'), $schema));
+            self::assertSame("SELECT COUNT(DISTINCT $key) AS n FROM labels", self::expressions(SqlScanner::scan('SELECT COUNT(DISTINCT label) AS n FROM labels'), $schema));
+            self::assertSame('SELECT DISTINCT label COLLATE mysql_unicode_ci AS `label` FROM labels', self::expressions(SqlScanner::scan('SELECT DISTINCT label FROM labels'), $schema));
+            self::assertSame('SELECT label FROM labels ORDER BY label', self::expressions(SqlScanner::scan('SELECT label FROM labels ORDER BY label'), $schema));
+        }
+    }
+
     public function testOnlyReadingNeedsTheComparatorOfAnExpression(): void
     {
         $engine = Engine::open(':memory:', ['translator' => MYSQL_SHIM_TRANSLATOR]);
