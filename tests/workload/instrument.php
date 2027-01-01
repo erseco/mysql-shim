@@ -10,6 +10,7 @@ declare(strict_types=1);
  *
  * The trace has one JSON object per line. The text in "<trace file>.step", if there is such a file,
  * names what the application was doing. A trace has the values of the statements: only use made up data.
+ * For a cursor the recorded time ends when the cursor opens. The application reads its rows.
  */
 [, $copy, $trace] = $argv + [1 => '', ''];
 $engine = $copy . '/src/Engine.php';
@@ -20,8 +21,24 @@ if ($trace === '' || !is_file($engine)) {
 
 $source = (string) file_get_contents($engine);
 foreach ([
-    ['return $this->answer($sql);', 'return Trace::record($this, $sql, $this->answer(...));'],
-    ['return $this->query($sql);', 'return $this->answer($sql);'],
+    ['public function query(string $sql): Result', <<<'PHP'
+        public function query(string $sql): Result
+            {
+                return Trace::record($this, $sql, $this->untraced(...));
+            }
+
+            private function untraced(string $sql): Result
+        PHP],
+    // The INSERT in CREATE TABLE ... SELECT is part of the outer statement.
+    ['return $this->query($sql);', 'return $this->untraced($sql);'],
+    ['private function stream(string $sql, ScannedSql $scan): Cursor|Result', <<<'PHP'
+        private function stream(string $sql, ScannedSql $scan): Cursor|Result
+            {
+                return Trace::record($this, $sql, fn (string $sql) => $this->untracedStream($sql, $scan));
+            }
+
+            private function untracedStream(string $sql, ScannedSql $scan): Cursor|Result
+        PHP],
     ['// SQLite undoes a failed statement. The translator gives the MySQL verdict.', 'Trace::$refused = $e->getMessage();'],
 ] as [$from, $to]) {
     if (substr_count($source, $from) !== 1) {
