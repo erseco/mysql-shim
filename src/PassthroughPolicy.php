@@ -96,6 +96,26 @@ final class PassthroughPolicy
         return $kind;
     }
 
+    /** For a page of results, let SQLite sort ASCII. Comparing all rows with NOCASE costs more than folding them once. */
+    public static function ordered(string $sqlite, Schema $schema): string
+    {
+        $pattern = '~^\s*SELECT\s+(?:[\w*.,]++|\s++|`[^`]*`)+?\s+FROM\s+' . self::IDENTIFIER
+            . '\s+ORDER\s+BY\s+\Kmysql_fold\((`?\w+`?)\)(?=\s*(?:(?:ASC|DESC)\s*)?(?:,\s*`?\w+`?\s*(?:(?:ASC|DESC)\s*)?)*LIMIT\s+\d)~i';
+        if (preg_match($pattern, $sqlite, $match, PREG_OFFSET_CAPTURE) !== 1) {
+            return $sqlite;
+        }
+        $column = $match[2][0];
+        if ($schema->storage($match[1][0], trim($column, '`')) !== 'TEXT') {
+            return $sqlite;
+        }
+
+        // Every text is below the empty BLOB. A NUL stops LENGTH and NOCASE, so escape it and its escape byte.
+        $key = "CASE WHEN $column < X'' AND length($column) = length(CAST($column AS BLOB)) AND instr($column, char(1)) = 0"
+            . " THEN $column ELSE mysql_order($column) END COLLATE NOCASE";
+
+        return substr_replace($sqlite, $key, $match[0][1], strlen($match[0][0]));
+    }
+
     /**
      * CONCAT() as the translator writes it, see Calls. SQLite has a function with that name since 3.44, and there NULL
      * is an empty text.

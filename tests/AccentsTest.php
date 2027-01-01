@@ -6,6 +6,8 @@ namespace MysqlSqliteBridge\Tests;
 
 use MysqlSqliteBridge\Accents;
 use MysqlSqliteBridge\Engine;
+use MysqlSqliteBridge\Functions;
+use MysqlSqliteBridge\PassthroughPolicy;
 use MysqlSqliteBridge\Rewriter;
 use MysqlSqliteBridge\Schema;
 use MysqlSqliteBridge\SqlScanner;
@@ -23,6 +25,7 @@ final class AccentsTest extends TestCase
             'Nguyễn' => 'nguyen', '日本語' => '日本語', 'a%_\\\\B' => 'a%_\\\\b', '' => '', "\xff\xfeA" => '??a'] as $text => $expected) {
             self::assertSame($expected, Accents::fold($text));
         }
+        self::assertSame(str_repeat('arbol', 20), Accents::fold(str_repeat('ÁRBOL', 20)));
         foreach ([null, 5, 1.5] as $value) {
             self::assertSame($value, Accents::fold($value));
         }
@@ -54,6 +57,43 @@ final class AccentsTest extends TestCase
         $engine->query($sql);
 
         self::assertSame($isDirect, $engine->stats()['direct'] > $before);
+    }
+
+    public function testSortingASimpleColumnFoldsOnlyWhatSqliteCannot(): void
+    {
+        $engine = self::engine();
+        $pdo = $engine->pdo();
+        $pdo->exec("INSERT INTO p (id, name) VALUES (4, NULL), (5, 'ZOE'), (6, 'z'), (7, 'a'||char(0)||'b'), (8, 'a'||char(0)||'a'),"
+            . " (9, 'a'||char(1)), (10, 'a'||char(1)||char(1)), (11, 'a'), (12, 'A'), (13, 'a'||char(0)||'A'), (14, 'Ä'), (15, 'a'||char(0))");
+        $schema = new Schema($pdo, static fn (): array => []);
+        foreach (['name', '`name`'] as $name) {
+            $sql = "select `id` from `p` order by mysql_fold($name) DESC, id LIMIT 12";
+            self::assertStringContainsString("mysql_order($name)", PassthroughPolicy::ordered($sql, $schema));
+            foreach (['', ' DESC'] as $order) {
+                $expected = $pdo->query("SELECT id FROM p ORDER BY mysql_fold(name)$order, id")->fetchAll(\PDO::FETCH_NUM);
+                $sql = "SELECT `id` FROM `p` ORDER BY $name$order, id LIMIT 15";
+                self::assertSame($expected, $engine->query($sql)->rows);
+                self::assertSame($expected, iterator_to_array($engine->cursor($sql)));
+            }
+        }
+        self::assertSame(['610101010262', null], $pdo->query("SELECT hex(mysql_order('Á'||char(0,1)||'B')), mysql_order(NULL)")->fetch(\PDO::FETCH_NUM));
+        $folded = [];
+        Functions::define($pdo, 'mysql_order', static function (?string $value) use (&$folded): ?string {
+            $folded[] = $value;
+
+            return Accents::fold($value);
+        }, 1);
+        $engine->query('SELECT id FROM p ORDER BY name LIMIT 1');
+        self::assertContains('Álvaro', $folded);
+        self::assertNotContains('Zoe', $folded);
+        $pdo->exec("CREATE TABLE old (name TEXT); INSERT INTO old VALUES (X'41'), ('Z')");
+        $sql = 'SELECT name FROM old ORDER BY mysql_fold(name) LIMIT 2';
+        self::assertSame(['A', 'Z'], $pdo->query(PassthroughPolicy::ordered($sql, $schema))->fetchAll(\PDO::FETCH_COLUMN));
+        foreach (['SELECT id FROM p ORDER BY mysql_fold(name)', 'SELECT id FROM p ORDER BY mysql_fold(n) LIMIT 5', "SELECT 'ORDER BY mysql_fold(name)' FROM p",
+            'SELECT id FROM p ORDER BY mysql_fold(name) + 1 LIMIT 3', 'SELECT id FROM p ORDER BY mysql_fold(lower(name)) LIMIT 6',
+            'SELECT id FROM p WHERE id = 1 ORDER BY mysql_fold(name) LIMIT 5', 'SELECT id FROM (SELECT id, name FROM p) q ORDER BY mysql_fold(name) LIMIT 9'] as $sql) {
+            self::assertSame($sql, PassthroughPolicy::ordered($sql, $schema));
+        }
     }
 
     public function testTheIndexStaysInUseWhereThereAreNoLetters(): void

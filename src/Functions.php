@@ -48,6 +48,10 @@ final class Functions
         // A text to search and to sort without its accents: see Accents.
         self::define($pdo, 'mysql_position', [self::class, 'position'], 2);
         self::define($pdo, 'mysql_fold', [Accents::class, 'fold'], 1);
+        self::define($pdo, 'mysql_order', static function (mixed $value): mixed {
+            // NOCASE compares only up to the first zero. Escape both bytes without changing their order.
+            return is_string($value) ? str_replace(["\1", "\0"], ["\1\2", "\1\1"], Accents::fold($value)) : $value;
+        }, 1);
         // LIKE pattern ESCAPE 'x', for a pattern that is not a literal: see the rewriter.
         self::define($pdo, 'like_escape', [self::class, 'likeEscape'], 2);
         // MATCH (columns) AGAINST (words): see Searches. The class loads at the first search, and the function must not keep its connection alive.

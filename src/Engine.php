@@ -660,6 +660,9 @@ final class Engine
         if ($sqlite === null) {
             return null;
         }
+        if (str_contains($sqlite, 'mysql_fold(')) {
+            $sqlite = PassthroughPolicy::ordered($sqlite, $this->schema);
+        }
         if ($stream) {
             // A prepare error can safely fall through to the translator (e.g. HAVING without
             // GROUP BY). Once execute starts, even a failed SELECT may have called user code.

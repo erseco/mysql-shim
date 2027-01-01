@@ -87,7 +87,13 @@ final class Accents
             }
         }
 
-        return strtr(mb_strtolower($value, 'UTF-8'), self::$map);
+        $lower = mb_strtolower($value, 'UTF-8');
+        // For short labels, looking up just the non-ASCII letters costs less than reading the whole map.
+        if (strlen($lower) <= 32) {
+            return preg_replace_callback('~i\x{307}|[^\x00-\x7f]~u', static fn (array $m): string => self::$map[$m[0]] ?? $m[0], $lower) ?? $lower;
+        }
+
+        return strtr($lower, self::$map);
     }
 
     /**
