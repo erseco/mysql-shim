@@ -517,6 +517,24 @@ final class GeometryTest extends TestCase
         )->rows);
     }
 
+    #[DataProvider('bothPaths')]
+    public function testGeographicPoints(bool $passthrough): void
+    {
+        $db = self::with('no features', $passthrough);
+        $a = "ST_GeomFromText('POINT(1 2)',4326)";
+        $b = "ST_GeomFromText('POINT(1.00000000000001 2.00000000000001)',4326)";
+        $empty = "ST_GeomFromText('GEOMETRYCOLLECTION EMPTY',4326)";
+        self::assertSame([[1, 1, 1, 0, 0, 1, 1, 1]], $db->query("SELECT
+            ST_Intersects($a,$b), ST_Contains($a,$b), ST_Within($a,$b), ST_Disjoint($a,$b),
+            MBRIntersects($a,$b), MBRContains($a,$b), MBRWithin($a,$b), MBRDisjoint($a,$b)")->rows);
+        self::assertSame([[0, 0, 1, 0, null, null]], $db->query("SELECT
+            ST_Intersects($a,ST_GeomFromText('POINT(1.00000000000005 2)',4326)),
+            MBRContains($a,ST_GeomFromText('POINT(1 3)',4326)),
+            MBRIntersects($a,ST_GeomFromText('POINT(2 1)',4326,'axis-order=long-lat')),
+            ST_Contains(ST_GeomFromText('POINT(90 70)',4326),ST_GeomFromText('POINT(90 80)',4326)),
+            MBRWithin($a,$empty), ST_Intersects($empty,$a)")->rows);
+    }
+
     /** What a dump of MySQL has, and what is not a geometry. */
     public function testTheBytesOfAnotherServer(): void
     {
@@ -1633,7 +1651,7 @@ final class GeometryTest extends TestCase
             "ST_Distance_Sphere(ST_SRID($point,4269),ST_SRID($point,4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_Distance_Sphere() in the reference system 4269'",
             "ST_Contains(ST_SRID($polygon,4326),ST_SRID($point,4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Contains() in the reference system 4326'",
             "ST_Within($point, ST_GeomFromText('MULTIPOINT(1 2,3 4)'))" => "This version of MySQL on SQLite doesn't yet support 'Containment by more than one geometry'",
-            "MBRContains(ST_GeomFromText('POINT(1 2)',4326),ST_GeomFromText('POINT(1 2)',4326))" => "This version of MySQL on SQLite doesn't yet support 'MBRContains() in the reference system 4326'",
+            "MBRContains(ST_GeomFromText('MULTIPOINT(1 2,3 4)',4326),ST_GeomFromText('POINT(1 2)',4326))" => "This version of MySQL on SQLite doesn't yet support 'MBRContains() in the reference system 4326'",
             "ST_Envelope(ST_GeomFromText('POINT(1 2)',4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_Envelope() in the reference system 4269'",
             "ST_Centroid(ST_GeomFromText('POINT(1 2)',4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_Centroid() in the reference system 4269'",
             "ST_ConvexHull(ST_GeomFromText('POINT(1 2)',4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_ConvexHull() in the reference system 4269'",
@@ -1648,8 +1666,8 @@ final class GeometryTest extends TestCase
             "ST_Buffer(ST_GeomFromText('MULTIPOINT((1 2))'), 1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a MULTIPOINT in the reference system 0'",
             "ST_Buffer(ST_GeomFromText('POINT(1 2)', 4326), 1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a POINT in the reference system 4326'",
             "ST_Buffer(ST_GeomFromText('POINT(1 2)', 4326), -1)" => "This version of MySQL on SQLite doesn't yet support 'ST_Buffer() of a POINT in the reference system 4326'",
-            "ST_Intersects(ST_GeomFromText('POINT(1 2)', 4326), ST_GeomFromText('POINT(1 2)', 4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Intersects() in the reference system 4326'",
-            "ST_Intersects(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY', 4326), ST_GeomFromText('POINT(1 2)', 4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Intersects() in the reference system 4326'",
+            "ST_Intersects(ST_GeomFromText('POINT(1 2)', 4326), ST_GeomFromText('LINESTRING(1 2,3 4)', 4326))" => "This version of MySQL on SQLite doesn't yet support 'ST_Intersects() in the reference system 4326'",
+            "ST_Intersects(ST_GeomFromText('POINT(1 2)', 4269), ST_GeomFromText('POINT(1 2)', 4269))" => "This version of MySQL on SQLite doesn't yet support 'ST_Intersects() in the reference system 4269'",
         ];
         foreach ($unsupported as $expression => $message) {
             [$errno, $sqlState] = str_starts_with($message, 'no such function') ? [1305, '42000'] : [1235, '42000'];
@@ -1681,6 +1699,7 @@ final class GeometryTest extends TestCase
             "SELECT ST_Intersects(ST_GeomFromText('POINT(1 2)'), ST_GeomFromText('POINT(1 2)', 4326))" => 'Binary geometry function st_intersects given two geometries of different srids: 0 and 4326, which should have been identical.',
             "SELECT ST_Intersects(ST_GeomFromText('POINT(1 2)', 3857), ST_GeomFromText('POINT(1 2)', 4326))" => 'Binary geometry function st_intersects given two geometries of different srids: 3857 and 4326, which should have been identical.',
             "SELECT ST_SRID(ST_GeomFromText('POINT(1 2)'), -1)" => "SRID value is out of range in 'st_srid'",
+            "SELECT ST_Intersects(x'E6100000010100000000000000001069400000000000002440', ST_GeomFromText('POINT(1 2)',4326))" => 'A parameter of function st_intersects contains a geometry with longitude 200.500000, which is out of range. It must be within (-180.000000, 180.000000].',
             "SELECT ST_SRID(ST_GeomFromText('POINT(200.5 10)'), 4326)" => 'A parameter of function st_srid contains a geometry with longitude 200.500000, which is out of range. It must be within (-180.000000, 180.000000].',
             "SELECT ST_SRID(ST_GeomFromText('LINESTRING(1 2,10 -90.25)'), 4326)" => 'A parameter of function st_srid contains a geometry with latitude -90.250000, which is out of range. It must be within [-90.000000, 90.000000].',
             "SELECT ST_GeomFromText('POINT(200 100)',4326)" => 'Latitude 200.000000 is out of range in function st_geomfromtext. It must be within [-90.000000, 90.000000].',

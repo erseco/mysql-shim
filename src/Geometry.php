@@ -544,11 +544,15 @@ final class Geometry
         }
         [$shapes, $otherShapes] = [self::shapes($one, 'one'), self::shapes($other, 'other')];
         $srid = self::sharedSrid($function, $one, $other);
-        if (!in_array($srid, self::CARTESIAN, true)) {
+        if ($srid !== self::LATITUDE_FIRST && !in_array($srid, self::CARTESIAN, true)) {
             throw self::unsupported("$function() in the reference system $srid");
         }
         if ($shapes === [] || $otherShapes === []) {
             return null;
+        }
+        if ($srid === self::LATITUDE_FIRST) {
+            $shapes = self::geographicPoint($shapes, $function);
+            $otherShapes = self::geographicPoint($otherShapes, $function);
         }
         if ($function === 'ST_Contains' || $function === 'ST_Within') {
             return (int) ($function === 'ST_Contains' ? self::contains($shapes, $otherShapes) : self::contains($otherShapes, $shapes));
@@ -590,6 +594,18 @@ final class Geometry
         }
 
         return (int) ($function === 'ST_Disjoint');
+    }
+
+    /** MySQL compares geographic coordinates in radians, including the tolerance for equal points. */
+    private static function geographicPoint(array $shapes, string $function): array
+    {
+        if (count($shapes) !== 1 || $shapes[0][0] !== 0) {
+            throw self::unsupported("$function() in the reference system " . self::LATITUDE_FIRST);
+        }
+        $point = $shapes[0][1][0][0];
+        self::geographic($point, strtolower($function));
+
+        return [self::shape(0, [[[$point[0] * self::DEGREE, $point[1] * self::DEGREE]]])];
     }
 
     /** All of the inner geometry must be covered, and some of its interior must be inside. */
