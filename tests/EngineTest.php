@@ -4183,11 +4183,16 @@ final class EngineTest extends TestCase
             'SELECT big FROM amounts ORDER BY id' => [['1.5000000000'], [1.2345678901234567e19], ['123456.5000000000']],
             // MySQL: "-843.75000000000000000" and "0.00100000000000000". The second product is 0.0010000000000000002 for SQLite.
             'SELECT price * rate * rate * 1.000 FROM amounts WHERE id > 1 ORDER BY id' => [['-843.75000000000000000'], [0.0010000000000000002]],
-            // MySQL gives a text for each one: "53.97", "-15.00" and "54.97", "2.000000".
+            // MySQL keeps the scale even with a text alternative.
             "SELECT IFNULL(price, 'n/a'), IF(id = 1, price, 'x'), CASE WHEN id = 1 THEN price ELSE 'none' END FROM amounts WHERE id = 1" => [[53.97, 53.97, 53.97]],
-            'SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT NULL' => [[-15.0], [null]],
+            'SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT NULL' => [['-15.00'], [null]],
+            'SELECT NULL UNION ALL SELECT price FROM amounts WHERE id = 2' => [[null], ['-15.00']],
+            'SELECT sub.p + 1 FROM (SELECT NULL AS p UNION ALL SELECT price FROM amounts WHERE id = 2) sub' => [[null], ['-14.00']],
             "SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT 'x'" => [[-15.0], ['x']],
-            'SELECT (SELECT MAX(price) FROM amounts) + 1, (SELECT rate FROM amounts WHERE id = 1) * 2' => [[54.97, 2.0]],
+            'SELECT (SELECT MAX(price) FROM amounts) + 1, (SELECT rate FROM amounts WHERE id = 1) * 2' => [['54.97', '2.000000']],
+            'SELECT (SELECT price FROM amounts WHERE id = 2 UNION ALL SELECT NULL LIMIT 1) / 3, (SELECT NULL) + 3.14' => [['-5.000000', null]],
+            'SELECT a.id, (SELECT b.price FROM amounts b WHERE b.id = a.id) * a.rate FROM amounts a WHERE a.id < 3 ORDER BY a.id' => [[1, '53.97000000'], [2, '-112.50000000']],
+            "SELECT CONCAT('USD ', (SELECT price FROM amounts WHERE id = 2)), COALESCE(NULL, (SELECT price FROM amounts WHERE id = 2), 0)" => [['USD -15.00', '-15.00']],
             // MySQL: "0", "7.500000" and "0" in the second row, "53.97" three times in the first one. MariaDB gives these.
             'SELECT IF(price > 0, price, 0), IF(price > 0, price, rate), CASE WHEN price > 0 THEN price ELSE 0 END FROM amounts WHERE id < 3 ORDER BY id' => [['53.97', '53.970000', '53.97'], ['0.00', '7.500000', '0.00']],
         ]);
