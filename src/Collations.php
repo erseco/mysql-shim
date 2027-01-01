@@ -148,6 +148,17 @@ final class Collations
         foreach (self::COMMON as $name) {
             self::define($pdo, $name, self::comparison($name, $mysql));
         }
+        // Range comparisons and MIN/MAX must return the original text, not its sorting key.
+        foreach (array_keys(self::ORDER) as $id) {
+            $key = self::remembered(static fn (string $text): string => self::sortKey($text, $id));
+            self::define($pdo, 'mysql_order_' . $id, static function (string $a, string $b) use ($id, $key): int {
+                if (\preg_match('~[\x80-\xff]~', $a . $b) !== 1) {
+                    return $id === 255 ? strcasecmp($a, $b) : strcasecmp(rtrim($a, ' '), rtrim($b, ' '));
+                }
+
+                return strcmp($key($a), $key($b));
+            });
+        }
         // The one that this library writes.
         self::define($pdo, 'mysql_fold', static fn (string $a, string $b): int => strcmp((string) Accents::fold($a), (string) Accents::fold($b)));
     }

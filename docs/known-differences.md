@@ -60,14 +60,10 @@
     for a connection with the option, and as the release for one without it, which can write a row that the other
     refuses, as `'x '`. With such a row, a connection with the option cannot write the table again.
 
-  `LIKE` and `ORDER BY` do what they do without the option. `<`, `>`, `BETWEEN`, `MIN()` and `MAX()` on such a
-  column follow its keys, which put the letters from `a` to `z`, with or without accents, in the order of MySQL, and
-  not every other character. With any of them but `utf8mb4_general_ci`, a letter that is not another one with an
-  accent comes after `z`, as it does without the option, and MySQL puts most of them between two others: `name > 'z'`
-  finds them only here. Among them are `ı`, `ŋ`, `ŧ` and `ƒ`, with `utf8mb4_unicode_ci` and `utf8mb4_spanish_ci`
-  also `ø`, `đ`, `ł`, `æ` and `ð`, and the `ñ` with the second one. A key is made one character at a time: where a
-  collation gives two characters together a weight of their own, as `utf8mb4_0900_ai_ci` does in a few scripts, the
-  two are compared one by one.
+  In a `SELECT`, text ranges (`<`, `>`, `BETWEEN`), `MIN()` and `MAX()` use the same Latin letter order as
+  `ORDER BY` when the column has a supported collation. SQLite may scan more rows when an index uses a
+  different order. A key is built one character at a time, so pairs of characters with a weight of their own
+  in some scripts can still sort differently. The option does not change `LIKE`.
 - `LIKE` and `ORDER BY` ignore the case of what is computed from a column with bytes, as in
   `CONCAT(raw, 'x') LIKE 'a%'`. `LIKE` also ignores the one of such a column when a text column of any table
   has the same name, and in a statement that reads from a subquery, or has `WITH` or `HAVING`.

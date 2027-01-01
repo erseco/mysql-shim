@@ -15,7 +15,7 @@ $counters = 'CREATE TABLE counters (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR
 return [
     'texts are equal under the collation of their column' => [
         'origin' => 'Shared: utf8mb4_unicode_ci is the collation of Moodle and Omeka S, and the other ones are what a site may have chosen',
-        'gaps' => ['unicode-equality', 'trailing-spaces', 'text-functions'],
+        'gaps' => ['unicode-equality', 'trailing-spaces'],
         'variants' => [
             'scan' => ['{key}' => ''],
             'indexed' => ['{key}' => ', KEY name_ix (name), KEY plain_ix (plain), KEY spanish_ix (spanish), KEY bytes_ix (bytes)'],

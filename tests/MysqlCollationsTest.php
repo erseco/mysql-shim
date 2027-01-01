@@ -167,6 +167,42 @@ final class MysqlCollationsTest extends TestCase
     }
 
     #[DataProvider('paths')]
+    public function testTextBoundsKeepOnlySignificantSpaces(bool $passthrough): void
+    {
+        $db = $this->open($passthrough, false, true);
+        $db->query('CREATE TEMPORARY TABLE names (id INT PRIMARY KEY, label VARCHAR(8) COLLATE utf8mb4_unicode_ci, newer VARCHAR(8) COLLATE utf8mb4_0900_ai_ci)');
+        $db->query("INSERT INTO names VALUES (1,'a ','a '),(2,'a','a'),(3,'Z','Z'),(4,'b','b')");
+        self::assertSame([[0, 0, 1, 0, 1], [0, 0, 0, 1, 0], [1, 0, 1, 0, 0], [1, 0, 1, 0, 1]], self::rows(
+            $db,
+            "SELECT label > 'A', 'a ' > label, newer > 'A', 'a ' > newer, newer BETWEEN 'A ' AND 'b' FROM names ORDER BY id",
+        ));
+        self::assertSame([['a ', 'Z', 'a', 'Z']], self::rows($db, 'SELECT MIN(label), MAX(label), MIN(newer), MAX(newer) FROM names'));
+    }
+
+    #[DataProvider('paths')]
+    public function testTextBoundsAndExtremesUseTheSameOrderAsAPage(bool $passthrough): void
+    {
+        foreach ([false, true] as $mysql) {
+            $db = $this->open($passthrough, $mysql, true);
+            $db->query('CREATE TABLE labels (id INT PRIMARY KEY, label VARCHAR(20) COLLATE utf8mb4_unicode_ci, KEY ix (label))');
+            $db->query("INSERT INTO labels VALUES (1,'æ'),(2,'z'),(3,'nz'),(4,'ñu'),(5,'ø'),(6,'ł'),(7,'ñ'),(8,'o'),(9,'n'),(10,'p'),(11,NULL)");
+            $ids = static fn (string $condition): array => array_column($db->query("SELECT id FROM labels WHERE $condition ORDER BY id")->rows, 0);
+            self::assertSame([], $ids("label > 'z'"));
+            self::assertSame([1, 3, 4, 6, 7, 9], $ids("label < 'o'"));
+            self::assertSame([3, 4, 5, 7, 8, 9, 10], $ids("label BETWEEN 'n' AND 'p'"));
+            self::assertSame([1, 2, 6], $ids("label NOT BETWEEN 'n' AND 'p'"));
+            self::assertSame([5, 8, 10], $ids("'o' <= label AND label <= 'p'"));
+            self::assertSame([1, 4, 5, 6, 7], $ids("label > 'z' COLLATE utf8mb4_bin"));
+            self::assertSame([10, 11], $ids("id > '9'"));
+            $extremes = $db->query('SELECT MIN(label), MAX(label), MIN(id) FROM labels');
+            self::assertSame(['MIN(label)', 'MAX(label)', 'MIN(id)'], $extremes->columns);
+            self::assertSame([['æ', 'z', 1]], $extremes->rows);
+            self::assertSame([['æ']], iterator_to_array($db->cursor('SELECT MIN(label) FROM labels')));
+            self::assertSame('ok', $db->pdo()->query('PRAGMA integrity_check')->fetchColumn());
+        }
+    }
+
+    #[DataProvider('paths')]
     public function testFindInSetComparesWholeItemsIncludingTheirSpaces(bool $passthrough): void
     {
         $db = $this->open($passthrough, false, true);

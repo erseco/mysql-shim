@@ -158,7 +158,7 @@ return [
     ],
     'which letter comes first' => [
         'origin' => 'Shared: a list from one letter to another, and the first and the last name of a table',
-        'gaps' => ['letter-order'],
+        'gaps' => [],
         'steps' => [
             'CREATE TABLE letters (id INT PRIMARY KEY, name VARCHAR(20), spanish VARCHAR(20) COLLATE utf8mb4_spanish_ci, newer VARCHAR(20) COLLATE utf8mb4_0900_ai_ci) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
             'INSERT INTO letters VALUES ' . implode(', ', array_map(
