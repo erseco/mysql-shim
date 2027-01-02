@@ -540,8 +540,7 @@ final class SchemaChanges
     }
 
     /**
-     * Writes tables again with the collations of MySQL, or with the ones of the release, each one in a transaction of
-     * its own: see Engine::migrateCollations().
+     * Writes tables again with the collations of MySQL, or with the ones of the release. See Engine::migrateCollations().
      *
      * The translator writes a table from what it knows of it. What was made through the PDO or by another program
      * would go without a word, so what the table had is looked for before its transaction ends. So are the rows that
@@ -551,7 +550,7 @@ final class SchemaChanges
      *
      * @throws QueryException When a table would lose something, or cannot be written. It is as it was then.
      */
-    public function writeAgain(\WP_MySQL_On_SQLite $translator, string $database, array $tables, bool $mysql): void
+    public function writeAgain(\WP_MySQL_On_SQLite $translator, string $database, array $tables, bool $mysql, bool $atomic): void
     {
         $foreignKeys = (int) $this->foreignKeysAreOn();
         $children = [];
@@ -560,8 +559,12 @@ final class SchemaChanges
         }
         $this->pdo->exec('PRAGMA foreign_keys = OFF');
         try {
-            foreach ($tables as $table) {
-                self::atomically($translator, fn () => Collations::writing($mysql, fn () => $this->writeOneAgain($translator, $database, $table, $children[strtolower($table)] ?? [])));
+            foreach ($atomic ? [$tables] : array_chunk($tables, 1) as $group) {
+                self::atomically($translator, function () use ($group, $translator, $database, $mysql, $children) {
+                    foreach ($group as $table) {
+                        Collations::writing($mysql, fn () => $this->writeOneAgain($translator, $database, $table, $children[strtolower($table)] ?? []));
+                    }
+                });
             }
         } finally {
             $this->pdo->exec('PRAGMA foreign_keys = ' . $foreignKeys);

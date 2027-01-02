@@ -139,9 +139,12 @@ way back for a file that such a program has to open.
   application to decide. Going back does not look for them first: the collations of the release only take for one
   text what the ones of MySQL take for two after a NUL. Two rows such as `"a\0b"` and `"a\0c"` in a unique key make
   it fail with number 1105 when it reaches their table.
-- Then each table is written again in a transaction of its own, with its rows, its next `AUTO_INCREMENT` id, and
+- By default each table is written again in a transaction of its own, with its rows, its next `AUTO_INCREMENT` id, and
   the keys, checks and foreign keys that statements of MySQL gave it. A table that cannot be written again stays
   as it was and the call throws; the tables before it stay migrated, and calling again goes on with the rest.
+- Use `$engine->migrateCollations(atomic: true)` to rebuild all tables in one transaction. If a later table
+  fails, earlier changes roll back too. This holds the write lock for longer and may need more disk space for
+  the journal. Use `$engine->migrateCollations(false, true)` for the same guarantee on the way back.
 - A foreign key compares with the collation of the table that it points at. A row that references `José` as `jose`
   would reference nothing after going back, and an `ON DELETE CASCADE` would no longer reach it. So the call stops
   at the table that is referenced, which stays as it was, with number 1452, the two tables, the columns and the
