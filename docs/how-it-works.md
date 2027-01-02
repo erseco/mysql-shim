@@ -59,6 +59,9 @@ go in or none.
    rows that changed, in the same single statement. When the
    translator writes the statement, it asks for that condition with the values that
    it has already translated, and an upsert reports its rows in the same way.
+   A session store can send a single row of literals with `ON DUPLICATE KEY UPDATE`
+   on a fresh connection. When the bridge can write it directly and the table uses
+   MySQL text comparisons, a savepoint protects the write if a comparison fails.
 5. The ordinary result holds column metadata and buffered rows. For an eligible
    read, `cursor()` keeps the original statement open and fetches one row at a time.
    An error after execution starts must propagate without replaying the cursor.

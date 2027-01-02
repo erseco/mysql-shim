@@ -374,8 +374,7 @@ final class Engine
             }
             // Session stores often need only reads and one upsert on a freshly opened connection.
             if ($kind === '' && $this->passthrough && $this->ownsConnection && $this->translator === null
-                && $this->sqlMode === null && $scan->sqlite !== null && stripos($scan->skeleton, 'DUPLICATE') !== false
-                && !Collations::areGiven($this->pdo)) {
+                && $this->sqlMode === null && $scan->sqlite !== null && stripos($scan->skeleton, 'DUPLICATE') !== false) {
                 $kind = PassthroughPolicy::UPSERT;
             }
         }
@@ -738,8 +737,21 @@ final class Engine
             if ($upsert === null) {
                 return null;
             }
-            $statement = $this->pdo->prepare($upsert);
-            $statement->execute($scan->literals);
+            $guard = Collations::areGiven($this->pdo);
+            if ($guard) {
+                // A connection can open a file with tables of both kinds.
+                $target = PassthroughPolicy::writeTarget(PassthroughPolicy::INSERT, $scan->skeleton);
+                if ($target === null || !Collations::isMysql($this->pdo, $target['table'])) {
+                    return null;
+                }
+            }
+            $write = function () use ($upsert, $scan): \PDOStatement {
+                $statement = $this->pdo->prepare($upsert);
+                $statement->execute($scan->literals);
+
+                return $statement;
+            };
+            $statement = $guard ? $this->guarded($write) : $write();
 
             return Result::done($this->ids->counted($statement->rowCount(), $this->foundRows));
         }
@@ -775,13 +787,14 @@ final class Engine
         }
         if ($kind === PassthroughPolicy::REPLACE) {
             $table = PassthroughPolicy::writeTarget($kind, $scan->skeleton)['table'];
-            $rows = $this->guarded($sqlite, $table)->rowCount();
+            // REPLACE must roll back its temporary trigger together with the write.
+            $rows = $this->guarded(fn () => $this->ids->replace($table, fn () => $this->pdo->query($sqlite)))->rowCount();
 
             return Result::done($this->ids->counted($rows, $this->foundRows), $this->ids->after($scan, $rows));
         }
         $key = null;
         if ($guard) {
-            $statement = $this->guarded($sqlite);
+            $statement = $this->guarded(fn () => $this->pdo->query($sqlite));
         } elseif ($integer !== null || ($sqlite === $scan->sqlite && strlen($sqlite) <= 4096
             && (PassthroughPolicy::bindsStrings($kind, $scan) || ($integer = PassthroughPolicy::integerFilter($kind, $scan)) !== null))) {
             $key = $integer[0] ?? $scan->skeleton;
@@ -824,14 +837,15 @@ final class Engine
      *
      * After exit() and the limits of PHP nothing here runs, and the connection undoes the write when it closes. What runs
      * at shutdown may use it before: answer() looks at $writing. The translator has a transaction for each write.
+     *
+     * @param \Closure(): \PDOStatement $write
      */
-    private function guarded(string $sqlite, ?string $replace = null): \PDOStatement
+    private function guarded(\Closure $write): \PDOStatement
     {
         $this->writing = true;
         try {
             $this->pdo->exec('SAVEPOINT bridge_write');
-            // REPLACE must roll back its temporary trigger together with the write.
-            $written = $replace === null ? $this->pdo->query($sqlite) : $this->ids->replace($replace, fn () => $this->pdo->query($sqlite));
+            $written = $write();
             $this->pdo->exec('RELEASE bridge_write');
 
             return $written;
