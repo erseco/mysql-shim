@@ -870,6 +870,38 @@ final class MysqlCollationsTest extends TestCase
         self::assertSame(['name' => 'mysql_unicode_ci'], Collations::columns($engine->pdo(), 'people'));
     }
 
+    #[DataProvider('paths')]
+    public function testAtomicMigrationRollsBackEarlierTablesAndCanBeRetried(bool $passthrough): void
+    {
+        $engine = $this->open($passthrough, false);
+        $engine->query(self::PEOPLE);
+        $engine->query("INSERT INTO people (name) VALUES ('José')");
+        $engine->query('CREATE TABLE toys (name VARCHAR(40) COLLATE utf8mb4_unicode_ci)');
+        $pdo = $engine->pdo();
+        $pdo->exec('CREATE INDEX raw_ix ON toys (name)');
+        $before = self::schema($pdo);
+        try {
+            $engine->migrateCollations(atomic: true);
+            self::fail('Migration would drop a custom index.');
+        } catch (QueryException $e) {
+            self::assertStringContainsString('index raw_ix', $e->getMessage());
+        }
+        self::assertSame($before, self::schema($pdo));
+        self::assertFalse($engine->inTransaction());
+        self::assertSame(1, (int) $pdo->query('PRAGMA foreign_keys')->fetchColumn());
+        // The next query must leave a new transaction alone, even after a failed migration.
+        $pdo->beginTransaction();
+        self::assertSame([], self::rows($engine, "SELECT name FROM people WHERE name = 'jose'"));
+        self::assertTrue($pdo->rollBack());
+
+        $pdo->exec('DROP INDEX raw_ix');
+        self::assertSame(['people', 'toys'], $engine->migrateCollations(atomic: true));
+        self::assertSame([], $engine->migrateCollations(atomic: true));
+        self::assertSame([['José']], self::rows($engine, "SELECT name FROM people WHERE name = 'jose'"));
+        self::assertSame(['people', 'toys'], $engine->migrateCollations(false, true));
+        self::assertSame(self::RELEASE, Collations::columns($pdo, 'people'));
+    }
+
     /** @return list<list<mixed>> Every table, index and trigger of the file, as SQLite keeps it. */
     private static function schema(\PDO $pdo): array
     {

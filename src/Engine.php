@@ -581,8 +581,10 @@ final class Engine
      *
      * The collations of MySQL take for one text what NOCASE and BINARY take for two, such as "José" and "jose", or
      * "a" and "a ". So the rows that a unique or primary key would refuse are looked for first, without the index.
-     * Each table is then written again in a transaction of its own. One that fails stays as it was, and so does one
+     * By default each table has its own transaction. One that fails stays as it was, and so does one
      * that would lose something that was not made with a statement of MySQL, or a row that references it.
+     *
+     * @param bool $atomic Rebuild all the tables in one transaction so that a failure rolls back every change.
      *
      * @return list<string> The tables that changed.
      *
@@ -590,7 +592,7 @@ final class Engine
      *                        a key, and with number 1192 inside a transaction. No table has changed then, nor when
      *                        a temporary table hides one of them.
      */
-    public function migrateCollations(bool $mysql = true): array
+    public function migrateCollations(bool $mysql = true, bool $atomic = false): array
     {
         try {
             // SQLite knows of every transaction. Before PHP 8.4, PDO only knows of the ones that it began.
@@ -602,7 +604,7 @@ final class Engine
         $this->writing = true;
         Collations::give($this->pdo);
         try {
-            return $this->migrateTables($this->translator(), $mysql);
+            return $this->migrateTables($this->translator(), $mysql, $atomic);
         } catch (\PDOException $e) {
             throw QueryException::from($e);
         } finally {
@@ -611,7 +613,7 @@ final class Engine
     }
 
     /** @return list<string> The tables that changed. */
-    private function migrateTables(\WP_MySQL_On_SQLite $translator, bool $mysql): array
+    private function migrateTables(\WP_MySQL_On_SQLite $translator, bool $mysql, bool $atomic): array
     {
         // Not query(), which opens a transaction for a statement when autocommit is off.
         $rows = static fn (string $sql): array => $translator->query($sql)->fetchAll(\PDO::FETCH_NUM);
@@ -625,6 +627,9 @@ final class Engine
             if (isset($collations[$table][$column]) && ' COLLATE ' . $collations[$table][$column] !== $wanted) {
                 $tables[$table][$column] = $wanted;
             }
+        }
+        if ($tables === []) {
+            return [];
         }
         // The collations of the release only take for one text what the ones of MySQL take for two after a NUL.
         $unique = "SELECT TABLE_NAME, INDEX_NAME, COLUMN_NAME FROM information_schema.statistics WHERE TABLE_SCHEMA <> 'information_schema' AND NON_UNIQUE = 0 ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX";
@@ -658,7 +663,7 @@ final class Engine
         }
         // The definition of a table may name a collation that SQLite has not asked for yet.
         Collations::learnAll($this->pdo, $this->collations);
-        $this->changes()->writeAgain($translator, $database, $names, $mysql);
+        $this->changes()->writeAgain($translator, $database, $names, $mysql, $atomic);
 
         return $names;
     }

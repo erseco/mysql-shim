@@ -42,7 +42,8 @@ expression. S4 is S3 where the key of a text of printable ASCII is the text itse
 4. **An existing database is never changed by opening it.** An explicit call, `Engine::migrateCollations()`,
    migrates it, table by table. Before it rebuilds anything it looks for the rows that a unique or primary key
    would now take for one text, without the index, and if there is any it stops with an error of MySQL, 1062, that
-   names the table, the key and the texts. Each table is rebuilt in one transaction.
+   names the table, the key and the texts. Each table has its own transaction by default.
+   With `atomic: true`, one transaction covers the whole rebuild.
 5. **A name in a file never changes its meaning.** The collations of the columns do not have the names of MySQL,
    which the release already gives to comparators of its own, for a collation that a statement names. If a table
    of keys ever has to change, it gets a new name and the old one stays. The comparators with the names of MySQL
